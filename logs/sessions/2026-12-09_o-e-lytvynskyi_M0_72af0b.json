@@ -36,12 +36,7 @@
           "origin": "external"
         }
       ],
-      "subagents_used": [
-        {
-          "name": "4",
-          "origin": "external"
-        }
-      ],
+      "subagents_used": [],
       "tools_used": [
         {
           "name": "parallel_test_runner.py",
