@@ -344,6 +344,30 @@ class TestApply(SeedTestCase):
         self.assertTrue(any(s["id"] == "A0" and "клейм" in s["reason"] for s in res["skipped"]))
         self.assertNotIn("другое", self.gh.issues[a0]["body"])
 
+    def test_tombstone_does_not_protect_issue(self):
+        """Надгробие `released` — это отсутствие клейма: seed может обновить issue."""
+        self.run_cmd("apply")
+        a0, _ = self.by_id("A0")
+        tree = self.gh.commits[self.gh.refs["refs/heads/main"]]["tree"]["sha"]
+        tomb = self.gh._make_commit(lib.render_claim_message({"issue": a0, "holder": "x", "kind": "released"}), tree, [])
+        self.gh.refs[f"refs/heads/claim/{a0}"] = tomb
+        self.assertEqual(ss.read_claims(self.gh, self.gh.repo), set())
+        live = self.gh._make_commit(lib.render_claim_message({"issue": a0, "holder": "x", "kind": "claim"}), tree, [])
+        self.gh.refs[f"refs/heads/claim/{a0}"] = live
+        self.assertEqual(ss.read_claims(self.gh, self.gh.repo), {a0})
+
+    def test_session_log_flag_beats_env(self):
+        log, env_log = self.dir / "a.json", self.dir / "env.json"
+        log.write_text("{}", encoding="utf-8")
+        env_log.write_text("{}", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": str(env_log)}):
+            code, res = self.run_cmd("apply", None, "--session-log", str(log))
+        self.assertEqual(code, 0, res)
+        data = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema_version"], 2)
+        self.assertTrue(data["swarm_events"])
+        self.assertNotIn("swarm_events", json.loads(env_log.read_text(encoding="utf-8")))
+
     def test_manual_issue_without_seed_marker_skipped(self):
         self.gh.add_issue(1, title="[A0] ручная", body='<!-- swarm:task {"id":"A0"} -->\n## Цель\nруками',
                           labels=["status:ready"])

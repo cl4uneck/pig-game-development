@@ -10,7 +10,9 @@
     "ref_prefix": "refs/heads/claim/",
     "lease_hours": 6,
     "takeover_unconditional_hours": 24,
-    "revision_takeover_hours": 24
+    "revision_takeover_hours": 24,
+    "reap_grace_minutes": 10,
+    "resume_min_age_minutes": 30
   },
   "limits": {
     "tasks_per_contributor": 3,

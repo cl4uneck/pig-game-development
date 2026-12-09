@@ -471,17 +471,8 @@ def build_index(raw_issues: list[dict]) -> tuple[dict[str, dict], list[str]]:
 
 
 def read_claims(gh: Any, repo: str, prefix: str = "refs/heads/claim/") -> set[int]:
-    status, data, _ = gh.api("GET", f"repos/{repo}/git/matching-refs/{prefix.removeprefix('refs/')}", paginate=True)
-    if status == 404:
-        return set()
-    if status != 200 or not isinstance(data, list):
-        raise GitHubError(f"не прочитаны клеймы: HTTP {status}")
-    nums = set()
-    for ref in data:
-        m = re.fullmatch(re.escape(prefix) + r"(\d+)", ref.get("ref", ""))
-        if m:
-            nums.add(int(m.group(1)))
-    return nums
+    """Номера issues с живым клеймом (надгробия `released` не считаются) — общий разбор из swarm_lib."""
+    return lib.live_claim_issues(gh, repo, prefix)
 
 
 def is_done(view: dict) -> bool:
@@ -494,7 +485,8 @@ class Seeder:
     def __init__(self, gh: Any, cfg: dict, objs: list[dict], apply: bool, limit: int | None = None,
                  only: list[str] | None = None, pause: float = 1.5, handle: str = "swarm-seed",
                  machine: str | None = None, allow_missing: bool = False,
-                 label_set: set[str] | None = None) -> None:
+                 label_set: set[str] | None = None, session_log: str | None = None) -> None:
+        self.session_log = session_log
         self.gh, self.cfg, self.objs, self.apply = gh, cfg, objs, apply
         self.repo = cfg["queue_repo"]
         self.base_url = f"https://github.com/{cfg['repos']['base']}/blob/{cfg.get('default_branch', 'main')}/"
@@ -544,7 +536,8 @@ class Seeder:
         return None
 
     def _event(self, type_: str, number: int | None, oid: str | None, details: dict) -> None:
-        lib.emit_event(lib.make_event(type_, self.repo, number, oid, self.handle, self.machine, details))
+        lib.emit_event(lib.make_event(type_, self.repo, number, oid, self.handle, self.machine, details),
+                       self.session_log)
 
     # -- основной проход
     def run(self) -> dict:
@@ -824,6 +817,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", help="путь к swarm_config.json")
     p.add_argument("--repo", help="репозиторий очереди (по умолчанию queue_repo из конфига)")
     p.add_argument("--labels", help="путь к swarm_labels.json")
+    p.add_argument("--session-log", default=None, help="лог сессии для событий (приоритет над PIG_SESSION_LOG)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     v = sub.add_parser("validate", help="проверка seed без сети")
@@ -841,6 +835,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--allow-missing-deps", action="store_true")
         s.add_argument("--handle", default="swarm-seed", help="актор для событий лога")
         s.add_argument("--machine")
+        s.add_argument("--session-log", default=argparse.SUPPRESS,
+                       help="лог сессии для событий (приоритет над PIG_SESSION_LOG)")
         if name == "apply":
             s.add_argument("--sleep", type=float, default=1.5, help="пауза между записями, с")
     e = sub.add_parser("export", help="собрать seed из текущей очереди")
@@ -849,7 +845,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
-    if argv and argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--config", "--repo", "--labels"):
+    if argv and argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--config", "--repo", "--labels", "--session-log"):
         argv = ["plan"] + argv
     args = build_parser().parse_args(argv)
     try:
@@ -883,7 +879,8 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
         only = [x.strip() for x in args.only.split(",") if x.strip()] if args.only else None
         seeder = Seeder(gh, cfg, objs, apply=args.cmd == "apply", limit=args.limit, only=only,
                         pause=getattr(args, "sleep", 0.0), handle=args.handle, machine=args.machine,
-                        allow_missing=args.allow_missing_deps, label_set=label_set)
+                        allow_missing=args.allow_missing_deps, label_set=label_set,
+                        session_log=getattr(args, "session_log", None))
         result = seeder.run()
         net = any(e.startswith(("GitHub:", "запись:")) for e in result["errors"])
         return (EXIT_NETWORK if net else EXIT_INVALID if result["errors"] else EXIT_OK), result

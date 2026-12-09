@@ -33,9 +33,24 @@ class SwarmTestCase(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGitHub()
         self.gh.add_issue(12, body=TASK_BODY, labels=["status:ready"])
+        cfg = lib.load_config()
+        cfg["participants"] = {"alice": "A", "bob": "B", "carol": "C"}
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(cfg, tmp)
+        tmp.close()
+        self.addCleanup(os.unlink, tmp.name)
+        self.cfg_path = tmp.name
+        self.cfg = cfg
 
     def run_cmd(self, argv, gh=None):
-        return sc.run(argv, gh or self.gh)
+        return sc.run(list(argv) + ["--config", self.cfg_path], gh or self.gh)
+
+    def ctx(self, command="x"):
+        return sc.Ctx(self.gh, self.cfg, self.gh.repo, mock.Mock(command=command, session_log=None))
+
+    def ref_data(self, n=12):
+        """Разобранный коммит, на который указывает ref клейма."""
+        return sc.parse_claim_message(self.gh.commits[self.gh.refs[f"refs/heads/claim/{n}"]]["message"])
 
     def labels(self, n=12):
         return self.gh.issues[n]["labels"]
@@ -159,8 +174,9 @@ class TestClaim(SwarmTestCase):
 
     def test_reclaim_same_handle_other_session_rejected(self):
         self.run_cmd(args("claim"))
-        code, _ = self.run_cmd(args("claim", session="s-other"))
-        self.assertEqual(code, 3)
+        code, out = self.run_cmd(args("claim", session="s-other"))
+        self.assertEqual(code, 4)  # свой handle: не «проиграл», а «use heartbeat»
+        self.assertEqual(out["hint"], "use heartbeat")
 
     def test_closed_issue_and_pr_rejected(self):
         self.gh.add_issue(13, state="closed")
@@ -292,11 +308,13 @@ class TestTakeover(SwarmTestCase):
 
 
 class TestRelease(SwarmTestCase):
-    def test_release_ready_deletes_ref_and_sets_label(self):
+    def test_release_ready_writes_tombstone_and_sets_label(self):
         self.run_cmd(args("claim"))
         code, out = self.run_cmd(args("release", to="ready"))
         self.assertEqual(code, 0, out)
-        self.assertNotIn("refs/heads/claim/12", self.gh.refs)
+        self.assertEqual(self.ref_data()["kind"], "released")  # ref остаётся, это надгробие
+        self.assertIsNone(sc.read_claim(self.ctx(), 12))
+        self.assertEqual(self.run_cmd(["list"])[1]["claims"], [])
         self.assertEqual(self.labels(), ["status:ready"])
         self.assertEqual(self.gh.issues[12]["assignees"], [])
 
@@ -304,7 +322,8 @@ class TestRelease(SwarmTestCase):
         self.run_cmd(args("claim"))
         self.run_cmd(args("release", to="in-review"))
         self.assertEqual(self.labels(), ["status:in-review"])
-        self.run_cmd(args("claim"))
+        self.assertEqual(self.run_cmd(args("claim"))[0], 4)  # kind=claim поверх in-review нельзя
+        self.assertEqual(self.run_cmd(args("claim", kind="revision"))[0], 0)  # поверх надгробия: CAS
         self.run_cmd(args("release", to="done"))
         self.assertEqual(self.labels(), [])
 
@@ -436,14 +455,322 @@ class TestEmitEvent(SwarmTestCase):
         with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": "/nonexistent/log.json"}):
             self.assertFalse(lib.emit_event({"type": "claim"}))
 
-    def test_failed_claim_emits_nothing(self):
+    def test_lost_claim_emits_lost_event(self):
         with tempfile.TemporaryDirectory() as d:
             log = Path(d) / "s.json"
             log.write_text("{}", encoding="utf-8")
             with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": str(log)}):
                 self.run_cmd(args("claim"))
                 self.run_cmd(args("claim", handle="bob", session="s2"))
-            self.assertEqual(len(json.loads(log.read_text(encoding="utf-8"))["swarm_events"]), 1)
+                events = json.loads(log.read_text(encoding="utf-8"))["swarm_events"]
+            self.assertEqual([(e["type"], e["details"].get("result")) for e in events],
+                             [("claim", "won"), ("claim", "lost")])
+
+
+class TestReleaseTombstone(SwarmTestCase):
+    def test_release_loses_to_takeover_between_read_and_write(self):
+        """P0-1: takeover B между read_claim и записью release A не теряется."""
+        self.run_cmd(args("claim"))
+        self.gh.advance(hours=7)
+        taken = []
+        self.gh.hook("PATCH", r"git/refs/heads/claim/12$", lambda gh: taken.append(
+            self.run_cmd(args("takeover", handle="bob", session="s2", reason="no-ready"))[0]))
+        code, out = self.run_cmd(args("release", to="ready"))
+        self.assertEqual((taken, code), ([0], 3), out)
+        self.assertEqual(self.ref_data()["holder"], "bob")
+        self.assertEqual(self.labels(), ["status:claimed"])  # метки не тронуты
+        self.assertEqual(self.gh.issues[12]["assignees"], ["bob"])
+        self.assertEqual(self.run_cmd(args("claim", handle="carol", session="s3"))[0], 3)
+
+    def test_claim_over_tombstone_uses_cas_patch(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="ready"))
+        tomb = self.gh.refs["refs/heads/claim/12"]
+        self.gh.calls.clear()
+        code, out = self.run_cmd(args("claim", handle="bob", session="s2"))
+        self.assertEqual(code, 0, out)
+        self.assertIn(("PATCH", "repos/cl4uneck/pig-game-development/git/refs/heads/claim/12"), self.gh.calls)
+        self.assertNotIn(("POST", "repos/cl4uneck/pig-game-development/git/refs"), self.gh.calls)
+        self.assertEqual(self.gh.commits[self.gh.refs["refs/heads/claim/12"]]["parents"], [{"sha": tomb}])
+        self.assertEqual(self.ref_data()["holder"], "bob")
+
+    def test_claim_over_tombstone_race_one_wins(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="ready"))
+        self.gh.hook("PATCH", r"git/refs/heads/claim/12$", lambda gh: self.run_cmd(
+            args("claim", handle="carol", session="s3")), times=1)
+        self.assertEqual(self.run_cmd(args("claim", handle="bob", session="s2"))[0], 3)
+        self.assertEqual(self.ref_data()["holder"], "carol")
+
+    def test_tombstone_is_no_claim_everywhere(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="ready"))
+        self.assertIsNone(sc.read_claim(self.ctx(), 12))
+        self.assertEqual(sc.list_claims(self.ctx()), [])
+        self.assertEqual(len(sc.list_claims(self.ctx(), include_released=True)), 1)
+        self.assertEqual(self.run_cmd(args("heartbeat"))[0], 4)
+        code, out = self.run_cmd(args("release", to="ready"))
+        self.assertEqual((code, out["result"]), (0, "no_claim"))
+        self.assertEqual(self.run_cmd(["list"])[1]["claims"], [])
+
+
+class TestResume(SwarmTestCase):
+    def setUp(self):
+        super().setUp()
+        self.run_cmd(args("claim", machine="m1"))
+
+    def hb(self, session, machine, handle="alice"):
+        return self.run_cmd(args("heartbeat", handle=handle, session=session, machine=machine))
+
+    def test_resume_after_an_hour_from_other_machine(self):
+        self.gh.advance(hours=1)
+        code, out = self.hb("s2", "m2")
+        self.assertEqual((code, out["result"]), (0, "resume"), out)
+        data = self.ref_data()
+        self.assertEqual((data["kind"], data["session"], data["from_session"], data["machine"]),
+                         ("resume", "s2", "s1", "m2"))
+        self.assertEqual(sc.read_claim(self.ctx(), 12)["state"], "fresh")
+
+    def test_resume_denied_when_recent_on_other_machine_allowed_on_same(self):
+        self.gh.advance(minutes=5)
+        code, out = self.hb("s2", "m2")
+        self.assertEqual((code, out["reason"]), (4, "live_session_other_machine"))
+        self.assertEqual(self.ref_data()["session"], "s1")
+        code, out = self.hb("s2", "m1")
+        self.assertEqual((code, out["result"]), (0, "resume"))
+
+    def test_resume_in_stale_and_expired_state(self):
+        self.gh.advance(hours=8)
+        self.assertEqual(self.hb("s2", "m3")[0], 0)
+        self.gh.advance(hours=30)
+        self.assertEqual(sc.read_claim(self.ctx(), 12)["state"], "expired")
+        self.assertEqual(self.hb("s3", "m4")[0], 0)
+
+    def test_resume_by_other_handle_denied_and_claim_hint(self):
+        self.gh.advance(hours=1)
+        self.assertEqual(self.hb("s2", "m1", handle="bob")[0], 4)
+        code, out = self.run_cmd(args("claim", session="s2", machine="m1"))
+        self.assertEqual((code, out["hint"]), (4, "use heartbeat"))
+        code, out = self.run_cmd(args("claim", handle="bob", session="s9"))
+        self.assertEqual(code, 3)
+
+    def test_takeover_by_same_handle_denied(self):
+        self.gh.advance(hours=30)
+        self.assertEqual(self.run_cmd(args("takeover", session="s5"))[0], 4)
+
+
+class TestClaimIssueState(SwarmTestCase):
+    def claim_with(self, labels, **kw):
+        self.gh.issues[12]["labels"] = list(labels)
+        return self.run_cmd(args("claim", **kw))
+
+    def test_denied_states(self):
+        for labels in (["status:in-review"], ["status:blocked"], ["status:ready", "needs-human"],
+                       ["status:claimed"], []):
+            code, out = self.claim_with(labels)
+            self.assertEqual(code, 4, (labels, out))
+        self.assertNotIn("refs/heads/claim/12", self.gh.refs)
+
+    def test_revision_only_in_review(self):
+        self.assertEqual(self.claim_with(["status:ready"], kind="revision")[0], 4)
+        self.assertEqual(self.claim_with(["status:blocked"], kind="revision")[0], 4)
+        self.assertEqual(self.claim_with(["status:in-review"], kind="revision")[0], 0)
+
+    def test_lock_task_any_status(self):
+        self.assertEqual(self.claim_with(["lock", "status:blocked"])[0], 0)
+        self.gh.refs.pop("refs/heads/claim/12")
+        self.assertEqual(self.claim_with(["lock", "needs-human"])[0], 4)
+
+
+class TestReapRaces(SwarmTestCase):
+    def test_reap_vs_release_to_in_review_between_snapshot_and_write(self):
+        """P0-2: снимок refs устарел, автор успел release --to in-review."""
+        self.run_cmd(args("claim"))
+        self.gh.issues[12]["labels"] = ["status:ready"]  # зеркало сломано -> repair_mirror
+        self.gh.issues[12]["assignees"] = []
+        released = []
+        self.gh.hook("GET", r"git/ref/heads/claim/12$", lambda gh: released.append(
+            self.run_cmd(args("release", to="in-review"))[0]))
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual((code, released), (0, [0]), out)
+        self.assertEqual(out["actions"][0]["skipped"], "ref_changed")
+        self.assertEqual(self.labels(), ["status:in-review"])
+        self.gh.advance(minutes=30)
+        self.assertEqual(self.run_cmd(["reap"])[1]["actions"], [])
+        self.assertEqual(self.labels(), ["status:in-review"])  # и повторный reap не возвращает в ready
+
+    def test_reap_stale_snapshot_release_in_review_before_ref_listing(self):
+        self.run_cmd(args("claim"))
+        self.gh.hook("GET", r"git/matching-refs/", lambda gh: self.run_cmd(args("release", to="in-review")))
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.labels(), ["status:in-review"])
+        self.assertEqual([r["reason"] for r in out["skipped"]], ["grace"])
+
+    def test_reap_vs_fresh_claim(self):
+        self.gh.hook("GET", r"git/matching-refs/", lambda gh: self.run_cmd(args("claim", handle="bob", session="s2")))
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("refs/heads/claim/12", self.gh.refs)
+        self.assertEqual(self.labels(), ["status:claimed"])
+        self.assertEqual(out["actions"], [])
+
+    def test_reap_does_not_return_to_ready_inside_grace_period(self):
+        self.gh.issues[12]["labels"] = ["status:claimed"]
+        self.gh.comments[12].append({"id": 1, "created_at": "2026-12-10T10:00:00Z", "html_url": "u",
+                                     "user": {"login": "alice"},
+                                     "body": lib.render_marker("claim", {"holder": "alice"}) + "\nвзял"})
+        self.gh.advance(minutes=5)
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual((out["actions"], out["skipped"][0]["reason"]), ([], "grace"))
+        self.assertEqual(self.labels(), ["status:claimed"])
+        self.gh.advance(minutes=6)
+        self.run_cmd(["reap"])
+        self.assertEqual(self.labels(), ["status:ready"])
+
+    def test_reap_ref_vs_labels_claim_between_label_fetch_and_apply(self):
+        self.gh.issues[12]["labels"] = ["status:claimed"]  # метка без ref, грейса нет
+        self.gh.hook("GET", r"git/ref/heads/claim/12$", lambda gh: gh.refs.update(
+            {"refs/heads/claim/12": gh._make_commit(lib.render_claim_message({"issue": 12, "holder": "bob"}), "t", [])}))
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual(out["actions"][0]["skipped"], "ref_changed")
+        self.assertEqual(self.labels(), ["status:claimed"])
+
+    def _reap_ref_without_issue(self, gone_status):
+        self.gh.add_issue(5, labels=["status:ready"])
+        self.gh.add_issue(6, labels=["status:claimed"])
+        self.run_cmd(args("claim", issue=5))
+        del self.gh.issues[5]  # issue удалён; GET вернёт 404 или 410 (Gone)
+        if gone_status == 410:
+            self.gh.deleted_issues.add(5)
+        self.gh.advance(minutes=30)  # вне грейса
+        code, out = self.run_cmd(["reap"])
+        self.assertEqual(code, 0, out)
+        self.assertIn((5, "delete_ref_missing_issue"), [(x["issue"], x["action"]) for x in out["actions"]])
+        self.assertNotIn("refs/heads/claim/5", self.gh.refs)
+        self.assertEqual(self.gh.issues[6]["labels"], ["status:ready"])  # остальные issues чинятся
+
+    def test_reap_ref_without_issue_404(self):
+        self._reap_ref_without_issue(404)
+
+    def test_reap_ref_without_issue_410(self):
+        self._reap_ref_without_issue(410)
+
+    def test_reap_deletes_tombstone_of_closed_issue_only(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="done"))
+        self.run_cmd(["reap"])
+        self.assertIn("refs/heads/claim/12", self.gh.refs)  # issue открыт: надгробие остаётся
+        self.gh.issues[12]["state"] = "closed"
+        self.run_cmd(["reap"])
+        self.assertNotIn("refs/heads/claim/12", self.gh.refs)
+
+    def test_reap_does_not_repair_mirror_of_in_review(self):
+        self.run_cmd(args("claim"))
+        self.gh.issues[12]["labels"] = ["status:in-review"]
+        out = self.run_cmd(["reap"])[1]
+        self.assertEqual(out["actions"], [])
+        self.assertEqual(self.labels(), ["status:in-review"])
+
+
+class TestCheckpointTrust(SwarmTestCase):
+    def cp_file(self, text="тело\n"):
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
+        tmp.write(text)
+        tmp.close()
+        self.addCleanup(os.unlink, tmp.name)
+        return tmp.name
+
+    def raw_comment(self, body, login):
+        self.gh.comments[12].append({"id": 7000 + len(self.gh.comments[12]), "body": body, "html_url": "u",
+                                     "created_at": "2026-12-10T10:00:00Z", "user": {"login": login}})
+
+    def test_quote_and_foreign_author_ignored(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("checkpoint", file=self.cp_file("честный\n")))
+        good = lib.render_marker("checkpoint", {"holder": "alice", "branch": "ok"})
+        self.raw_comment("> цитата\n> " + lib.render_marker("checkpoint", {"holder": "alice", "branch": "quote"}), "alice")
+        self.raw_comment(lib.render_marker("checkpoint", {"holder": "mallory", "branch": "evil"}) + "\nx", "mallory")
+        self.raw_comment(lib.render_marker("checkpoint", {"holder": "alice", "branch": "spoof"}) + "\nx", "bob")
+        self.raw_comment("привет\n" + good, "alice")  # маркер не в первой строке
+        cp = self.run_cmd(["checkpoint", "12", "--latest"])[1]["checkpoint"]
+        self.assertEqual(cp["marker"]["branch"], "task/12-a1")
+        self.assertIn("честный", cp["body"])
+
+    def test_publish_without_claim_only_last_holder_or_pr_author(self):
+        path = self.cp_file()
+        self.assertEqual(self.run_cmd(args("checkpoint", file=path))[0], 4)  # никто
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="in-review"))
+        self.assertEqual(self.run_cmd(args("checkpoint", handle="bob", file=path))[0], 4)
+        self.assertEqual(self.run_cmd(args("checkpoint", handle="alice", file=path))[0], 0)
+        self.gh.pulls.append({"number": 3, "user": {"login": "bob"}, "body": "Closes cl4uneck/pig-game-development#12"})
+        self.assertEqual(self.run_cmd(args("checkpoint", handle="bob", file=path))[0], 0)
+        self.assertEqual(self.run_cmd(args("checkpoint", handle="carol", file=path))[0], 4)
+
+
+class TestNetworkEdges(SwarmTestCase):
+    def test_5xx_after_successful_post_ref_counts_as_win(self):
+        self.gh.fail_after("POST", r"git/refs$", 502)
+        code, out = self.run_cmd(args("claim"))
+        self.assertEqual((code, out["result"]), (0, "claimed"), out)
+        self.assertEqual(self.ref_data()["holder"], "alice")
+
+    def test_5xx_after_successful_patch_counts_as_win(self):
+        self.run_cmd(args("claim"))
+        self.gh.fail_after("PATCH", r"git/refs/heads/claim/12$", 503)
+        self.assertEqual(self.run_cmd(args("heartbeat"))[0], 0)
+
+    def test_5xx_without_write_is_error(self):
+        self.gh.fail("POST", r"git/refs$", 502)
+        self.assertEqual(self.run_cmd(args("claim"))[0], 2)
+
+    def test_object_does_not_exist_is_error_not_lost(self):
+        real = self.gh.api
+
+        def api(method, path, fields=None, paginate=False):
+            if method == "POST" and path.endswith("git/commits"):
+                status, data, h = real(method, path, fields, paginate)
+                self.gh.commits.pop(data["sha"])  # коммит «пропал»: POST ref ответит Object does not exist
+                return status, data, h
+            return real(method, path, fields, paginate)
+
+        fake = mock.Mock(wraps=self.gh)
+        fake.api, fake.now = api, self.gh.now
+        code, out = self.run_cmd(args("claim"), gh=fake)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Object does not exist", out["error"])
+
+    def test_matching_refs_called_without_pagination(self):
+        self.run_cmd(args("claim"))
+        seen = []
+        real = self.gh.api
+
+        def api(method, path, fields=None, paginate=False):
+            if "matching-refs" in path:
+                seen.append(paginate)
+            return real(method, path, fields, paginate)
+
+        fake = mock.Mock(wraps=self.gh)
+        fake.api, fake.now = api, self.gh.now
+        self.run_cmd(["list"], gh=fake)
+        self.assertEqual(seen, [False])
+
+
+class TestSessionLogFlag(SwarmTestCase):
+    def test_flag_beats_env_and_lost_event_logged(self):
+        with tempfile.TemporaryDirectory() as d:
+            log, env_log = Path(d) / "a.json", Path(d) / "env.json"
+            log.write_text("{}", encoding="utf-8")
+            env_log.write_text("{}", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": str(env_log)}):
+                self.run_cmd(args("claim", session_log=log))
+                self.run_cmd(args("claim", handle="bob", session="s2", session_log=log))
+            data = json.loads(log.read_text(encoding="utf-8"))
+            self.assertEqual(data["schema_version"], 2)
+            self.assertEqual([(e["type"], e["details"]["result"]) for e in data["swarm_events"]],
+                             [("claim", "won"), ("claim", "lost")])
+            self.assertNotIn("swarm_events", json.loads(env_log.read_text(encoding="utf-8")))
 
 
 class TestCli(unittest.TestCase):

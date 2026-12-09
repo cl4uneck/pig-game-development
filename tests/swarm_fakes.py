@@ -33,6 +33,11 @@ class FakeGitHub:
         self.calls: list[tuple[str, str]] = []
         self.cli_calls: list[tuple] = []
         self.failures: list[tuple[str, re.Pattern[str], int]] = []
+        self.failures_after: list[list] = []  # [метод, regex, статус, осталось раз]: операция выполняется, ответ — ошибка
+        self.hooks: list[list] = []  # [метод, regex, fn(gh), осталось раз]: вызывается ПЕРЕД обработкой запроса
+        self.deleted_issues: set[int] = set()  # GET issue -> 410 Gone
+        self.pulls: list[dict] = []  # GET repos/<repo>/pulls
+        self.comment_author = None  # callable(body) -> login; по умолчанию holder из маркера или "fake-user"
         self.page_size: int | None = None  # если задан, api(paginate=True) листает GET issues страницами
         self._lock = threading.RLock()
         self._counter = 0
@@ -63,6 +68,14 @@ class FakeGitHub:
     def fail(self, method: str, path_regex: str, status: int = 500) -> None:
         """Все запросы, подходящие под метод и regex пути, будут возвращать `status`."""
         self.failures.append((method.upper(), re.compile(path_regex), status))
+
+    def fail_after(self, method: str, path_regex: str, status: int = 502, times: int = 1) -> None:
+        """Запрос ВЫПОЛНЯЕТСЯ, но клиент получает `status` (5xx при реально прошедшей записи)."""
+        self.failures_after.append([method.upper(), re.compile(path_regex), status, times])
+
+    def hook(self, method: str, path_regex: str, fn, times: int = 1) -> None:
+        """Вызвать `fn(gh)` перед очередным запросом, подходящим под метод и regex (для сценариев гонок)."""
+        self.hooks.append([method.upper(), re.compile(path_regex), fn, times])
 
     def cli(self, *args: str, input_text: str | None = None) -> str:
         self.cli_calls.append(args)
@@ -113,6 +126,12 @@ class FakeGitHub:
         out["assignees"] = [{"login": a} for a in issue["assignees"]]
         return out
 
+    def _author_of(self, body: str) -> str:
+        if self.comment_author:
+            return self.comment_author(body)
+        m = re.search(r'"holder":"([^"]+)"', body)
+        return m.group(1) if m else "fake-user"
+
     # ------------------------------------------------------------ API
     def api(self, method: str, path: str, fields: dict | None = None, paginate: bool = False):
         if paginate and self.page_size and method.upper() == "GET":
@@ -134,10 +153,18 @@ class FakeGitHub:
             if method == "GET" and fields:
                 query.update({k: str(v) for k, v in fields.items()})
             self.calls.append((method, route))
+            for hook in list(self.hooks):
+                if hook[0] == method and hook[1].search(route) and hook[3] > 0:
+                    hook[3] -= 1
+                    hook[2](self)
             for fmethod, regex, status in self.failures:
                 if fmethod == method and regex.search(route):
                     return status, {"message": "injected failure"}, self._headers()
             status, data = self._route(method, route, query, fields or {})
+            for fa in self.failures_after:
+                if fa[0] == method and fa[1].search(route) and fa[3] > 0:
+                    fa[3] -= 1
+                    return fa[2], {"message": "injected failure after write"}, self._headers()
             return status, data, self._headers()
 
     def _route(self, method: str, route: str, query: dict, fields: dict):
@@ -191,7 +218,13 @@ class FakeGitHub:
                 return 404, {"message": "Not Found"}
             return 200, dict(self.commits[sha])
 
+        if method == "GET" and r == "pulls":
+            return 200, [dict(p) for p in self.pulls]
+
         # ---- issues
+        m410 = re.fullmatch(r"issues/(\d+)", r)
+        if m410 and int(m410.group(1)) in self.deleted_issues:
+            return 410, {"message": "This issue was deleted"}
         if method == "GET" and r == "issues":
             want_state = query.get("state", "open")
             want_labels = [l for l in query.get("labels", "").split(",") if l]
@@ -258,6 +291,7 @@ class FakeGitHub:
                 if method == "POST" and tail is None:
                     self._comment_id += 1
                     comment = {"id": self._comment_id, "body": fields["body"], "created_at": _iso(self.clock),
+                               "user": {"login": self._author_of(fields["body"])},
                                "html_url": f"https://github.com/{self.repo}/issues/{num}#issuecomment-{self._comment_id}"}
                     self.comments[num].append(comment)
                     return 201, dict(comment)
