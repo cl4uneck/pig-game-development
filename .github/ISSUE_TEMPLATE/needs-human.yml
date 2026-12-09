@@ -1,0 +1,47 @@
+name: "Нужен человек"
+description: "Шаг, который агент не может сделать сам: вход в аккаунт, лицензия, платёж, оформление, плейтест."
+title: "[H-] Что нужно от человека"
+labels:
+  - "needs-human"
+  - "type:human"
+  - "status:ready"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Первой строкой тела issue у агентов идёт машинный блок:
+        `<!-- swarm:human {"id":"H-1","for":"L","blocks":["A1"],"kind":"auth"} -->`
+        Допустимые kind: auth, license, modal, secret, payment, style, playtest.
+  - type: textarea
+    id: need
+    attributes:
+      label: "Что нужно от человека"
+      description: "Конкретное действие, которое нужно выполнить."
+    validations:
+      required: true
+  - type: dropdown
+    id: for
+    attributes:
+      label: "Кому"
+      options:
+        - "любой"
+        - "L"
+        - "S"
+        - "C"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: "Что попробовал агент и почему не может сам"
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: "Как проверить, что сделано"
+  - type: textarea
+    id: blocks
+    attributes:
+      label: "Что это блокирует"
+      description: "ID или номера задач, которые ждут этого шага."
