@@ -33,6 +33,7 @@ class FakeGitHub:
         self.calls: list[tuple[str, str]] = []
         self.cli_calls: list[tuple] = []
         self.failures: list[tuple[str, re.Pattern[str], int]] = []
+        self.page_size: int | None = None  # если задан, api(paginate=True) листает GET issues страницами
         self._lock = threading.RLock()
         self._counter = 0
         self._comment_id = 1000
@@ -65,6 +66,16 @@ class FakeGitHub:
 
     def cli(self, *args: str, input_text: str | None = None) -> str:
         self.cli_calls.append(args)
+        if args[:2] == ("issue", "list"):  # gh issue list --search '"[ID]" in:title' --json ...
+            import json as _json
+            term = ""
+            if "--search" in args:
+                m = re.search(r"(\[[^\]]+\])", args[args.index("--search") + 1])
+                term = m.group(1) if m else ""
+            return _json.dumps([
+                {"number": n, "title": i["title"], "state": i["state"].upper(), "body": i["body"],
+                 "labels": [{"name": l} for l in i["labels"]]}
+                for n, i in sorted(self.issues.items()) if term in i["title"] and "pull_request" not in i])
         return ""
 
     # ------------------------------------------------------------ внутреннее
@@ -104,6 +115,17 @@ class FakeGitHub:
 
     # ------------------------------------------------------------ API
     def api(self, method: str, path: str, fields: dict | None = None, paginate: bool = False):
+        if paginate and self.page_size and method.upper() == "GET":
+            merged: list = []
+            page = 1
+            while True:
+                status, data, headers = self.api(method, path, {**(fields or {}), "per_page": self.page_size, "page": page})
+                if status != 200 or not isinstance(data, list):
+                    return status, data, headers
+                merged.extend(data)
+                if len(data) < self.page_size:
+                    return status, merged, headers
+                page += 1
         with self._lock:
             method = method.upper()
             parsed = urlparse(path.lstrip("/"))
@@ -176,13 +198,33 @@ class FakeGitHub:
             items = [self._issue_json(i) for n, i in sorted(self.issues.items())
                      if (want_state == "all" or i["state"] == want_state)
                      and all(l in i["labels"] for l in want_labels)]
+            if "page" in query:
+                size = int(query.get("per_page", 30))
+                start = (int(query["page"]) - 1) * size
+                items = items[start:start + size]
             return 200, items
+        if method == "POST" and r == "issues":
+            number = max(self.issues, default=0) + 1
+            issue = self.add_issue(number, title=fields["title"], body=fields.get("body", ""),
+                                   labels=fields.get("labels"))
+            out = self._issue_json(issue)
+            out["html_url"] = f"https://github.com/{self.repo}/issues/{number}"
+            return 201, out
         m = re.fullmatch(r"issues/(\d+)", r)
         if m:
             issue = self.issues.get(int(m.group(1)))
             if issue is None:
                 return 404, {"message": "Not Found"}
             if method == "GET":
+                return 200, self._issue_json(issue)
+            if method == "PATCH":
+                for key in ("title", "body", "state", "state_reason"):
+                    if key in fields:
+                        issue[key] = fields[key]
+                if "labels" in fields:
+                    issue["labels"] = list(fields["labels"])
+                if issue["state"] == "closed" and not issue.get("state_reason"):
+                    issue["state_reason"] = "completed"
                 return 200, self._issue_json(issue)
         m = re.fullmatch(r"issues/(\d+)/(labels|assignees|comments)(?:/(.+))?", r)
         if m:
