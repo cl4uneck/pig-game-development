@@ -133,7 +133,26 @@ class TestBoard(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(res["skipped"], ["board"])
         self.assertEqual(res["done"], ["labels", "templates"])
-        self.assertEqual(res["board"]["board"], "skipped")
+        self.assertEqual(res["board"], "skipped_missing_scope_project")
+        self.assertEqual(res["board_detail"]["fix"], "gh auth refresh -s project,read:project")
+
+    def test_all_require_board_exit_5(self):
+        code, res = run(["all", "--dry-run", "--require-board"], FakeGh(no_scope=True))
+        self.assertEqual(code, 5)
+        self.assertEqual(res["board"], "skipped_missing_scope_project")
+
+    def test_project_link_error_goes_to_warnings(self):
+        runner_calls = []
+
+        def runner(args, stdin=None):
+            runner_calls.append(args)
+            if args[:2] == ["project", "link"]:
+                return 1, "", "boom"
+            if args[:2] == ["project", "list"]:
+                return 0, json.dumps({"projects": [{"title": sgs.BOARD_TITLE, "number": 7, "id": "P"}]}), ""
+            return 0, "{}", ""
+        res = sgs.cmd_board(runner, "cl4uneck", True, ["a/b"])
+        self.assertTrue(any("boom" in w for w in res.get("warnings", [])), res)
 
     def test_board_dry_run_without_board_plans_create(self):
         fake = FakeGh()

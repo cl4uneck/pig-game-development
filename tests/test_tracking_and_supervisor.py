@@ -24,6 +24,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         (self.tmp / "tools").mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools" / "pricing.json", self.tmp / "tools" / "pricing.json")
         shutil.copytree(ROOT / "templates", self.tmp / "templates")
+        if (ROOT / ".github").is_dir():
+            shutil.copytree(ROOT / ".github", self.tmp / ".github")
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

@@ -105,6 +105,7 @@ def collect_events(sessions: list[dict], since: str | None = None) -> list[dict]
     """All `swarm_events` from all sessions, sorted by time (stable)."""
     since_dt = parse_iso(since) if since else None
     out: list[dict] = []
+    seen: set[tuple] = set()
     for session in sessions:
         events = session.get("swarm_events")
         if not isinstance(events, list):
@@ -114,6 +115,12 @@ def collect_events(sessions: list[dict], since: str | None = None) -> list[dict]
                 continue
             item = dict(ev)
             item.setdefault("actor", session.get("contributor"))
+            # the same event can sit in several logs (e.g. a review written by both sides)
+            dedup = (item.get("type"), item.get("at"), item.get("repo"), item.get("issue"),
+                     item.get("pr"), item.get("actor"))
+            if dedup in seen:
+                continue
+            seen.add(dedup)
             if not item.get("machine"):
                 item["machine"] = session.get("machine")
             if since_dt and parse_iso(item["at"]) < since_dt:
@@ -129,25 +136,44 @@ def collect_events(sessions: list[dict], since: str | None = None) -> list[dict]
 
 # --------------------------------------------------------------------------- metrics
 
-def _task_key(ev: dict) -> tuple | None:
-    if ev.get("issue") is None:
+def _pr_issue_map(events: list[dict]) -> dict[tuple, int]:
+    """(repo, pr) -> queue issue number, from any event that carries both."""
+    out: dict[tuple, int] = {}
+    for ev in events:
+        if ev.get("issue") is not None and ev.get("pr") is not None:
+            out.setdefault((ev.get("repo") or "", ev["pr"]), ev["issue"])
+    return out
+
+
+def _task_key(ev: dict, pr_issue: dict[tuple, int] | None = None) -> tuple | None:
+    """Queue issue number (independent of the event's repo: a PR in pig-game-base closes
+    an issue in pig-game-development); without an issue, the (repo, pr) pair."""
+    if ev.get("issue") is not None:
+        return ("issue", ev["issue"])
+    if ev.get("pr") is None:
         return None
-    return (ev.get("repo") or "", ev["issue"])
+    repo = ev.get("repo") or ""
+    if pr_issue and (repo, ev["pr"]) in pr_issue:
+        return ("issue", pr_issue[(repo, ev["pr"])])
+    return ("pr", repo, ev["pr"])
 
 
-def _label(key: tuple) -> str:
-    repo, issue = key
-    return f"{repo}#{issue}" if repo else f"#{issue}"
+def _label(key: tuple, repo: str = "") -> str:
+    if key[0] == "pr":
+        return f"{key[1]}!{key[2]}" if key[1] else f"!{key[2]}"
+    return f"{repo}#{key[1]}" if repo else f"#{key[1]}"
 
 
 def per_task(events: list[dict]) -> dict[tuple, dict]:
     tasks: dict[tuple, dict] = {}
+    pr_issue = _pr_issue_map(events)
     for ev in events:
-        key = _task_key(ev)
+        key = _task_key(ev, pr_issue)
         if key is None:
             continue
         t = tasks.setdefault(key, {
-            "repo": key[0], "issue": key[1], "task_id": None, "owner": None,
+            "key": key, "repo": ev.get("repo") or "", "pr_repo": None,
+            "issue": key[1] if key[0] == "issue" else None, "task_id": None, "owner": None,
             "claim_at": None, "pr_open_at": None, "reviews_at": [], "merge_at": None,
             "prs": [], "returns": 0, "takeovers": 0, "lost_claims": 0,
             "needs_human": [], "unblock": [],
@@ -155,8 +181,10 @@ def per_task(events: list[dict]) -> dict[tuple, dict]:
         etype, at = ev.get("type"), ev["at"]
         if ev.get("task_id") and not t["task_id"]:
             t["task_id"] = ev["task_id"]
-        if ev.get("pr") is not None and ev["pr"] not in t["prs"]:
-            t["prs"].append(ev["pr"])
+        if ev.get("pr") is not None:
+            if ev["pr"] not in t["prs"]:
+                t["prs"].append(ev["pr"])
+            t["pr_repo"] = ev.get("repo") or t["pr_repo"]
         details = ev.get("details") if isinstance(ev.get("details"), dict) else {}
         if etype == "claim":
             if details.get("result") == "lost":
@@ -195,7 +223,7 @@ def per_task(events: list[dict]) -> dict[tuple, dict]:
         t["review_to_merge"] = diff_sec(last_review, merge_at)
         t["claim_to_merge"] = diff_sec(t["claim_at"], merge_at)
         t["merged"] = merge_at is not None
-        t["label"] = _label((t["repo"], t["issue"]))
+        t["label"] = _label(t["key"], t["repo"])
     return tasks
 
 
@@ -226,6 +254,22 @@ def _run_totals(sessions: list[dict]) -> dict[str, dict]:
                 totals[handle]["tokens"] += int(tok.get("input") or 0) + int(tok.get("output") or 0)
                 totals[handle]["cost_usd"] += float(run.get("estimated_api_cost_usd") or 0.0)
     return totals
+
+
+REAP_STALE_ACTIONS = {"label_stale", "return_to_ready", "delete_ref_closed_issue", "unlabel_stale_no_ref"}
+
+
+def _stale_reaped(events: list[dict]) -> int:
+    """Stale claims taken over or cleaned: `takeover` events plus stale-related actions inside `reap`."""
+    total = 0
+    for e in events:
+        if e.get("type") == "takeover":
+            total += 1
+        elif e.get("type") == "reap":
+            acts = (e.get("details") or {}).get("actions")
+            if isinstance(acts, list):
+                total += sum(1 for a in acts if isinstance(a, dict) and a.get("action") in REAP_STALE_ACTIONS)
+    return total
 
 
 def compute_metrics(events: list[dict], sessions: list[dict] | None = None) -> dict:
@@ -266,7 +310,7 @@ def compute_metrics(events: list[dict], sessions: list[dict] | None = None) -> d
         "tasks_merged": len(merged),
         "parts": parts,
         "lost_races": sum(1 for e in events if e.get("type") == "claim" and (e.get("details") or {}).get("result") == "lost"),
-        "stale_claims_reaped": sum(1 for e in events if e.get("type") == "reap"),
+        "stale_claims_reaped": _stale_reaped(events),
         "takeovers": sum(1 for e in events if e.get("type") == "takeover"),
         "returns": sum(1 for e in events if e.get("type") == "return"),
         "pr_return_share": None if return_share is None else round(return_share, 4),
@@ -340,10 +384,10 @@ def github_facts(tasks: dict[tuple, dict], runner: Runner | None = None) -> dict
     runner = runner or default_runner
     facts: dict[str, dict] = {}
     for t in tasks.values():
-        if not t["prs"] or not t["repo"]:
+        repo = t.get("pr_repo") or ""
+        if not t["prs"] or not repo:
             continue
         pr = t["prs"][-1]
-        repo = t["repo"]
         rec: dict[str, Any] = {"pr": pr, "first_commit_at": None, "checks_completed_at": None,
                                "merged_at": None, "first_commit_to_merge_sec": None, "error": None}
         try:

@@ -5,7 +5,9 @@
 Вывод: один JSON-объект в stdout, диагностика в stderr.
 Без --apply всё работает как --dry-run.
 
-Коды возврата: 0 — успех, 2 — ошибка, 5 — доска пропущена (нет scope `project`).
+Коды возврата: 0 — успех, 2 — ошибка, 5 — нет scope `project` для доски: у подкоманд
+board/board-sync всегда, у `all` только с `--require-board`. Без этого флага `all` пропускает доску,
+возвращает 0 и пишет `board: "skipped_missing_scope_project"` (с полями reason/fix в `board_detail`).
 """
 
 from __future__ import annotations
@@ -238,7 +240,9 @@ def cmd_board(runner: Runner, owner: "str | None", apply: bool, repos: list) -> 
     for repo in repos:
         result["actions"].append(f"link:{repo}")
         if apply:
-            gh(runner, ["project", "link", str(number), "--owner", owner, "--repo", repo], check=False)
+            rc, _out, err = runner(["project", "link", str(number), "--owner", owner, "--repo", repo], None)
+        if rc != 0 and "already" not in err.lower():
+            result.setdefault("warnings", []).append(f"project link {repo}: {err.strip()}")
     field, need = find_status_field(runner, number, owner)
     if need:
         result["actions"].append(f"create_field:{FALLBACK_FIELD}")
@@ -340,7 +344,8 @@ def cmd_board_sync(runner: Runner, owner: "str | None", apply: bool, repos: list
 
 # ---------- all ----------
 
-def cmd_all(runner: Runner, owner: "str | None", apply: bool, repos: list) -> tuple:
+def cmd_all(runner: Runner, owner: "str | None", apply: bool, repos: list,
+            require_board: bool = False) -> tuple:
     done, skipped = [], []
     out = {"command": "all", "applied": apply}
     out["labels"] = cmd_labels(runner, repos, apply)
@@ -352,8 +357,11 @@ def cmd_all(runner: Runner, owner: "str | None", apply: bool, repos: list) -> tu
         out["board"] = cmd_board(runner, owner, apply, repos)
         done.append("board")
     except MissingScope:
-        out["board"] = skipped_board()
+        out["board"] = "skipped_missing_scope_project"
+        out["board_detail"] = skipped_board()
         skipped.append("board")
+        if require_board:
+            code = EXIT_SKIPPED
     out["done"], out["skipped"] = done, skipped
     return out, code
 
@@ -384,6 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
         mode(sp)
     sp = sub.add_parser("all")
     sp.add_argument("--owner")
+    sp.add_argument("--require-board", action="store_true", help="код 5, если доска пропущена из-за scope")
     mode(sp)
     return p
 
@@ -404,7 +413,7 @@ def main(argv: "list | None" = None, runner: Runner = default_runner, out=None) 
         elif args.cmd == "board-sync":
             res, code = cmd_board_sync(runner, args.owner, apply, DEFAULT_REPOS), 0
         else:
-            res, code = cmd_all(runner, args.owner, apply, DEFAULT_REPOS)
+            res, code = cmd_all(runner, args.owner, apply, DEFAULT_REPOS, args.require_board)
     except MissingScope:
         res, code = skipped_board(), EXIT_SKIPPED
     except (GhError, OSError, ValueError, KeyError) as e:

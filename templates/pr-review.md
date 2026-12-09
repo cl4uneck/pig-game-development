@@ -6,7 +6,8 @@
 - **Участник-ревьюер / вендор:** `<handle>` / `<anthropic|openai|google|…>` *(не автор PR)*
 - **Вердикт:** `RETURN FOR REVISION` *(GitHub-ревью `REQUEST_CHANGES`)* | `RECOMMEND MERGE` *(GitHub-ревью `APPROVE`; условия слияния проверяет `tools/merge`)*
 - **Строка маркера** *(копируется в текст GitHub-ревью; на другом SHA не засчитывается)*:
-  `agent-review sha=<SHA> verdict=<RECOMMEND MERGE|RETURN FOR REVISION> reviewer_model=<…> reviewer_vendor=<…>`
+  `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> -->`
+  Второй вердикт — `RETURN_FOR_REVISION`. В тексте для людей вердикты пишутся `RECOMMEND MERGE` / `RETURN FOR REVISION`.
 
 ## 1. Проверка формальностей
 - [ ] PR оформлен на задачу: маркер `swarm:pr`, строка `Closes cl4uneck/pig-game-development#N`, доказательства в описании

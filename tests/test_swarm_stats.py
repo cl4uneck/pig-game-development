@@ -142,6 +142,38 @@ class TestMetrics(unittest.TestCase):
         self.assertIn("Проиграно гонок: 1", md)
 
 
+class TestFixC(unittest.TestCase):
+    def test_dedup_and_cross_repo_linking(self):
+        base = "cl4uneck/pig-game-base"
+        claim = ev("claim", "10:00", 7, "L")
+        a = dict(ev("pr_open", "11:00", 7, "L", pr=70), repo=base)  # PR in base, issue in queue repo
+        b = dict(ev("review", "11:10", None, "C", pr=70), repo=base)
+        c = dict(ev("merge", "11:20", None, "L", pr=70), repo=base)
+        s1 = session("L", [claim, a, b, c])
+        s2 = session("C", [dict(b), dict(a)])  # duplicates from a second log
+        s2["session_id"] = "other"
+        events = swarm_stats.collect_events([s1, s2])
+        self.assertEqual(len(events), 4)
+        tasks = swarm_stats.per_task(events)
+        self.assertEqual(len(tasks), 1)
+        t = next(iter(tasks.values()))
+        self.assertEqual(t["claim_to_merge"], 4800)
+        self.assertTrue(t["merged"])
+
+    def test_lost_and_stale_counters(self):
+        events = [
+            ev("claim", "10:00", 1, "A", details={"result": "lost"}),
+            ev("takeover", "11:00", 2, "B"),
+            ev("reap", "12:00", None, "L", details={"actions": [
+                {"issue": 3, "action": "label_stale"}, {"issue": 4, "action": "repair_mirror"},
+                {"issue": 5, "action": "return_to_ready"}]}),
+            ev("reap", "13:00", None, "L", details={"actions": 1}),
+        ]
+        sw = swarm_stats.compute_metrics(events, [])["swarm"]
+        self.assertEqual(sw["lost_races"], 1)
+        self.assertEqual(sw["stale_claims_reaped"], 3)
+
+
 class TestCliAndGithub(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_swarm_stats_"))

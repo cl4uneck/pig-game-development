@@ -17,7 +17,7 @@
 | **Отчёт внутреннего ревью** | Единый формат замечаний (`P0`/`P1`/`P2`), вердикта и проверок внутри ветки | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
 | **Отчёт ревью PR майлстоуна** | Ревью PR задачи: формальности, замечания, маркер `agent-review`, класс изменения K0–K4, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` другого участника | [templates/pr-review.md](templates/pr-review.md) |
 | **Предложение решения** | Предложение по протоколу совместных решений: PR с меткой `proposal`, два раунда, потом развязка | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
-| **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md` |
+| **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
 | **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (`recommendations-only`) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---
