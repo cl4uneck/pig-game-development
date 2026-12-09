@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "session_id": "2026-12-09_cl4uneck_M0_001",
+  "date": "2026-12-09",
+  "contributor": "cl4uneck",
+  "milestone": "M0",
+  "branch": "m0/bootstrap-orchestration",
+  "worktree": true,
+  "base_sha": "<40-char-sha>",
+  "lead_model": "antigravity/gemini-4-neon",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "M0-T1",
+      "title": "Краткое название выполненной задачи",
+      "summary": "Что конкретно сделано",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "codex/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": 24000,
+            "cached_input": 12000,
+            "output": 3200,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.00
+        }
+      ],
+      "skills_used": [
+        { "name": "task-delegation", "origin": "home" }
+      ],
+      "subagents_used": [
+        { "name": "gameplay-programmer", "origin": "home" }
+      ],
+      "tools_used": [
+        { "name": "parallel_test_runner.py", "origin": "home" }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 4,
+        "suites_passed": 4,
+        "fail_fast_disabled": true
+      }
+    }
+  ]
+}
