@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import shutil
 import sys
@@ -258,6 +260,127 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         p1 = json.loads((self.tmp / "logs" / "contributors" / "cl4uneck.json").read_text(encoding="utf-8"))
         self.assertEqual(p1["top_effort"], "medium")
         self.assertGreater(p1["estimated_api_cost_usd"], 0.0)
+
+    # ------------------------------------------------------------------ swarm (schema v2)
+
+    def _init(self, sid="sw1", *extra):
+        rc = log_session.main(["--root", str(self.tmp), "init", "--contributor", "l", "--milestone", "swarm",
+                               "--branch", "b", "--lead-model", "anthropic/claude-opus-5-5",
+                               "--session-id", sid, *extra])
+        self.assertEqual(rc, 0)
+        return self.tmp / "logs" / "sessions" / f"{sid}.json"
+
+    def test_v1_log_still_valid(self) -> None:
+        v1 = json.loads((ROOT / "templates" / "session-log.json").read_text(encoding="utf-8"))
+        for key in ("machine", "vendor", "swarm", "swarm_events"):
+            v1.pop(key)
+        v1["schema_version"] = 1
+        out = log_session.validate_and_enrich_session(v1, self.tmp)
+        self.assertEqual(out["schema_version"], 1)
+        # v1 must not carry v2 fields
+        bad = dict(v1, swarm_events=[])
+        with self.assertRaises(ValueError):
+            log_session.validate_and_enrich_session(bad, self.tmp)
+        with self.assertRaises(ValueError):
+            log_session.validate_and_enrich_session(dict(v1, schema_version=3), self.tmp)
+
+    def test_real_logs_and_template_validate(self) -> None:
+        files = [ROOT / "templates" / "session-log.json", *sorted((ROOT / "logs" / "sessions").glob("*.json"))]
+        for f in files:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            log_session.validate_and_enrich_session(data, self.tmp)
+        tpl = json.loads(files[0].read_text(encoding="utf-8"))
+        self.assertEqual(tpl["schema_version"], 2)
+        self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
+
+    def test_v2_init_events_finish(self) -> None:
+        sfile = self._init("sw1", "--machine", "lead-mac", "--vendor", "anthropic")
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "lead-mac", "anthropic"))
+
+        def add(*args):
+            return log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args])
+
+        self.assertEqual(add("--type", "claim", "--repo", "o/r", "--issue", "7", "--task-id", "A1",
+                             "--actor", "l", "--details", '{"result": "won"}', "--at", "2026-12-10T10:00:00Z"), 0)
+        self.assertEqual(add("--type", "pr_open", "--issue", "7", "--pr", "3"), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(add("--type", "bogus", "--issue", "7"), 2)
+            self.assertEqual(add("--type", "claim", "--details", "not-json"), 2)
+            self.assertEqual(add("--type", "claim", "--at", "never"), 2)
+        rc = log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "quota",
+                               "--limit-start-pct", "90", "--limit-end-pct", "19.5"])
+        self.assertEqual(rc, 0)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "tired"])
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["swarm_events"]), 2)
+        self.assertEqual(data["swarm_events"][0]["machine"], "lead-mac")  # inherited from the session
+        self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
+                                         "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
+        self.assertEqual(list(sfile.parent.glob("*.tmp")), [])
+
+    def test_add_event_upgrades_v1_log(self) -> None:
+        sfile = self._init("sw_old")
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        data["schema_version"] = 1
+        sfile.write_text(json.dumps(data), encoding="utf-8")
+        rc = log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), "--type", "stop"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(sfile.read_text(encoding="utf-8"))["schema_version"], 2)
+
+    def test_emit_event_compatible_format(self) -> None:
+        try:
+            import swarm_lib
+        except ImportError:
+            self.skipTest("swarm_lib is not available")
+        import os
+        sfile = self._init("sw_emit")
+        os.environ["PIG_SESSION_LOG"] = str(sfile)
+        try:
+            self.assertTrue(swarm_lib.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
+                                                  "task_id": "A", "actor": "l", "machine": None, "details": {}}))
+        finally:
+            os.environ.pop("PIG_SESSION_LOG", None)
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        log_session.validate_and_enrich_session(data, self.tmp)
+        self.assertEqual(len(data["swarm_events"]), 1)
+
+    def test_supervisor_swarm_table(self) -> None:
+        sync = lambda: supervisor_sync.main(["--root", str(self.tmp), "--check-links"])  # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync(), 0)  # no events: table with dashes, not an error
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("## 4. Рой", readme)
+        self.assertIn("*(Нет событий роя)*", readme)
+        self.assertIn("## 3. Журнал задач и запусков", readme)
+
+        sfile = self._init("sw_tbl", "--machine", "m1")
+        def add(*args):
+            self.assertEqual(log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args]), 0)
+        base = ["--repo", "o/r", "--issue", "1", "--actor", "l"]
+        add("--type", "claim", *base, "--at", "2026-12-10T10:00:00Z")
+        add("--type", "pr_open", *base, "--pr", "5", "--at", "2026-12-10T11:00:00Z")
+        add("--type", "review", *base, "--pr", "5", "--at", "2026-12-10T11:10:00Z")
+        add("--type", "merge", *base, "--pr", "5", "--at", "2026-12-10T12:00:00Z")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync(), 0)
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| `l` | 1 | 1 | 1 | 0 | 0 | 2h 0m | — | — |", readme)
+        self.assertIn("- **Рой:** событий `4`, слито задач `1`", readme)
+        self.assertIn("<!-- STATS:START -->", readme)
+        self.assertIn("<!-- STATS:END -->", readme)
+
+    def test_check_links_ignores_stale_links_in_old_readme(self) -> None:
+        # a README generated in another checkout may link to profiles that are absent here;
+        # links must be checked against the regenerated README
+        text = (self.tmp / "README.md").read_text(encoding="utf-8")
+        (self.tmp / "README.md").write_text(text.replace("<!-- STATS:END -->", "[x](logs/contributors/ghost.json)\n<!-- STATS:END -->"), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--check-links"]), 0)
+        (self.tmp / "AGENTS.md").write_text("[broken](nope.md)\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--check-links"]), 2)
 
 
 if __name__ == "__main__":
