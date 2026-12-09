@@ -10,10 +10,8 @@ description: Основной цикл роя агентов «продолжи 
 Обозначения. Подставляй буквальные значения, не переменные оболочки.
 - `H` — GitHub-ник участника, `L` — буква (L/C/S), `M` — метка машины, `V` — вендор агента, `S` — `session_id`, `LOG` — путь к логу сессии.
 - `Q` = `cl4uneck/pig-game-development` (очередь и репозиторий разработки), `B` = `cl4uneck/pig-game-base`.
-- `PY` — `python3` (Windows: `py -3`). `ENV` — префикс окружения для тулз, пишущих события в лог:
-  macOS/Linux: `env PIG_SESSION_LOG=<LOG> PIG_SESSION_ID=<S>` перед командой;
-  Windows PowerShell, одним вызовом: `$env:PIG_SESSION_LOG='<LOG>'; $env:PIG_SESSION_ID='<S>'; py -3 tools\…`.
-  `export` до следующего вызова оболочки не доживает, поэтому `ENV` пишется в каждой команде. `swarm_lib.py` читает только `PIG_SESSION_LOG` (флага нет); `tools/merge` берёт сессию из `--session` или `PIG_SESSION_ID`. Если разрешения среды не пропускают `env …` — события добавляй вручную: `PY tools/log_session.py add-event --session <S> --type <тип> --issue N …`.
+- `PY` — `python3` (Windows: `py -3`).
+- События роя в лог сессии пишут сами тулзы: у `swarm_claim.py`, `swarm_seed.py`, `swarm_queue.py unblock` и `tools/merge` есть флаг `--session-log <LOG>` (он же — переменная окружения `PIG_SESSION_LOG`). Флаг стоит в каждой команде ниже; не убирай его. Событие, которое тулза не пишет (`review`, `return`, `pr_open`, `needs_human`, `proposal`), добавляй сам: `PY tools/log_session.py add-event --session <LOG> --type <тип> …`.
 - Команды выполняй из worktree разработки `pig-game-development` (любой, где есть `tools/`), кроме `tools/merge` (шаг 4).
 
 ## Шаг 0. Правила и безопасность (всегда, до любых команд)
@@ -38,7 +36,7 @@ description: Основной цикл роя агентов «продолжи 
 7. Лимит подписки: `PY tools/t3_limits.py --provider <claudeAgent|codex> --threshold 20 --json`; процент — поле `lowest_remaining_pct`. Коды: `0` — продолжай; `10` — остаток ≤ 20%: сразу шаг 7 (остановка); `20` — данных нет (режим «данных нет», таблица ниже). Запомни `P` (процент) и `START_PCT`.
 8. Лог сессии: `PY tools/log_session.py init --contributor <H> --milestone swarm --branch <ветка текущего worktree> --lead-model <провайдер/модель> --lead-effort <effort> --machine <M> --vendor <V> --worktree`. Из JSON-ответа возьми `session_id` → `S`, `path` → `LOG`. Майлстоун в поле `--milestone` — метка, к которому относится основная работа запуска; нет единой — `swarm`.
 9. Таймер: `PY tools/timer.py start --task <S> --label lead`.
-10. Приведи клеймы в порядок: `ENV PY tools/swarm_claim.py reap`, затем `PY tools/swarm_queue.py check`. Нарушения целостности очереди (код ≠ 0) → строка в отчёт; шаг 5 при нарушениях выполняй только на задачах без замечаний.
+10. Приведи клеймы в порядок: `PY tools/swarm_claim.py reap --session-log <LOG>`, затем `PY tools/swarm_queue.py check`. Нарушения целостности очереди (код ≠ 0) → строка в отчёт; шаг 5 при нарушениях выполняй только на задачах без замечаний.
 
 ## Шаг 2. Своя работа
 
@@ -46,24 +44,24 @@ description: Основной цикл роя агентов «продолжи 
 
 | Что в `mine` | Действие |
 | --- | --- |
-| Красные проверки на своём PR | Worktree задачи (см. ниже) → бриф субагенту с логом падения (`gh pr checks <PR> --repo <repo>`) → починка → пуш → `ENV PY tools/swarm_claim.py heartbeat <N> --handle <H> --session <S> --machine <M>` |
-| Возврат ревью (`RETURN FOR REVISION`) | `ENV PY tools/swarm_claim.py claim <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --kind revision` → субагент правит по списку P0/P1 из ревью → пуш → ответь на каждое замечание комментарием в PR (что сделано, коммит) → при необходимости новый внутренний `code-reviewer` → `release --to in-review` |
-| Свои клеймы со статусом `fresh`/`stale` | `ENV PY tools/swarm_claim.py heartbeat <N> …` (всегда первым) → `PY tools/swarm_claim.py checkpoint <N> --latest` → сверь ветку и SHA с `git rev-parse` ветки в worktree (`git fetch` до этого) → продолжай с пункта «Точный следующий шаг». SHA разошёлся — не угадывай: принимай состояние ветки на GitHub, отметь расхождение в чекпоинте |
-| Клейм `expired` у себя | Сначала `heartbeat`; ответ «клейм чужой» — задача перехвачена, снимай её из плана |
-| PR уже открыт, замок ещё держишь | `ENV PY tools/swarm_claim.py release <N> --handle <H> --machine <M> --to in-review` |
+| Красные проверки на своём PR | Worktree задачи (см. ниже) → бриф субагенту с логом падения (`gh pr checks <PR> --repo <repo>`) → починка → пуш → `PY tools/swarm_claim.py heartbeat --session-log <LOG> <N> --handle <H> --session <S> --machine <M>` |
+| Возврат ревью (`RETURN FOR REVISION`) | `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --kind revision` → субагент правит по списку P0/P1 из ревью → пуш → ответь на каждое замечание комментарием в PR (что сделано, коммит) → при необходимости новый внутренний `code-reviewer` → `release --to in-review` |
+| Свои клеймы (любое состояние: `fresh`, `stale`, `expired`) | `PY tools/swarm_claim.py heartbeat --session-log <LOG> <N> --handle <H> --session <S> --machine <M>` (всегда первым; держатель клейма — участник, поэтому новая сессия продолжает задачу этой же командой, ответ `result: resume`). Код 4 с причиной `live_session_other_machine` — над задачей прямо сейчас работает другая твоя сессия на другой машине: не трогай, в отчёт. Дальше → `PY tools/swarm_claim.py checkpoint <N> --latest` → сверь ветку и SHA с `git rev-parse` ветки в worktree (`git fetch` до этого) → продолжай с пункта «Точный следующий шаг». SHA разошёлся — не угадывай: принимай состояние ветки на GitHub, отметь расхождение в чекпоинте |
+| `heartbeat` ответил «клейм чужой» (код 4) | Задача перехвачена другим участником: сними её из плана, свою ветку не удаляй |
+| PR уже открыт, замок ещё держишь | `PY tools/swarm_claim.py release --session-log <LOG> <N> --handle <H> --machine <M> --to in-review` |
 | Свои PR, готовые к слиянию | Обработаешь на шаге 4 |
 | Свои задачи `needs-human` | Только отметь для отчёта (шаг 7) |
 
 **Как делается работа над задачей** (шаги 2 и 5 одинаково):
 1. Worktree: `git -C <основной checkout репозитория> fetch origin` → `git -C <checkout> worktree add ~/work/project-pig/worktrees/<repo>-task-<N> -b task/<N>-<slug> origin/main` (`<repo>` = `dev` или `base` по метке `repo:*`). Ветка существует на GitHub — вместо `-b` бери `origin/task/<N>-<slug>`. Проверь `PY tools/worktree_guard.py check` в нём.
-2. Бриф `templates/task-brief.md`: issue `Q#N`, ID роадмапы, ветка, `HEAD` SHA, зона файлов из машинного блока `swarm:task` (`files`), критерии приёмки из issue; роль и модель по `subagents.md` и `AGENTS.md` §5 (код: Balanced/Heavy без ультра). Запуск — `task-delegation`; телеметрию субагента — в лог: `PY tools/log_session.py add-task --session <S> …`.
+2. Бриф `templates/task-brief.md`: issue `Q#N`, ID роадмапы, ветка, `HEAD` SHA, зона файлов из машинного блока `swarm:task` (`files`), критерии приёмки из issue; роль и модель по `subagents.md` и `AGENTS.md` §5 (код: Balanced/Heavy без ультра). Запуск — `task-delegation`; телеметрию субагента — в лог: `PY tools/log_session.py add-task --session <LOG> …`.
 3. Независимый `code-reviewer` на другой модели (`templates/review-report.md`), закрыть все P0/P1.
 4. Проверки: `PY tools/parallel_test_runner.py …` (без fail-fast), `PY tools/unity_meta_check.py` при ассетах Unity.
 5. Пуш ветки; `heartbeat`; дальше — PR (шаг 5, пункт 6).
 
 ## Шаг 3. Ревью чужих PR
 
-`PY tools/swarm_queue.py review-queue --handle <H>` → список PR, которым нужно ревью. Берёшь по порядку, пока лимит > 20%.
+`PY tools/swarm_queue.py review-queue --handle <H>` → список PR, которым нужно ревью. Берёшь по порядку, пока лимит > 20%. PR с `re_review: true` — автор исправил замечания после возврата; если вернул его ты (`re_review_by`), он идёт первым: проверь именно свои прошлые замечания и новую голову.
 
 Правило независимости (проверь до запуска ревьюера):
 - автор PR — другой участник (сервер GitHub не даст одобрить свой PR; если автор ты — пропусти);
@@ -78,16 +76,16 @@ description: Основной цикл роя агентов «продолжи 
    `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<V> -->`
    - `RECOMMEND MERGE` → `gh pr review <PR> --repo <repo> --approve --body-file <файл>`;
    - `RETURN FOR REVISION` (есть P0/P1 или нарушены формальности) → `verdict=RETURN_FOR_REVISION`, `gh pr review <PR> --repo <repo> --request-changes --body-file <файл>`.
-5. Событие в лог: `PY tools/log_session.py add-event --session <S> --type review --pr <PR> --repo <repo> --actor <H> --details '{"verdict":"…","sha":"…"}'` (для возврата — `--type return`).
+5. Событие в лог: `PY tools/log_session.py add-event --session <LOG> --type review --pr <PR> --repo <repo> --actor <H> --details '{"verdict":"…","sha":"…"}'` (для возврата — `--type return`).
 6. Голова PR сменилась, пока ревьюил (`gh pr view … headRefOid` ≠ SHA ревью) → ревью на другом SHA не засчитывается: повтори с п. 1.
 
 ## Шаг 4. Слияние
 
 `PY tools/swarm_queue.py merge-queue --handle <H> --session <S>` → PR, которые эта сессия вправе слить. Для каждого:
 1. Запуск **только из чистого checkout `main`** репозитория `pig-game-development` (`~/work/project-pig/pig-game-development`: `git status --short` пусто, ветка `main`, `git fetch` + fast-forward сделал `pig-sync`). Скрипт сам откажется, если он отличается от `origin/main`.
-2. `ENV tools/merge <PR> --repo <Q|B> --session <S> --dry-run` (Windows: `tools\merge.cmd …`). Код 0 → поле `ok: true`, переходи к п. 3. Код 1 → разбор по таблице «Исход → действие» (не обходи).
-3. Без `--dry-run`: `ENV tools/merge <PR> --repo <Q|B> --session <S>`. Код 0 — слито; 1 — отказ (причины в stderr); 2 — ошибка `gh`/политики; 3 — занят замок слияния K2 (повтори позже, не чаще раза в запуск, после остальных).
-4. После слияния: `ENV PY tools/swarm_queue.py unblock --apply --handle <H>`; в логе событие `merge` пишет сам `tools/merge` (проверь `swarm_events`).
+2. `tools/merge <PR> --session-log <LOG> --repo <Q|B> --session <S> --dry-run` (Windows: `tools\merge.cmd …`). Код 0 → поле `ok: true`, переходи к п. 3. Код 1 → разбор по таблице «Исход → действие» (не обходи).
+3. Без `--dry-run`: `tools/merge <PR> --session-log <LOG> --repo <Q|B> --session <S>`. Код 0 — слито; 1 — отказ (причины в stderr); 2 — ошибка `gh`/политики; 3 — занят замок слияния K2 (повтори позже, не чаще раза в запуск, после остальных).
+4. После слияния: `PY tools/swarm_queue.py unblock --session-log <LOG> --apply --handle <H>`; в логе событие `merge` пишет сам `tools/merge` (проверь `swarm_events`).
 
 Нельзя: `gh pr merge`, слияние PR своей сессии (маркер `swarm:pr`, поле `session`), слияние при отказе. Решение «можно ли» принимает скрипт, не ты.
 
@@ -97,25 +95,25 @@ description: Основной цикл роя агентов «продолжи 
 
 1. Слоты Unity: `PY .agents/skills/continue-work/scripts/unity_slots.py` → `slots_free` (`U`). `U = 0` — берёшь только задачи без метки `unity-editor`, не ждёшь.
 2. Очередь: `PY tools/swarm_queue.py next --handle <H> --unity-slots-free <U> --left-pct <P> --max 3` → `candidates`, `refused` (с причинами), `takeover_candidates`, `revision_candidates`. Пустой `candidates` и нет кандидатов на перехват → шаг 6/7.
-3. Клейм по очереди кандидатов: `ENV PY tools/swarm_claim.py claim <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug>`.
+3. Клейм по очереди кандидатов: `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug>`.
    - код 0 — задача твоя; `heartbeat` потом после каждого пуша;
    - код 3 — проиграл гонку: **это норма**, бери следующего кандидата, ничего не чини;
-   - код 4 — отказ (закрыта, это PR, чужой клейм): следующий кандидат; код 2 — ошибка сети/`gh`: повтори один раз, иначе следующий.
+   - код 4 — отказ по правилам (закрыта, не `status:ready`, `needs-human`, чужой клейм; `hint: use heartbeat` — это твой же клейм из прошлой сессии, продли его по шагу 2): следующий кандидат; код 2 — ошибка сети/`gh`: повтори один раз, иначе следующий.
 4. Worktree, бриф, субагент, проверки — «Как делается работа» (шаг 2). `<slug>` — kebab-case из заголовка issue (≤ 40 символов).
 5. Задача с `status:blocked` не берётся; задача с `needs-human` — не твоя (шаг 7).
 6. PR: `gh pr create --repo <репозиторий по repo:*> --base main --head task/<N>-<slug> --title "[<ID>] <название>" --body-file <файл>`. Тело по `.github/pull_request_template.md`: `Closes cl4uneck/pig-game-development#<N>`, что сделано, доказательства (команды, коды возврата, **SHA головы**), отчёт `code-reviewer`, и в конце маркер
    `<!-- swarm:pr {"task_id":"<ID>","issue":<N>,"session":"<S>","author_model":"<провайдер/модель, писавшая код>","author_vendor":"<V>"} -->`.
    Логи сессии добавь в ветку (`logs/sessions/*.json`), `README.md` и чужие профили не трогай. Охранные файлы — только отдельным PR (K3).
-7. `ENV PY tools/swarm_claim.py release <N> --handle <H> --machine <M> --to in-review`; событие `pr_open`: `PY tools/log_session.py add-event --session <S> --type pr_open --issue <N> --pr <PR> --actor <H>`.
-8. **Перехват зависшего клейма** — только кандидаты из `takeover_candidates` команды `next`, не по своему вкусу: `ENV PY tools/swarm_claim.py takeover <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --reason <blocking|no-ready>` (для `expired` причина не нужна, укажи `no-ready`, если `next` так вернул). Затем `PY tools/swarm_claim.py checkpoint <N> --latest`, забери ветку с GitHub, сверь SHA, продолжай с «Точного следующего шага». Нет ни ветки, ни чекпоинта — начни заново (скилл `checkpoint-handoff`). Отказ (код 4) — не перехватывай.
+7. `PY tools/swarm_claim.py release --session-log <LOG> <N> --handle <H> --machine <M> --to in-review`; событие `pr_open`: `PY tools/log_session.py add-event --session <LOG> --type pr_open --issue <N> --pr <PR> --actor <H>`.
+8. **Перехват зависшего клейма** — только кандидаты из `takeover_candidates` команды `next`, не по своему вкусу: `PY tools/swarm_claim.py takeover --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --reason <blocking|no-ready>` (для `expired` причина не нужна, укажи `no-ready`, если `next` так вернул). Затем `PY tools/swarm_claim.py checkpoint <N> --latest`, забери ветку с GitHub, сверь SHA, продолжай с «Точного следующего шага». Нет ни ветки, ни чекпоинта — начни заново (скилл `checkpoint-handoff`). Отказ (код 4) — не перехватывай.
 
 ## Шаг 6. Нарезка
 
 1. `PY tools/swarm_queue.py depth` → поле `needs_slicing`. `false` — пропусти шаг.
-2. Клейм служебной задачи: найди номер `SW-SLICE` (`PY tools/swarm_queue.py index`) и `ENV PY tools/swarm_claim.py claim <номер> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V>`. Код 3/4 — нарезает другой: **пропусти шаг**.
+2. Клейм служебной задачи: найди номер `SW-SLICE` (`PY tools/swarm_queue.py index`) и `PY tools/swarm_claim.py claim --session-log <LOG> <номер> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V>`. Код 3/4 — нарезает другой: **пропусти шаг**.
 3. Субагент `researcher` (Balanced, `medium`): читает граф роадмапы `pig-game-base/production/roadmap/…`, считает выполненное по закрытым issues (`swarm_queue.py index`) и пишет seed-файл следующих задач **по графу**: ID роадмапы без выдумок, критерии приёмки из роадмапы, зависимости по ID, зона файлов, не пересекающаяся с зонами задач в `claimed`/`in-review`, размер ≤ 10–15 файлов или 500–700 строк, метка `unity-editor` для задач с редактором, `repo:*`, `track:*`, `prio:*`, `for:*` только при адресате. Формат — по `queue-seed-2026-12-10.json` в `pig-game-base/production/swarm/`. Шаги человека — объекты `"type": "human"`.
-4. `ENV PY tools/swarm_seed.py validate --seed <файл>` → `plan --seed <файл>` (проверь: нет дублей ID, нет циклов) → `apply --seed <файл>`. Ошибки validate — субагенту на правку, не применяй руками.
-5. Событие `slice` пишет тулза. Снять клейм: `ENV PY tools/swarm_claim.py release <номер SW-SLICE> --handle <H> --machine <M> --to ready`.
+4. `PY tools/swarm_seed.py validate --seed <файл>` → `plan --seed <файл>` (проверь: нет дублей ID, нет циклов) → `apply --seed <файл>`. Ошибки validate — субагенту на правку, не применяй руками.
+5. Событие `slice` пишет тулза. Снять клейм: `PY tools/swarm_claim.py release --session-log <LOG> <номер SW-SLICE> --handle <H> --machine <M> --to ready`. Ветка `claim/<N>` после `release` остаётся на GitHub — это отметка «свободно», руками её не удаляй.
 6. Seed-файл положи в ветку K0-PR (`production/swarm/…` базы) только если он нужен как запись; иначе не коммить.
 
 ## Шаг 7. Остановка
@@ -123,10 +121,10 @@ description: Основной цикл роя агентов «продолжи 
 Остановись, когда выполнено любое условие: остаток лимита ≤ 20%; пустая очередь (нет `candidates`, нечего ревьюить и сливать, `depth` не требует нарезки или нарезка пропущена); остались только `needs-human`; сделан предельный объём (3 клейма за запуск; при «данных нет» — 2 задачи). Не бросай работу посреди шага без записи.
 
 Порядок:
-1. Для каждой незавершённой задачи (свои клеймы без PR): запушь ветку; чекпоинт по скиллу `checkpoint-handoff` и `templates/checkpoint.md`; `ENV PY tools/swarm_claim.py checkpoint <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA>`. Клейм **не снимай**: он живёт 6 часов, дальше задачу перехватят с чекпоинта.
+1. Для каждой незавершённой задачи (свои клеймы без PR): запушь ветку; чекпоинт по скиллу `checkpoint-handoff` и `templates/checkpoint.md`; `PY tools/swarm_claim.py checkpoint --session-log <LOG> <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA>`. Клейм **не снимай**: он живёт 6 часов, дальше задачу перехватят с чекпоинта.
 2. `PY tools/timer.py stop --task <S> --label lead`; прогоны субагентов — в лог (`add-task`).
 3. `PY tools/swarm_stats.py metrics --markdown` — выжимку в 3–5 строк возьми в отчёт.
-4. `PY tools/log_session.py finish --session <S> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
+4. `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
 5. Лог сессии `logs/sessions/*.json` закоммить: в ветку последней задачи (уже в её PR) либо отдельным PR класса K0 (`gh pr create`, ветка `logs/<S>`); `README.md` не трогай.
 6. **Короткий отчёт человеку** (до 15 строк, по-русски):
    - сделано: слито N PR (номера), открыто N PR, отревьюено N, взято N задач, нарезано N;
@@ -146,7 +144,7 @@ description: Основной цикл роя агентов «продолжи 
 | ≤ 20% (код 10) | Стоп | Новые субагенты не запускать; текущему дать закончить, если он не съест остаток; шаг 7 |
 | данных нет (код 20) | Слепой | Не больше 2 задач за запуск, чекпоинт после каждой; перед каждой группой субагентов — строка человеку (`send_to_user`): «N агентов, лимит не вижу»; ориентир расхода — токены из блоков `Telemetry` |
 
-`--left-pct` в `swarm_queue.py next` — это остаток из таблицы; нет данных — флаг не передавай.
+`--left-pct` в `swarm_queue.py next` — это остаток из таблицы; нет данных — флаг не передавай: тулза сама ограничит выдачу двумя задачами (`hint: limit_unknown_max_2_tasks`).
 
 ## `needs-human` — крайний случай
 
@@ -203,5 +201,5 @@ description: Основной цикл роя агентов «продолжи 
 - **Субагенты:** Claude Code — инструмент `Agent` (бриф в `prompt`, модель в `model`); Codex — `spawn_agent` и ожидание результата. В T3 Code — по правилам оркестрации треда. Требования к брифу и телеметрии те же. Вложенных субагентов нет в обоих.
 - **Модели:** выбирай по `AGENTS.md` §5.2 из доступных тебе (Claude: Opus 5.5 / Sonnet 5.5 / Haiku; Codex: GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna); приоритет между несколькими — по личным инструкциям. Вендор в `--vendor` — `anthropic` или `openai`.
 - **Лимит:** `t3_limits.py --provider claudeAgent` (Claude) или `--provider codex`; `--provider` смотри по `t3_limits.py` без аргументов, если у тебя другой instance.
-- **Окружение:** префикс `ENV` — как в начале; в Codex-песочнице команды без `env VAR=` не работают с событиями лога — тогда `add-event` вручную.
+- **Лог событий:** флаг `--session-log <LOG>` работает одинаково в обоих агентах; переменные окружения не нужны.
 - **Windows:** `py -3`, `tools\merge.cmd`, `tools\install-agent-guards.cmd`, `pig-sync.sh` через Git Bash.
