@@ -56,4 +56,4 @@
 
 ## 4. Исходные исследования (`cl4uneck/project-pig-research`)
 
-Архивный репозиторий исследований ([GitHub](https://github.com/cl4uneck/project-pig-research), локально `../project-pig`). Не сканировать целиком — открывать только конкретные файлы по ссылкам из `pig-game-base` (`roadmap/README.md`, `ADR-007`, инструкции настройки ОС).
+Архивный репозиторий исследований ([GitHub](https://github.com/cl4uneck/project-pig-research), локально `../project-pig-research`). Не сканировать целиком — открывать только конкретные файлы по ссылкам из `pig-game-base` (`roadmap/README.md`, `ADR-007`, инструкции настройки ОС).

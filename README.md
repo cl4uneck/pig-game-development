@@ -8,7 +8,7 @@
 - **Скиллы и встроенные тулзы:** [skills.md](skills.md)
 - **База знаний проекта:** [cl4uneck/pig-game-base](https://github.com/cl4uneck/pig-game-base)
 - **Исследования (первичные источники, ADR, роадмапа):** [cl4uneck/project-pig-research](https://github.com/cl4uneck/project-pig-research)
-- **Локальная раскладка:** все три репозитория лежат рядом (`~/work/pig-game-development`, `~/work/pig-game-base`, `~/work/project-pig`); на этом построены относительные пути в `library.md` и `tools/kb_lookup.py`.
+- **Локальная раскладка:** все три репозитория лежат рядом в `~/work/project-pig/` (`pig-game-development/`, `pig-game-base/`, `project-pig-research/`); на этом построены относительные пути в `library.md` и `tools/kb_lookup.py`.
 
 > Секция статистики ниже поддерживается **`library-supervisor`** и пересобирается автоматически скриптом `tools/supervisor_sync.py` из по-сессионных логов `logs/sessions/`. Не редактируйте таблицы вручную.
 
