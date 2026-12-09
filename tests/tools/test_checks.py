@@ -1,0 +1,661 @@
+"""Red/green tests for tools/check, tools/env-check and tools/lfs-usage. Stdlib unittest only.
+
+Every check gets a planted defect (red) and a clean twin (green) in a throwaway git repo.
+Secret-looking strings are assembled at runtime so this file itself passes no-secrets.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parents[2]
+TOOLS = REPO / "tools"
+FIXTURES = REPO / "tests" / "fixtures"
+sys.path.insert(0, str(TOOLS))
+
+from checks import (  # noqa: E402
+    case_collisions, dotnet_test, lfs_pointers, lfs_usage, no_secrets, provenance,
+    sim_boundary, unity_meta_pairs, versions_manifest,
+)
+from checks.common import find_dotnet, parse_lfs_pointer, sha256_bytes  # noqa: E402
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+_saved_env: dict = {}
+
+
+def setUpModule():
+    # Hermetic git: no global/system config, so no LFS filter rewrites what we stage.
+    global _empty_config
+    _empty_config = tempfile.NamedTemporaryFile(delete=False)
+    _empty_config.close()
+    for key, value in {"GIT_CONFIG_GLOBAL": _empty_config.name, "GIT_CONFIG_NOSYSTEM": "1"}.items():
+        _saved_env[key] = os.environ.get(key)
+        os.environ[key] = value
+
+
+def tearDownModule():
+    for key, value in _saved_env.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    os.unlink(_empty_config.name)
+
+
+def pointer(data: bytes) -> bytes:
+    return f"version https://git-lfs.github.com/spec/v1\noid sha256:{sha256_bytes(data)}\nsize {len(data)}\n".encode()
+
+
+def errors(findings: list[dict]) -> list[dict]:
+    return [f for f in findings if f["severity"] == "error"]
+
+
+class TempRepo(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="pig-check-"))
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "test")
+        self.git("config", "core.autocrlf", "false")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def git(self, *args: str, input: bytes | None = None) -> str:
+        proc = subprocess.run(["git", "-C", str(self.root), *args], input=input, capture_output=True)
+        if proc.returncode != 0:
+            raise AssertionError(proc.stderr.decode())
+        return proc.stdout.decode().strip()
+
+    def write(self, rel: str, content: bytes | str) -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode() if isinstance(content, str) else content)
+        return path
+
+    def stage_blob(self, rel: str, content: bytes) -> None:
+        """Put exact bytes into the index, bypassing filters (also allows case-colliding paths)."""
+        blob = self.git("hash-object", "-w", "--no-filters", "--stdin", input=content)
+        self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}")
+
+
+CORE_CSPROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>netstandard2.1</TargetFramework>'
+               '<LangVersion>9.0</LangVersion></PropertyGroup>{}</Project>')
+EMPTY_LOCK = '{"version": 2, "dependencies": {".NETStandard,Version=v2.1": {}}}'
+
+
+class SimBoundaryTest(TempRepo):
+    CSPROJ = CORE_CSPROJ
+
+    def setUp(self):
+        super().setUp()
+        self.write("sim/Sim.Core/Sim.Core.csproj", self.CSPROJ.format(""))
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        self.write("sim/Sim.Core/Clean.cs", "namespace Sim.Core { public class UnityEngineering { } }\n")
+        # File-level rules only; EvaluatedProjectTest covers the dotnet msbuild rule.
+        patcher = mock.patch.object(sim_boundary, "find_dotnet", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def messages(self) -> str:
+        return "\n".join(f"{f.get('path')}: {f['message']}" for f in errors(sim_boundary.run(self.root, False)))
+
+    def test_green_clean_core(self):
+        self.assertEqual(errors(sim_boundary.run(self.root, False)), [])
+
+    def test_red_unity_engine_using(self):
+        self.write("sim/Sim.Core/Bad.cs", "using UnityEngine;\nnamespace Sim.Core { class Bad { } }\n")
+        found = errors(sim_boundary.run(self.root, False))
+        self.assertEqual([f["path"] for f in found], ["sim/Sim.Core/Bad.cs:1"])
+
+    def test_red_fully_qualified_and_unity_namespaces(self):
+        self.write("sim/Sim.Core.Tests/Bad.cs", "using Unity.Mathematics;\nclass B { UnityEditor.Editor e; Godot.Node n; }\n")
+        self.assertEqual(len(errors(sim_boundary.run(self.root, False))), 3)
+
+    def test_ignores_build_output(self):
+        self.write("sim/Sim.Core/obj/Gen.cs", "using UnityEngine;\n")
+        self.assertEqual(errors(sim_boundary.run(self.root, False)), [])
+
+    def test_red_package_and_outside_project_reference(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", self.CSPROJ.format(
+            '<ItemGroup><PackageReference Include="Newtonsoft.Json" />'
+            '<ProjectReference Include="../../game/Game.csproj" /></ItemGroup>'))
+        messages = " ".join(f["message"] for f in errors(sim_boundary.run(self.root, False)))
+        self.assertIn("Newtonsoft.Json", messages)
+        self.assertIn("outside sim/", messages)
+
+    def test_red_package_in_directory_build_props(self):
+        self.write("sim/Directory.Build.props", '<Project><ItemGroup><PackageReference Include="X" /></ItemGroup></Project>')
+        self.assertEqual(len(errors(sim_boundary.run(self.root, False))), 1)
+
+    def test_red_nondeterministic_apis_in_core(self):
+        self.write("sim/Sim.Core/Bad.cs", "class Bad {\n"
+                   "public static int Roll(string s) => new System.Random(s.GetHashCode()).Next() ^ System.DateTime.Now.Millisecond;\n"
+                   "System.Guid g = System.Guid.NewGuid(); int t = System.Environment.TickCount;\n"
+                   "int h = System.HashCode.Combine(1, 2); var w = System.Diagnostics.Stopwatch.StartNew(); }\n")
+        text = self.messages()
+        for needle in ("System.Random", "s.GetHashCode", "DateTime.Now", "Guid.NewGuid", "Environment.TickCount",
+                       "HashCode.Combine", "Stopwatch"):
+            self.assertIn(needle, text)
+
+    def test_green_hash_override_and_tests_may_use_clock(self):
+        self.write("sim/Sim.Core/Ok.cs", "struct Ok { public override int GetHashCode() => 1; }\n")
+        self.write("sim/Sim.Core.Tests/T.cs", "class T { long t = System.DateTime.UtcNow.Ticks; }\n")
+        self.assertEqual(self.messages(), "")
+
+    def test_red_unity_spellings_that_regexes_miss(self):
+        variants = ["using global::Unity.Mathematics;", "using Unity . Mathematics;", "using /**/ Unity.Mathematics;",
+                    "using @Unity.Mathematics;", "class X { Unity.Mathematics.float3 v; }",
+                    "class X { void F() { UnityEngine.Debug.Log(1); } }", "class X { \\u0055nityEngine.Object o; }",
+                    'class X { string s = $"{UnityEditor.EditorApplication.isPlaying}"; }']
+        for i, text in enumerate(variants):
+            self.write(f"sim/Sim.Core/V{i}.cs", text + "\n")
+        found = errors(sim_boundary.run(self.root, False))
+        self.assertEqual(sorted(f["path"] for f in found), sorted(f"sim/Sim.Core/V{i}.cs:1" for i in range(len(variants))))
+
+    def test_red_upper_case_extension(self):
+        self.write("sim/Sim.Core/Up.CS", "class Up { UnityEngine.Object o; }\n")
+        self.assertIn("Up.CS", self.messages())
+
+    def test_green_comments_and_strings(self):
+        self.write("sim/Sim.Core/X.cs", 'namespace Sim.Core {\n// This assembly must never reference UnityEngine or Godot.\n'
+                   '/* using Unity.Mathematics; */ class X { const string S = "UnityEditor"; string V = @"a""Godot";'
+                   ' char C = \'"\'; string I = $"Godot {1} UnityEngine"; } }\n')
+        self.assertEqual(self.messages(), "")
+
+    def test_red_project_smuggling(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", self.CSPROJ.format(
+            '<Import Project="../extra.props" />'
+            '<ItemGroup><Reference Include="UnityEngine"><HintPath>x/UnityEngine.dll</HintPath></Reference>'
+            '<ProjectReference Include="$(MSBuildThisFileDirectory)../../game/Game.csproj" />'
+            '<Compile Include="../../game/Shared.cs" /></ItemGroup>'))
+        self.write("sim/Directory.Packages.props", '<Project><ItemGroup><GlobalPackageReference Include="X" Version="1.0.0" />'
+                   '</ItemGroup></Project>')
+        text = self.messages()
+        for needle in ("<Import>", "<Reference>", "Game.csproj", "Shared.cs", "GlobalPackageReference"):
+            self.assertIn(needle, text)
+
+    def test_red_lock_file_lists_packages(self):
+        self.write("sim/Sim.Core/packages.lock.json",
+                   '{"version": 2, "dependencies": {".NETStandard,Version=v2.1": {"xunit.assert": {"type": "Direct"}}}}')
+        self.assertIn("xunit.assert", self.messages())
+
+    def test_red_lang_version_bump(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", self.CSPROJ.replace("9.0", "latest").format(""))
+        self.assertIn("LangVersion must be 9.0", self.messages())
+        self.write("sim/Sim.Core/Sim.Core.csproj", self.CSPROJ.replace("netstandard2.1", "net10.0").format(""))
+        self.assertIn("TargetFramework must be netstandard2.1", self.messages())
+
+
+@unittest.skipIf(find_dotnet() is None, "dotnet SDK not installed")
+class EvaluatedProjectTest(TempRepo):
+    """The dotnet msbuild rule sees what MSBuild sees, e.g. a package added through a nested Import."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        self.write("sim/Sim.Core/A.cs", "namespace Sim.Core { class A { } }\n")
+
+    def test_green_and_red(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
+        self.assertEqual(errors(sim_boundary.run(self.root, False)), [])
+        # The evaluation resolves Import and conditions the file rules cannot follow.
+        self.write("sim/extra.props", '<Project><ItemGroup><PackageReference Include="xunit.assert" Version="2.9.3" />'
+                   '</ItemGroup><PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup></Project>')
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.replace("</Project>", '<Import Project="../extra.props" /></Project>').format(""))
+        found = " ".join(f["message"] for f in errors(sim_boundary._evaluated_rule(self.root)))
+        self.assertIn("evaluated Sim.Core has PackageReference xunit.assert", found)
+        self.assertIn("evaluated LangVersion is 'latest'", found)
+
+
+class UnityMetaPairsTest(TempRepo):
+    def test_skipped_without_unity_project(self):
+        self.assertEqual([f["severity"] for f in unity_meta_pairs.run(self.root, False)], ["skipped"])
+
+    def _green_project(self):
+        for rel in ["game/Assets/Scripts.meta", "game/Assets/Scripts/Pig.cs", "game/Assets/Scripts/Pig.cs.meta",
+                    "game/Packages/manifest.json", "game/Packages/com.pig.tools/package.json",
+                    "game/Packages/com.pig.tools/package.json.meta", "game/Assets/.hidden", "game/Assets/Temp~/x"]:
+            self.write(rel, "x")
+
+    def test_green_pairs(self):
+        self._green_project()
+        self.assertEqual(errors(unity_meta_pairs.run(self.root, False)), [])
+
+    def test_red_asset_without_meta(self):
+        self._green_project()
+        self.write("game/Assets/Scripts/Orphan.cs", "x")
+        self.assertEqual([f["path"] for f in errors(unity_meta_pairs.run(self.root, False))],
+                         ["game/Assets/Scripts/Orphan.cs"])
+
+    def test_red_meta_without_asset(self):
+        self._green_project()
+        self.write("game/Assets/Gone.prefab.meta", "x")
+        self.write("game/Packages/com.pig.tools/Stale.cs.meta", "x")
+        self.assertEqual(len(errors(unity_meta_pairs.run(self.root, False))), 2)
+
+
+class CaseCollisionsTest(TempRepo):
+    def test_green_distinct_paths(self):
+        self.stage_blob("docs/a.md", b"a")
+        self.stage_blob("docs/b.md", b"b")
+        self.assertEqual(errors(case_collisions.run(self.root, False)), [])
+
+    def test_red_file_and_directory_collisions(self):
+        self.stage_blob("assets/Pig.png", b"a")
+        self.stage_blob("assets/pig.png", b"b")
+        self.stage_blob("Docs/x.md", b"c")
+        self.stage_blob("docs/y.md", b"d")
+        paths = sorted(f["path"] for f in errors(case_collisions.run(self.root, False)))
+        self.assertEqual(paths, ["Docs", "assets/Pig.png"])
+
+    def test_red_unicode_normalization(self):
+        blob = self.git("hash-object", "-w", "--stdin", input=b"a")
+        for form in ("NFC", "NFD"):
+            # precomposeunicode=false: macOS git would otherwise store both as NFC.
+            self.git("-c", "core.precomposeunicode=false", "update-index", "--add", "--cacheinfo",
+                     f"100644,{blob},{unicodedata.normalize(form, 'docs/caf' + chr(0xE9) + '.md')}")
+        self.assertEqual(len(errors(case_collisions.run(self.root, False))), 1)
+
+
+class LfsPointersTest(TempRepo):
+    def setUp(self):
+        super().setUp()
+        self.write(".gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n")
+        self.git("add", ".gitattributes")
+
+    def test_green_pointer_in_index(self):
+        self.stage_blob("assets/a.png", pointer(PNG))
+        self.stage_blob("notes.txt", b"plain text is fine")
+        self.assertEqual(errors(lfs_pointers.run(self.root, False)), [])
+
+    def test_red_raw_png_in_index(self):
+        self.stage_blob("assets/a.png", PNG)
+        self.assertEqual([f["path"] for f in errors(lfs_pointers.run(self.root, False))], ["assets/a.png"])
+
+    def test_red_upper_case_extension_regardless_of_ignorecase(self):
+        self.write(".gitattributes", (REPO / ".gitattributes").read_text(encoding="utf-8"))
+        self.git("add", ".gitattributes")
+        self.stage_blob("assets/Z.PNG", PNG)
+        for ignorecase in ("false", "true"):
+            self.git("config", "core.ignorecase", ignorecase)
+            self.assertEqual([f["path"] for f in errors(lfs_pointers.run(self.root, False))], ["assets/Z.PNG"], ignorecase)
+
+    def test_red_large_binary_outside_lfs_patterns(self):
+        self.stage_blob("assets/tex.unknownext", b"\0\1\2" * 50_000)
+        self.stage_blob("docs/big.txt", b"text line\n" * 20_000)
+        self.assertEqual([f["path"] for f in errors(lfs_pointers.run(self.root, False))], ["assets/tex.unknownext"])
+
+    def test_red_pointer_header_with_trailing_garbage(self):
+        self.stage_blob("assets/a.png", pointer(PNG) + b"\x00\xff raw bytes")
+        self.assertEqual(len(errors(lfs_pointers.run(self.root, False))), 1)
+
+    def test_strict_pointer_parse(self):
+        good = pointer(PNG)
+        self.assertIsNotNone(parse_lfs_pointer(good))
+        self.assertIsNotNone(parse_lfs_pointer(good.replace(b"oid", b"ext-0-foo sha256:00\noid", 1)))
+        self.assertIsNone(parse_lfs_pointer(good + b"junk"))
+        self.assertIsNone(parse_lfs_pointer(good + b"key \x01\n"))
+
+
+class ProvenanceTest(TempRepo):
+    ASSET = "assets/source/palette/p.png"
+
+    def setUp(self):
+        super().setUp()
+        for rel in (provenance.SCHEMA, provenance.ALLOWLIST):
+            self.write(rel, (REPO / rel).read_bytes())
+        self.write(self.ASSET, PNG)
+        self.write("assets/README.md", "exempt")
+        self.write("assets/terms-snapshots/vendor.html", "exempt")
+
+    def record(self, **overrides) -> dict:
+        record = {"path": self.ASSET, "sha256": sha256_bytes(PNG), "tool": "test", "license": "project-owned",
+                  "ai_generated": False, "created_utc": "2026-12-09T00:00:00Z", "author_agent": "claude"}
+        record.update(overrides)
+        return record
+
+    def registry(self, *records: dict, fix: bool = True) -> list[dict]:
+        self.write(provenance.REGISTRY, "".join(json.dumps(r) + "\n" for r in records))
+        if fix:
+            provenance.fix_credits(self.root)
+        return errors(provenance.run(self.root, False))
+
+    def test_green_valid_record(self):
+        self.assertEqual(self.registry(self.record()), [])
+
+    def test_green_lfs_pointer_on_disk_uses_oid(self):
+        self.write(self.ASSET, pointer(PNG))  # CI checks out with lfs: false
+        self.assertEqual(self.registry(self.record()), [])
+
+    def test_red_asset_without_record(self):
+        found = self.registry()
+        self.assertEqual([f["path"] for f in found], [self.ASSET])
+
+    def test_red_denied_license(self):
+        found = self.registry(self.record(license="CC-BY-NC-4.0"))
+        self.assertTrue(any("denied" in f["message"] for f in found), found)
+
+    def test_red_unknown_license(self):
+        found = self.registry(self.record(license="WTFPL"))
+        self.assertTrue(any("not in" in f["message"] for f in found), found)
+
+    def test_red_conditional_without_attribution(self):
+        self.assertTrue(self.registry(self.record(license="CC-BY-4.0")))
+        self.assertEqual(self.registry(self.record(license="CC-BY-4.0", attribution="Jane Doe, freesound.org")), [])
+
+    def test_red_wrong_sha(self):
+        found = self.registry(self.record(sha256="0" * 64))
+        self.assertTrue(any("sha256 mismatch" in f["message"] for f in found), found)
+
+    def test_red_record_for_missing_file_and_duplicates(self):
+        found = self.registry(self.record(), self.record(), self.record(path="assets/gone.png"))
+        messages = " ".join(f["message"] for f in found)
+        self.assertIn("2 records", messages)
+        self.assertIn("missing or exempt", messages)
+
+    def test_red_schema_violation(self):
+        found = self.registry(self.record(ai_generated="no", extra=1))
+        self.assertGreaterEqual(len(found), 2)
+
+    def test_red_license_list_reports_schema_error_not_crash(self):
+        found = self.registry(self.record(license=["MIT"]))
+        self.assertTrue(found)
+        self.assertFalse(any("crash" in f["message"] for f in found), found)
+        self.assertTrue(any("does not match" in f["message"] for f in found), found)
+
+    def test_red_exemptions_are_narrow(self):
+        self.write("assets/source/README_pig_texture.png", PNG)
+        self.write("assets/licenses/pig.png", PNG)
+        self.write("assets/terms-snapshots/song.ogg", b"OggS" + b"\0" * 100)
+        self.write("assets/licenses/MIT.txt", "license text is exempt")
+        os.symlink("/nonexistent/x.png", self.root / "assets/source/broken.png")
+        found = {f["path"] for f in self.registry(self.record())}
+        self.assertEqual(found, {"assets/source/README_pig_texture.png", "assets/licenses/pig.png",
+                                 "assets/terms-snapshots/song.ogg", "assets/source/broken.png"})
+
+    def test_red_binary_art_under_game_assets(self):
+        self.write("game/Assets/Art/pig.png", PNG)
+        self.write("game/Assets/Scripts/Pig.cs", "class Pig { }")
+        self.assertEqual([f["path"] for f in self.registry(self.record())], ["game/Assets/Art/pig.png"])
+
+    def test_stability_notice_is_verbatim(self):
+        self.assertEqual(self.registry(self.record(license="Stability-AI-Community", attribution="SF3D")), [])
+        notices = (self.root / provenance.NOTICES).read_text(encoding="utf-8").splitlines()
+        self.assertIn("This Stability AI Model is licensed under the Stability AI Community License, "
+                      "Copyright (c) Stability AI Ltd. All Rights Reserved", notices)
+        self.assertIn("Powered by Stability AI", notices)
+
+    def test_red_stale_credits_and_stability_line(self):
+        self.assertEqual(self.registry(self.record()), [])
+        found = self.registry(self.record(license="Stability-AI-Community", attribution="Stable Fast 3D"), fix=False)
+        self.assertEqual(sorted(f["path"] for f in found), [provenance.CREDITS, provenance.NOTICES])
+        provenance.fix_credits(self.root)
+        self.assertIn("Powered by Stability AI", (self.root / provenance.CREDITS).read_text())
+        self.assertEqual(errors(provenance.run(self.root, False)), [])
+
+
+class NoSecretsTest(TempRepo):
+    def test_green_mentions_and_placeholders(self):
+        self.write("AGENTS.md", "Never commit config.vdf or a .ulf file.\nUse sk- keys only via env.\n")
+        self.write(".github/workflows/x.yml", "env:\n  CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n"
+                                               "  UNITY_LICENSE=$UNITY_LICENSE\n")
+        self.assertEqual(errors(no_secrets.run(self.root, False)), [])
+
+    def test_red_tokens_and_keys(self):
+        samples = {
+            "a.txt": "token " + "gh" + "p_" + "A1b2C3d4" * 5,
+            "b.txt": "x = '" + "sk-" + "ant-" + "api03-" + "Z" * 30 + "'",
+            "c.pem": "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nabc\n",
+            "d.env.example": "CLAUDE_CODE_OAUTH_TOKEN" + "=" + "q" * 40,
+            "e.cfg": "slack " + "xox" + "b-" + "1234567890-abcdef",
+        }
+        for rel, text in samples.items():
+            self.write(rel, text)
+        paths = sorted(f["path"].split(":")[0] for f in errors(no_secrets.run(self.root, False)))
+        self.assertEqual(paths, sorted(samples))
+
+    def test_red_json_yaml_and_large_files(self):
+        samples = {
+            "s.json": '{"' + "CLAUDE_CODE_OAUTH_TOKEN" + '": "abcdefghijklmnop1234"}',
+            "u.json": '{"' + "UNITY_LICENSE" + '": "PFJvb3Q+PExpY2Vuc2U+abcdefgh"}',
+            "w.yml": "env:\n  " + "UNITY_LICENSE" + ": |\n    PFJvb3Q+PExpY2Vuc2U+abcdefgh\n",
+            "big.txt": "x" * (no_secrets.MAX_BYTES + 10) + "\n" + "gh" + "p_" + "A1b2C3d4" * 5 + "\n",
+        }
+        for rel, text in samples.items():
+            self.write(rel, text)
+        found = errors(no_secrets.run(self.root, False))
+        self.assertEqual(sorted(f["path"] for f in found), ["big.txt:2", "s.json:1", "u.json:1", "w.yml:2"])
+
+    def test_green_yaml_block_with_placeholder(self):
+        self.write("w.yml", "env:\n  " + "UNITY_LICENSE" + ": |\n    ${{ secrets.UNITY_LICENSE }}\n")
+        self.assertEqual(errors(no_secrets.run(self.root, False)), [])
+
+    def test_red_forbidden_file_names(self):
+        self.write("steam/config.vdf", "\"InstallConfigStore\" {}")
+        self.write("Unity_v6000.ulf", "x")
+        self.write("Unity_v6000.alf", "x")
+        self.assertEqual(len(errors(no_secrets.run(self.root, False))), 3)
+
+    def test_gitignored_files_are_not_scanned(self):
+        self.write(".gitignore", "local/\n")
+        self.write("local/token.txt", "gh" + "p_" + "A1b2C3d4" * 5)
+        self.assertEqual(errors(no_secrets.run(self.root, False)), [])
+
+
+class VersionsManifestTest(unittest.TestCase):
+    def manifest(self) -> dict:
+        return json.loads((TOOLS / "versions.json").read_text(encoding="utf-8"))
+
+    def test_green_repo_manifest(self):
+        self.assertEqual(versions_manifest.validate_manifest(self.manifest()), [])
+
+    def test_red_missing_tool_and_bad_fields(self):
+        data = self.manifest()
+        data["tools"] = [t for t in data["tools"] if t["id"] != "unity-editor"]
+        data["tools"][0]["match"] = "approx"
+        data["tools"][1]["required_for"] = ["everyone"]
+        data["tools"][2]["detect"]["regex"] = "no group"
+        problems = " ".join(versions_manifest.validate_manifest(data))
+        for needle in ("unity-editor", "'match'", "'required_for'", "capture group"):
+            self.assertIn(needle, problems)
+
+    def test_green_repo_pins(self):
+        self.assertEqual(versions_manifest.check_pins(self.manifest()), [])
+
+    def test_red_changed_pins(self):
+        data = self.manifest()
+        by_id = {t["id"]: t for t in data["tools"]}
+        by_id["unity-editor"]["expected"] = "6000.0.1f1"
+        del by_id["unity-editor"]["changeset"]
+        by_id["git-lfs"]["expected"] = "1.0"
+        problems = " ".join(versions_manifest.check_pins(data))
+        for needle in ("unity-editor: pin", "changeset", "git-lfs"):
+            self.assertIn(needle, problems)
+
+
+class EnvCheckTest(unittest.TestCase):
+    def env_check(self, *args: str) -> tuple[int, dict]:
+        if "--manifest" in args and str(FIXTURES) in " ".join(args):
+            args = (*args, "--partial-manifest")  # fixtures hold only deterministic tools
+        proc = subprocess.run([sys.executable, str(TOOLS / "env-check.py"), *args], capture_output=True, text=True)
+        return proc.returncode, json.loads(proc.stdout)
+
+    def repo_manifest_with(self, change) -> tuple[int, dict]:
+        data = json.loads((TOOLS / "versions.json").read_text(encoding="utf-8"))
+        change(data)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "versions.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return self.env_check("--role", "ci", "--manifest", str(path))
+
+    def test_red_invalid_manifests_exit_1_with_json(self):
+        def drop_dotnet(d):
+            d["tools"] = [t for t in d["tools"] if t["id"] != "dotnet-sdk"]
+
+        def empty_roles(d):
+            for t in d["tools"]:
+                t["required_for"] = []
+
+        def drop_expected(d):
+            del d["tools"][0]["expected"]
+
+        for change in (drop_dotnet, empty_roles, drop_expected):
+            code, report = self.repo_manifest_with(change)
+            self.assertEqual((code, report["ok"]), (1, False), change.__name__)
+            self.assertTrue(report["manifest_errors"], change.__name__)
+
+    def test_unity_changeset_from_info_plist(self):
+        import importlib.util
+        import plistlib
+        spec = importlib.util.spec_from_file_location("env_check_mod", TOOLS / "env-check.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Unity.app"
+            (app / "Contents").mkdir(parents=True)
+            with open(app / "Contents" / "Info.plist", "wb") as f:
+                plistlib.dump({"UnityBuildNumber": "2fdaaa454674"}, f)
+            listing = json.dumps({"data": {"items": [{"version": "6000.3.30f1", "location": str(app)}]}})
+            self.assertEqual(module.unity_changeset(listing, "6000.3.30f1"), "2fdaaa454674")
+            self.assertIsNone(module.unity_changeset(listing, "6000.3.29f1"))
+
+    def test_green_minimal_manifest(self):
+        code, report = self.env_check("--manifest", str(FIXTURES / "env-check" / "manifest-ok.json"))
+        self.assertEqual(code, 0, report)
+        self.assertFalse(next(t for t in report["tools"] if t["id"] == "optional-missing")["required"])
+
+    def test_red_tampered_version(self):
+        code, report = self.env_check("--manifest", str(FIXTURES / "env-check" / "manifest-tampered.json"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["missing_or_mismatched"], ["python"])
+
+    def test_red_tampered_repo_manifest(self):
+        def tamper(d):
+            for tool in d["tools"]:
+                if tool["id"] == "python":
+                    tool["expected"] = "99.0"
+        code, report = self.repo_manifest_with(tamper)
+        self.assertEqual(code, 1)
+        self.assertIn("python", " ".join(report["manifest_errors"]))
+
+    def test_red_missing_tool(self):
+        code, report = self.env_check("--manifest", str(FIXTURES / "env-check" / "manifest-missing-tool.json"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["tools"][0]["found"], None)
+
+    def test_human_steps_pending_exit_3_and_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "env" / "machine.json"
+            code, report = self.env_check("--manifest", str(FIXTURES / "env-check" / "manifest-human-pending.json"),
+                                          "--write", str(out))
+            self.assertEqual(code, 3)
+            self.assertIn("unity auth login", report["human_steps"]["unity"]["needs_human"])
+            self.assertIn("unity terms accept", " ".join(report["human_steps"]["unity"]["needs_human"]))
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), report)
+
+
+class LfsUsageTest(TempRepo):
+    def commit_pointer(self, rel: str, oid_seed: bytes, size: int) -> None:
+        text = f"version https://git-lfs.github.com/spec/v1\noid sha256:{sha256_bytes(oid_seed)}\nsize {size}\n"
+        self.stage_blob(rel, text.encode())
+        self.git("commit", "-q", "-m", rel)
+
+    def test_counts_unique_oids_across_history_without_download(self):
+        self.commit_pointer("a.png", b"a", 2 * lfs_usage.GIB)
+        self.commit_pointer("b.png", b"a", 2 * lfs_usage.GIB)  # same oid: stored once
+        self.commit_pointer("a.png", b"c", 1 * lfs_usage.GIB)  # old version of a.png still counts
+        self.git("rm", "-q", "--cached", "a.png")
+        self.git("commit", "-q", "-m", "delete")
+        usage = lfs_usage.measure(self.root)
+        self.assertEqual((usage["unique_oids"], usage["total_bytes"]), (2, 3 * lfs_usage.GIB))
+        self.assertEqual(lfs_usage.evaluate(usage), [])  # no finding below the alarm: the workflow alarms on any
+
+    def test_thresholds(self):
+        self.commit_pointer("big.psd", b"x", 7 * lfs_usage.GIB)
+        warning = lfs_usage.run(self.root, True)[0]
+        self.assertEqual((warning["severity"], warning["total_bytes"]), ("warning", 7 * lfs_usage.GIB))
+        self.commit_pointer("bigger.psd", b"y", 3 * lfs_usage.GIB)
+        self.assertEqual(lfs_usage.run(self.root, True)[0]["severity"], "error")
+
+    def test_empty_repo(self):
+        self.assertEqual(lfs_usage.measure(self.root)["total_bytes"], 0)
+
+
+class RunnerTest(TempRepo):
+    def run_check(self, *args: str) -> tuple[int, dict | None]:
+        report = self.root / "out" / "check.json"
+        proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
+                               "--report", str(report), *args], capture_output=True, text=True)
+        return proc.returncode, json.loads(report.read_text()) if report.exists() else None
+
+    def test_report_shape_and_exit_codes(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        self.write("sim/Sim.Core/A.cs", "class A { }\n")
+        code, report = self.run_check("--only", "sim-boundary,unity-meta-pairs")
+        self.assertEqual(code, 0)
+        self.assertEqual([c["name"] for c in report["checks"]], ["sim-boundary", "unity-meta-pairs"])
+        self.assertEqual(report["checks"][1]["status"], "skipped")
+        for check in report["checks"]:
+            self.assertTrue({"name", "ok", "duration_s", "findings"} <= set(check))
+
+        self.write("sim/Sim.Core/B.cs", "using UnityEngine;\n")
+        code, report = self.run_check("--only", "sim-boundary")
+        self.assertEqual((code, report["ok"], report["checks"][0]["ok"]), (1, False, False))
+
+    def test_unknown_check(self):
+        self.assertEqual(self.run_check("--only", "nope")[0], 2)
+
+    def test_empty_selection_and_duplicates(self):
+        self.assertEqual(self.run_check("--only", ",")[0], 2)
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        code, report = self.run_check("--only", "unity-meta-pairs,unity-meta-pairs")
+        self.assertEqual((code, [c["name"] for c in report["checks"]]), (0, ["unity-meta-pairs"]))
+
+
+class WrapperTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX sh wrappers")
+    def test_too_old_python_gets_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("python3", "python3.14", "python3.13", "python3.12", "python"):
+                fake = Path(tmp) / name
+                fake.write_text("#!/bin/sh\nexit 1\n")  # every probe says: older than 3.12
+                fake.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:/usr/bin:/bin")
+            for wrapper in ("check", "env-check", "lfs-usage"):
+                proc = subprocess.run([str(TOOLS / wrapper), "--help"], env=env, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 127, wrapper)
+                self.assertIn("Python 3.12+ required", proc.stderr)
+
+    def test_fix_credits_avoids_newer_write_text_api(self):
+        # Path.write_text(newline=) is 3.10+; keep the gate importable and runnable on the oldest pinned Python.
+        self.assertNotIn("write_text(text, encoding=\"utf-8\", newline=", (TOOLS / "checks" / "provenance.py").read_text())
+
+
+class DotnetTrxTest(unittest.TestCase):
+    def test_summarize_trx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(FIXTURES / "dotnet" / "sample.trx.xml", Path(tmp) / "run.trx")
+            totals, failed = dotnet_test.summarize_trx(Path(tmp))
+        self.assertEqual(totals, {"total": 2, "passed": 1, "failed": 1})
+        self.assertEqual(failed, ["Sim.Core.Tests.ContentTests.RepoContent_IsValid"])
+
+    def test_failure_message_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copy(FIXTURES / "dotnet" / "sample.trx.xml", Path(tmp) / "run.trx")
+            _, failed = dotnet_test.summarize_trx_details(Path(tmp))
+        self.assertIn("scoreMult", failed[0][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

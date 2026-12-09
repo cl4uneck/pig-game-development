@@ -1,0 +1,37 @@
+name: Проба
+description: Ограниченный по времени эксперимент, который заканчивается вердиктом
+title: "[probe] "
+labels: ["type:probe"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Вопрос
+      description: На какой вопрос отвечает проба.
+    validations:
+      required: true
+  - type: textarea
+    id: method
+    attributes:
+      label: Как проверяем
+      description: Что делаем, на какой машине, какие ограничения по времени.
+    validations:
+      required: true
+  - type: textarea
+    id: verdict-criteria
+    attributes:
+      label: Критерии вердикта
+      description: Что считаем «да», «нет» и «непонятно».
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Какие доказательства нужны
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Ссылки
+      description: ADR, задача роадмапы.

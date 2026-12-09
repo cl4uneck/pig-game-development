@@ -1,0 +1,21 @@
+{
+  "$schema": "../schemas/breed.schema.json",
+  "items": [
+    {
+      "id": "breed.landrace",
+      "nameKey": "breed.landrace.name",
+      "sizeClass": "medium",
+      "baseStats": { "speed": 5, "stamina": 6, "strength": 5, "stealth": 4 },
+      "permissionTags": ["tag.passage.gap_medium"],
+      "scoreMult": 1.0
+    },
+    {
+      "id": "breed.mangalica",
+      "nameKey": "breed.mangalica.name",
+      "sizeClass": "large",
+      "baseStats": { "speed": 4, "stamina": 8, "strength": 7, "stealth": 3 },
+      "permissionTags": ["tag.passage.gap_large", "tag.passage.cold"],
+      "scoreMult": 1.2
+    }
+  ]
+}

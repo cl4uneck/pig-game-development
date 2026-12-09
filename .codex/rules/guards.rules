@@ -1,0 +1,173 @@
+# Codex execpolicy guards for 180 DAYS (ADR-007, first layer for Codex).
+# Installed per machine as ~/.codex/rules/pig-guards.rules by
+# tools/install-agent-guards: project rules load only for trusted projects.
+#
+# Known gap: rules match an exact token prefix. They cannot see flags placed
+# after positional arguments (`git push origin task/1 --force`), an arbitrary
+# source in `<src>:main`, remotes other than origin/upstream, variables, or
+# `git -C <dir>`. The full check is the same PreToolUse hook Claude uses
+# (.claude/hooks/guard_bash.py), which tools/install-agent-guards registers in
+# ~/.codex/hooks.json (a human trusts it once with /hooks). The pre-push hook,
+# tools/merge and the main audit stay as the backstop.
+# Verify: codex execpolicy check --rules .codex/rules/guards.rules <command...>
+
+MAIN = ["main", "HEAD:main", "+main", ":main", "refs/heads/main", "HEAD:refs/heads/main",
+        "+HEAD:main", "@:main", "main:main", "+main:main", "main:refs/heads/main",
+        "+HEAD:refs/heads/main", "+refs/heads/main", "refs/heads/main:refs/heads/main",
+        "+refs/heads/main:refs/heads/main", ":refs/heads/main", "@:refs/heads/main",
+        "HEAD:heads/main", "+@:main"]
+REMOTES = ["origin", "upstream"]
+FORCE_OR_ALL = ["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror",
+                "--all", "--for", "--forc", "--force-w", "--force-with", "--force-with-l",
+                "--force-with-lease=main", "--mirro", "--al", "-fu", "-uf", "-fd", "-df",
+                "-fn", "-nf", "-fv", "-vf", "--branches"]
+NO_VERIFY = ["--no-verify", "--no-v", "--no-ve", "--no-ver", "--no-veri", "--no-verif"]
+DELETE = ["--delete", "-d", "--de", "--del", "--dele", "--delet"]
+UPSTREAM = ["-u", "--set-upstream"]
+HOOKS_PATH = ["core.hooksPath", "core.hookspath", "core.HOOKSPATH", "CORE.HOOKSPATH"]
+
+prefix_rule(
+    pattern = ["git", "push", REMOTES, MAIN],
+    decision = "forbidden",
+    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    match = ["git push origin main", "git push origin HEAD:main", "git push upstream +main",
+             "git push origin main:main", "git push origin +HEAD:refs/heads/main"],
+    not_match = ["git push origin feature/main-menu", "git push origin task/1-main"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", UPSTREAM, REMOTES, MAIN],
+    decision = "forbidden",
+    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    match = ["git push -u origin main"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", REMOTES, DELETE, MAIN],
+    decision = "forbidden",
+    justification = "Deleting main is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", DELETE, REMOTES, MAIN],
+    decision = "forbidden",
+    justification = "Deleting main is forbidden.",
+    match = ["git push --delete origin main"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["--repo=origin", "--repo=upstream"], MAIN],
+    decision = "forbidden",
+    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    match = ["git push --repo=origin main"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", FORCE_OR_ALL],
+    decision = "forbidden",
+    justification = "Force push and --mirror/--all are forbidden. Push one task branch, add commits instead of rewriting.",
+    match = ["git push --force origin task/1", "git push -f", "git push -fu origin task/1"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", REMOTES, FORCE_OR_ALL],
+    decision = "forbidden",
+    justification = "Force push and --mirror/--all are forbidden. Push one task branch, add commits instead of rewriting.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", UPSTREAM, FORCE_OR_ALL],
+    decision = "forbidden",
+    justification = "Force push and --mirror/--all are forbidden. Push one task branch, add commits instead of rewriting.",
+)
+
+prefix_rule(
+    pattern = ["git", "push", REMOTES, NO_VERIFY],
+    decision = "forbidden",
+    justification = "--no-verify skips the hooks and is forbidden.",
+)
+
+prefix_rule(
+    pattern = ["git", ["push", "commit", "merge", "rebase", "am", "cherry-pick", "revert", "pull"], NO_VERIFY],
+    decision = "forbidden",
+    justification = "--no-verify skips the hooks and is forbidden.",
+    match = ["git commit --no-verify -m x", "git push --no-veri origin task/1"],
+)
+
+prefix_rule(
+    pattern = ["git", "commit", ["-n", "-nm", "-an", "-na", "-anm", "-nam"]],
+    decision = "forbidden",
+    justification = "git commit -n is --no-verify: it skips the hooks and is forbidden.",
+    match = ["git commit -nm x"],
+    not_match = ["git commit -m x"],
+)
+
+prefix_rule(
+    pattern = ["git", ["-c", "--config-env"]],
+    decision = "forbidden",
+    justification = "git -c can disable hooks (core.hooksPath) or define aliases. Use flags of the subcommand instead.",
+    match = ["git -c core.hooksPath=/dev/null push origin task/1"],
+)
+
+prefix_rule(
+    pattern = ["git", "config", HOOKS_PATH],
+    decision = "forbidden",
+    justification = "core.hooksPath is set only by tools/install-agent-guards.",
+)
+
+prefix_rule(
+    pattern = ["git", "config", ["--local", "--global", "--system", "--worktree", "set", "unset",
+                                 "--unset", "--unset-all", "--replace-all", "--add"], HOOKS_PATH],
+    decision = "forbidden",
+    justification = "core.hooksPath is set only by tools/install-agent-guards.",
+    match = ["git config --replace-all core.hooksPath x"],
+)
+
+prefix_rule(
+    pattern = ["git", "config", ["--edit", "-e", "edit"]],
+    decision = "forbidden",
+    justification = "Edit git config with explicit commands so the guards can see them.",
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", "merge"],
+    decision = "forbidden",
+    justification = "Only tools/merge <pr> merges: it checks CI, cross-vendor review and the human accepted label.",
+    match = ["gh pr merge 12 --squash"],
+    not_match = ["gh pr view 12"],
+)
+
+prefix_rule(
+    pattern = ["gh", ["-R", "--repo"]],
+    decision = "forbidden",
+    justification = "Put -R/--repo after the subcommand (gh pr view 12 -R o/r): a leading repo flag hides gh pr merge from the rules.",
+    match = ["gh -R o/r pr merge 1"],
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", ["-R", "--repo"]],
+    decision = "forbidden",
+    justification = "Put -R/--repo after the arguments (gh pr view 12 -R o/r): before the subcommand it hides gh pr merge from the rules.",
+    match = ["gh pr -R o/r merge 1"],
+)
+
+prefix_rule(
+    pattern = ["gh", "alias", ["set", "import"]],
+    decision = "forbidden",
+    justification = "gh aliases hide commands such as pr merge from the guards.",
+    match = ["gh alias set m pr merge"],
+)
+
+prefix_rule(
+    pattern = ["unity", ["auth", "license", "terms", "setup"]],
+    decision = "forbidden",
+    justification = "Human-only Unity steps (docs/unity/toolchain.md).",
+    match = ["unity license activate", "unity setup claude"],
+)
+
+prefix_rule(
+    pattern = ["unity"],
+    decision = "allow",
+    justification = "Unity CLI must reach the local Editor Pipeline server on 127.0.0.1.",
+    match = ["unity status --project-path /abs/project --format json"],
+)

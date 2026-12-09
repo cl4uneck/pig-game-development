@@ -1,0 +1,40 @@
+name: Задача
+description: Задача для агента. Issue и есть спецификация (ADR-007)
+title: "[task] "
+labels: ["type:task"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Цель
+      description: Что должно стать возможным после задачи и зачем.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Готово, когда
+      description: Проверяемые условия. Каждое можно доказать командой, отчётом или скриншотом.
+      placeholder: |
+        - [ ] tools/check проходит
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Какие доказательства нужны
+      description: Логи, пути отчётов в Reports/, скриншоты с sha256, видео. Для новой проверки — красный прогон.
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Ссылки
+      description: ADR, задача роадмапы, связанные issue и PR.
+      placeholder: "ADR-003, roadmap 1.4"
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Кто делает
+      options: ["любой агент", "agent:claude", "agent:codex", "человек"]

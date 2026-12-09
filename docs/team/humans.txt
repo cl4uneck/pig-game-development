@@ -1,0 +1,9 @@
+# GitHub logins of the humans on the team, one per line, without "@".
+# tools/merge treats only these logins as human: the `accepted` label or an
+# `/accept` comment counts only when it comes from a login listed here.
+#
+# Weakness: agents act through the humans' own GitHub accounts, so GitHub
+# cannot tell an agent's label or comment from the human's. Agent guards
+# forbid agents to do either; this file is an agreement, not a server control.
+#
+# Changes to this file go through a pull request accepted by a human.

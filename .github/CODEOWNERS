@@ -1,0 +1,19 @@
+# Files that change how agents and CI behave. A pull request that touches them
+# needs a human's eye: the agent config loads automatically in the next thread
+# (docs/unity/toolchain.md, T3 Code section).
+#
+# The free GitHub plan does not enforce CODEOWNERS on private repositories
+# (ADR-007), so this file only requests reviews. Replace <org> with the real
+# organisation and team once it exists, then uncomment.
+#
+# /.claude/        @<org>/humans
+# /.codex/         @<org>/humans
+# /.agents/        @<org>/humans
+# /.mcp.json       @<org>/humans
+# /t3.json         @<org>/humans
+# /.githooks/      @<org>/humans
+# /.github/        @<org>/humans
+# /tools/merge*    @<org>/humans
+# /tools/check*    @<org>/humans
+# /tools/checks/   @<org>/humans
+# /docs/team/humans.txt @<org>/humans

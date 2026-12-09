@@ -1,0 +1,35 @@
+name: Ошибка
+description: Что-то работает не так, как описано
+title: "[bug] "
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Как воспроизвести
+      description: Команды, сид прогона, коммит, машина (docs/team/machines.yaml).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Доказательства
+      description: Логи, отчёты, скриншоты с sha256.
+  - type: checkboxes
+    id: after-green
+    attributes:
+      label: Метрика
+      options:
+        - label: Дефект найден после зелёного CI (поставьте метку found-after-green)

@@ -1,0 +1,49 @@
+name: lfs-usage
+
+# Weekly LFS storage estimate from pointers across all history (no download).
+# Opens or updates an issue labelled lfs-usage at >= 6 GiB (quota 10 GiB).
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: lfs-usage
+  cancel-in-progress: false
+
+jobs:
+  lfs-usage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: tools/check --only lfs-usage --ci
+        id: check
+        continue-on-error: true
+        run: tools/check --only lfs-usage --ci
+      - name: Open or update the alarm issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/lfs_usage_alarm.py Reports/check.json
+      - name: Upload Reports/
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lfs-usage-${{ github.run_id }}
+          path: Reports/
+          if-no-files-found: warn
+          retention-days: 30
