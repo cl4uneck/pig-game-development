@@ -1,4 +1,4 @@
-# Опись машины для docs/team/machines.yaml (задача 0.7 M0, скилл machine-inventory). Windows 10/11.
+﻿# Опись машины для docs/team/machines.yaml (задача 0.7 M0, скилл machine-inventory). Windows 10/11.
 # Запуск: powershell -ExecutionPolicy Bypass -File .agents\skills\machine-inventory\scripts\machine-inventory.ps1 -Label win-desktop -Owner S
 # Печатает YAML-запись. Ничего не ставит и никуда не отправляет. Имя хоста и пользователя не собираем.
 param(

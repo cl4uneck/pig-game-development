@@ -42,7 +42,7 @@ case "$os" in
     fi
     disk_free_gb="$(df -BG / | awk 'NR==2{gsub("G","",$4); print $4}')"
     ;;
-  *) echo "unsupported OS: $os (Windows: tools/machine-inventory.ps1)" >&2; exit 2 ;;
+  *) echo "unsupported OS: $os (Windows: .agents/skills/machine-inventory/scripts/machine-inventory.ps1)" >&2; exit 2 ;;
 esac
 
 has_display="true"
