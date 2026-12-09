@@ -1,4 +1,5 @@
 #!/bin/sh
+# Канон — pig-game-development/.claude/hooks/; копии в других репозиториях совпадают с ним байт в байт.
 # Launcher for guard_bash.py (Claude Code and Codex PreToolUse hooks).
 # Works in sh on macOS/Linux and in Git Bash on Windows, where python3 is often
 # missing or is the Microsoft Store stub: each candidate is probed first.

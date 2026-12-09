@@ -163,7 +163,7 @@
 4. **Ревью PR (`pr-reviewer`, решение команды 10.12.2026):**
    - `pr-reviewer` запускает сессия **другого участника**: модель другая, чем у автора PR, по возможности другого вендора; модель — по разделу 5 (Heavy на `high`; ультра только K2/K3 и шлюзы); отчёт — по шаблону [templates/pr-review.md](templates/pr-review.md);
    - проверяет формальности (параллельные тесты, `.meta`/GUID, валидность логов, отсутствие правок `README.md`, внутренний `code-reviewer`), класс изменения, зону файлов задачи, критерии приёмки из issue, привязку доказательств к SHA головы, соответствие решениям `pig-game-base/decisions/` (Р1–Р35), конфликты сцен/префабов и баги/регрессии;
-   - вердикт оформляется GitHub-ревью: `RETURN FOR REVISION` → `REQUEST_CHANGES` (при `P0`/`P1` или нарушении формальностей), `RECOMMEND MERGE` → `APPROVE`; в тексте — маркер `agent-review sha=<SHA> verdict=<RECOMMEND MERGE|RETURN FOR REVISION> reviewer_model=<…> reviewer_vendor=<…>`; ревью на другом SHA не засчитывается;
+   - вердикт оформляется GitHub-ревью: `RETURN FOR REVISION` → `REQUEST_CHANGES` (при `P0`/`P1` или нарушении формальностей), `RECOMMEND MERGE` → `APPROVE`; в тексте — маркер в канонической форме `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> -->` (второй вердикт — `RETURN_FOR_REVISION`; в тексте для людей вердикты пишутся как раньше); ревью на другом SHA не засчитывается;
    - **границы полномочий:** `pr-reviewer` сам не сливает (read-only). При `RECOMMEND MERGE` и выполненных условиях `tools/merge` **сессия ревьюера сама вызывает `tools/merge <PR>`** (оркестратор, не субагент); условия слияния и класс определяет скрипт, а не автор PR.
    - **Классы изменений** (подробности и условия — в дизайне роя, п. 5.2–5.3):
 
@@ -175,6 +175,7 @@
      | K3 `guard-change` | `AGENTS.md`, `.claude/**`, `.codex/**`, `.githooks/**`, `.github/workflows/**`, `tools/merge*`, `tools/install-agent-guards*`, `docs/team/humans.txt` | отдельный PR только из охранных файлов; одобрения двух других участников, хотя бы одно — моделью другого вендора |
      | K4 `human-gate` | утверждение визуального стиля, вердикт плейтеста и правки по нему | K1 + метка `accepted` человека из `humans.txt` |
 5. **Синхронизация библиотеки (решение команды 10.12.2026):** не «во время merge», а **отдельным PR класса K0** под замком `SW-SYNC`: `library-supervisor` запускает `python tools/supervisor_sync.py --check-links`, подтягивает новые `logs/sessions/*.json`, обновляет профили и пересобирает 3 таблицы + сводку в [README.md](README.md).
+6. **Первое слияние:** пока `tools/merge` нет на `main`, первый PR с ним сливается тем же скриптом из ветки PR с флагом `--bootstrap` после двух одобрений; подробности — дизайн роя, раздел 12.
 
 ---
 

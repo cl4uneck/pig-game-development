@@ -173,15 +173,37 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", ["pr", "issue"], "edit", ["--add-label", "-l"], ["accepted"]],
+    pattern = ["gh", ["pr", "issue"], ["create", "edit"], ["--add-label", "--label", "-l"], ["accepted"]],
     decision = "forbidden",
     justification = "The accepted label is set only by a human from docs/team/humans.txt (class K4), never by an agent. Merge only with tools/merge <pr>.",
-    match = ["gh pr edit --add-label accepted"],
+    match = ["gh pr edit --add-label accepted", "gh pr create --label accepted", "gh issue create -l accepted"],
+)
+
+prefix_rule(
+    pattern = ["gh", ["pr", "issue"], ["create", "edit"], ["--add-label=accepted", "--label=accepted", "-laccepted"]],
+    decision = "forbidden",
+    justification = "The accepted label is set only by a human from docs/team/humans.txt (class K4), never by an agent.",
+    match = ["gh pr create --label=accepted"],
+)
+
+prefix_rule(
+    pattern = ["gh", "pr", "review", ["--dismiss", "-d"]],
+    decision = "forbidden",
+    justification = "Dismissing another participant's review is forbidden.",
+)
+
+prefix_rule(
+    pattern = [["env", "command"], "unity", ["auth", "license", "terms", "setup"]],
+    decision = "forbidden",
+    justification = "Human-only Unity steps (docs/unity/toolchain.md).",
+    match = ["env unity license activate", "command unity auth login"],
 )
 
 # Not expressible as prefix rules (flag or ref after positional arguments, the
 # value is part of one token): `gh api -X PUT .../pulls/N/merge`, `gh api` writes
-# of the label accepted, `git push origin :claim/N`, `git push --delete origin claim/N`.
+# of the label accepted and `.../reviews/ID/dismissals`, `gh pr edit 12 --add-label
+# accepted` (a PR number sits between the subcommand and the flag), `git push origin
+# :claim/N`, `git push --delete origin claim/N`, unity under an absolute path.
 # They are blocked by the shared PreToolUse hook (.claude/hooks/guard_bash.py)
 # and by permissions.deny in .claude/settings.json. Claim locks claim/* are changed
 # only by tools/swarm_claim.py and tools/merge.

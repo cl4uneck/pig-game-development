@@ -1,30 +1,98 @@
 #!/usr/bin/env python3
+# Канон — pig-game-development/.github/scripts/; копии в других репозиториях совпадают с ним байт в байт.
 """Audit a push to main: each pushed commit must be the merge commit of a merged
-PR into main, and that PR must carry a comment with the marker
-`<!-- swarm:merge {"pr":N,...} -->` written by tools/merge. A commit that came
-around tools/merge (direct push, `gh pr merge`, API merge) opens an issue with the
-labels guard-change and prio:1.
+PR into main, and the merge must be provable:
+- the PR has a comment with the marker `<!-- swarm:merge {"pr":N,"sha":...} -->`
+  written by tools/merge: author of the comment is a login from
+  docs/team/humans.txt, created_at >= merged_at of the PR, marker.sha ==
+  merge_commit_sha of the PR;
+- the audit does not trust the marker alone: it rechecks on the server that the
+  PR has an APPROVED review on the head sha from a participant who is not the
+  PR author.
+A commit that came around tools/merge (direct push, `gh pr merge`, API merge,
+forged marker) opens an issue with the labels guard-change and prio:1.
 
+Self-contained (no tools/lib): the same file is used in several repositories.
 Usage: main_audit.py <path to the push event JSON>  (GH_REPO=owner/repo)
-Exit 0 when clean, 1 when an issue was opened, 2 on errors.
+Exit 0 when clean, 1 when an issue was opened, 2 on any error (with a message).
 GitHub can list a fresh merge commit's PR with a delay, so an empty answer is
 retried (PIG_AUDIT_PULLS_ATTEMPTS, default 3; PIG_AUDIT_RETRY_DELAY seconds,
 default 10); the marker comment is written just after the merge, so a missing
 marker is retried the same way.
+Tests: GH_FAKE_DIR=<dir> replaces `gh`: each call is logged to calls.jsonl as
+{"key", "args"} and answered from <key>.json (or <key>.error to fail).
 """
 import json
 import os
 import re
+import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/lib"))
-from github import GhError, gh, gh_json  # noqa: E402
-
+HUMANS = ROOT / "docs/team/humans.txt"
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
 ZERO = "0" * 40
+
+
+class GhError(RuntimeError):
+    pass
+
+
+def gh(key, args, write=False):
+    """Run `gh <args>` (or the fake) and return stdout. Raises GhError."""
+    args = [str(a) for a in args]
+    fake = os.environ.get("GH_FAKE_DIR")
+    if fake:
+        root = Path(fake)
+        log = root / "calls.jsonl"
+        seen = sum(1 for line in log.read_text(encoding="utf-8").splitlines()
+                   if json.loads(line)["key"] == key) if log.exists() else 0
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"key": key, "args": args}) + "\n")
+        for name in (f"{key}.{seen + 1}.error", f"{key}.error"):
+            if (root / name).exists():
+                raise GhError((root / name).read_text(encoding="utf-8").strip() or "fake error")
+        for name in (f"{key}.{seen + 1}.json", f"{key}.json"):
+            if (root / name).exists():
+                return (root / name).read_text(encoding="utf-8")
+        if write:
+            return ""
+        raise GhError(f"GH_FAKE_DIR: нет ответа {key}.json для gh {' '.join(args)}")
+    try:
+        out = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
+    except OSError as exc:
+        raise GhError(f"gh не запустился: {exc}") from exc
+    if out.returncode != 0:
+        raise GhError(f"gh {' '.join(args)} -> {out.returncode}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def gh_json(key, args):
+    text = gh(key, args)
+    return json.loads(text) if text.strip() else None
+
+
+def participants():
+    """Logins from docs/team/humans.txt (lower case). The file comes from the trusted commit."""
+    try:
+        lines = HUMANS.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise GhError(f"не прочитать {HUMANS}: {exc}") from exc
+    logins = {ln.strip().lstrip("@").lower() for ln in lines if ln.strip()
+              and not ln.lstrip().startswith("#")}
+    if not logins:
+        raise GhError(f"{HUMANS} пуст: участников нет")
+    return logins
+
+
+def parse_time(value):
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def pushed_shas(event, repo):
@@ -46,7 +114,7 @@ def pushed_shas(event, repo):
 
 
 def merged_pr_of(sha, repo):
-    """Number of the merged PR into main that produced sha, or None.
+    """The merged PR into main (API object) that produced sha, or None.
 
     A squash commit is the PR's merge_commit_sha; a history-import PR (merge
     commit) also brings its own commits, which the commits/<sha>/pulls API
@@ -60,30 +128,101 @@ def merged_pr_of(sha, repo):
             labels = {lab.get("name") for lab in p.get("labels") or []}
             if p.get("merged_at") and (p.get("base") or {}).get("ref") == "main" and (
                     p.get("merge_commit_sha") == sha or "history-import" in labels):
-                return p.get("number")
+                return p
         if attempt + 1 < attempts:
             time.sleep(delay)
     return None
 
 
-def has_merge_marker(number, repo):
-    """True when a comment of the PR has a swarm:merge marker for this PR."""
+def marker_problem(pr, repo, humans):
+    """Why no swarm:merge comment of the PR counts, or None when one does."""
+    number, merged_at = pr.get("number"), parse_time(pr.get("merged_at"))
     attempts = int(os.environ.get("PIG_AUDIT_PULLS_ATTEMPTS") or 3)
     delay = float(os.environ.get("PIG_AUDIT_RETRY_DELAY") or 10)
+    why = "нет комментария с маркером swarm:merge"
     for attempt in range(attempts):
         pages = gh_json("audit-comments", ["api", f"repos/{repo}/issues/{number}/comments",
                                            "--paginate", "--slurp"]) or []
         for page in pages:
             for comment in page if isinstance(page, list) else [page]:
-                for raw in MARKER_RE.findall((comment or {}).get("body") or ""):
+                comment = comment or {}
+                author = ((comment.get("user") or {}).get("login") or "").lower()
+                for raw in MARKER_RE.findall(comment.get("body") or ""):
                     try:
-                        if json.loads(raw).get("pr") == number:
-                            return True
+                        marker = json.loads(raw)
                     except ValueError:
                         continue
+                    if marker.get("pr") != number:
+                        continue
+                    created = parse_time(comment.get("created_at"))
+                    if author not in humans:
+                        why = f"маркер swarm:merge написал не участник ({author or '?'})"
+                    elif merged_at is None or created is None or created < merged_at:
+                        why = "маркер swarm:merge написан раньше слияния"
+                    elif marker.get("sha") != pr.get("merge_commit_sha"):
+                        why = "sha в маркере swarm:merge не равен merge_commit_sha PR"
+                    else:
+                        return None
         if attempt + 1 < attempts:
             time.sleep(delay)
-    return False
+    return why
+
+
+def approval_problem(pr, repo, humans):
+    """None when the PR has an APPROVED review on its head from a participant other than the author."""
+    number = pr.get("number")
+    head = (pr.get("head") or {}).get("sha")
+    author = ((pr.get("user") or {}).get("login") or "").lower()
+    pages = gh_json("audit-reviews", ["api", f"repos/{repo}/pulls/{number}/reviews",
+                                      "--paginate", "--slurp"]) or []
+    for page in pages:
+        for review in page if isinstance(page, list) else [page]:
+            review = review or {}
+            login = ((review.get("user") or {}).get("login") or "").lower()
+            if (review.get("state") == "APPROVED" and head and review.get("commit_id") == head
+                    and login in humans and login != author):
+                return None
+    return ("нет одобрения APPROVED на голове PR "
+            f"({(head or '?')[:7]}) от участника, отличного от автора")
+
+
+def audit(event, repo):
+    """Returns (problems, checked shas, notes)."""
+    problems = []
+    if event.get("deleted"):
+        problems.append("ветка main удалена")
+    if event.get("forced"):
+        problems.append(f"force push в main: {event.get('before')} -> {event.get('after')}")
+    humans = participants()
+    shas, notes = pushed_shas(event, repo)
+    for sha in shas:
+        pr = merged_pr_of(sha, repo)
+        if pr is None:
+            problems.append(f"коммит {sha} не является merge-коммитом слитого PR в main")
+            continue
+        tag = f"PR #{pr.get('number')} ({sha[:7]})"
+        for why in (marker_problem(pr, repo, humans), approval_problem(pr, repo, humans)):
+            if why:
+                problems.append(f"{tag} слит в обход tools/merge: {why}")
+    return problems, shas, notes
+
+
+def open_issue(event, problems, notes):
+    pusher = (event.get("pusher") or {}).get("name") or "неизвестно"
+    body = "\n".join(
+        ["Аудит main нашёл изменения в обход `tools/merge` (политика слияния роя).", "",
+         f"- push от: `{pusher}`", f"- compare: {event.get('compare') or '-'}", ""]
+        + [f"- {p}" for p in problems] + [f"- примечание: {n}" for n in notes]
+        + ["", "Что делать: разобраться, кто и зачем, при необходимости откатить через PR."])
+    title = f"main-audit: в main изменения не из tools/merge ({(event.get('after') or '')[:7]})"
+    try:
+        gh("issue-create", ["issue", "create", "--title", title, "--label", "guard-change",
+                            "--label", "prio:1", "--body", body], write=True)
+    except GhError as exc:
+        # The labels may not exist in this repository: an issue without them is still a signal.
+        print(f"main-audit: issue с метками не создан ({exc}), пробую без меток", file=sys.stderr)
+        gh("issue-create-nolabels", ["issue", "create", "--title", title, "--body", body],
+           write=True)
 
 
 def main(argv):
@@ -91,40 +230,23 @@ def main(argv):
         print("usage: GH_REPO=owner/repo main_audit.py <event.json>", file=sys.stderr)
         return 2
     repo = os.environ["GH_REPO"]
-    event = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
-    problems = []
-    if event.get("deleted"):
-        problems.append("ветка main удалена")
-    if event.get("forced"):
-        problems.append(f"force push в main: {event.get('before')} -> {event.get('after')}")
+    stage = "чтение события"
     try:
-        shas, notes = pushed_shas(event, repo)
-        for sha in shas:
-            number = merged_pr_of(sha, repo)
-            if number is None:
-                problems.append(f"коммит {sha} не является merge-коммитом слитого PR в main")
-                continue
-            if not has_merge_marker(number, repo):
-                problems.append(f"PR #{number} ({sha[:7]}) слит в обход tools/merge: "
-                                "нет комментария с маркером swarm:merge")
-    except GhError as exc:
-        print(f"main-audit: ошибка gh: {exc}", file=sys.stderr)
+        event = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
+        stage = "проверка коммитов"
+        problems, shas, notes = audit(event, repo)
+        print(json.dumps({"checked": shas, "problems": problems, "notes": notes},
+                         ensure_ascii=False, indent=2))
+        if not problems:
+            return 0
+        stage = "создание issue"
+        open_issue(event, problems, notes)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - any failure must be loud and non-zero
+        print(f"main-audit: ошибка на шаге «{stage}»: {type(exc).__name__}: {exc}. "
+              "Аудит не завершён, main остаётся без проверки: разберитесь вручную.",
+              file=sys.stderr)
         return 2
-    print(json.dumps({"checked": shas, "problems": problems, "notes": notes},
-                     ensure_ascii=False, indent=2))
-    if not problems:
-        return 0
-    pusher = (event.get("pusher") or {}).get("name") or "неизвестно"
-    body = "\n".join(
-        ["Аудит main нашёл изменения в обход `tools/merge` (политика слияния роя).", "",
-         f"- push от: `{pusher}`", f"- compare: {event.get('compare') or '-'}", ""]
-        + [f"- {p}" for p in problems] + [f"- примечание: {n}" for n in notes]
-        + ["", "Что делать: разобраться, кто и зачем, при необходимости откатить через PR."])
-    gh("issue-create", ["issue", "create", "--title",
-                        f"main-audit: в main изменения не из tools/merge ({(event.get('after') or '')[:7]})",
-                        "--label", "guard-change", "--label", "prio:1", "--body", body],
-       write=True)
-    return 1
 
 
 if __name__ == "__main__":

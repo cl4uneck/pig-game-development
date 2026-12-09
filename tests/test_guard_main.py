@@ -26,6 +26,7 @@ _spec = importlib.util.spec_from_file_location("guard_bash", GUARD)
 guard_bash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard_bash)
 os.environ.pop("PIG_GUARD_MAINTENANCE", None)
+os.environ["PIG_GUARD_FORCE"] = "1"  # temp repos have no pig origin: scope is forced on
 
 
 def git_env(tmp):
@@ -404,15 +405,16 @@ class ClaudeSettingsTest(unittest.TestCase):
     def test_deny_and_allow(self):
         deny = set(self.settings["permissions"]["deny"])
         for rule in ("Bash(git push * main)", "Bash(git push *:main)", "Bash(git push --force*)",
-                     "Bash(git push -f*)", "Bash(* --no-verify*)", "Bash(gh pr merge*)",
+                     "Bash(git push -f*)", "Bash(git push --no-v*)", "Bash(gh pr merge*)",
                      "Bash(gh -R * pr merge*)", "Bash(gh --repo * pr merge*)",
                      "Bash(gh pr -R * merge*)", "Bash(gh pr --repo * merge*)",
-                     "Bash(gh alias set *)", "Bash(*PIG_ALLOW_MAIN_PUSH*)",
+                     "Bash(gh alias set *)", "Bash(export PIG_ALLOW_MAIN_PUSH*)",
                      "Bash(git config core.hooksPath *)", "Bash(unity auth *)",
                      "Bash(unity license *)", "Bash(unity terms *)", "Bash(unity setup *)"):
             self.assertIn(rule, deny)
-        for rule in ("Bash(gh api *pulls/*/merge*)", "Bash(gh pr edit * --add-label*accepted*)",
-                     "Bash(gh issue edit * --add-label*accepted*)", "Bash(git push * :claim/*)",
+        for rule in ("Bash(gh api *pulls/*/merge*)", "Bash(gh pr edit*--add-label*accepted*)",
+                     "Bash(gh issue edit*--add-label*accepted*)", "Bash(gh api *dismissals*)",
+                     "Bash(gh pr create*--label*accepted*)", "Bash(git push * :claim/*)",
                      "Bash(git push * --delete * claim/*)", "Bash(gh api *git/refs/heads/claim/*)"):
             self.assertIn(rule, deny)
         allow = self.settings["permissions"]["allow"]
@@ -468,7 +470,7 @@ class LauncherTest(unittest.TestCase):
         shutil.rmtree(self.bin, ignore_errors=True)
 
     def launch(self, command):
-        env = {"PATH": str(self.bin), "HOME": str(self.bin)}
+        env = {"PATH": str(self.bin), "HOME": str(self.bin), "PIG_GUARD_FORCE": "1"}
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.bin),
                               "tool_input": {"command": command}})
         return subprocess.run(["/bin/sh", str(LAUNCHER)], input=payload, env=env,

@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_guard_main import git_env, make_repo  # noqa: E402
 
 DEV_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push",
-             ".claude/hooks/guard.sh", ".claude/hooks/guard_bash.py")
+             ".claude/hooks/guard.sh", ".claude/hooks/guard_bash.py",
+             "tools/install-agent-guards.py")
 BASE_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push")
 
 
@@ -32,15 +33,12 @@ class InstallAgentGuardsTest(unittest.TestCase):
             for rel in files:
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / rel, repo / rel)
-        (self.dev / "tools").mkdir()
-        shutil.copyfile(REPO / "tools/install-agent-guards.py",
-                        self.dev / "tools/install-agent-guards.py")
         self.claude = self.tmp / "claude"
         self.claude.mkdir()
         (self.claude / "settings.json").write_text(json.dumps({
             "theme": "dark",
             "permissions": {"allow": ["Bash(ls *)"], "deny": ["Bash(rm -rf *)"]}}))
-        self.env.update({"CLAUDE_CONFIG_DIR": str(self.claude),
+        self.env.update({"HOME": str(self.tmp / "home"), "CLAUDE_CONFIG_DIR": str(self.claude),
                          "CODEX_HOME": str(self.tmp / "codex")})
 
     def tearDown(self):
@@ -55,7 +53,11 @@ class InstallAgentGuardsTest(unittest.TestCase):
         return subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath"], env=self.env,
                               capture_output=True, text=True).stdout.strip()
 
-    def test_install_both_repos_is_idempotent_and_keeps_user_keys(self):
+    def claude_settings(self):
+        return json.loads((self.claude / "settings.json").read_text())
+
+    def test_install_both_repos_is_idempotent_and_leaves_claude_alone(self):
+        original = (self.claude / "settings.json").read_bytes()
         before = self.run_tool("--check")
         self.assertEqual(before.returncode, 1)
         self.assertEqual(len(json.loads(before.stdout)["repos"]), 2)
@@ -63,13 +65,9 @@ class InstallAgentGuardsTest(unittest.TestCase):
         first = self.run_tool()
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertIn("[pig-game-base]", first.stdout)
-        data = json.loads((self.claude / "settings.json").read_text())
-        self.assertEqual(data["theme"], "dark")
-        self.assertEqual(data["permissions"]["allow"], ["Bash(ls *)"])
-        deny = json.loads((REPO / ".claude/settings.json").read_text())["permissions"]["deny"]
-        self.assertEqual(data["permissions"]["deny"][:1], ["Bash(rm -rf *)"])
-        for rule in deny:
-            self.assertIn(rule, data["permissions"]["deny"])
+        # user settings of Claude are not touched without --global-claude
+        self.assertEqual((self.claude / "settings.json").read_bytes(), original)
+        self.assertEqual(list(self.claude.glob("settings.json.bak-*")), [])
         self.assertEqual(self.hooks_path(self.dev), ".githooks")
         self.assertEqual(self.hooks_path(self.base), ".githooks")
         rules = self.tmp / "codex/rules"
@@ -84,13 +82,94 @@ class InstallAgentGuardsTest(unittest.TestCase):
         second = self.run_tool()
         self.assertEqual(second.returncode, 0)
         self.assertEqual(second.stdout.count("всё уже установлено"), 2)
-        self.assertEqual(len(list(self.claude.glob("settings.json.bak-*"))), 1)
 
         check = self.run_tool("--check")
         self.assertEqual(check.returncode, 0, check.stdout)
         state = json.loads(check.stdout)
         self.assertTrue(state["ok"])
         self.assertTrue(all(r["hook_launcher"]["ok"] for r in state["repos"]))
+
+    def test_global_claude_flag_merges_deny_and_keeps_user_keys(self):
+        first = self.run_tool("--global-claude")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        data = self.claude_settings()
+        self.assertEqual(data["theme"], "dark")
+        self.assertEqual(data["permissions"]["allow"], ["Bash(ls *)"])
+        deny = json.loads((REPO / ".claude/settings.json").read_text())["permissions"]["deny"]
+        self.assertEqual(data["permissions"]["deny"][:1], ["Bash(rm -rf *)"])
+        for rule in deny:
+            self.assertIn(rule, data["permissions"]["deny"])
+        self.assertEqual(self.run_tool("--global-claude").returncode, 0)
+        self.assertEqual(len(list(self.claude.glob("settings.json.bak-*"))), 1)
+        self.assertEqual(self.run_tool("--check", "--global-claude").returncode, 0)
+
+    def commit_all(self, repo):
+        for cmd in (["add", "-A"], ["commit", "-q", "-m", "guards"]):
+            subprocess.run(["git", "-C", str(repo), *cmd], env=self.env, check=True,
+                           capture_output=True)
+
+    def codex_commands(self):
+        path = self.tmp / "codex/hooks.json"
+        if not path.exists():
+            return []
+        groups = json.loads(path.read_text())["hooks"]["PreToolUse"]
+        return [g["hooks"][0]["command"] for g in groups]
+
+    def test_install_from_worktree_registers_main_checkout_path(self):
+        self.commit_all(self.dev)
+        wt = self.tmp / "work/worktrees/pig-dev-guards-wt"
+        wt.parent.mkdir()
+        subprocess.run(["git", "-C", str(self.dev), "worktree", "add", "-q", "-b", "task/wt",
+                        str(wt)], env=self.env, check=True)
+        out = subprocess.run([sys.executable, str(wt / "tools/install-agent-guards.py"),
+                              "--repo", str(wt)], env=self.env, capture_output=True, text=True,
+                             encoding="utf-8")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        main_hook = (self.dev.resolve() / ".claude/hooks/guard.sh").as_posix()
+        self.assertEqual(set(self.codex_commands()), {f'sh "{main_hook}"'})
+        self.assertEqual(len(self.codex_commands()), 2)
+        # the rules file is named after the repository, not after the worktree directory
+        self.assertTrue((self.tmp / "codex/rules/pig-guards.rules").exists())
+        # a second install from the main checkout adds no second group
+        self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 0)
+        self.assertEqual(len(self.codex_commands()), 2)
+        # removing the worktree leaves the registered hook valid
+        subprocess.run(["git", "-C", str(self.dev), "worktree", "remove", "--force", str(wt)],
+                       env=self.env, check=True)
+        self.assertTrue(Path(main_hook).exists())
+
+    def test_base_worktree_gets_base_rules_name(self):
+        self.commit_all(self.base)
+        wt = self.tmp / "work/worktrees/pig-base-guards"
+        wt.parent.mkdir(exist_ok=True)
+        subprocess.run(["git", "-C", str(self.base), "worktree", "add", "-q", "-b", "task/wt",
+                        str(wt)], env=self.env, check=True)
+        out = self.run_tool("--repo", str(wt))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual([p.name for p in (self.tmp / "codex/rules").iterdir()],
+                         ["pig-guards-base.rules"])
+
+    def test_uninstall_restores_everything(self):
+        subprocess.run(["git", "-C", str(self.dev), "config", "core.hooksPath", "old-hooks"],
+                       env=self.env, check=True)
+        self.assertEqual(self.run_tool("--global-claude").returncode, 0)
+        self.assertEqual(self.hooks_path(self.dev), ".githooks")
+        prev = subprocess.run(["git", "-C", str(self.dev), "config", "pig.prevHooksPath"],
+                              env=self.env, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(prev, "old-hooks")
+        # a second install must not overwrite the saved value with .githooks
+        self.assertEqual(self.run_tool().returncode, 0)
+
+        out = self.run_tool("--uninstall", "--global-claude")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.hooks_path(self.dev), "old-hooks")
+        self.assertEqual(self.hooks_path(self.base), "")
+        self.assertEqual(list((self.tmp / "codex/rules").iterdir()), [])
+        self.assertEqual(self.codex_commands(), [])
+        self.assertEqual(self.claude_settings()["permissions"]["deny"], ["Bash(rm -rf *)"])
+        pig = subprocess.run(["git", "-C", str(self.dev), "config", "--get", "pig.prevHooksPath"],
+                             env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(pig.returncode, 0)
 
     def test_check_fails_when_sibling_not_installed(self):
         self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 0)
@@ -104,7 +183,8 @@ class InstallAgentGuardsTest(unittest.TestCase):
 
     def test_broken_user_settings_are_not_clobbered(self):
         (self.claude / "settings.json").write_text("{ not json")
-        out = self.run_tool()
+        self.assertEqual(self.run_tool().returncode, 0)  # not read without --global-claude
+        out = self.run_tool("--global-claude")
         self.assertEqual(out.returncode, 2)
         self.assertEqual((self.claude / "settings.json").read_text(), "{ not json")
 
