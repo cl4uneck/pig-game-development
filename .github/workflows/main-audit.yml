@@ -1,0 +1,65 @@
+name: main-audit
+
+# Every commit on main must come from a merged PR that has a comment with the
+# `swarm:merge` marker written by tools/merge (ADR-007, layer 4). Anything else
+# opens an issue labelled guard-change, prio:1. This does not prevent a bad
+# push, it finds it within a minute. One short job per push: no extra Actions
+# minutes beyond the former audit.
+# The audit scripts are checked out from the commit before the push, so a
+# push cannot rewrite its own audit. GitHub still runs this workflow file
+# from the pushed commit: a push that deletes it is caught only by review of
+# the next PR (CODEOWNERS) and by the agent guards.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: main-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - id: trusted
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          # The trusted state is the one before the push; the first push to
+          # main (before = zeros) has nothing older to trust.
+          ref: ${{ github.event.before != '0000000000000000000000000000000000000000' && github.event.before || github.sha }}
+          lfs: false
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            tools/lib
+          sparse-checkout-cone-mode: false
+      # A force push can leave `before` unreachable: audit with the pushed
+      # scripts then, and say so in the log.
+      - if: steps.trusted.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            tools/lib
+          sparse-checkout-cone-mode: false
+      - if: steps.trusted.outcome == 'failure'
+        run: echo "::warning::before-коммит недоступен, аудит идёт скриптами из запушенного коммита"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Audit pushed commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/main_audit.py "$GITHUB_EVENT_PATH"

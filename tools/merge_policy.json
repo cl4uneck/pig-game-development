@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "_comment": "Политика tools/merge (design: pig-game-base production/swarm/README.md, разд. 5). Файл охранный (класс K3): меняется отдельным PR с двумя одобрениями.",
+  "default_repo": "cl4uneck/pig-game-development",
+  "lock": {"repo": "cl4uneck/pig-game-development", "branch": "claim/merge-lock"},
+  "approvals": {"K0": 1, "K1": 1, "K2": 1, "K3": 2, "K4": 1},
+  "k3_relax_hours": 72,
+  "contracts_file": "tools/contracts.json",
+  "guard_companions": [
+    "tests/test_merge*.py",
+    "tests/test_guard*.py",
+    "tests/test_install_agent_guards*.py"
+  ],
+  "repos": {
+    "cl4uneck/pig-game-development": {
+      "kind": "development",
+      "guard_paths": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/**",
+        ".codex/**",
+        ".githooks/**",
+        ".github/workflows/**",
+        ".github/scripts/**",
+        "tools/merge",
+        "tools/merge.cmd",
+        "tools/merge.py",
+        "tools/merge_policy.json",
+        "tools/lib/**",
+        "tools/install-agent-guards*",
+        "docs/team/humans.txt"
+      ],
+      "k0_paths": ["logs/**", "docs/**", "*.md"],
+      "local_gates": [["python3", "-m", "unittest", "discover", "-s", "tests"]]
+    },
+    "cl4uneck/pig-game-base": {
+      "kind": "base",
+      "guard_paths": [
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/**",
+        ".codex/**",
+        ".githooks/**",
+        ".github/workflows/**"
+      ],
+      "k0_paths": ["log/**", "README.md", "*/README.md"],
+      "local_gates": [],
+      "_todo": "Гейт для base (проверка ссылок) добавит отдельная задача; пока PR в base сливается без локальных гейтов"
+    }
+  }
+}
