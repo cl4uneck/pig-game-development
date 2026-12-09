@@ -22,6 +22,7 @@
 | `unity-safe-edit` | `home` | Безопасная работа с `.unity`, `.prefab`, `.asset`, `.meta` и GUID | `.agents/skills/unity-safe-edit/SKILL.md` |
 | `library-maintenance` | `home` | Регламент работы `library-supervisor`: сбор логов сессий, пересборка `README.md`, чистка дублей | `.agents/skills/library-maintenance/SKILL.md` |
 | `milestone-retro-log` | `home` | Формирование рекомендаций в `pig-game-base/log/` в конце майлстоуна (`recommendations-only`) | `.agents/skills/milestone-retro-log/SKILL.md` |
+| `machine-inventory` | `home` | Один раз на машину: опись железа в `docs/team/machines.yaml` через PR (задача 0.7). Хук `pig-sync.sh` напоминает, пока отметки нет | `.agents/skills/machine-inventory/SKILL.md` |
 
 ---
 

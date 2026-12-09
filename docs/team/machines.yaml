@@ -1,0 +1,46 @@
+# Опись машин команды (задача 0.7 M0, ADR-007).
+# Каждый участник запускает на каждой своей машине:
+#   скилл machine-inventory (.agents/skills/machine-inventory/SKILL.md) делает это сам, один раз на машину.
+#   Вручную, macOS / Linux:  bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка> <S|L|C>
+#   Вручную, Windows:        powershell -ExecutionPolicy Bypass -File .agents\skills\machine-inventory\scripts\machine-inventory.ps1 -Label <метка> -Owner <S|L|C>
+# Скилл сам дописывает запись в список machines ниже и спрашивает у человека поля с null.
+# Имена хостов, серийные номера, логины и имена аккаунтов Steam сюда не пишем.
+#
+# Эталонный ПК для замеров (минимальные требования игры): Windows 11, 6–8 ядер, 16 ГБ, GPU класса RTX 3060.
+# Вопросы, на которые таблица должна ответить к концу M0:
+#   1. Есть ли хотя бы одна машина не мощнее эталона (at_or_below_reference_pc: true)?
+#   2. Кто даёт вторую машину со вторым аккаунтом Steam (second_steam_account: true)?
+#   3. На какой машине живёт self-hosted раннер (runner_candidate: true, итоговый выбор — в decisions)?
+
+reference_pc:
+  os: "Windows 11"
+  cores: "6-8"
+  ram_gb: 16
+  gpu_class: "RTX 3060"
+
+decisions:
+  runner_machine: null          # метка машины, на которой живёт раннер
+  second_steam_machine: null    # метка машины со вторым аккаунтом Steam
+  low_end_test_machine: null    # метка машины не мощнее эталона, или "нет — ищем"
+  steam_deck: "есть"            # встреча 2026-12-09; метку владельца вписать при описи
+  coop_gate_b: "4 машины и 4 аккаунта Steam есть"   # встреча 2026-12-09, шлюз B в M4
+
+machines:
+- label: "lead-mac"
+  owner: "L"
+  collected_by: machine-inventory.sh
+  collected_on: "2026-12-09"
+  os: "macOS 27.0.1 (26A434)"
+  arch: "arm64"
+  cpu: "Apple M4 Pro"
+  physical_cores: 12
+  performance_cores: "8"
+  ram_gb: 24
+  gpu: "Apple M4 Pro, 16 GPU cores"
+  vram: "unified memory"
+  disk_free_gb: 168
+  has_display: true
+  at_or_below_reference_pc: false   # Mac, не Windows: для замера минимальных требований не годится
+  second_steam_account: null
+  runner_candidate: null
+  notes: "Основная машина лида. Unity Editor, Blender, SF3D на CPU"
