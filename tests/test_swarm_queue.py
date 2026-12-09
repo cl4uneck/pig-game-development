@@ -34,9 +34,12 @@ def issue(n, ident, status="status:ready", deps=(), files=(), labels=(), state="
             "created_at": created, "updated_at": created, "closed_at": None}
 
 
-def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-10T10:00:00Z"):
-    return {"user": user, "state": state, "commit_id": sha, "submitted_at": at,
-            "body": f"agent-review sha={sha} verdict={verdict} reviewer_model=m reviewer_vendor=v"}
+def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-10T10:00:00Z", commit=None,
+           model="m", vendor="v", body=None):
+    verdict = verdict.replace(" ", "_")
+    if body is None:
+        body = f"<!-- agent-review sha={sha} verdict={verdict} reviewer_model={model} reviewer_vendor={vendor} -->"
+    return {"user": user, "state": state, "commit_id": commit or sha, "submitted_at": at, "body": body}
 
 
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
@@ -91,7 +94,7 @@ class TestNext(unittest.TestCase):
             issue(5, "B1", status="status:blocked", deps=["A4"]),
             issue(6, "B2", status="status:blocked", deps=["A4"]),
         ])
-        res = self.nxt(s)
+        res = self.nxt(s, L, "--left-pct", "100")
         # prio 1 раньше; среди prio:1 A4 разблокирует двух; затем майлстоун M0 < M1a; затем номер
         self.assertEqual(cand(res), [4, 3, 2, 1])
         self.assertEqual(res["candidates"][0]["unblocks"], 2)
@@ -99,7 +102,7 @@ class TestNext(unittest.TestCase):
     def test_milestone_order_and_number(self):
         s = snap([issue(10, "X1", labels=["prio:2", "M1b"]), issue(11, "X2", labels=["prio:2", "M1a"]),
                   issue(12, "X3", labels=["prio:2", "M0"]), issue(13, "X4", labels=["prio:2", "M0"])])
-        self.assertEqual(cand(self.nxt(s)), [12, 13, 11, 10])
+        self.assertEqual(cand(self.nxt(s, L, "--left-pct", "100")), [12, 13, 11, 10])
 
     def test_unmet_dependency_blocks_then_closed_completed_unblocks(self):
         dep_open = issue(1, "A0", state="open", status="status:claimed")
@@ -377,6 +380,7 @@ class TestUnblock(unittest.TestCase):
     def test_apply_uses_gh_issue_edit_and_emits_event(self):
         s = snap([issue(1, "A0", state="closed", status=""), issue(2, "A1", status="status:blocked", deps=["A0"])])
         gh = FakeGitHub()
+        gh.add_issue(2, labels=["status:blocked", "type:task"])
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "log.json"
             log.write_text("{}", encoding="utf-8")
@@ -477,13 +481,18 @@ class TestSnapshotLayer(unittest.TestCase):
                 if (fields or {}).get("state") == "closed":
                     return 200, [], self._headers()
                 return 200, [{"number": 5, "title": "t", "user": {"login": C}, "head": {"ref": "task/5", "sha": "a" * 8},
-                              "labels": [{"name": "guard-change"}], "body": "b", "draft": False,
+                              "labels": [{"name": "guard-change"}], "draft": False,
+                              "body": lib.render_marker("pr", {"task_id": "A0", "issue": 1, "session": "s",
+                                                               "author_model": "claude-x", "author_vendor": "anthropic"}),
                               "created_at": "2026-12-09T00:00:00Z", "updated_at": "2026-12-09T00:00:00Z"}], self._headers()
             if method == "GET" and p == "repos/cl4uneck/pig-game-base/pulls":
                 return 200, [], self._headers()
             if p.endswith("/pulls/5/reviews"):
                 return 200, [{"user": {"login": S}, "state": "APPROVED", "commit_id": "a" * 8,
-                              "body": "agent-review sha=aaaaaaaa verdict=RECOMMEND MERGE", "submitted_at": "x"}], self._headers()
+                              "body": "<!-- agent-review sha=aaaaaaaa verdict=RECOMMEND_MERGE reviewer_model=m reviewer_vendor=v -->",
+                              "submitted_at": "x"}], self._headers()
+            if p.endswith("/pulls/5/files"):
+                return 200, [{"filename": "AGENTS.md"}, {"filename": "x.py", "previous_filename": "y.py"}], self._headers()
             if p.endswith("/pulls/5/commits"):
                 return 200, [{"author": {"login": C}, "committer": {"login": "web-flow"}}, {"author": None}], self._headers()
             if p.endswith("/check-runs"):
@@ -504,6 +513,8 @@ class TestSnapshotLayer(unittest.TestCase):
         row = snapshot["prs"][0]
         self.assertEqual(row["commit_authors"], [C, "web-flow"])
         self.assertEqual(row["checks"]["state"], "failure")
+        self.assertEqual(row["files"], ["AGENTS.md", "x.py", "y.py"])
+        self.assertNotIn("merged_prs", snapshot)
         self.assertEqual(snapshot["claims"][0]["holder"], L)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.json"
