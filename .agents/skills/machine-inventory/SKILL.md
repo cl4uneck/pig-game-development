@@ -5,7 +5,7 @@ description: Один раз на каждой машине снять опис�
 
 # Skill: `machine-inventory`
 
-Задача 0.7 роадмапы: опись машин команды. По решению встречи 9 декабря 2026 (РА-13 в `project-pig-research/roadmap/meeting-2026-12-09/README.md`) опись снимается автоматически, один раз на машину, и сама попадает в `docs/team/machines.yaml`.
+Задача 0.7 роадмапы: опись машин команды. По решению встречи 9 декабря 2026 (РА-13 в `pig-game-base/production/roadmap/meeting-2026-12-09/README.md`) опись снимается автоматически, один раз на машину, и сама попадает в `docs/team/machines.yaml`.
 
 Проверка в начале сессии идёт через git: `AGENTS.md` и скилл `milestone-kickoff` просят запустить `merge_inventory.py --check`. Хук `~/work/project-pig/tools/pig-sync.sh` дополнительно напоминает об описи, если на машине нет отметки. После описи отметка ставится, и просьба больше не появляется.
 
@@ -13,7 +13,7 @@ description: Один раз на каждой машине снять опис�
 
 Работа идёт в worktree репозитория `~/work/project-pig/pig-game-development`. Все пути ниже относительны корня этого worktree.
 
-До переноса репозитория игры (карточка ЗР-01 в `project-pig-research/roadmap/decision-tasks.md`) `docs/team/machines.yaml` живёт здесь. При переносе ЗР-01 сливает его с `~/work/180-days/docs/team/machines.yaml`.
+До переноса репозитория игры (карточка ЗР-01 в `pig-game-base/production/roadmap/decision-tasks.md`) `docs/team/machines.yaml` живёт здесь. При переносе ЗР-01 сливает его с `~/work/180-days/docs/team/machines.yaml`.
 
 ## Что не собираем
 
