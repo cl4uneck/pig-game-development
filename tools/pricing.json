@@ -7,6 +7,10 @@
     "astra",
     "fable"
   ],
+  "ultra_allowed_roles": [
+    "orchestrator",
+    "pr-reviewer"
+  ],
   "models": {
     "claude-haiku": {
       "family": "Claude",
@@ -28,6 +32,13 @@
       "input": 15.00,
       "cached_input": 1.50,
       "output": 75.00
+    },
+    "claude-fable": {
+      "family": "Claude",
+      "aliases": ["fable"],
+      "input": 30.00,
+      "cached_input": 3.00,
+      "output": 150.00
     },
     "gemini-flash-lite": {
       "family": "Gemini",
@@ -70,6 +81,13 @@
       "input": 5.00,
       "cached_input": 1.25,
       "output": 20.00
+    },
+    "gpt-6.2-astra": {
+      "family": "GPT",
+      "aliases": ["astra", "gpt-6-2-astra"],
+      "input": 25.00,
+      "cached_input": 6.25,
+      "output": 100.00
     },
     "deepseek-v4.1-flash": {
       "family": "DeepSeek",

@@ -5,7 +5,7 @@
 
 > **Жёсткие правила:**
 > 1. Основной запущенный агент — **только `orchestrator` (менеджер)**.
-> 2. **Ни одна роль субагента не может запускаться на ультра-моделях** (`GPT-6.2 Astra`, `Claude Fable` и аналоги).
+> 2. **Ни одна роль субагента разработки не может запускаться на ультра-моделях** (`GPT-6.2 Astra`, `Claude Fable` и аналоги). Единственное исключение — отдельный **`pr-reviewer`** для финального ревью готового PR майлстоуна.
 > 3. Каждому субагенту обязательно выдаётся бриф по шаблону [templates/task-brief.md](templates/task-brief.md), и он обязан вернуть блок `Telemetry` (включая модель и `effort`).
 
 ---
@@ -47,7 +47,8 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **`qa-tester`** | Автотесты (EditMode / PlayMode / smoke / интеграционные), **параллельный запуск независимых тест-сьютов без `fail-fast`**, верификация фиксов, чеклисты плейтестов | Только тестовый код и отчёты прогонов | Написание сложных тестов: **Claude Sonnet 5.5** / **GPT-6.1 Terra**<br>Прогон и разбор результатов: **DeepSeek V4.1 Flash** (`high`) / **GPT-6 Luna** / **Gemini 4 Hydrogen** | `medium` *(написание)*<br>`low` *(прогоны; DeepSeek: `high`)* |
 | **`build-runner`** | Сборки Unity, CI/GitHub Actions, триаж логов >100 строк (через `tools/log_trim.py`), широкий read-only поиск (>5 файлов), подготовка билдов Steam | Read-only + CI-конфиги/скрипты по отдельному брифу | **DeepSeek V4.1 Flash** (`high`) / **GPT-6 Luna** / **Gemini 4 Hydrogen** / **Claude Haiku** | `low` *(сложные логи: `medium`; DeepSeek: `high`)* |
-| **`code-reviewer`** | Независимое ревью диффа по шаблону [templates/review-report.md](templates/review-report.md): баги, регрессии, соответствие ADR, безопасность `.meta`/GUID и сетевых инвариантов | Read-only *(обязательно **другая модель**, чем у автора кода!)* | <=300 строк: **Claude Sonnet 5.5** / **GPT-6.1 Terra** / **Gemini 4 Hydrogen**<br>>300 строк или риск: **GPT-6.2 Sol** / **Claude Opus 5.5** / **DeepSeek V4.1 Reasoner** (`high`) | `medium` *(малое ревью)*<br>`high` *(финальное / риск)* |
+| **`code-reviewer`** | Внутреннее независимое ревью диффа внутри ветки по шаблону [templates/review-report.md](templates/review-report.md): баги, регрессии, соответствие ADR, безопасность `.meta`/GUID и сетевых инвариантов | Read-only *(обязательно **другая модель**, чем у автора кода!)* | <=300 строк: **Claude Sonnet 5.5** / **GPT-6.1 Terra** / **Gemini 4 Hydrogen**<br>>300 строк или риск: **GPT-6.2 Sol** / **Claude Opus 5.5** / **DeepSeek V4.1 Reasoner** (`high`) | `medium` *(малое ревью)*<br>`high` *(финальное / риск)* |
+| **`pr-reviewer`** *(ревьюер PR майлстоуна)* | Финальное ревью готового PR майлстоуна по шаблону [templates/pr-review.md](templates/pr-review.md): проверка всех формальностей, базы знаний, рисков и рекомендаций. **Может вернуть PR контрибьютору (`RETURN FOR REVISION`) или порекомендовать merge (`RECOMMEND MERGE`) владельцу (`cl4uneck`) / мейнтейнеру (`o-e-lytvynskyi`), но не решает и не выполняет merge.** | Read-only *(единственная роль с доступом к ультра-моделям)* | **GPT-6.2 Astra** / **Claude Fable** / **Gemini 4 Neon** / **DeepSeek V4.1 Reasoner** *(мощнейшая модель доступной серии)* | `medium`–`high` |
 
 ---
 

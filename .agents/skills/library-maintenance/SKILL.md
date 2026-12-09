@@ -5,7 +5,7 @@ description: Регламент работы library-supervisor по агрег�
 
 # Skill: `library-maintenance`
 
-Используется ролью `library-supervisor` на закрытии задач, PR или майлстоуна.
+Используется ролью `library-supervisor` **во время merge PR майлстоуна в `main`** (а также при аудите библиотеки).
 
 ## Порядок действий
 1. Убедись, что работа идёт в `worktree` (`python tools/worktree_guard.py check`).

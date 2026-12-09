@@ -142,12 +142,11 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                 role = str(run.get("role", "unknown"))
                 model = str(run.get("model", "unknown"))
                 effort = str(run.get("effort", "n/a")).lower()
-                if role != "orchestrator":
-                    banned = is_banned_subagent_model(model, pricing)
-                    if banned:
-                        violations.append(
-                            f"{sf.name}: forbidden ultra-model {model!r} launched as subagent {role!r}"
-                        )
+                banned = is_banned_subagent_model(model, pricing, role=role)
+                if banned:
+                    violations.append(
+                        f"{sf.name}: forbidden ultra-model {model!r} launched as subagent {role!r}"
+                    )
                 sec = max(0, int(run.get("active_time_sec", 0) or 0))
                 tok = run.get("tokens") or {}
                 t_in = int(tok.get("input") or 0)

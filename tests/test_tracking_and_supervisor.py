@@ -88,6 +88,41 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             )
             self.assertEqual(rc_ban, 2)
 
+        # Exception: pr-reviewer IS allowed to use ultra-models (Astra / Fable) on medium-high effort
+        for allowed_pr_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1"):
+            rc_pr = log_session.main(
+                [
+                    "--root",
+                    str(self.tmp),
+                    "add-task",
+                    "--session",
+                    str(sfile),
+                    "--task-id",
+                    "M0-PR",
+                    "--title",
+                    "Milestone M0 PR review",
+                    "--role",
+                    "pr-reviewer",
+                    "--model",
+                    allowed_pr_model,
+                    "--effort",
+                    "high",
+                    "--active-sec",
+                    "120",
+                    "--tokens-in",
+                    "50000",
+                    "--tokens-cached",
+                    "10000",
+                    "--tokens-out",
+                    "4000",
+                    "--accuracy",
+                    "exact",
+                ]
+            )
+            self.assertEqual(rc_pr, 0)
+
+        self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--dry-run"]), 0)
+
     def test_multi_contributor_supervisor_sync(self) -> None:
         contributor.ensure_profile(self.tmp, "cl4uneck")
         contributor.ensure_profile(self.tmp, "teammate2")

@@ -14,7 +14,8 @@
 | **Бриф задачи субагенту** | Постановка задачи, `worktree`, commit SHA, owned files, критерии приёмки, блок телеметрии | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
 | **Лог сессии (JSON)** | По-сессионная фиксация задач, моделей, `effort`, активного времени, токенов, скиллов/ролей/тулзов | `orchestrator` / `tools/log_session.py` | [templates/session-log.json](templates/session-log.json) |
 | **Чекпоинт сессии** | Сохранение состояния при паузе, передаче работы или достижении лимита квоты | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
-| **Отчёт независимого ревью** | Единый формат замечаний (`P0`/`P1`/`P2`), вердикта и проверок | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
+| **Отчёт внутреннего ревью** | Единый формат замечаний (`P0`/`P1`/`P2`), вердикта и проверок внутри ветки | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
+| **Отчёт ревью PR майлстоуна** | Проверка формальностей PR, рекомендации, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` | [templates/pr-review.md](templates/pr-review.md) |
 | **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (`recommendations-only`) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---

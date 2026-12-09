@@ -34,7 +34,10 @@ def load_pricing(root: Path) -> dict:
     return json.loads(pricing_file.read_text(encoding="utf-8"))
 
 
-def is_banned_subagent_model(model: str, pricing: dict) -> str | None:
+def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str | None:
+    allowed_roles = set(pricing.get("ultra_allowed_roles", ["orchestrator", "pr-reviewer"]))
+    if role in allowed_roles:
+        return None
     lowered = model.lower()
     for pattern in pricing.get("banned_subagent_patterns", ["astra", "fable"]):
         if pattern.lower() in lowered:
@@ -131,12 +134,11 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
             if effort not in VALID_EFFORTS:
                 raise ValueError(f"Invalid run effort {effort!r} for role {role!r}")
             run["effort"] = effort
-            if role != "orchestrator":
-                banned = is_banned_subagent_model(model, pricing)
-                if banned:
-                    raise ValueError(
-                        f"Forbidden ultra-model {model!r} (matched {banned!r}) cannot be launched as subagent {role!r}"
-                    )
+            banned = is_banned_subagent_model(model, pricing, role=role)
+            if banned:
+                raise ValueError(
+                    f"Forbidden ultra-model {model!r} (matched {banned!r}) cannot be launched as subagent {role!r}"
+                )
             tok = run.get("tokens") or {}
             if run.get("estimated_api_cost_usd") is None:
                 cost = estimate_cost_usd(
