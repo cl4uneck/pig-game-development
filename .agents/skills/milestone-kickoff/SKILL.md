@@ -10,11 +10,12 @@ description: Одноразовый ритуал подготовки перед
 ## Порядок действий
 1. Проверь онбординг: `python tools/contributor.py check <handle>`. Если профиля нет — выполни онбординг по первой секции `AGENTS.md` и создай профиль через `tools/contributor.py ensure <handle>`.
 2. Проверь опись машины: `python3 .agents/skills/machine-inventory/scripts/merge_inventory.py --check` (Windows: `py -3 …`). Код `1` — один раз выполни скилл `machine-inventory`.
-3. Проверь Git-изоляцию: `python tools/worktree_guard.py check`. Если ты не в `worktree` — создай отдельный `worktree` и рабочую ветку (пуш в `main` запрещён).
-4. Прочитай один раз: `library.md` (включая **таблицу шаблонов**), `skills.md` и `subagents.md`.
-5. Найди нужные решения в базе знаний без лишнего контекста:
+3. Проверь клиентские запреты: `python3 tools/install-agent-guards --check` (Windows: `py -3 …`). Не прошла — `python3 tools/install-agent-guards` и повтор.
+4. Проверь Git-изоляцию: `python tools/worktree_guard.py check`. Если ты не в `worktree` — создай отдельный `worktree` и рабочую ветку (пуш в `main` запрещён).
+5. Прочитай один раз: `library.md` (включая **таблицу шаблонов**), `skills.md` и `subagents.md`.
+6. Найди нужные решения в базе знаний без лишнего контекста:
    - `python tools/kb_lookup.py index`
    - `python tools/kb_lookup.py search "<M#|Р#>" --section decisions`
-6. Проверь лимит параллельности: одновременно ведётся не более **3 майлстоунов** и не более **3 задач**.
-7. Инициализируй файл сессии: `python tools/log_session.py init --contributor <handle> --milestone <M#> --branch <branch> --lead-model <model> --lead-effort <effort>`.
-8. Запусти таймер активной работы: `python tools/timer.py start --task <M#-T#> --label lead`.
+7. Проверь лимит параллельности (`AGENTS.md` раздел 4): не более **3 майлстоунов на весь рой**, не более **3 задач и 5 открытых PR на участника**. Рабочий цикл роя — скилл `continue-work` («продолжи работу»).
+8. Инициализируй файл сессии: `python tools/log_session.py init --contributor <handle> --milestone <M#> --branch <branch> --lead-model <model> --lead-effort <effort>`.
+9. Запусти таймер активной работы: `python tools/timer.py start --task <M#-T#> --label lead`.
