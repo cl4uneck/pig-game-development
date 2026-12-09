@@ -41,14 +41,19 @@ def _fake(key, args, write):
     raise GhError(f"GH_FAKE_DIR: no canned response {key}.json for gh {' '.join(args)}")
 
 
+TIMEOUT = 300
+
+
 def gh(key, args, write=False):
-    """Run `gh <args>` and return stdout as text. Raises GhError on failure."""
+    """Run `gh <args>` and return stdout as text. Raises GhError on failure or timeout."""
     args = [str(a) for a in args]
     if os.environ.get("GH_FAKE_DIR"):
         return _fake(key, args, write)
     try:
         out = subprocess.run(["gh", *args], capture_output=True, text=True,
-                             encoding="utf-8")
+                             encoding="utf-8", timeout=TIMEOUT)
+    except subprocess.TimeoutExpired as exc:
+        raise GhError(f"gh {' '.join(args)}: нет ответа за {TIMEOUT} с") from exc
     except OSError as exc:
         raise GhError(f"gh не запустился: {exc}") from exc
     if out.returncode != 0:

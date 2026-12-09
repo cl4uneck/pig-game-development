@@ -1,65 +1,87 @@
 #!/usr/bin/env python3
-"""tools/merge <pr> [--repo OWNER/NAME] [--session ID] [--dry-run]: the only way a PR lands on main.
+"""tools/merge <pr> --session ID [--repo OWNER/NAME] [--dry-run]: the only way a PR lands on main.
 
 Policy: pig-game-base production/swarm/README.md, section 5. Rules live in
-tools/merge_policy.json (guard paths, K0 paths, local gates, approval counts).
+tools/merge_policy.json (guard paths, K0 paths, local gates, approval counts, lock TTL).
 
-The class of a change is derived by this script from the diff paths and PR labels:
+The class of a change is derived by this script from the diff paths, PR labels and the
+linked queue issue (never from the author's word):
   K0 documents and logs        1 approval
   K1 task (code, tools, tests) 1 approval
-  K2 contract-change           K1 + head contains origin main + merge lock branch
-  K3 guard files               a PR of guard files only; 2 approvals from 2 logins,
-                               one of them of another vendor; after 72 h since the PR
-                               was opened one approval of another vendor is enough
+  K2 contract-change           K1 + head contains main + merge lock branch (with TTL)
+  K3 guard files               a PR of guard files only; approvals of 2 different other
+                               participants, models differ from the author's; 72 h after the
+                               last push of the head: one approval of another vendor
   K4 human-gate                K1 + label `accepted` set by a login of docs/team/humans.txt
+                               after the last push of the head. K4 comes from the label
+                               `human-gate`, from `k4_paths`, or from the label on the issue
+                               named by `Closes`.
 
-Every class also needs: open PR to main without conflicts; independent review (an
-APPROVED GitHub review on the current head, by a login that is neither the PR author
-nor an author of any PR commit, with the marker
+Every class also needs: open PR to main without conflicts; independent review (an APPROVED
+GitHub review on the current head by a participant of docs/team/humans.txt read from
+origin/main, who is neither the PR author nor an author of a PR commit, with the marker
 `<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> -->`
 and a reviewer model that differs from `author_model` of the `<!-- swarm:pr {...} -->`
-marker in the PR body); no later CHANGES_REQUESTED; the merging session differs from the
-session of the PR (`--session` or PIG_SESSION_ID; without a session id the gh login must
-differ from the PR author); head check runs green (or the local gates of the policy, run
-on the head in a temporary worktree, when there are no check runs); main is green unless
-the PR has the label `fix-main`. The script refuses to run when tools/merge.py or
-tools/merge_policy.json differ from origin/main (--allow-unmerged-script, only with
---dry-run, is for tests).
+marker); no RETURN_FOR_REVISION marker (reviews and comments) and no active
+CHANGES_REQUESTED (also a dismissed one, unless the reviewer dismissed it himself); the
+merging session differs from the session of the PR (`--session` or PIG_SESSION_ID is
+required); head checks and commit statuses green (or the local gates of the policy, run on
+the head in a temporary worktree with a clean environment, when there are no checks); main
+is green unless the PR has the label `fix-main`.
+
+Integrity: the script runs only from a clean checkout of main (HEAD == origin/main after
+fetch, branch main, empty `git status --porcelain`). --allow-unmerged-script (only with
+--dry-run) is for tests. --bootstrap is the first-merge mode: allowed only while
+origin/main has no tools/merge.py; then HEAD must be the head of the merged PR, the tree
+clean and the PR must add tools/merge.py.
 
 Method: squash (label `history-import`: merge commit), the expected head sha goes into
 the merge request. After the merge: comment with `<!-- swarm:merge {...} -->`, branch
-deleted, tools/swarm_queue.py unblock, session-log event `merge`.
+deleted, tools/swarm_queue.py unblock --apply (when the file exists), session-log event
+`merge` (--session-log or PIG_SESSION_LOG).
 
 --dry-run prints the decision as JSON and merges nothing.
 Exit codes: 0 merged (or would merge), 1 refused, 2 usage or gh error, 3 merge lock busy
 (try again later).
 """
-import argparse
-import json
-import os
-import re
-import subprocess
 import sys
-import tempfile
-from datetime import datetime, timezone
-from pathlib import Path
+
+sys.dont_write_bytecode = True  # the checkout must stay clean: integrity checks git status
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import platform  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from functools import lru_cache  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from github import GhError, gh, gh_json, gh_paginated  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 POLICY_PATH = REPO_ROOT / "tools/merge_policy.json"
-SELF_FILES = ("tools/merge.py", "tools/merge_policy.json")
 EXIT_OK, EXIT_REFUSED, EXIT_ERROR, EXIT_BUSY = 0, 1, 2, 3
+MAIN_REF = "refs/pig-merge/main"
+PR_REF = "refs/pig-merge/head"
 
 PR_FIELDS = ("number,url,state,isDraft,baseRefName,headRefName,headRefOid,labels,body,"
-             "reviews,comments,commits,author,createdAt,mergeable,isCrossRepository")
+             "reviews,comments,commits,author,createdAt,mergeable,isCrossRepository,changedFiles")
 SWARM_PR_RE = re.compile(r"<!--\s*swarm:pr\s+(\{.*?\})\s*-->", re.DOTALL)
 REVIEW_RE = re.compile(r"<!--\s*agent-review:?\s+(.*?)-->", re.DOTALL)
-ATTR_RE = re.compile(r'(\w+)=("[^"]*"|[^\s]+)')
+KEY_RE = re.compile(r"(?<![\w])(\w+)=")
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
+                       r"(?:([\w.-]+/[\w.-]+))?#(\d+)", re.IGNORECASE)
 MERGE_OK_VERDICTS = {"RECOMMEND MERGE", "APPROVE"}  # APPROVE: legacy marker format
+RETURN_VERDICTS = {"RETURN FOR REVISION"}
 CHECK_OK = {"success", "skipped", "neutral"}
 CHECK_RED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"}
+SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+              "GH_FAKE_DIR", "PIG_ALLOW_MAIN_PUSH")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -83,12 +105,24 @@ def login(obj):
     return ((obj or {}).get("login") or "").lower()
 
 
-def git(*args, cwd=None):
+def git(*args, cwd=None, raw=False):
+    """(returncode, stdout); on failure stdout is replaced by stderr when it is empty."""
     out = subprocess.run(["git", *args], cwd=str(cwd or REPO_ROOT), capture_output=True,
                          text=True, encoding="utf-8")
-    return out.returncode, out.stdout.strip()
+    text = out.stdout if raw else out.stdout.strip()
+    if out.returncode and not text:
+        text = out.stderr.strip()
+    return out.returncode, text
 
 
+def norm_path(path):
+    """Path as a case-insensitive, separator-insensitive file system sees it (macOS, Windows)."""
+    parts = (path or "").replace("\\", "/").split("/")
+    parts = [p if p in ("", ".", "..") else (p.rstrip(". ") or p) for p in parts]
+    return "/".join(parts).casefold()
+
+
+@lru_cache(maxsize=None)
 def glob_re(pattern):
     out, i = "", 0
     while i < len(pattern):
@@ -106,7 +140,24 @@ def glob_re(pattern):
 
 
 def matches(path, patterns):
-    return any(glob_re(p).match(path) for p in patterns)
+    low = norm_path(path)
+    return any(glob_re(p.casefold()).match(low) for p in patterns)
+
+
+def collisions(files, tree):
+    """Groups of paths equal without regard to case: inside the PR or against origin/main."""
+    groups = {}
+    for f in sorted(set(files)):
+        groups.setdefault(norm_path(f), set()).add(f)
+    known = {}
+    for t in tree:
+        known.setdefault(norm_path(t), set()).add(t)
+    bad = [sorted(v) for v in groups.values() if len(v) > 1]
+    for key, names in groups.items():
+        extra = known.get(key, set()) - names
+        if extra:
+            bad.append(sorted(names | extra))
+    return bad
 
 
 def unquoted(text):
@@ -119,6 +170,13 @@ def expect(value, kind, what):
     if not isinstance(value, kind):
         raise GhError(f"неожиданный ответ gh для {what}: {type(value).__name__}")
     return value
+
+
+def norm_model(raw):
+    """(model without provider prefix, vendor from the prefix or '')."""
+    text = (raw or "").strip().lower()
+    prefix, sep, rest = text.partition("/")
+    return (rest, prefix) if sep else (text, "")
 
 
 class Checks:
@@ -148,36 +206,46 @@ def load_policy():
     return pol
 
 
-def integrity(allow_unmerged):
-    """tools/merge.py and tools/merge_policy.json must equal origin/main (blob hashes)."""
-    code, _ = git("fetch", "--quiet", "origin", "main")
+def integrity(opts, pol):
+    """Clean checkout of main: HEAD == origin/main, branch main, empty status. Bootstrap: see doc."""
+    branch = pol.get("default_branch", "main")
+    code, out = git("fetch", "--quiet", "origin", branch)
     if code:
-        return False, "git fetch origin main не удался: не могу сверить скрипт с origin/main"
+        return False, f"git fetch origin {branch} не удался: {out}"
     problems = []
-    for rel in SELF_FILES:
-        c1, local = git("hash-object", rel)
-        c2, remote = git("rev-parse", f"origin/main:{rel}")
-        if c1 or c2:
-            problems.append(f"{rel}: нет в checkout или в origin/main")
-        elif local != remote:
-            problems.append(f"{rel} отличается от origin/main")
+    _, head = git("rev-parse", "HEAD")
+    _, remote = git("rev-parse", f"origin/{branch}")
+    _, status = git("status", "--porcelain")
+    if opts.bootstrap:
+        if git("cat-file", "-e", f"origin/{branch}:tools/merge.py")[0] == 0:
+            problems.append("--bootstrap разрешён, только пока на origin/main нет tools/merge.py")
+    else:
+        if head != remote:
+            problems.append(f"HEAD ({head[:7]}) не равен origin/{branch} ({remote[:7]})")
+        _, current = git("rev-parse", "--abbrev-ref", "HEAD")
+        if current != branch:
+            problems.append(f"текущая ветка {current}, нужна {branch}")
+    if status:
+        problems.append("дерево не чистое (git status --porcelain): "
+                        + "; ".join(status.splitlines()[:5]))
     if not problems:
-        return True, "tools/merge.py и tools/merge_policy.json совпадают с origin/main"
-    text = "; ".join(problems) + ". Запускайте из чистого checkout main (git pull)."
-    if allow_unmerged:
+        return True, ("--bootstrap: чистое дерево, tools/merge.py на origin/main ещё нет"
+                      if opts.bootstrap else f"чистый checkout {branch} == origin/{branch}")
+    text = "; ".join(problems) + (". Запускайте из чистого checkout main (git pull)."
+                                  if not opts.bootstrap else ".")
+    if opts.allow_unmerged and not opts.bootstrap:
         return True, "(--allow-unmerged-script) " + text
     return False, text
 
 
-def origin_text(rel):
-    code, out = git("show", f"origin/main:{rel}")
+def show(ref, rel):
+    code, out = git("show", f"{ref}:{rel}", raw=True)
     return out if code == 0 else None
 
 
-def load_humans():
-    text = origin_text("docs/team/humans.txt")
+def load_humans(ref):
     logins = set()
-    for line in (text or "").splitlines():
+    for line in (show(ref, "docs/team/humans.txt") or "").splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
             logins.add(line.lstrip("@").lower())
@@ -185,7 +253,8 @@ def load_humans():
 
 
 def load_contract_paths(pol):
-    text = origin_text(pol.get("contracts_file") or "tools/contracts.json")
+    text = show("origin/" + pol.get("default_branch", "main"),
+                pol.get("contracts_file") or "tools/contracts.json")
     if not text:
         return []
     data = json.loads(text)
@@ -193,15 +262,22 @@ def load_contract_paths(pol):
     return [p for p in (paths or []) if isinstance(p, str)]
 
 
+def is_participant(who, humans):
+    return bool(who) and "[bot]" not in who and not who.startswith("app/") and who in humans
+
+
 # --------------------------------------------------------------------------- classification
 
-def classify(files, labels, repo_pol, pol, contracts):
-    """Returns (class, flags, problems)."""
-    guard = [f for f in files if matches(f, repo_pol["guard_paths"])]
+def classify(files, labels, repo_pol, pol, contracts, inherited_human=False):
+    """Returns (class, flags, problems). All path matching ignores case."""
+    exclude = pol.get("guard_exclude", [])
+    guard = [f for f in files if matches(f, repo_pol["guard_paths"]) and not matches(f, exclude)]
     companions = [f for f in files if f not in guard and matches(f, pol["guard_companions"])]
     others = [f for f in files if f not in guard and f not in companions]
+    k4_paths = repo_pol.get("k4_paths") or pol.get("k4_paths") or []
     needs_contract = "contract-change" in labels or any(matches(f, contracts) for f in files)
-    needs_human = "human-gate" in labels
+    needs_human = ("human-gate" in labels or inherited_human
+                   or any(matches(f, k4_paths) for f in files))
     problems = []
     if guard:
         cls = "K3"
@@ -212,17 +288,40 @@ def classify(files, labels, repo_pol, pol, contracts):
         cls = "K4"
     elif needs_contract:
         cls = "K2"
-    elif files and all(matches(f, repo_pol["k0_paths"]) for f in files):
-        cls = "K0"
     else:
-        cls = "K1"
+        k0 = repo_pol["k0_paths"]
+        k0_not = list(repo_pol.get("k0_exclude", [])) + list(pol.get("k1_min_paths", []))
+        if files and all(matches(f, k0) and not matches(f, k0_not) for f in files):
+            cls = "K0"
+        else:
+            cls = "K1"
     return cls, {"contract": needs_contract, "human": needs_human, "guard_files": guard}, problems
+
+
+def closes_refs(body, repo, queue_repo):
+    """Numbers of queue issues named by `Closes ...#N` in the PR body."""
+    out = []
+    for m in CLOSES_RE.finditer(unquoted(body)):
+        target = (m.group(1) or repo).lower()
+        if target == queue_repo.lower() and int(m.group(2)) not in out:
+            out.append(int(m.group(2)))
+    return out
 
 
 # --------------------------------------------------------------------------- review
 
 def parse_attrs(text):
-    return {k.lower(): v.strip('"') for k, v in ATTR_RE.findall(text)}
+    """key=value pairs of a marker; a value runs up to the next key (so `verdict=RECOMMEND MERGE` works)."""
+    marks = list(KEY_RE.finditer(text))
+    out = {}
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        out[m.group(1).lower()] = text[m.end():end].strip().strip('"').strip()
+    return out
+
+
+def norm_verdict(value):
+    return re.sub(r"[\s_-]+", " ", value or "").upper().strip()
 
 
 def pr_marker(body):
@@ -233,80 +332,160 @@ def pr_marker(body):
         data = json.loads(m.group(1))
     except ValueError:
         return None, "маркер swarm:pr не разобрать как JSON"
-    if not isinstance(data, dict) or not data.get("author_model") or not data.get("author_vendor"):
-        return None, "в swarm:pr нет author_model или author_vendor"
+    if not isinstance(data, dict):
+        return None, "маркер swarm:pr не объект"
+    missing = [k for k in ("session", "author_model", "author_vendor")
+               if not str(data.get(k) or "").strip()]
+    if missing:
+        return None, "в swarm:pr пусто или нет: " + ", ".join(missing)
+    _, prefix = norm_model(str(data["author_model"]))
+    if prefix and prefix != str(data["author_vendor"]).strip().lower():
+        return None, (f"в swarm:pr вендор из префикса модели ({prefix}) не совпадает с "
+                      f"author_vendor ({data['author_vendor']})")
     return data, None
 
 
 def review_marker(body, head):
-    """(attrs, why-not). The marker must name the head sha and a RECOMMEND MERGE verdict."""
+    """(attrs, why-not). The marker must name the head sha; the verdict is normalised."""
     text = unquoted(body)
+    seen_other = False
     for m in REVIEW_RE.finditer(text):
         attrs = parse_attrs(m.group(1))
         if attrs.get("sha") != head:
+            seen_other = True
             continue
-        verdict = (attrs.get("verdict") or "").replace("_", " ").replace("-", " ").upper().strip()
+        verdict = norm_verdict(attrs.get("verdict"))
         if not verdict and re.search(r"^\s*RECOMMEND MERGE\s*$", text, re.MULTILINE):
             verdict = "RECOMMEND MERGE"
-        if verdict not in MERGE_OK_VERDICTS:
-            return None, f"вердикт ревью {verdict or 'не указан'}, нужен RECOMMEND MERGE"
+        attrs["verdict_n"] = verdict
         attrs["vendor"] = (attrs.get("reviewer_vendor") or attrs.get("vendor") or "").lower()
-        attrs["model"] = (attrs.get("reviewer_model") or "").lower()
+        attrs["model_raw"] = attrs.get("reviewer_model") or ""
         return attrs, None
-    return None, f"нет маркера agent-review sha={head[:7]}…"
+    return None, (f"маркер agent-review есть, но не на head {head[:7]}…" if seen_other
+                  else f"нет маркера agent-review sha={head[:7]}…")
 
 
-def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, created):
+def dismissed_by(timeline, who):
+    return any(isinstance(e, dict) and e.get("event") == "review_dismissed"
+               and login(e.get("actor")) == who for e in timeline)
+
+
+def last_push_time(pr, head, timeline):
+    """Latest of: committed date of the head commit, head push events of the timeline."""
+    dates = []
+    commits = [c for c in pr.get("commits") or [] if isinstance(c, dict)]
+    mine = [c for c in commits if c.get("oid") == head] or commits[-1:]
+    dates += [ts(c.get("committedDate")) for c in mine]
+    for e in timeline:
+        if not isinstance(e, dict):
+            continue
+        if e.get("event") == "head_ref_force_pushed":
+            dates.append(ts(e.get("created_at")))
+        elif e.get("event") == "committed":
+            dates.append(ts(e.get("created_at") or (e.get("committer") or {}).get("date")))
+    dates = [d for d in dates if d]
+    return max(dates) if dates else None
+
+
+def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push, humans,
+                     timeline):
     info = {"approvals": [], "rejected": []}
     reasons = []
-    reviews = sorted((r for r in pr.get("reviews") or [] if isinstance(r, dict)),
-                     key=lambda r: r.get("submittedAt") or "")
-    latest = {}
-    for r in reviews:
-        if r.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
-            latest[login(r.get("author"))] = r
-    for who, r in latest.items():
-        if r.get("state") == "CHANGES_REQUESTED":
-            reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED) и не одобрил позже")
-    author_model = str(meta["author_model"]).lower()
+    rejected = info["rejected"]
+
+    def reject(who, why):
+        rejected.append({"login": who, "why": why})
+
+    # latest `agent-review` marker of every login on this head, reviews and comments together
+    markers = {}
+    entries = [(r.get("submittedAt"), r) for r in pr.get("reviews") or [] if isinstance(r, dict)]
+    entries += [(c.get("createdAt"), c) for c in pr.get("comments") or [] if isinstance(c, dict)]
+    for when, obj in sorted(entries, key=lambda e: e[0] or ""):
+        attrs, _ = review_marker(obj.get("body"), head)
+        if attrs:
+            markers[login(obj.get("author"))] = attrs
+
+    def counts(who):
+        return is_participant(who, humans) and who != author
+
+    for who, attrs in markers.items():
+        if counts(who) and attrs["verdict_n"] in RETURN_VERDICTS:
+            reasons.append(f"{who}: RETURN_FOR_REVISION на текущей голове")
+
+    formal = {}
+    for r in sorted((r for r in pr.get("reviews") or [] if isinstance(r, dict)),
+                    key=lambda r: r.get("submittedAt") or ""):
+        who, state = login(r.get("author")), r.get("state")
+        if state == "DISMISSED":
+            if dismissed_by(timeline, who):
+                continue
+            state = "CHANGES_REQUESTED"  # not dismissed by the reviewer himself: still active
+            r = dict(r, _dismissed=True)
+        if state in ("APPROVED", "CHANGES_REQUESTED"):
+            formal[who] = (state, r)
+    for who, (state, r) in formal.items():
+        if state == "CHANGES_REQUESTED" and counts(who):
+            reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED"
+                           + (", снят не им самим" if r.get("_dismissed") else "")
+                           + ") и не одобрил позже")
+
+    author_model, _ = norm_model(str(meta["author_model"]))
+    author_vendor = str(meta["author_vendor"]).strip().lower()
     approved = {}
-    for r in reviews:
-        who = login(r.get("author"))
-        if r.get("state") != "APPROVED" or latest.get(who) is not r:
+    for who, (state, r) in formal.items():
+        if state != "APPROVED":
             continue
         if who == author:
-            info["rejected"].append({"login": who, "why": "автор PR"})
+            reject(who, "автор PR")
         elif who in commit_authors:
-            info["rejected"].append({"login": who, "why": "автор коммита PR"})
+            reject(who, "автор коммита PR")
+        elif "[bot]" in who or who.startswith("app/"):
+            reject(who, "бот")
+        elif who not in humans:
+            reject(who, "не участник (нет в docs/team/humans.txt на origin/main)")
         elif (r.get("commit") or {}).get("oid") != head:
-            info["rejected"].append({"login": who, "why": "одобрение не на текущем head"})
+            reject(who, "одобрение не на текущем head")
         else:
             attrs, why = review_marker(r.get("body"), head)
             if not attrs:
-                info["rejected"].append({"login": who, "why": why})
-            elif not attrs["model"]:
-                info["rejected"].append({"login": who, "why": "в маркере нет reviewer_model"})
-            elif attrs["model"] == author_model:
-                info["rejected"].append({"login": who, "why": "модель ревьюера совпадает с автором"})
+                reject(who, why)
+            elif attrs["verdict_n"] not in MERGE_OK_VERDICTS:
+                reject(who, f"вердикт ревью {attrs['verdict_n'] or 'не указан'}, "
+                            "нужен RECOMMEND_MERGE")
+            elif not attrs["model_raw"].strip():
+                reject(who, "в маркере нет reviewer_model")
             else:
-                approved[who] = attrs
+                model, prefix = norm_model(attrs["model_raw"])
+                if prefix and attrs["vendor"] and prefix != attrs["vendor"]:
+                    reject(who, f"вендор в префиксе модели ({prefix}) не совпадает с "
+                                f"заявленным ({attrs['vendor']})")
+                elif model == author_model:
+                    reject(who, "модель ревьюера совпадает с автором")
+                else:
+                    approved[who] = {"model": model, "vendor": prefix or attrs["vendor"]}
     info["approvals"] = [{"login": w, "model": a["model"], "vendor": a["vendor"]}
                          for w, a in approved.items()]
-    author_vendor = str(meta["author_vendor"]).lower()
-    other_vendor = any(a["vendor"] and a["vendor"] != author_vendor for a in approved.values())
+    other_vendor = [w for w, a in approved.items() if a["vendor"] and a["vendor"] != author_vendor]
     n = len(approved)
     if cls == "K3":
-        age_h = (now() - created).total_seconds() / 3600 if created else 0
-        info["pr_age_hours"] = round(age_h, 1)
-        relaxed = age_h > pol.get("k3_relax_hours", 72)
-        if relaxed:
-            if n < 1 or not other_vendor:
-                reasons.append("K3 старше 72 часов: нужно одно одобрение ревьюера другого вендора")
-        elif n < 2 or not other_vendor:
-            reasons.append(f"K3 нужны два одобрения от двух логинов, хотя бы одно другого вендора "
-                           f"(есть {n}, другой вендор: {'да' if other_vendor else 'нет'})")
+        k3 = pol.get("k3", {})
+        age_h = (now() - last_push).total_seconds() / 3600 if last_push else None
+        info["hours_since_push"] = None if age_h is None else round(age_h, 1)
+        relaxed = age_h is not None and age_h > k3.get("relax_hours", 72)
+        normal_ok = n >= 2 and (not k3.get("require_other_vendor", False) or bool(other_vendor))
+        relaxed_ok = relaxed and bool(other_vendor)
+        if not (normal_ok or relaxed_ok):
+            reasons.append(
+                f"K3 нужны одобрения двух разных участников (есть {n}); через "
+                f"{k3.get('relax_hours', 72)} ч после последнего push головы достаточно одного "
+                f"одобрения модели другого вендора (с push прошло: "
+                f"{info['hours_since_push'] if age_h is not None else 'неизвестно'} ч, "
+                f"другой вендор: {'да' if other_vendor else 'нет'})")
     elif n < pol["approvals"].get(cls, 1):
         reasons.append(f"нужно одобрений: {pol['approvals'].get(cls, 1)}, есть валидных: {n}")
+    if reasons and rejected:
+        reasons.append("отклонённые ревью: " + "; ".join(f"{x['login']}: {x['why']}"
+                                                          for x in rejected))
     return info, reasons
 
 
@@ -327,37 +506,38 @@ def summarize_runs(runs):
     return pending, failed
 
 
-def contract_after_base(repo, number, cmp):
-    """PRs with the label contract-change merged into main after this PR's merge-base."""
-    base = (cmp.get("merge_base_commit") or {}).get("sha")
-    if not base or cmp.get("status") in ("ahead", "identical"):
-        return []
-    main = gh_json("compare-main", ["api", f"repos/{repo}/compare/{base}...main"]) or {}
-    shas = {c.get("sha") for c in main.get("commits") or []}
-    closed = gh_json("closed-prs", ["api", f"repos/{repo}/pulls?state=closed&base=main"
-                                    "&sort=updated&direction=desc&per_page=50"]) or []
-    return [p["number"] for p in closed
-            if p.get("merged_at") and p.get("merge_commit_sha") in shas and p.get("number") != number
-            and any(lab.get("name") == "contract-change" for lab in p.get("labels") or [])]
+def head_checks(repo, head):
+    """Check runs and commit statuses as [{name, state: ok|pending|red, detail}]."""
+    items = []
+    for r in check_runs_of("head-checks", repo, head):
+        if r.get("status") != "completed":
+            state = "pending"
+        else:
+            state = "ok" if (r.get("conclusion") or "") in CHECK_OK else "red"
+        items.append({"name": str(r.get("name")), "state": state,
+                      "detail": f"{r.get('name')}={r.get('conclusion') or r.get('status')}"})
+    status = gh_json("head-status", ["api", f"repos/{repo}/commits/{head}/status"]) or {}
+    for s in (status.get("statuses") or []) if isinstance(status, dict) else []:
+        state = {"success": "ok", "pending": "pending"}.get(s.get("state"), "red")
+        items.append({"name": str(s.get("context")), "state": state,
+                      "detail": f"{s.get('context')}={s.get('state')}"})
+    return items
 
 
-def run_gates(gates, head, number):
-    """Run local gates on the PR head in a temporary worktree. Returns (ok, reason)."""
-    tmp = None
-    cwd = REPO_ROOT
+def run_gates(gates, head):
+    """Run local gates on the PR head in a temporary worktree with a clean environment."""
+    tmp = cfg = None
     try:
-        if not os.environ.get("GH_FAKE_DIR"):
-            code, out = git("fetch", "--quiet", "origin", f"refs/pull/{number}/head")
-            if code:
-                return False, "не удалось получить refs/pull/%s/head" % number
-            tmp = tempfile.mkdtemp(prefix="pig-merge-")
-            code, out = git("worktree", "add", "--detach", tmp, head)
-            if code:
-                return False, f"git worktree add не удался: {out}"
-            cwd = Path(tmp)
+        tmp = tempfile.mkdtemp(prefix="pig-merge-")
+        cfg = tempfile.mkdtemp(prefix="pig-merge-gh-")
+        code, out = git("worktree", "add", "--detach", tmp, head)
+        if code:
+            return False, f"git worktree add не удался: {out}"
+        env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+        env["GH_CONFIG_DIR"] = cfg
         for gate in gates:
             cmd = [sys.executable if gate[0] == "python3" else gate[0], *gate[1:]]
-            res = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
+            res = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, env=env,
                                  encoding="utf-8", timeout=1800)
             if res.returncode:
                 tail = "\n".join((res.stdout + res.stderr).strip().splitlines()[-15:])
@@ -368,82 +548,157 @@ def run_gates(gates, head, number):
     finally:
         if tmp:
             git("worktree", "remove", "--force", tmp)
+            shutil.rmtree(tmp, ignore_errors=True)
+        if cfg:
+            shutil.rmtree(cfg, ignore_errors=True)
 
 
 # --------------------------------------------------------------------------- decision
 
-def decide(repo, number, pol, session, allow_unmerged, gates_done=False):
+def refusal(checks, repo, number, cls=None):
+    return {"pr": int(number), "repo": repo, "class": cls, "ok": False,
+            "checks": checks.items, "reasons": checks.reasons()}, None
+
+
+def decide(repo, number, pol, session, opts, expected_head=None, gates_done=False):
     checks = Checks()
-    ok, text = integrity(allow_unmerged)
+    ok, text = integrity(opts, pol)
     checks.add("integrity", ok, text)
     repo_pol = pol["repos"].get(repo)
     if not repo_pol:
         checks.add("repo", False, f"репозиторий {repo} не описан в tools/merge_policy.json")
-        return {"pr": int(number), "repo": repo, "class": None, "ok": False,
-                "checks": checks.items, "reasons": checks.reasons()}, None
+        return refusal(checks, repo, number)
+    own = repo == pol["default_repo"]
+    if opts.bootstrap and not own:
+        checks.add("integrity", False, "--bootstrap допустим только для default_repo политики")
+        return refusal(checks, repo, number)
+    branch = pol.get("default_branch", "main")
+    remote = "origin" if own else (repo_pol.get("remote") or f"https://github.com/{repo}.git")
+    code, out = git("fetch", "--quiet", remote, f"+refs/heads/{branch}:{MAIN_REF}",
+                    f"+refs/pull/{number}/head:{PR_REF}")
+    if code:
+        checks.add("pr-fetch", False, f"git fetch {remote} refs/pull/{number}/head не удался: {out}")
+        return refusal(checks, repo, number)
+
     pr = expect(gh_json("pr-view", ["pr", "view", number, "-R", repo, "--json", PR_FIELDS]),
                 dict, "pr view")
     for key in ("labels", "reviews", "comments", "commits"):
         if pr.get(key) is not None:
             expect(pr[key], list, key)
     head = pr.get("headRefOid") or ""
+    _, fetched = git("rev-parse", PR_REF)
+    checks.add("pr-fetch", bool(head) and fetched == head,
+               f"refs/pull/{number}/head ({fetched[:7]}) не равен голове PR ({head[:7]})")
+    if expected_head is not None:
+        checks.add("head-expected", head == expected_head,
+                   f"head сменился между проходами: {expected_head} -> {head}")
     labels = {lab.get("name") for lab in pr.get("labels") or []}
     author = login(pr.get("author"))
-    commit_authors = {login(a) for c in pr.get("commits") or [] for a in c.get("authors") or []}
+    commit_logins = [login(a) for c in pr.get("commits") or [] for a in c.get("authors") or []]
+    commit_authors = {a for a in commit_logins if a}
+    unlinked = "" in commit_logins
+
+    # files: GitHub list (complete or refuse) plus the local diff of the fetched head
     files_raw = gh_paginated("pr-files", f"repos/{repo}/pulls/{number}/files")
     files = []
     for f in files_raw:
         expect(f, dict, "pr files")
         files += [p for p in (f.get("filename"), f.get("previous_filename")) if p]
-    contracts = load_contract_paths(pol) if repo == pol["default_repo"] else []
-    cls, flags, problems = classify(files, labels, repo_pol, pol, contracts)
+    changed = pr.get("changedFiles")
+    checks.add("files-complete", isinstance(changed, int) and len(files_raw) >= changed,
+               f"получено файлов PR: {len(files_raw)}, в PR: {changed} (список обрезан)")
+    code, diff = git("diff", "--name-only", "--no-renames", "-z", f"{MAIN_REF}...{PR_REF}",
+                     raw=True)
+    if code == 0:
+        files += [p for p in diff.split("\0") if p]
+    else:
+        checks.add("files-complete", False, f"git diff головы PR не удался: {diff}")
+    files = list(dict.fromkeys(files))
+    _, tree = git("ls-tree", "-r", "--name-only", "-z", MAIN_REF, raw=True)
+    bad = collisions(files, [p for p in tree.split("\0") if p])
+    checks.add("path-collision", not bad,
+               "пути отличаются только регистром или пробелами в конце (небезопасно на "
+               "macOS/Windows): " + "; ".join(" | ".join(g) for g in bad[:3]))
 
-    checks.add("state", pr.get("state") == "OPEN" and pr.get("baseRefName") == "main"
+    queue_repo = pol.get("queue_repo", pol["default_repo"])
+    inherited = False
+    issues = closes_refs(pr.get("body"), repo, queue_repo)
+    for n in issues:
+        info_issue = expect(gh_json(f"issue-{n}", ["api", f"repos/{queue_repo}/issues/{n}"]),
+                            dict, "issue")
+        inherited = inherited or any(lab.get("name") == "human-gate"
+                                     for lab in info_issue.get("labels") or [])
+    contracts = load_contract_paths(pol) if own else []
+    cls, flags, problems = classify(files, labels, repo_pol, pol, contracts, inherited)
+
+    ref = PR_REF if opts.bootstrap else f"origin/{branch}"
+    humans = load_humans(ref) if own else load_humans(f"origin/{branch}")
+    timeline = gh_paginated("timeline", f"repos/{repo}/issues/{number}/timeline")
+    last_push = last_push_time(pr, head, timeline)
+
+    if opts.bootstrap:
+        _, local = git("rev-parse", "HEAD")
+        checks.add("bootstrap", local == head and any(norm_path(f) == "tools/merge.py"
+                                                      for f in files),
+                   f"--bootstrap: HEAD ({local[:7]}) должен быть головой PR ({head[:7]}), и PR "
+                   "должен добавлять tools/merge.py")
+    checks.add("state", pr.get("state") == "OPEN" and pr.get("baseRefName") == branch
                and not pr.get("isDraft"),
-               f"PR должен быть открыт, не draft и нацелен в main (state={pr.get('state')}, "
+               f"PR должен быть открыт, не draft и нацелен в {branch} (state={pr.get('state')}, "
                f"base={pr.get('baseRefName')}, draft={pr.get('isDraft')})")
     checks.add("conflicts", pr.get("mergeable") != "CONFLICTING", "в PR есть конфликты с main")
     checks.add("class", not problems, "; ".join(problems))
+    if unlinked:
+        if cls == "K3":
+            checks.add("commit-authors", False,
+                       "у автора коммита нет GitHub-логина (непривязанный email): для K3 отказ")
     meta, why = pr_marker(pr.get("body"))
     checks.add("swarm:pr", meta is not None, why or "")
 
     me = login(expect(gh_json("me", ["api", "user"]), dict, "api user"))
-    pr_session = (meta or {}).get("session")
-    if session:
-        checks.add("session", str(session) != str(pr_session),
-                   "сливающая сессия совпадает с сессией, написавшей PR")
-    else:
-        checks.add("session", me != author,
-                   f"нет --session/PIG_SESSION_ID, а логин gh ({me}) совпадает с автором PR")
+    checks.add("session", bool(str(session or "").strip())
+               and str(session) != str((meta or {}).get("session")),
+               "сессия не указана или совпадает с сессией, написавшей PR")
 
     info = {}
     if meta is not None and head:
         info, reasons = evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol,
-                                         ts(pr.get("createdAt")))
+                                         last_push, humans, timeline)
         checks.add("review", not reasons, "; ".join(reasons))
+    if unlinked and cls != "K3":
+        info["warnings"] = ["у автора коммита нет GitHub-логина: проверка авторов коммитов слабее"]
 
     if flags["human"]:
-        humans = load_humans()
-        events = gh_paginated("timeline", f"repos/{repo}/issues/{number}/timeline")
-        added = [e for e in events if isinstance(e, dict) and e.get("event") == "labeled"
+        marks = [e for e in timeline if isinstance(e, dict)
+                 and e.get("event") in ("labeled", "unlabeled")
                  and (e.get("label") or {}).get("name") == "accepted"]
-        by = login(added[-1].get("actor")) if added else None
-        good = bool(humans) and "accepted" in labels and by in humans
+        last = marks[-1] if marks else None
+        by = login(last.get("actor")) if last else None
+        when = ts(last.get("created_at")) if last else None
+        good = bool(humans and last and last.get("event") == "labeled" and "accepted" in labels
+                    and by in humans and when and last_push and when > last_push)
         checks.add("human-gate", good,
-                   "нужна метка accepted, поставленная логином из docs/team/humans.txt "
+                   "нужна метка accepted, поставленная логином из docs/team/humans.txt ПОСЛЕ "
+                   "последнего push головы "
                    f"(метка: {'есть' if 'accepted' in labels else 'нет'}, поставил: {by or '-'}, "
+                   f"когда: {last.get('created_at') if last else '-'}, последний push: "
+                   f"{last_push.isoformat() if last_push else '-'}, "
                    f"humans.txt: {'пуст' if not humans else 'ок'})")
 
-    cmp = expect(gh_json("compare", ["api", f"repos/{repo}/compare/main...{head}"]) or {},
-                 dict, "compare")
+    # contracts: head must contain main (K2); contract paths changed on main after the merge-base
+    code, _ = git("merge-base", "--is-ancestor", MAIN_REF, PR_REF)
     if flags["contract"]:
-        checks.add("contract-fresh", cmp.get("status") in ("ahead", "identical"),
-                   f"K2: голова PR не содержит текущий main (status={cmp.get('status')}): "
-                   "обновите ветку (rebase/merge main)")
-    stale = contract_after_base(repo, int(number), cmp)
+        checks.add("contract-fresh", code == 0,
+                   "K2: голова PR не содержит текущий main: обновите ветку (rebase/merge main)")
+    _, base = git("merge-base", MAIN_REF, PR_REF)
+    stale = []
+    if contracts and base:
+        _, names = git("diff", "--name-only", "--no-renames", "-z", f"{base}..{MAIN_REF}",
+                       raw=True)
+        stale = sorted({p for p in names.split("\0") if p and matches(p, contracts)})
     checks.add("contract-after-base", not stale,
-               f"после базы PR слит contract-change PR #{', #'.join(map(str, stale))}: "
-               "нужен rebase/обновление ветки")
+               "после базы PR в main менялись контрактные пути (" + ", ".join(stale[:5]) +
+               "): нужен rebase/обновление ветки")
 
     main_runs = (gh_json("main-checks", ["api", f"repos/{repo}/commits/main/check-runs"]) or {})
     _, main_failed = summarize_runs(main_runs.get("check_runs") or [])
@@ -451,24 +706,32 @@ def decide(repo, number, pol, session, allow_unmerged, gates_done=False):
     checks.add("main-green", not red or "fix-main" in labels,
                f"main красный ({', '.join(red)}): сливается только PR с меткой fix-main")
 
-    runs = check_runs_of("head-checks", repo, head) if head else []
+    items = head_checks(repo, head) if head else []
+    required = repo_pol.get("required_checks", pol.get("required_checks", []))
     gates = repo_pol.get("local_gates") or []
-    if runs:
-        pending, failed = summarize_runs(runs)
-        checks.add("checks", not pending and not failed,
+    if items or required:
+        pending = [i["name"] for i in items if i["state"] == "pending"]
+        failed = [i["detail"] for i in items if i["state"] == "red"]
+        missing = [r for r in required if not any(i["name"] == r and i["state"] == "ok"
+                                                  for i in items)]
+        missing = [m for m in missing if m not in pending and not any(
+            m in f for f in failed)]
+        checks.add("checks", not pending and not failed and not missing,
                    "; ".join(filter(None, [
-                       "проверки ещё идут: " + ", ".join(map(str, pending)) if pending else "",
-                       "проверки не прошли: " + ", ".join(failed) if failed else ""])))
+                       "проверки ещё идут: " + ", ".join(pending) if pending else "",
+                       "проверки не прошли: " + ", ".join(failed) if failed else "",
+                       "нет обязательных проверок: " + ", ".join(missing) if missing else ""])))
     elif gates:
         if not checks.all_ok():
             checks.add("local-gates", True, "пропущены: другие проверки не прошли")
         elif gates_done:
             checks.add("local-gates", True, "уже пройдены")
         else:
-            ok, reason = run_gates(gates, head, number)
+            ok, reason = run_gates(gates, head)
             checks.add("local-gates", ok, reason)
     else:
-        checks.add("checks", True, "у PR нет check-runs, локальных гейтов для репозитория нет")
+        checks.add("checks", True, "у PR нет проверок и статусов, локальных гейтов для "
+                                   "репозитория нет")
 
     again = expect(gh_json("pr-head", ["pr", "view", number, "-R", repo, "--json",
                                        "headRefOid"]) or {}, dict, "pr view headRefOid")
@@ -483,6 +746,7 @@ def decide(repo, number, pol, session, allow_unmerged, gates_done=False):
     }
     ctx = {"head": head, "method": method, "branch": pr.get("headRefName"),
            "cross": bool(pr.get("isCrossRepository")), "needs_contract": flags["contract"],
+           "labels": labels, "issue": issues[0] if issues else (meta or {}).get("issue"),
            "reviewers": [a["login"] for a in info.get("approvals", [])], "meta": meta,
            "gates_ok": any(c["name"] == "local-gates" and c["result"] == "ok"
                            for c in checks.items)}
@@ -495,36 +759,98 @@ class LockBusy(Exception):
     pass
 
 
-def take_lock(pol):
+def lock_commit(lock, parent, meta):
+    """Create a commit (tree of the parent) whose message carries the lock metadata."""
+    repo = lock["repo"]
+    held = expect(gh_json("lock-parent", ["api", f"repos/{repo}/git/commits/{parent}"]),
+                  dict, "git commit")
+    tree = (held.get("tree") or {}).get("sha")
+    msg = "swarm merge lock\n\n" + json.dumps(meta, ensure_ascii=False, sort_keys=True)
+    made = expect(gh_json("lock-commit", ["api", "-X", "POST", f"repos/{repo}/git/commits",
+                                          "-f", f"message={msg}", "-f", f"tree={tree}",
+                                          "-f", f"parents[]={parent}"]), dict, "new commit")
+    return made.get("sha")
+
+
+def lock_age_minutes(commit):
+    meta = {}
+    text = (commit or {}).get("message") or ""
+    if "\n\n" in text:
+        try:
+            meta = json.loads(text.split("\n\n", 1)[1])
+        except ValueError:
+            meta = {}
+    when = ts(meta.get("at")) or ts(((commit or {}).get("committer") or {}).get("date"))
+    return None if when is None else (now() - when).total_seconds() / 60
+
+
+def take_lock(pol, meta):
+    """Create claim/merge-lock; a lock older than the TTL is taken over by CAS (force=false)."""
     lock = pol["lock"]
-    main = expect(gh_json("lock-main", ["api", f"repos/{lock['repo']}/git/ref/heads/main"]),
+    repo, branch = lock["repo"], lock["branch"]
+    ttl = pol.get("merge_lock_ttl_minutes", 45)
+    main = expect(gh_json("lock-main", ["api", f"repos/{repo}/git/ref/heads/main"]),
                   dict, "git ref main")
-    sha = (main.get("object") or {}).get("sha")
+    new = lock_commit(lock, (main.get("object") or {}).get("sha"), meta)
     try:
-        gh("lock-create", ["api", "-X", "POST", f"repos/{lock['repo']}/git/refs",
-                           "-f", f"ref=refs/heads/{lock['branch']}", "-f", f"sha={sha}"],
-           write=True)
+        gh("lock-create", ["api", "-X", "POST", f"repos/{repo}/git/refs",
+                           "-f", f"ref=refs/heads/{branch}", "-f", f"sha={new}"], write=True)
+        return new
     except GhError as exc:
-        if "422" in str(exc) or "already exists" in str(exc).lower():
-            raise LockBusy(str(exc)) from exc
-        raise
+        if "422" not in str(exc) and "already exists" not in str(exc).lower():
+            raise
+        first = exc
+    try:
+        ref = expect(gh_json("lock-ref", ["api", f"repos/{repo}/git/ref/heads/{branch}"]),
+                     dict, "lock ref")
+        held_sha = (ref.get("object") or {}).get("sha")
+        held = expect(gh_json("lock-held", ["api", f"repos/{repo}/git/commits/{held_sha}"]),
+                      dict, "lock commit")
+    except GhError as exc:
+        raise LockBusy(f"{first}; замок не читается: {exc}") from exc
+    age = lock_age_minutes(held)
+    if age is None or age <= ttl:
+        raise LockBusy(f"замок свежий ({'?' if age is None else round(age)} мин, TTL {ttl})")
+    new = lock_commit(lock, held_sha, meta)
+    try:
+        gh("lock-update", ["api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}",
+                           "-f", f"sha={new}", "-F", "force=false"], write=True)
+    except GhError as exc:
+        raise LockBusy(f"замок перехватил другой: {exc}") from exc
+    return new
 
 
-def release_lock(pol):
+def release_lock(pol, mine):
     lock = pol["lock"]
     try:
+        try:
+            ref = gh_json("lock-ref", ["api", f"repos/{lock['repo']}/git/ref/heads/{lock['branch']}"])
+            current = ((ref or {}).get("object") or {}).get("sha")
+        except GhError:
+            current = None  # cannot read: best effort delete
+        if current is not None and mine is not None and current != mine:
+            print(f"tools/merge: замок {lock['branch']} уже чужой, не снимаю", file=sys.stderr)
+            return
         gh("lock-delete", ["api", "-X", "DELETE",
                            f"repos/{lock['repo']}/git/refs/heads/{lock['branch']}"], write=True)
     except GhError as exc:
         print(f"tools/merge: замок {lock['branch']} не снят: {exc}", file=sys.stderr)
 
 
-def do_merge(repo, number, decision, ctx, pol):
+def do_merge(repo, number, decision, ctx, pol, opts):
     body = ["api", "-X", "PUT", f"repos/{repo}/pulls/{number}/merge",
             "-f", f"merge_method={ctx['method']}", "-f", f"sha={ctx['head']}"]
     out = gh("merge", body, write=True)
-    resp = json.loads(out) if out.strip() else {}
-    merged_sha = (resp or {}).get("sha") or ctx["head"]
+    try:
+        resp = json.loads(out) if out.strip() else {}
+        merged_sha = (resp or {}).get("sha") or ctx["head"]
+    except ValueError:
+        # the merge may have happened although the answer is garbage: read the PR again
+        after = expect(gh_json("pr-after", ["pr", "view", number, "-R", repo, "--json",
+                                            "state,mergeCommit"]) or {}, dict, "pr view state")
+        if after.get("state") != "MERGED":
+            raise GhError("ответ слияния не разобрать, PR не слит")
+        merged_sha = (after.get("mergeCommit") or {}).get("oid") or ctx["head"]
     marker = {"pr": int(number), "sha": merged_sha, "class": decision["class"],
               "merged_by": decision["merged_by"], "session": decision["session"],
               "reviewers": ctx["reviewers"], "at": now().strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -541,30 +867,31 @@ def do_merge(repo, number, decision, ctx, pol):
                                  f"repos/{repo}/git/refs/heads/{ctx['branch']}"], write=True)
         except GhError as exc:
             print(f"tools/merge: ветка {ctx['branch']} не удалена: {exc}", file=sys.stderr)
-    after_merge(repo, number, decision, ctx)
+    after_merge(repo, number, decision, ctx, opts)
     return merged_sha
 
 
-def after_merge(repo, number, decision, ctx):
+def after_merge(repo, number, decision, ctx, opts):
     queue = REPO_ROOT / "tools/swarm_queue.py"
     if queue.exists():
         try:
-            subprocess.run([sys.executable, str(queue), "unblock"], cwd=str(REPO_ROOT),
-                           capture_output=True, text=True, timeout=300)
+            res = subprocess.run([sys.executable, str(queue), "unblock", "--apply"],
+                                 cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=300)
+            if res.returncode:
+                print(f"tools/merge: swarm_queue unblock --apply -> {res.returncode}",
+                      file=sys.stderr)
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"tools/merge: swarm_queue unblock не выполнен: {exc}", file=sys.stderr)
-    lib_path = REPO_ROOT / "tools/swarm_lib.py"
-    if lib_path.exists():
+    path = opts.session_log or os.environ.get("PIG_SESSION_LOG")
+    if path:
+        event = {"event": "merge", "at": now().strftime("%Y-%m-%dT%H:%M:%SZ"), "repo": repo,
+                 "pr": int(number), "issue": ctx.get("issue"),
+                 "task_id": (ctx.get("meta") or {}).get("task_id"), "class": decision["class"],
+                 "actor": decision["merged_by"], "machine": platform.node()}
         try:
-            sys.path.insert(0, str(REPO_ROOT / "tools"))
-            import swarm_lib  # noqa: PLC0415
-            meta = ctx.get("meta") or {}
-            swarm_lib.emit_event(swarm_lib.make_event(
-                "merge", repo, None, meta.get("task_id"), decision["merged_by"] or "merge",
-                None, {"class": decision["class"], "method": ctx["method"],
-                       "session": decision["session"], "reviewers": ctx["reviewers"]},
-                pr=int(number)))
-        except Exception as exc:  # noqa: BLE001 - the log must never break a merge
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+        except OSError as exc:
             print(f"tools/merge: событие merge не записано: {exc}", file=sys.stderr)
 
 
@@ -580,15 +907,20 @@ def main(argv=None):
     ap.add_argument("pr", help="номер PR")
     ap.add_argument("--repo", help="OWNER/NAME (по умолчанию default_repo политики)")
     ap.add_argument("--session", default=os.environ.get("PIG_SESSION_ID"),
-                    help="id сессии сливающего агента (или PIG_SESSION_ID)")
+                    help="id сессии сливающего агента (обязателен; или PIG_SESSION_ID)")
+    ap.add_argument("--session-log", default=None,
+                    help="файл лога сессии для события merge (или PIG_SESSION_LOG)")
     ap.add_argument("--dry-run", action="store_true", help="напечатать решение JSON и не сливать")
-    ap.add_argument("--allow-unmerged-script", action="store_true",
-                    help="только для тестов и только с --dry-run: не сверять скрипт с origin/main")
+    ap.add_argument("--allow-unmerged-script", action="store_true", dest="allow_unmerged",
+                    help="только для тестов и только с --dry-run: смягчить проверку checkout")
+    ap.add_argument("--bootstrap", action="store_true",
+                    help="первое слияние: tools/merge.py на origin/main ещё нет, HEAD == голова "
+                         "сливаемого PR, дерево чистое, PR добавляет tools/merge.py")
     args = ap.parse_args(argv)
     if not args.pr.isdigit():
         print("tools/merge: номер PR должен быть числом", file=sys.stderr)
         return EXIT_ERROR
-    if args.allow_unmerged_script and not args.dry_run:
+    if args.allow_unmerged and not args.dry_run:
         print("tools/merge: --allow-unmerged-script допустим только с --dry-run", file=sys.stderr)
         return EXIT_ERROR
 
@@ -600,14 +932,17 @@ def main(argv=None):
             print(f"tools/merge: {message}", file=sys.stderr)
         return code
 
+    if not (args.session or "").strip():
+        return fail("нужен --session (или PIG_SESSION_ID): id сессии сливающего агента")
     try:
         pol = load_policy()
     except (OSError, ValueError) as exc:
         return fail(f"политика не читается: {exc}")
     repo = args.repo or pol["default_repo"]
+    mine = None
     locked = False
     try:
-        decision, ctx = decide(repo, args.pr, pol, args.session, args.allow_unmerged_script)
+        decision, ctx = decide(repo, args.pr, pol, args.session, args)
         if args.dry_run:
             print(json.dumps(decision, ensure_ascii=False, indent=2))
             return EXIT_OK if decision["ok"] else EXIT_REFUSED
@@ -617,25 +952,30 @@ def main(argv=None):
                 print(f"  - {reason}", file=sys.stderr)
             return EXIT_REFUSED
         if ctx["needs_contract"]:
-            take_lock(pol)
+            if "contract-change" not in ctx["labels"]:
+                gh("label-add", ["pr", "edit", args.pr, "-R", repo, "--add-label",
+                                 "contract-change"], write=True)
+            mine = take_lock(pol, {"at": now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                   "session": args.session, "machine": platform.node(),
+                                   "pr": f"{repo}#{args.pr}"})
             locked = True
-            decision, ctx = decide(repo, args.pr, pol, args.session, False, gates_done=True)
+            decision, ctx = decide(repo, args.pr, pol, args.session, args,
+                                   expected_head=decision["head_sha"], gates_done=True)
             if not decision["ok"]:
                 print(f"tools/merge: PR #{args.pr} не сливаю (после взятия замка):",
                       file=sys.stderr)
                 for reason in decision["reasons"]:
                     print(f"  - {reason}", file=sys.stderr)
                 return EXIT_REFUSED
-        sha = do_merge(repo, args.pr, decision, ctx, pol)
-    except LockBusy:
-        print("tools/merge: замок слияния занят другим contract-change PR, повторите позже.",
-              file=sys.stderr)
+        sha = do_merge(repo, args.pr, decision, ctx, pol, args)
+    except LockBusy as exc:
+        print(f"tools/merge: замок слияния занят ({exc}), повторите позже.", file=sys.stderr)
         return EXIT_BUSY
     except (GhError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return fail(f"ошибка gh: {exc}")
     finally:
         if locked:
-            release_lock(pol)
+            release_lock(pol, mine)
     print(f"tools/merge: PR #{args.pr} ({repo}) слит, класс {decision['class']}, "
           f"метод {ctx['method']}, коммит {sha}.")
     return EXIT_OK
