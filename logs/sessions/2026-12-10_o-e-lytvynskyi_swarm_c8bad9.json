@@ -89,6 +89,126 @@
         "suites_passed": 0,
         "fail_fast_disabled": false
       }
+    },
+    {
+      "task_id": "R-SI-01",
+      "title": "Независимое ревью трёх PR SI-01",
+      "summary": "RETURN FOR REVISION: 2 P1, 4 P2, 6 P3",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-dev-fix",
+      "title": "Правки SI-01 по ревью (dev)",
+      "summary": "Головы af657a5 и 68e6882; 550 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-base-fix",
+      "title": "Правки SI-01 по ревью (база)",
+      "summary": "Голова c4ef156",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 300,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
     }
   ],
   "machine": "lead-mac",
@@ -186,6 +306,47 @@
       "details": {
         "to": "in-review"
       }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-10T12:54:25Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "prs": [
+          "dev#165",
+          "dev#166",
+          "base#11"
+        ],
+        "verdict": "RETURN FOR REVISION",
+        "internal": true
+      }
+    },
+    {
+      "type": "stop",
+      "at": "2026-12-10T12:54:25Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "reason": "done"
+      }
     }
-  ]
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 30.0,
+      "end_left_pct": 95.0
+    }
+  }
 }
