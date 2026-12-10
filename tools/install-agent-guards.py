@@ -132,7 +132,7 @@ def codex_hooks_missing(data, repo):
 def launcher_ok(repo):
     """Run the hook launcher the way the agents do: it must start and allow `git status`."""
     try:
-        out = subprocess.run(["sh", str(main_checkout(repo) / ".claude/hooks/guard.sh")],
+        out = subprocess.run(["sh", (main_checkout(repo) / ".claude/hooks/guard.sh").as_posix()],
                              timeout=30, env=dict(os.environ, PIG_GUARD_FORCE="1"),
                              input='{"tool_name":"Bash","tool_input":{"command":"git status"}}',
                              capture_output=True, text=True)
