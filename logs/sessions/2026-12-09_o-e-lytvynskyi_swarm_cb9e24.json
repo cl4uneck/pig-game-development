@@ -1,0 +1,1782 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-09_o-e-lytvynskyi_swarm_cb9e24",
+  "date": "2026-12-09",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "meta/swarm-tools",
+  "worktree": true,
+  "base_sha": "4140b2ca22b30dfce0c5cc4a6228151b457bfb49",
+  "lead_model": "anthropic/claude-fable-5-2",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "swarm-D01",
+      "title": "researcher: выжимка parallel-plan",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 157,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D02",
+      "title": "researcher: выжимка ЗР и статус ЗР-01",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 157,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D03",
+      "title": "researcher: выжимка роадмапы и опись шагов человека",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 470,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D04",
+      "title": "перенос research в pig-game-base",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 445,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D05",
+      "title": "тулза: атомарный клейм задач",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 445,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D06",
+      "title": "тулза: настройка GitHub для роя",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 294,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D07",
+      "title": "охрана main и скрипт слияния",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 505,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D08",
+      "title": "правила: AGENTS.md, роли, шаблоны",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 127,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D09",
+      "title": "статистика и логи роя",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 330,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D10",
+      "title": "ADR-016 и реестр решений",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 300,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D11",
+      "title": "опись шагов человека и правка роадмапы",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 371,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D12",
+      "title": "тулза: выбор из очереди",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 245,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D13",
+      "title": "тулза: идемпотентная нарезка issues",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 422,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D14",
+      "title": "сведение стартовой очереди задач",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 529,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D15",
+      "title": "скилл «продолжи работу»",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 247,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D16",
+      "title": "code-review: охрана main и tools/merge",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 693,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D17",
+      "title": "code-review: тулзы роя (клейм, очередь)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 400,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D18",
+      "title": "library-supervisor: skills.md, library.md, heavy-research",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 174,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D19",
+      "title": "FIX-A: клейм и swarm_lib по ревью CR2",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 328,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D20",
+      "title": "FIX-B: очередь swarm_queue по ревью CR2",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 270,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D21",
+      "title": "FIX-C: статистика, setup, шаблоны по ревью CR2",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 94,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D22",
+      "title": "FIX-D1: tools/merge и политика по ревью CR1",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 668,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D23",
+      "title": "FIX-D2: хуки, аудит main, установка охраны по ревью CR1",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 594,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D24",
+      "title": "FIX-E: pig-sync и перенос heavy-research",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 47,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D25",
+      "title": "RUN-1: живая проверка клейма на тестовом issue",
+      "summary": "",
+      "status": "declined",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-haiku-5-5",
+          "effort": "low",
+          "active_time_sec": 21,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D26",
+      "title": "FIX-F: сведение очереди и tools/merge в объединённой ветке",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D27",
+      "title": "CR3: повторное ревью tools/merge и охраны после правок",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 495,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D28",
+      "title": "FIX-G2: хук и аудит по повторному ревью CR3",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D29",
+      "title": "FIX-G1: tools/merge по повторному ревью CR3",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 2700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-T0",
+      "title": "Оркестрация: дизайн роя, решения по ревью, приёмка, очередь, PR",
+      "summary": "Дизайн роя и ADR-016, 29 запусков субагентов, три независимых ревью, 146 issues очереди, 4 PR. Лимит окна: 0% → 61% использовано; недельный 48% → 56%; недельный Fable 2% → 10% (основная сессия). Токены субагентов harness не отдаёт.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "anthropic/claude-fable-5-2",
+          "effort": "high",
+          "active_time_sec": 5253,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "task-delegation",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        },
+        {
+          "name": "milestone-kickoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "timer.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_github_setup.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "swarm-D30",
+      "title": "FIX-H: тулзы не оставляют __pycache__ в tools/",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "swarm_events": [
+    {
+      "type": "slice",
+      "at": "2026-12-10T00:38:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 149,
+      "pr": null,
+      "task_id": "SW-5",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "id": "SW-5",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T00:38:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 150,
+      "pr": null,
+      "task_id": "SW-6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "id": "SW-6",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T00:38:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 151,
+      "pr": null,
+      "task_id": "SW-7",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "id": "SW-7",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T00:38:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "created": 3,
+        "updated": 0,
+        "unchanged": 141,
+        "skipped": 2,
+        "ready": 25,
+        "blocked": 103,
+        "human": 16,
+        "errors": 0
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T00:42:53Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 5,
+      "pr": 3,
+      "task_id": "SW-0a",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T00:42:53Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 6,
+      "pr": 4,
+      "task_id": "SW-0b",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T00:42:53Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 9,
+      "pr": 5,
+      "task_id": "SW-0e",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T00:42:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 7,
+      "pr": 152,
+      "task_id": "SW-0c",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T00:42:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 8,
+      "pr": 152,
+      "task_id": "SW-0d",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "stop",
+      "at": "2026-12-10T00:42:54Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "reason": "done"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 100.0,
+      "end_left_pct": 39.0
+    }
+  }
+}

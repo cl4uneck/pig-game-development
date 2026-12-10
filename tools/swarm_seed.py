@@ -13,11 +13,12 @@
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import hashlib
 import json
 import re
-import sys
 import time
 from pathlib import Path
 from typing import Any

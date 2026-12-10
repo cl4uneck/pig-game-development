@@ -10,11 +10,12 @@ Enforces:
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
 import os
 import re
-import sys
 import tempfile
 import uuid
 from datetime import datetime, timezone

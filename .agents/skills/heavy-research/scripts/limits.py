@@ -13,6 +13,8 @@ Prints one JSON object. Exit code: 0 continue, 10 stop, 20 unknown.
 
   python3 limits.py --run pig-game-base/research/architecture/<run> [--threshold 20] [--max-age 900]
 """
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
 import os

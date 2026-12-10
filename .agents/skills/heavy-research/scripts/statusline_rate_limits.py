@@ -11,9 +11,10 @@ Install (user settings, ~/.claude/settings.json):
   "statusLine": {"type": "command",
                  "command": "python3 <workspace>/pig-game-development/.agents/skills/heavy-research/scripts/statusline_rate_limits.py"}
 """
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import json
 import os
-import sys
 import tempfile
 import time
 

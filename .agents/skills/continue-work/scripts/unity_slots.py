@@ -11,12 +11,13 @@ max(1, (ram_gb - ram_reserve_gb) // ram_per_editor_gb) из tools/swarm_config.j
 """
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent

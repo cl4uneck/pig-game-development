@@ -7,6 +7,8 @@ Items are grouped by <item>, steps in the order research, verify, anything else.
 
   python3 -I checkpoints_to_md.py <run-dir> <out.md> [--title "..."] [--note "..."]
 """
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import glob
 import importlib.util

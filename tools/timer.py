@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 

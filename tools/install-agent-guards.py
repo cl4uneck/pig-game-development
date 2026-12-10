@@ -33,13 +33,14 @@ is installed in every repo, 1 otherwise).
 the Codex rules file, the hook groups of this repo in hooks.json, and with
 --global-claude the deny rules this repo contributed.
 """
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import difflib
 import json
 import os
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 

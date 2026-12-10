@@ -1,3 +1,5 @@
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import json, re, sys, os
 
 PRIMARY = ['claim','fact','issue','item','title','option','name','area','purpose','problem','risk','step','lens','gap']

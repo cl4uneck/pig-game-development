@@ -8,12 +8,13 @@ Project rule:
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 PROTECTED_BRANCHES = {"main", "master"}

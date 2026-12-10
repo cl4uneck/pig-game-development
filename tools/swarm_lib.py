@@ -7,12 +7,13 @@
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import hashlib
 import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import time
 from contextlib import contextmanager
