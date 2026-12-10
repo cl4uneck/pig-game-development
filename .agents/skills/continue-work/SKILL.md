@@ -36,7 +36,7 @@ description: Основной цикл роя агентов «продолжи 
 6. GitHub: `gh auth status`; не авторизован → `needs-human` владельцу машины (вход выполняет человек), стоп.
 7. Лимит подписки: `PY tools/t3_limits.py --provider <claudeAgent|codex> --threshold 20 --json`; процент — поле `lowest_remaining_pct`. Коды: `0` — продолжай; `10` — остаток ≤ 20%: сразу шаг 7 (остановка); `20` — данных нет (режим «данных нет», таблица ниже). Запомни `P` (процент) и `START_PCT`.
 8. Лог сессии: `PY tools/log_session.py init --contributor <H> --milestone swarm --branch <ветка текущего worktree> --lead-model <провайдер/модель> --lead-effort <effort> --machine <M> --vendor <V> --worktree`. Из JSON-ответа возьми `session_id` → `S`, `path` → `LOG`. Майлстоун в поле `--milestone` — метка, к которому относится основная работа запуска; нет единой — `swarm`.
-9. Таймер: `PY tools/timer.py start --task <S> --label lead`.
+9. Таймер: `PY tools/timer.py start --task <S> --label orchestrator`.
 10. Приведи клеймы в порядок: `PY tools/swarm_claim.py reap --session-log <LOG>`, затем `PY tools/swarm_queue.py check`. Нарушения целостности очереди (код ≠ 0) → строка в отчёт; шаг 5 при нарушениях выполняй только на задачах без замечаний.
 
 ## Шаг 2. Своя работа
@@ -123,7 +123,7 @@ description: Основной цикл роя агентов «продолжи 
 
 Порядок:
 1. Для каждой незавершённой задачи (свои клеймы без PR): запушь ветку; чекпоинт по скиллу `checkpoint-handoff` и `templates/checkpoint.md`; `PY tools/swarm_claim.py checkpoint --session-log <LOG> <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA>`. Клейм **не снимай**: он живёт 6 часов, дальше задачу перехватят с чекпоинта.
-2. `PY tools/timer.py stop --task <S> --label lead`; прогоны субагентов — в лог (`add-task`).
+2. `PY tools/timer.py stop --task <S> --label orchestrator`; прогоны субагентов — в лог (`add-task`).
 3. `PY tools/swarm_stats.py metrics --markdown` — выжимку в 3–5 строк возьми в отчёт.
 4. `PY tools/swarm_queue.py board --snapshot <файл> --apply` — обновить закреплённую issue-доску `[SW-BOARD]` для людей (снимок тот же, что снят на этом шаге; новый не снимай; нет снимка — пропусти; сбой доски остановку не задерживает). Доска — производное представление, источник истины — метки и клеймы.
 5. `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
