@@ -1,0 +1,13 @@
+<Project>
+  <!-- Central package management: exact versions, the lock files pin transitives. Sim.Core uses none.
+       JsonSchema.Net stays on 8.0.5: 9.x binaries ship under the OSMF EULA (fee above $10k revenue), 8.0.5 is MIT. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="JsonSchema.Net" Version="8.0.5" />
+  </ItemGroup>
+</Project>
