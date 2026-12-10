@@ -129,8 +129,16 @@ description: Основной цикл роя агентов «продолжи 
 5. Трения запуска: `PY tools/swarm_stats.py frictions --markdown`; каждое `needs_task` → сначала поиск открытой задачи `gh issue list --repo cl4uneck/pig-game-development --label swarm-improve --state open --search "<where>"`: нашёл — привязка (`link: true`), нет — новая задача `swarm-improve` и привязка к ней; для `recurred_after_link` проверь `gh issue view <N> --json state` (всё — раздел «Трение и самоулучшение»); проверь срок ретро роя там же.
 6. `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
 7. Лог сессии `logs/sessions/*.json` закоммить: в ветку последней задачи (уже в её PR) либо отдельным PR класса K0 (`gh pr create`, ветка `logs/<S>`); `README.md` не трогай.
-8. **Короткий отчёт человеку** (до 15 строк, по-русски):
+8. **Уборка за собой** (каждый запуск, до отчёта). В обоих репозиториях: `git -C <checkout> fetch --prune origin`, затем `git -C <checkout> worktree list`, `git -C <checkout> branch -vv`, `git -C <checkout> branch -r`. Убери своё, что целиком в `main`:
+   - worktree задач, чьи PR слиты или issue закрыты: `git -C <checkout> worktree remove <путь>`;
+   - локальные ветки этих задач: `git -C <checkout> branch -D <ветка>` — только если `git -C <checkout> rev-list --count origin/main..<ветка>` даёт 0 либо PR ветки слит (`gh pr list --repo <repo> --head <ветка> --state merged`);
+   - свои ветки на GitHub со слитым PR, которые не удалил `tools/merge`: `git -C <checkout> push origin --delete <ветка>`;
+   - временные файлы и резервные копии, которые создал сам (`*.bak-*`, снимки очереди, файлы с телами PR и ревью).
+
+   Не трогай: ветки `claim/*` (замки, их убирает `reap`), ветки и worktree открытых PR и задач с живым клеймом, чужие ветки и worktree, всё с неслитыми коммитами или незакоммиченными правками (для них сначала чекпоинт, п. 1). Сомневаешься — оставь и назови в отчёте.
+9. **Короткий отчёт человеку** (до 15 строк, по-русски):
    - сделано: слито N PR (номера), открыто N PR, отревьюено N, взято N задач, нарезано N;
+   - уборка: что убрано (worktree, ветки) и что оставлено и почему;
    - ждёт именно тебя: `PY tools/swarm_queue.py humans --letter <L>` (список с номерами и что сделать);
    - ждёт других: чужие PR без ревью, чужие `needs-human`, возвраты;
    - сообщения: расхождение pig-sync, нарушения `check`, подозрительные тексты, расхождения скилла с `AGENTS.md`;
