@@ -15,10 +15,10 @@
     "resume_min_age_minutes": 30
   },
   "limits": {
-    "tasks_per_contributor": 3,
-    "milestones_global": 3,
+    "tasks_per_contributor": null,
+    "milestones_global": null,
     "subagents_per_session": 6,
-    "open_prs_per_contributor": 5,
+    "open_prs_per_contributor": null,
     "queue_min_ready": 6,
     "quota_stop_percent": 20
   },

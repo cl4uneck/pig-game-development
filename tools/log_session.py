@@ -27,6 +27,7 @@ SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
     "claim", "heartbeat", "release", "takeover", "reap", "checkpoint", "pr_open",
     "review", "return", "merge", "slice", "unblock", "needs_human", "proposal", "stop",
+    "friction",
 )
 STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
 
@@ -58,6 +59,43 @@ def _iso_ok(value: object) -> bool:
     return True
 
 
+FRICTION_KINDS = ("rule", "tool", "skill", "template", "doc", "env")
+
+
+def validate_friction_details(details: object) -> None:
+    """`friction`: kind/where/what are required; cost_min, fix, issue are optional.
+
+    A link event (`link: true`) binds a friction group to a task: kind, where and issue
+    are required, `what` is optional.
+    """
+    if not isinstance(details, dict):
+        raise ValueError("Swarm event 'friction': 'details' with kind, where, what is required")
+    link = details.get("link")
+    if link is not None and not isinstance(link, bool):
+        raise ValueError("Swarm event 'friction': details.link must be a boolean")
+    if details.get("kind") not in FRICTION_KINDS:
+        raise ValueError(f"Swarm event 'friction': details.kind must be one of {', '.join(FRICTION_KINDS)}, "
+                         f"got {details.get('kind')!r}")
+    required = ("where",) if link else ("where", "what")
+    for key in required:
+        val = details.get(key)
+        if not isinstance(val, str) or not val.strip():
+            raise ValueError(f"Swarm event 'friction': details.{key} must be a non-empty string")
+    what = details.get("what")
+    if what is not None and (not isinstance(what, str) or "\n" in what.strip()):
+        raise ValueError("Swarm event 'friction': details.what must be a one-line string")
+    cost = details.get("cost_min")
+    if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float))):
+        raise ValueError("Swarm event 'friction': details.cost_min must be a number")
+    if details.get("fix") is not None and not isinstance(details["fix"], str):
+        raise ValueError("Swarm event 'friction': details.fix must be a string")
+    issue = details.get("issue")
+    if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int)):
+        raise ValueError("Swarm event 'friction': details.issue must be an integer")
+    if link and issue is None:
+        raise ValueError("Swarm event 'friction': a link event (link: true) requires details.issue")
+
+
 def validate_event(event: object) -> dict:
     if not isinstance(event, dict):
         raise ValueError(f"swarm event must be an object, got {type(event).__name__}")
@@ -72,6 +110,8 @@ def validate_event(event: object) -> dict:
         val = event.get(key)
         if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
             raise ValueError(f"Swarm event {etype!r}: {key!r} must be an integer or null")
+    if etype == "friction":
+        validate_friction_details(event.get("details"))
     return event
 
 

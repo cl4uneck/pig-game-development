@@ -9,6 +9,7 @@ deterministically; `--github` optionally adds facts from GitHub via `gh`
 Usage:
     python3 tools/swarm_stats.py events  --logs logs/sessions
     python3 tools/swarm_stats.py metrics --logs logs/sessions [--since ISO] [--github] [--markdown]
+    python3 tools/swarm_stats.py frictions --logs logs/sessions [--since YYYY-MM-DD] [--markdown]
 """
 
 from __future__ import annotations
@@ -119,6 +120,8 @@ def collect_events(sessions: list[dict], since: str | None = None) -> list[dict]
             # the same event can sit in several logs (e.g. a review written by both sides)
             dedup = (item.get("type"), item.get("at"), item.get("repo"), item.get("issue"),
                      item.get("pr"), item.get("actor"))
+            if item.get("type") == "friction":  # несколько трений в одну секунду — разные события
+                dedup += (json.dumps(item.get("details"), sort_keys=True, ensure_ascii=False),)
             if dedup in seen:
                 continue
             seen.add(dedup)
@@ -320,6 +323,10 @@ def compute_metrics(events: list[dict], sessions: list[dict] | None = None) -> d
         "needs_human_age_median_sec": median(nh_ages),
         "needs_human_age_p90_sec": percentile(nh_ages, 90),
         "merged_without_needs_human_share": round(len(merged_clean) / len(merged), 4) if merged else None,
+        "frictions_total": sum(1 for e in events if e.get("type") == "friction"
+                               and not (isinstance(e.get("details"), dict) and e["details"].get("link") is True)),
+        "frictions_repeat_without_task": sum(1 for r in compute_frictions(events) if r["needs_task"]),
+        "frictions_recurred_after_link": sum(1 for r in compute_frictions(events) if r["recurred_after_link"]),
     }
 
     people: dict[str, dict] = {}
@@ -361,6 +368,84 @@ def compute_metrics(events: list[dict], sessions: list[dict] | None = None) -> d
     ]
     return {"swarm": swarm, "participants": dict(sorted(people.items())), "tasks": task_rows,
             "_task_index": tasks}
+
+
+# --------------------------------------------------------------------------- frictions
+
+def _num(value: Any) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
+def compute_frictions(events: list[dict]) -> list[dict]:
+    """События `friction`, сгруппированные по (kind, where).
+
+    События-привязки (`details.link: true`) в `count`, сессии и `cost_min` не входят:
+    они только дают группе `issue` (берётся из самого позднего события группы с `issue`).
+    `repeat` — обычные трения в не меньше чем двух разных сессиях;
+    `needs_task` — `repeat` и у группы нет `issue`;
+    `recurred_after_link` — у группы есть `issue`, и самое позднее обычное трение
+    произошло позже самого позднего события с `issue` (надо проверить, открыта ли задача).
+    """
+    groups: dict[tuple, dict] = {}
+    for ev in events:
+        if ev.get("type") != "friction":
+            continue
+        d = ev.get("details")
+        if not isinstance(d, dict) or not d.get("kind") or not d.get("where"):
+            continue
+        at = ev.get("at") or ""
+        g = groups.setdefault((d["kind"], d["where"]), {
+            "kind": d["kind"], "where": d["where"], "count": 0, "sessions": set(), "cost_min": 0.0,
+            "last_what": None, "last_fix": None, "issue": None, "last_at": None,
+            "_issue_at": None, "_plain_at": None,
+        })
+        if d.get("issue") is not None and (g["_issue_at"] is None or at >= g["_issue_at"]):
+            g["issue"], g["_issue_at"] = d["issue"], at
+        if d.get("link") is True:
+            continue
+        g["count"] += 1
+        g["sessions"].add(ev.get("_session"))
+        g["cost_min"] += _num(d.get("cost_min"))
+        g["last_what"] = d.get("what") or g["last_what"]
+        g["last_fix"] = d.get("fix") or g["last_fix"]
+        g["last_at"] = ev.get("at")
+        if g["_plain_at"] is None or at >= g["_plain_at"]:
+            g["_plain_at"] = at
+    rows = []
+    for g in groups.values():
+        if not g["count"]:
+            continue  # одни привязки без самих трений — нечего показывать
+        repeat = len(g["sessions"]) >= 2
+        cost = g["cost_min"]
+        recurred = g["issue"] is not None and g["_plain_at"] > g["_issue_at"]
+        row = {k: v for k, v in g.items() if not k.startswith("_")}
+        rows.append({**row, "sessions": len(g["sessions"]), "cost_min": int(cost) if cost == int(cost) else cost,
+                     "repeat": repeat, "needs_task": repeat and g["issue"] is None,
+                     "recurred_after_link": recurred})
+    rows.sort(key=lambda r: (not r["needs_task"], not r["recurred_after_link"], -r["count"],
+                             -_num(r["cost_min"]), r["kind"], r["where"]))
+    return rows
+
+
+def render_frictions_markdown(rows: list[dict]) -> str:
+    lines = ["## Рой: трения", "",
+             "| Тип | Где | Раз | Сессий | Минут | Повтор | Нужна задача | Повтор после привязки | Задача | Что | Исправление |",
+             "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |"]
+    for r in rows:
+        lines.append(
+            f"| {r['kind']} | `{r['where']}` | {r['count']} | {r['sessions']} | {r['cost_min']} | "
+            f"{'да' if r['repeat'] else 'нет'} | {'да' if r['needs_task'] else 'нет'} | "
+            f"{'да' if r['recurred_after_link'] else 'нет'} | "
+            f"{'#' + str(r['issue']) if r['issue'] is not None else '—'} | "
+            f"{_cell(r['last_what'])} | {_cell(r['last_fix'])} |")
+    if not rows:
+        lines.append("| — | — | — | — | — | — | — | — | — | — | — |")
+    return "\n".join(lines)
+
+
+def _cell(value: Any, limit: int = 80) -> str:
+    text = "—" if not value else str(value).replace("|", "\\|").replace("\n", " ")
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 # --------------------------------------------------------------------------- GitHub
@@ -430,6 +515,8 @@ def render_markdown(result: dict) -> str:
         f"- Глубина очереди (последний stop): {'—' if sw['queue_depth_last_stop'] is None else sw['queue_depth_last_stop']}",
         f"- needs_human: {sw['needs_human']} (возраст: медиана {fmt_dur(sw['needs_human_age_median_sec'])}, p90 {fmt_dur(sw['needs_human_age_p90_sec'])}); "
         f"слито без needs_human: {'—' if clean is None else f'{clean:.0%}'}",
+        f"- Трений: {sw['frictions_total']}; повторных без задачи: {sw['frictions_repeat_without_task']}; "
+        f"повторились после привязки: {sw['frictions_recurred_after_link']}",
         "",
         "| Участник | Клеймы | Слито | Ревью | Возвраты | Перехваты | claim → слияние | Токенов/задачу | API-$/задачу |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -478,6 +565,10 @@ def main(argv: list[str] | None = None) -> int:
     p_m.add_argument("--since", default=None)
     p_m.add_argument("--github", action="store_true", help="Add facts from GitHub via gh (needs network).")
     p_m.add_argument("--markdown", action="store_true", help="Print a Markdown table instead of JSON.")
+    p_f = sub.add_parser("frictions", help="Friction events grouped by (kind, where).")
+    p_f.add_argument("--logs", default="logs/sessions")
+    p_f.add_argument("--since", default=None, help="YYYY-MM-DD (or ISO time).")
+    p_f.add_argument("--markdown", action="store_true", help="Print a Markdown table instead of JSON.")
     args = parser.parse_args(argv)
 
     if args.since and parse_iso(args.since) is None:
@@ -487,6 +578,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "events":
         events = collect_events(load_sessions(logs), args.since)
         print(json.dumps(events, indent=2, ensure_ascii=False))
+        return 0
+    if args.cmd == "frictions":
+        rows = compute_frictions(collect_events(load_sessions(logs), args.since))
+        print(render_frictions_markdown(rows) if args.markdown else json.dumps(rows, indent=2, ensure_ascii=False))
         return 0
     result = build(logs, args.since, args.github)
     if args.markdown:

@@ -65,8 +65,13 @@ def snap(issues=(), prs=(), claims=(), merged=()):
             "issues": list(issues), "prs": list(prs), "merged_prs": list(merged), "claims": list(claims)}
 
 
-def run(argv, snapshot):
-    return sq.run(argv, snapshot=snapshot, cfg=CFG)
+def run(argv, snapshot, cfg=None):
+    return sq.run(argv, snapshot=snapshot, cfg=cfg or CFG)
+
+
+def cfg_limits(**limits):
+    """Конфиг с заданными пределами (калибровка №1 сняла числовые пределы клеймов и PR)."""
+    return {**CFG, "limits": {**CFG["limits"], **limits}}
 
 
 def codes(item):
@@ -82,8 +87,10 @@ def cand(res):
 
 
 class TestNext(unittest.TestCase):
+    cfg = None
+
     def nxt(self, snapshot, handle=L, *extra):
-        code, res = run(["next", "--handle", handle, *extra], snapshot)
+        code, res = run(["next", "--handle", handle, *extra], snapshot, self.cfg)
         self.assertEqual(code, 0)
         return res
 
@@ -173,6 +180,7 @@ class TestNext(unittest.TestCase):
         self.assertFalse(sq.zones_overlap([], []))
 
     def test_claim_limit(self):
+        self.cfg = cfg_limits(tasks_per_contributor=3)
         issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3)]
         issues.append(issue(4, "N1"))
         claims = [claim(i, L) for i in (1, 2, 3)]
@@ -182,13 +190,85 @@ class TestNext(unittest.TestCase):
         self.assertEqual(cand(self.nxt(snap(issues, claims=claims), C)), [4])
 
     def test_open_pr_limit(self):
+        self.cfg = cfg_limits(open_prs_per_contributor=5)
         prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 6)]
         res = self.nxt(snap([issue(1, "A1")], prs=prs))
         self.assertIn("pr_limit", codes(refused(res, 1)))
         res = self.nxt(snap([issue(1, "A1")], prs=prs[:4]))
         self.assertEqual(cand(res), [1])
 
+    def test_null_limits_mean_unlimited(self):
+        """Калибровка №1: `null` — без предела; claim_limit и pr_limit не появляются."""
+        self.cfg = cfg_limits(tasks_per_contributor=None, open_prs_per_contributor=None)
+        issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3, 4, 5)]
+        issues.append(issue(9, "N1"))
+        claims = [claim(i, L) for i in (1, 2, 3, 4, 5)]
+        prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 9)]
+        res = self.nxt(snap(issues, prs=prs, claims=claims))
+        self.assertEqual(cand(res), [9])
+        self.assertNotIn("claim_limit", [r["code"] for r in res["refused"] for r in r["reasons"]])
+
+    def test_missing_limit_key_keeps_default(self):
+        limits = {k: v for k, v in CFG["limits"].items() if k not in ("tasks_per_contributor", "open_prs_per_contributor")}
+        self.cfg = {**CFG, "limits": limits}
+        prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 6)]
+        self.assertIn("pr_limit", codes(refused(self.nxt(snap([issue(1, "A1")], prs=prs)), 1)))
+
+    def test_missing_tasks_per_contributor_is_three(self):
+        limits = {k: v for k, v in CFG["limits"].items() if k != "tasks_per_contributor"}
+        self.cfg = {**CFG, "limits": limits}
+        issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3)]
+        issues.append(issue(4, "N1"))
+        claims = [claim(i, L) for i in (1, 2, 3)]
+        res = self.nxt(snap(issues, claims=claims))
+        self.assertIn("claim_limit", codes(refused(res, 4)))
+
+    def test_null_claim_limit_does_not_suppress_takeovers(self):
+        self.cfg = cfg_limits(tasks_per_contributor=None)
+        issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3, 4)]
+        issues.append(issue(5, "T1", status="status:claimed", files=["t/x"]))
+        claims = [claim(i, L) for i in (1, 2, 3, 4)] + [claim(5, C, "expired", 30)]
+        res = self.nxt(snap(issues, claims=claims))
+        self.assertEqual([t["issue"] for t in res["takeover_candidates"]], [5])
+        self.assertIsNone(res.get("takeover_suppressed"))
+        # с пределом 3 те же данные подавляют перехват
+        self.cfg = cfg_limits(tasks_per_contributor=3)
+        self.assertEqual(self.nxt(snap(issues, claims=claims))["takeover_candidates"], [])
+
+    def test_null_milestones_and_queue_min_do_not_break(self):
+        self.cfg = cfg_limits(milestones_global=None, queue_min_ready=None)
+        active = [issue(i, f"W{i}", status="status:claimed", labels=[m], files=[f"z{i}/**"])
+                  for i, m in ((1, "M0"), (2, "M1a"), (3, "M1b"))]
+        s = snap(active + [issue(5, "N1", labels=["M2"])], claims=[claim(1, C), claim(2, C), claim(3, S)])
+        self.assertEqual(cand(self.nxt(s)), [5])
+        self.assertNotIn("milestone_limit", [c for r in self.nxt(s)["refused"] for c in codes(r)])
+        code, res = run(["depth"], s, self.cfg)
+        self.assertEqual(code, 0)
+        self.assertFalse(res["needs_slicing"])
+
+    def test_quota_stop_percent_cannot_be_lowered(self):
+        s = snap([issue(1, "A1")])
+        for value, left, reason in ((None, 15, "quota_stop"), (5, 15, "quota_stop"),
+                                    (30, 25, "quota_stop"), (30, 35, None)):
+            self.cfg = cfg_limits(quota_stop_percent=value)
+            res = self.nxt(s, L, "--left-pct", str(left))
+            self.assertEqual(res.get("reason"), reason, (value, left))
+        self.cfg = cfg_limits(quota_stop_percent=5)
+        self.assertEqual(self.nxt(s, L, "--left-pct", "21").get("reason"), None)
+        self.cfg = cfg_limits()
+        del self.cfg["limits"]["quota_stop_percent"]
+        self.assertEqual(self.nxt(s, L, "--left-pct", "20")["reason"], "quota_stop")
+
+    def test_limit_type_is_checked(self):
+        for bad in ("5", 2.5, True, [3]):
+            self.cfg = cfg_limits(tasks_per_contributor=bad)
+            code, res = run(["next", "--handle", L], snap([issue(1, "A1")]), self.cfg)
+            self.assertEqual(code, sq.EXIT_ERROR, bad)
+            self.assertIn("tasks_per_contributor", res["error"])
+            self.assertIn("QueueError", res["error"])
+
     def test_milestone_limit(self):
+        self.cfg = cfg_limits(milestones_global=3)  # число явно: реальный конфиг на время демо №2 без предела
         active = [issue(i, f"W{i}", status="status:claimed", labels=[m], files=[f"z{i}/**"])
                   for i, m in ((1, "M0"), (2, "M1a"), (3, "M1b"))]
         cands = [issue(4, "N0", labels=["M0"]), issue(5, "N1", labels=["M2"]), issue(6, "N2")]

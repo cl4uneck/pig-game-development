@@ -18,7 +18,7 @@
 | **Отчёт ревью PR майлстоуна** | Ревью PR задачи: формальности, замечания, маркер `agent-review`, класс изменения K0–K4, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` другого участника | [templates/pr-review.md](templates/pr-review.md) |
 | **Предложение решения** | Предложение по протоколу совместных решений: PR с меткой `proposal`, два раунда, потом развязка | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
 | **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
-| **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (`recommendations-only`) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
+| **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (файл — только запись; по каждой рекомендации задача `swarm-improve`, калибровка или `proposal` со ссылкой рядом) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---
 
@@ -36,6 +36,7 @@
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
 | Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
 | Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |
+| Журнал калибровок роя | [docs/swarm/calibration.md](docs/swarm/calibration.md) | Каждая смена числа из `tools/swarm_config.json` — строка здесь (`AGENTS.md`, раздел 9, п. 8); трения — `tools/swarm_stats.py frictions` |
 | Шаблоны и настройка GitHub | `.github/` | Формы issues, шаблон PR; настраивается `tools/swarm_github_setup.py` |
 | Проектные скиллы (общие для Claude и Codex) | `.agents/skills/` | Каталог — [skills.md](skills.md) |
 | Данные команды | `docs/team/` | Опись машин `machines.yaml` |
@@ -63,7 +64,7 @@
 | Арт, стиль, звук, пайплайн ассетов | `art-audio/README.md` | Референсы, правила ассетов, лицензии |
 | Тестирование, пробы, плейтесты | `testing/README.md` | Методики QA и протоколы плейтестов |
 | Первичные исследования и архивы | `research/README.md` (`research/architecture/`, `research/archive/`) | Открывать только когда нужны первичные данные |
-| **Логи рекомендаций после майлстоунов** | `log/README.md` | Рекомендации по скиллам/субагентам/тулзам (`recommendations-only`) |
+| **Логи рекомендаций после майлстоунов** | `log/README.md` | Рекомендации по скиллам/субагентам/тулзам (файл — только запись; по каждой — задача `swarm-improve`, калибровка или `proposal`) |
 
 ---
 
