@@ -1,0 +1,87 @@
+name: main-audit
+
+# Every commit on main must come from a merged PR that has a comment with the
+# `swarm:merge` marker written by tools/merge (ADR-007, layer 4), and the audit
+# rechecks on the server that the PR has an APPROVED review on its head from a
+# participant other than the author. Anything else opens an issue labelled
+# guard-change, prio:1. This does not prevent a bad push, it finds it within a
+# minute. One short job per push.
+# It finds a merge that went AROUND tools/merge; it does NOT prove that every
+# rule of tools/merge was kept. If the job fails on an API error (main goes red), rerun
+# it: `gh run rerun <run id>` (allowed); do not open a fix-main PR for it.
+# The audit scripts and docs/team/humans.txt are checked out from the commit
+# before the push, so a push cannot rewrite its own audit. When that commit has
+# no .github/scripts/main_audit.py (the very first push that adds the audit) or
+# is unreachable (force push), the scripts of the pushed commit are used and the
+# log says so: the first push must not turn main red.
+# docs/team/audit-exceptions.txt (one-off exempt PRs) travels the same way: from the
+# trusted commit, in the first-push fallback from the pushed one.
+# GitHub runs this workflow file itself from the pushed commit. There is NO
+# server-side protection of it: no branch protection and no CODEOWNERS effect
+# in a private repository on this plan. A push that deletes or edits the
+# workflow is stopped only by the agent guards (hooks, tools/merge) and by the
+# humans reading the audit issues.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: main-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - id: trusted
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          # The trusted state is the one before the push; the first push to
+          # main (before = zeros) has nothing older to trust.
+          ref: ${{ github.event.before != '0000000000000000000000000000000000000000' && github.event.before || github.sha }}
+          lfs: false
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            docs/team
+          sparse-checkout-cone-mode: false
+      - id: probe
+        name: Trusted scripts present?
+        run: |
+          if [ "${{ steps.trusted.outcome }}" = "success" ] && [ -f .github/scripts/main_audit.py ] && [ -f docs/team/humans.txt ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "аудит идёт скриптами доверенного коммита ${{ github.event.before }}"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::в доверенном коммите before (${{ github.event.before }}) нет .github/scripts/main_audit.py или docs/team/humans.txt (первый push аудита) либо он недоступен (force push): аудит идёт скриптами из запушенного коммита ${{ github.sha }}"
+          fi
+      # Fallback: the scripts of the pushed commit, in their own directory.
+      - if: steps.probe.outputs.present != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pushed
+          lfs: false
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            docs/team
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Audit pushed commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUDIT_DIR: ${{ steps.probe.outputs.present == 'true' && '.' || 'pushed' }}
+        run: python3 "$AUDIT_DIR/.github/scripts/main_audit.py" "$GITHUB_EVENT_PATH"

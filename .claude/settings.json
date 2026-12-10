@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enableAllProjectMcpServers": false,
+  "permissions": {
+    "allow": [
+      "Bash(tools/merge*)",
+      "Bash(python3 tools/merge.py*)",
+      "Bash(python3 tools/swarm_*)",
+      "Bash(tools/swarm_*)",
+      "Bash(tools/install-agent-guards*)"
+    ],
+    "ask": [
+      "Edit(/.git/**)",
+      "Edit(/.githooks/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.codex/**)",
+      "Edit(/tools/merge*)",
+      "Edit(/tools/install-agent-guards*)",
+      "Edit(/tools/lib/github.py)",
+      "Edit(/docs/team/humans.txt)",
+      "Edit(/docs/team/audit-exceptions.txt)",
+      "Edit(/.github/workflows/main-audit.yml)",
+      "Edit(/.github/scripts/**)",
+      "Edit(/.github/CODEOWNERS)",
+      "Edit(/tools/merge_policy.json)"
+    ],
+    "deny": [
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *refs/heads/main)",
+      "Bash(git push *refs/heads/main *)",
+      "Bash(git push *+main)",
+      "Bash(git push *+main *)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push --for*)",
+      "Bash(git push * --for*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push --mirror*)",
+      "Bash(git push * --mirror*)",
+      "Bash(git push --no-v*)",
+      "Bash(git push * --no-v*)",
+      "Bash(git commit --no-v*)",
+      "Bash(git commit * --no-v*)",
+      "Bash(gh pr merge*)",
+      "Bash(gh -R * pr merge*)",
+      "Bash(gh --repo * pr merge*)",
+      "Bash(gh pr -R * merge*)",
+      "Bash(gh pr --repo * merge*)",
+      "Bash(gh api *dismissals*)",
+      "Bash(gh api *dismissPullRequestReview*)",
+      "Bash(gh pr review*--dismiss*)",
+      "Bash(git push * :claim/*)",
+      "Bash(git push *:claim/*)",
+      "Bash(git push * --delete * claim/*)",
+      "Bash(git push --delete * claim/*)",
+      "Bash(git push * refs/heads/claim/*)",
+      "Bash(gh alias set *)",
+      "Bash(gh alias import *)",
+      "Bash(git config core.hooksPath *)",
+      "Bash(git config * core.hooksPath *)",
+      "Bash(git config alias.*)",
+      "Bash(git config * alias.*)",
+      "Bash(export PIG_ALLOW_MAIN_PUSH*)",
+      "Bash(export PIG_GUARD_MAINTENANCE*)",
+      "Bash(PIG_ALLOW_MAIN_PUSH=*)",
+      "Bash(PIG_GUARD_MAINTENANCE=*)",
+      "Bash(env PIG_ALLOW_MAIN_PUSH*)",
+      "Bash(env PIG_GUARD_MAINTENANCE*)",
+      "Bash(unity auth *)",
+      "Bash(unity license *)",
+      "Bash(unity terms *)",
+      "Bash(unity setup *)",
+      "Bash(env unity auth*)",
+      "Bash(env unity license*)",
+      "Bash(env unity terms*)",
+      "Bash(command unity license*)",
+      "Bash(gh auth token*)",
+      "Bash(gh extension install*)",
+      "Bash(gh extension exec*)",
+      "Bash(gh config set*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh\"",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh\"",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
