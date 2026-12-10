@@ -241,6 +241,7 @@ class TestNext(unittest.TestCase):
                   for i, m in ((1, "M0"), (2, "M1a"), (3, "M1b"))]
         s = snap(active + [issue(5, "N1", labels=["M2"])], claims=[claim(1, C), claim(2, C), claim(3, S)])
         self.assertEqual(cand(self.nxt(s)), [5])
+        self.assertNotIn("milestone_limit", [c for r in self.nxt(s)["refused"] for c in codes(r)])
         code, res = run(["depth"], s, self.cfg)
         self.assertEqual(code, 0)
         self.assertFalse(res["needs_slicing"])
@@ -267,6 +268,7 @@ class TestNext(unittest.TestCase):
             self.assertIn("QueueError", res["error"])
 
     def test_milestone_limit(self):
+        self.cfg = cfg_limits(milestones_global=3)  # число явно: реальный конфиг на время демо №2 без предела
         active = [issue(i, f"W{i}", status="status:claimed", labels=[m], files=[f"z{i}/**"])
                   for i, m in ((1, "M0"), (2, "M1a"), (3, "M1b"))]
         cands = [issue(4, "N0", labels=["M0"]), issue(5, "N1", labels=["M2"]), issue(6, "N2")]

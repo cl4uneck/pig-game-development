@@ -16,6 +16,6 @@ description: Одноразовый ритуал подготовки перед
 6. Найди нужные решения в базе знаний без лишнего контекста:
    - `python tools/kb_lookup.py index`
    - `python tools/kb_lookup.py search "<M#|Р#>" --section decisions`
-7. Проверь лимит параллельности (`AGENTS.md` раздел 4): не более **3 майлстоунов на весь рой**, не более **3 задач и 5 открытых PR на участника**. Рабочий цикл роя — скилл `continue-work` («продолжи работу»).
+7. Проверь лимит параллельности (`AGENTS.md` раздел 4): не более 3 майлстоунов на весь рой (на время демо предел снят: калибровка №2, `docs/swarm/calibration.md`), не более **3 задач и 5 открытых PR на участника**. Рабочий цикл роя — скилл `continue-work` («продолжи работу»).
 8. Инициализируй файл сессии: `python tools/log_session.py init --contributor <handle> --milestone <M#> --branch <branch> --lead-model <model> --lead-effort <effort>`.
 9. Запусти таймер активной работы: `python tools/timer.py start --task <M#-T#> --label lead`.

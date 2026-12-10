@@ -16,8 +16,8 @@
 | Скилл | Origin | Когда использовать | Путь |
 | :--- | :---: | :--- | :--- |
 | `continue-work` | `home` | Основной цикл роя по фразе «продолжи работу»: синхронизация → своя работа → ревью чужих PR → слияние (`tools/merge`) → захват следующей задачи → нарезка → остановка с чекпоинтом и отчётом человеку | `.agents/skills/continue-work/SKILL.md` |
-| `milestone-kickoff` | `home` | Одноразовый ритуал старта майлстоуна: `library.md`, `skills.md`, `agents.md`, ADR, создание `worktree`; лимиты роя (<=3 майлстоунов на рой) | `.agents/skills/milestone-kickoff/SKILL.md` |
-| `task-delegation` | `home` | Оформление брифа по `templates/task-brief.md` (для задач роя — ссылка на issue и ID роадмапы), контроль лимитов (<=3 задач и <=5 открытых PR на участника, <=6 субагентов на сессию, <=3 майлстоунов на рой), сбор телеметрии | `.agents/skills/task-delegation/SKILL.md` |
+| `milestone-kickoff` | `home` | Одноразовый ритуал старта майлстоуна: `library.md`, `skills.md`, `agents.md`, ADR, создание `worktree`; лимиты роя (<=3 майлстоунов на рой; на время демо предел снят, калибровка №2, `docs/swarm/calibration.md`) | `.agents/skills/milestone-kickoff/SKILL.md` |
+| `task-delegation` | `home` | Оформление брифа по `templates/task-brief.md` (для задач роя — ссылка на issue и ID роадмапы), контроль лимитов (<=3 задач и <=5 открытых PR на участника, <=6 субагентов на сессию, <=3 майлстоунов на рой; на время демо предел снят, калибровка №2, `docs/swarm/calibration.md`), сбор телеметрии | `.agents/skills/task-delegation/SKILL.md` |
 | `parallel-qa-run` | `home` | Разбиение и параллельный прогон независимых тестов без `fail-fast` | `.agents/skills/parallel-qa-run/SKILL.md` |
 | `checkpoint-handoff` | `home` | Сохранение и возобновление состояния по `templates/checkpoint.md`; в рое чекпоинт публикуется комментарием в issue (`tools/swarm_claim.py checkpoint`), возобновление — с любой машины | `.agents/skills/checkpoint-handoff/SKILL.md` |
 | `unity-safe-edit` | `home` | Безопасная работа с `.unity`, `.prefab`, `.asset`, `.meta` и GUID | `.agents/skills/unity-safe-edit/SKILL.md` |

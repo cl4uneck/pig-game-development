@@ -16,7 +16,7 @@
   },
   "limits": {
     "tasks_per_contributor": null,
-    "milestones_global": 3,
+    "milestones_global": null,
     "subagents_per_session": 6,
     "open_prs_per_contributor": null,
     "queue_min_ready": 6,
