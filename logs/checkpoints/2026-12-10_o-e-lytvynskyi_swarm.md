@@ -1,44 +1,47 @@
 # Чекпоинт сессии
 
-- **Дата / время:** `2026-12-10 02:35` (EET)
+- **Дата / время:** `2026-12-10 03:15` (EET)
 - **Контрибьютор:** `o-e-lytvynskyi`
 - **Майлстоун / задача:** `swarm / подготовка роя агентов (дизайн, правила, скилл, тулзы, очередь)`
-- **Issue / ID задачи роадмапы:** `n/a` (очередь создаётся этой сессией; служебные задачи `SW-0a…SW-0e`)
+- **Issue / ID задачи роадмапы:** `cl4uneck/pig-game-development#5…#9` / `SW-0a…SW-0e`
 - **Машина:** `lead-mac`
-- **Состояние клейма:** `n/a`
-- **PR (если открыт):** `ещё не открыты; ветки запушены`
-- **Worktree:** `~/work/project-pig/worktrees/pig-dev-swarm-tools` (основной), `pig-dev-swarm-guard`, `pig-base-migration`, `pig-base-swarm`, `pig-base-guards`
-- **Ветка / `HEAD` SHA:** `meta/swarm-tools`, `meta/swarm-guard` (development); `chore/research-migration`, `docs/swarm-design` (поверх миграции), `chore/agent-guards` (base) — актуальные SHA см. `git log -1` каждой ветки на GitHub
+- **Состояние клейма:** `n/a` (первая установка: тулзы клейма ещё не на `main`)
+- **PR (если открыт):** `cl4uneck/pig-game-base#3` (перенос исследований), `#4` (дизайн роя), `#5` (охрана базы); PR первой установки в `pig-game-development` — ветка `meta/swarm-bootstrap`
+- **Worktree:** `~/work/project-pig/worktrees/pig-dev-swarm-bootstrap` (основной), `pig-base-migration`, `pig-base-swarm`, `pig-base-guards`. Worktree `pig-dev-swarm-tools` и `pig-dev-swarm-guard` — исходные ветки, объединены в `meta/swarm-bootstrap`
+- **Ветка / `HEAD` SHA:** `meta/swarm-bootstrap` (development); `chore/research-migration`, `docs/swarm-design` (поверх миграции), `chore/agent-guards` (base) — актуальные SHA см. `git log -1` каждой ветки на GitHub
 - **Состояние дерева:** `dirty` — в worktree работают субагенты, оркестратор коммитит по мере приёмки
 - **Причина паузы:** `end-of-session` (чекпоинт обновляется после каждого результата)
 
 ## 1. Выполнено и проверено
-- [x] Раскладка переезда research → base; перенос с историей (`chore/research-migration`, прирост `.git` ~3 МБ, 0 битых ссылок по `checklinks.py`)
-- [x] Дизайн роя `pig-game-base/production/swarm/README.md`, ADR-016, пометки ADR-007, строки реестра (`docs/swarm-design`)
-- [x] `AGENTS.md` под рой (`meta/swarm-guard`); `subagents.md`, шаблоны, скиллы `checkpoint-handoff`/`task-delegation`/`milestone-kickoff`/`library-maintenance` (`meta/swarm-tools`)
-- [x] Тулзы с тестами: `swarm_lib`, `swarm_claim` (48 тестов), `swarm_github_setup` (16), `swarm_stats` + лог v2 + `supervisor_sync` (весь набор 109, зелёный)
-- [x] Охрана `main`: `tools/merge` (K0–K4), запреты Claude/Codex, `pre-push`, аудит, `install-agent-guards` (81 тест) — в development и минимальный набор в base (`chore/agent-guards`)
-- [x] Метки применены в оба репозитория: `python3 tools/swarm_github_setup.py labels --apply` (41 метка, повторный запуск — без изменений)
+- [x] Перенос research → base с историей (`chore/research-migration`); правка `AGENTS.md` базы вынесена в охранный PR
+- [x] Дизайн роя `pig-game-base/production/swarm/README.md`, ADR-016, пометки ADR-007, строки реестра, опись шагов человека (`docs/swarm-design`)
+- [x] Тулзы роя с тестами: `swarm_lib`, `swarm_claim`, `swarm_queue`, `swarm_seed`, `swarm_github_setup`, `swarm_stats`, лог сессии v2, `supervisor_sync`
+- [x] Скилл `continue-work`; перенос `heavy-research`; `skills.md`, `library.md`, `subagents.md`, шаблоны
+- [x] Охрана `main`: `tools/merge` (K0–K4, `--bootstrap`), хук, запреты Claude/Codex, `pre-push`, аудит, установщик — в development и копии в base
+- [x] Три независимых ревью `code-reviewer` (Opus 5.5, high): тулзы роя (3 P0, 11 P1 — закрыты), охрана (2 P0, 13 P1 — закрыты), повторное по охране (0 P0, 7 P1 — правки идут)
+- [x] GitHub: 41 метка в обоих репозиториях; 143 issue очереди (#5–#147) из `production/swarm/queue-seed-2026-12-10.json`; `swarm_queue.py check` — 0 проблем
+- [x] Клейм проверен на живом GitHub на тестовом issue #148 (закрыт, ветка-замок удалена)
+- [x] На машине L установлен новый `~/work/project-pig/tools/pig-sync.sh` (старый — `pig-sync.sh.bak-2026-12-10`)
 
 ## 2. В процессе / не проверено
-- [ ] `tools/swarm_queue.py`, `tools/swarm_seed.py` (субагенты пишут)
-- [ ] Скилл `continue-work`
-- [ ] Опись шагов человека и правка роадмапы (`production/swarm/human-steps.md`, `production/roadmap/**`)
-- [ ] Сведение стартовой очереди `production/swarm/queue-seed-2026-12-10.json`, затем `swarm_seed.py apply`
-- [ ] Независимое ревью (`code-reviewer`, Opus 5.5 high) охраны и тулзов; правки по P0/P1
-- [ ] `skills.md`, `library.md`, перенос скилла `heavy-research`, `README.md` development (вхождения `project-pig-research`)
-- [ ] PR во всех ветках; локальные `~/work/project-pig/CLAUDE.md` и `tools/pig-sync.sh`
+- [ ] Правки по повторному ревью: хук и аудит; `tools/merge` (серверное время пуша, гейты, перечитывание ревью перед слиянием, липкая метка `human-gate`)
+- [ ] Сведение правил одобрения очереди и `tools/merge` в одну реализацию; зелёный полный прогон в `meta/swarm-bootstrap`
+- [ ] PR первой установки в `pig-game-development`; обновить описания PR базы
+- [ ] Лог сессии (`tools/log_session.py`), итоговый отчёт
+- [ ] `~/work/project-pig/CLAUDE.md` и `statusLine` в `~/.claude/settings.json` — после слияния (задача `SW-2-L`)
 - [ ] Доска Projects: у токена нет scope `project` (задачи `H-SW-3`, `SW-3`)
 - [ ] Архивация `project-pig-research` — после слияния PR переноса (задача `SW-1`)
+- [ ] Не проверено на живом GitHub: `tools/merge` (первое слияние), `main-audit`, хук в Claude Code и Codex, машины S и C
 
 ## 3. Активные / завершённые субагенты
-- завершены: 3× `researcher`, `build-runner` (перенос), 2× тулзы, правила, статистика, ADR, охрана (все `claude-sonnet-5-5`, `medium`)
-- активны: `swarm_queue`, `swarm_seed`, скилл, опись шагов человека, сведение очереди (`claude-sonnet-5-5`, `medium`); `code-reviewer` (`claude-opus-5-5`, `high`)
+- завершены: 27 запусков (исследование, тулзы, правила, перенос, правки по ревью — `claude-sonnet-5-5`; три ревью — `claude-opus-5-5`, `high`)
+- активны: сведение очереди и `tools/merge`, правки хука и аудита (`claude-sonnet-5-5`, `medium`)
 
 ## 4. Точный следующий шаг для возобновления
-1. `git fetch` в обоих репозиториях; `git status` в пяти worktree — закоммитить принятое, не трогая файлы незавершённых субагентов.
-2. Довести пункты раздела 2 по порядку приоритета: ревью и правки → скилл → очередь (`swarm_seed.py validate`, `plan`, `apply`) → PR → лог сессии (`tools/log_session.py`) → итоговый отчёт.
-3. Спецификации и выжимки оркестратора лежали в scratchpad сессии (не в git): при потере — источник истины это `pig-game-base/production/swarm/README.md` и `AGENTS.md` ветки `meta/swarm-guard`.
+1. `git fetch` в обоих репозиториях; `git status` в worktree `pig-dev-swarm-bootstrap` и `pig-base-guards` — закоммитить принятое.
+2. Полный прогон: `PIG_BASE_PATH=../pig-base-guards python3 -m unittest discover -s tests` в `pig-dev-swarm-bootstrap` — должен быть зелёным.
+3. Открыть PR `meta/swarm-bootstrap` (`Closes #7`, `Closes #8`, метка `guard-change`), перевести #7 и #8 в `status:in-review`.
+4. Отчёты ревью лежали в scratchpad сессии (не в git): при потере источник истины — `pig-game-base/production/swarm/README.md` и `AGENTS.md` ветки `meta/swarm-bootstrap`.
 
 ---
 *В рое чекпоинт публикуется комментарием в issue: `tools/swarm_claim.py checkpoint`; рабочая ветка пушится до публикации. Состояние задачи — ветка на GitHub плюс последний чекпоинт в issue.*
