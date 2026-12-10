@@ -4,6 +4,7 @@ The base checkout is searched at ../pig-game-base or at $PIG_BASE_PATH; without
 one the test is skipped.
 """
 import os
+import sys
 import unittest
 from pathlib import Path
 
@@ -30,6 +31,23 @@ class BaseCopiesTest(unittest.TestCase):
                 self.assertTrue((base / rel).exists(), f"в базе нет {rel}")
                 self.assertEqual((base / rel).read_bytes(), (REPO / rel).read_bytes(),
                                  f"{rel}: копия в базе расходится с каноном")
+
+    def test_base_has_its_own_valid_exceptions_file(self):
+        """audit-exceptions.txt is not a copy (each repository lists its own PRs) but must parse."""
+        base = find_base()
+        if base is None:
+            self.skipTest("pig-game-base не найден рядом (../pig-game-base или PIG_BASE_PATH)")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("main_audit_copy", REPO / ".github/scripts/main_audit.py")
+        audit = importlib.util.module_from_spec(spec)
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(audit)
+        finally:
+            sys.dont_write_bytecode = keep
+        text = (base / "docs/team/audit-exceptions.txt").read_text(encoding="utf-8")
+        self.assertEqual(audit.parse_exceptions(text, "cl4uneck/pig-game-base"), {3, 4, 5})
+        self.assertEqual(audit.parse_exceptions(text, "cl4uneck/pig-game-development"), set())
 
     def test_base_settings_wire_the_same_hook(self):
         base = find_base()

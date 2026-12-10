@@ -357,7 +357,7 @@ class GuardPathsTest(unittest.TestCase):
                ".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS", "tools/merge", "tools/merge.cmd",
                "tools/merge.py", "tools/merge_policy.json", "tools/lib/github.py",
                "tools/install-agent-guards", "tools/install-agent-guards.py",
-               "tools/contracts.json", "docs/team/humans.txt", "Tools/Merge.py", ".Claude/x"],
+               "tools/contracts.json", "docs/team/humans.txt", "docs/team/audit-exceptions.txt", "Tools/Merge.py", ".Claude/x"],
         "K1": [".github/ISSUE_TEMPLATE/bug.md", ".github/pull_request_template.md",
                "subagents.md", "library.md", "skills.md", ".agents/skills/x/SKILL.md",
                "templates/a.md", "decisions/README.md", "docs/a.md", "src/app.py"],

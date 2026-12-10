@@ -35,6 +35,7 @@
         "tools/install-agent-guards*",
         "tools/contracts.json",
         "docs/team/humans.txt",
+        "docs/team/audit-exceptions.txt",
         "CODEOWNERS",
         "**/CODEOWNERS"
       ],
@@ -56,6 +57,7 @@
         "tools/install-agent-guards*",
         "tools/contracts.json",
         "docs/team/humans.txt",
+        "docs/team/audit-exceptions.txt",
         "CODEOWNERS",
         "**/CODEOWNERS"
       ],

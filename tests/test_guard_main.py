@@ -363,7 +363,8 @@ class GuardBashTest(unittest.TestCase):
                      ".claude/settings.local.json", ".codex/rules/guards.rules", ".git/config",
                      "tools/merge.py", "tools/merge", "tools/install-agent-guards.py",
                      "tools/merge_policy.json",
-                     "docs/team/humans.txt", ".github/workflows/main-audit.yml",
+                     "docs/team/humans.txt", "docs/team/audit-exceptions.txt",
+                     ".github/workflows/main-audit.yml",
                      str(REPO / ".githooks/pre-push"), "sim/../.githooks/pre-push"):
             with self.subTest(path=path):
                 self.assertEqual(self.file_hook("Edit", {"file_path": path}), 2)
@@ -431,7 +432,7 @@ class ClaudeSettingsTest(unittest.TestCase):
         ask = set(self.settings["permissions"]["ask"])
         for rule in ("Edit(/.git/**)", "Edit(/.githooks/**)", "Edit(/.claude/settings.json)",
                      "Edit(/.claude/hooks/**)", "Edit(/.codex/**)", "Edit(/tools/merge*)",
-                     "Edit(/docs/team/humans.txt)"):
+                     "Edit(/docs/team/humans.txt)", "Edit(/docs/team/audit-exceptions.txt)"):
             self.assertIn(rule, ask)
 
     def test_hook_and_mcp(self):

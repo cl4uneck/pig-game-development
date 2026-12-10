@@ -19,6 +19,7 @@ class MainAuditTest(unittest.TestCase):
         self.fake.mkdir()
         self.env = dict(os.environ, GH_FAKE_DIR=str(self.fake), GH_REPO="o/r",
                         PIG_AUDIT_RETRY_DELAY="0", PIG_AUDIT_PULLS_ATTEMPTS="1")
+        self.script = SCRIPT
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -55,7 +56,7 @@ class MainAuditTest(unittest.TestCase):
         self.put("audit-reviews", [[self.approval()] if reviews is None else reviews])
         if not (self.fake / "audit-files.json").exists():
             self.put("audit-files", [[{"filename": "README.md"}]])
-        return subprocess.run([sys.executable, str(SCRIPT), str(self.tmp / "event.json")],
+        return subprocess.run([sys.executable, str(self.script), str(self.tmp / "event.json")],
                               env=self.env, capture_output=True, text=True, encoding="utf-8")
 
     def marker(self, pr=1, sha=None, user="o-e-lytvynskyi", created="2026-12-10T10:00:05Z"):
@@ -217,6 +218,88 @@ class MainAuditTest(unittest.TestCase):
         flat = " ".join(line.lstrip("# ") for line in text.splitlines())
         self.assertIn("NO server-side protection", flat)  # truth about CODEOWNERS
         self.assertNotIn("(CODEOWNERS)", text)
+
+    # --- docs/team/audit-exceptions.txt -------------------------------------------------
+    def tree(self, exceptions=None, name="root"):
+        """A copy of the script with its own docs/team: the script reads exceptions beside itself."""
+        root = self.tmp / name
+        (root / ".github/scripts").mkdir(parents=True)
+        (root / "docs/team").mkdir(parents=True)
+        shutil.copy(SCRIPT, root / ".github/scripts/main_audit.py")
+        shutil.copy(REPO / "docs/team/humans.txt", root / "docs/team/humans.txt")
+        if exceptions is not None:
+            (root / "docs/team/audit-exceptions.txt").write_text(exceptions, encoding="utf-8")
+        self.script = root / ".github/scripts/main_audit.py"
+
+    def test_exception_from_trusted_tree_passes_and_is_reported(self):
+        self.tree("# разовое\no/r#1  # решение лида\n")
+        out = self.audit(self.merged(), [])  # no marker, no approval
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.calls("issue-create"), [])
+        self.assertIn("ИСКЛЮЧЕНИЕ аудита", out.stderr)
+        self.assertIn("ИСКЛЮЧЕНИЕ аудита", json.loads(out.stdout)["notes"][0])
+
+    def test_exception_is_per_pr_number(self):
+        self.tree("o/r#2\n")
+        out = self.audit(self.merged(number=1), [])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_exception_only_in_pushed_commit_does_not_count(self):
+        # The trusted tree (ROOT) has no entry; the pushed commit would add it. The audit
+        # never looks at the pushed commit in the normal mode, so the PR is not exempt.
+        self.tree(None)
+        pushed = self.tmp / "pushed"
+        (pushed / "docs/team").mkdir(parents=True)
+        (pushed / "docs/team/audit-exceptions.txt").write_text("o/r#1\n", encoding="utf-8")
+        out = self.audit(self.merged(), [])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertNotIn("ИСКЛЮЧЕНИЕ", out.stderr)
+
+    def test_first_push_reads_exceptions_of_pushed_commit(self):
+        # In the first-push fallback the workflow runs the script from the `pushed` checkout,
+        # so ROOT is the pushed commit and its list counts.
+        self.tree("o/r#1\n", name="pushed")
+        out = self.audit(self.merged(), [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        text = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
+        self.assertIn("path: pushed", text)
+        self.assertIn("steps.probe.outputs.present == 'true' && '.' || 'pushed'", text)
+
+    def test_other_repository_entry_does_not_match(self):
+        self.tree("other/repo#1\nO/R-x#1\n")
+        out = self.audit(self.merged(), [])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_repository_name_is_case_insensitive(self):
+        self.tree("O/R#1\n")
+        out = self.audit(self.merged(), [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_missing_file_is_empty_list(self):
+        self.tree(None)
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_broken_line_is_an_audit_error(self):
+        for bad in ("o/r#1x\n", "o/r 1\n", "#1\n o/r#\n", "o/r#1 comment\n", "o/r#1#2\n", "o/r #1\n"):
+            with self.subTest(bad=bad):
+                self.tree(bad, name="bad" + str(abs(hash(bad))))
+                out = self.audit(self.merged(), [self.marker()])
+                self.assertEqual(out.returncode, 2, out.stderr)
+                self.assertIn("некорректная строка", out.stderr)
+                self.assertEqual(self.calls("issue-create"), [])
+
+    def test_real_exception_files_parse(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            import main_audit
+            text = (REPO / "docs/team/audit-exceptions.txt").read_text(encoding="utf-8")
+            self.assertEqual(main_audit.parse_exceptions(text, "cl4uneck/pig-game-development"), {152})
+            self.assertEqual(main_audit.parse_exceptions(text, "cl4uneck/pig-game-base"), set())
+        finally:
+            sys.dont_write_bytecode = keep
+            sys.path.remove(str(SCRIPT.parent))
 
     def test_script_has_no_tools_lib_import(self):
         body = SCRIPT.read_text(encoding="utf-8").split('"""', 2)[2]

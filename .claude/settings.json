@@ -20,6 +20,7 @@
       "Edit(/tools/install-agent-guards*)",
       "Edit(/tools/lib/github.py)",
       "Edit(/docs/team/humans.txt)",
+      "Edit(/docs/team/audit-exceptions.txt)",
       "Edit(/.github/workflows/main-audit.yml)",
       "Edit(/.github/scripts/**)",
       "Edit(/.github/CODEOWNERS)",

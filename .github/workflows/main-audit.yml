@@ -16,6 +16,8 @@ name: main-audit
 # no .github/scripts/main_audit.py (the very first push that adds the audit) or
 # is unreachable (force push), the scripts of the pushed commit are used and the
 # log says so: the first push must not turn main red.
+# docs/team/audit-exceptions.txt (one-off exempt PRs) travels the same way: from the
+# trusted commit, in the first-push fallback from the pushed one.
 # GitHub runs this workflow file itself from the pushed commit. There is NO
 # server-side protection of it: no branch protection and no CODEOWNERS effect
 # in a private repository on this plan. A push that deletes or edits the

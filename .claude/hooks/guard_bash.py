@@ -90,11 +90,11 @@ GRAPHQL_BLOCKED = re.compile(
 PROTECTED = re.compile(
     r"(^|/)(\.git(/|$)|\.githooks(/|$)|\.claude/(settings(\.local)?\.json$|hooks(/|$))|"
     r"\.codex(/|$)|tools/(merge(\.py|\.cmd|_policy\.json)?|install-agent-guards(\.py|\.cmd)?|"
-    r"lib/github\.py)$|docs/team/humans\.txt$|"
+    r"lib/github\.py)$|docs/team/(humans|audit-exceptions)\.txt$|"
     r"\.github/(workflows/main-audit\.yml|scripts(/|$)|CODEOWNERS$))", re.IGNORECASE)
 # Inline interpreter code that mentions a guard file or a guarded action.
 INLINE_DANGER = re.compile(
-    r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|"
+    r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|audit-exceptions\.txt|"
     r"tools[/\\]merge|install-agent-guards|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
     re.IGNORECASE)
 # Text that cannot be parsed (stdin shells, unbalanced quotes): fail closed.
@@ -118,7 +118,7 @@ PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
     ".codex/rules/guards.rules", "tools/merge", "tools/merge.py", "tools/merge_policy.json",
     "tools/install-agent-guards", "tools/lib/github.py", "docs/team/humans.txt",
-    ".github/workflows/main-audit.yml", ".github/scripts/main_audit.py", ".github/CODEOWNERS")
+    "docs/team/audit-exceptions.txt", ".github/workflows/main-audit.yml", ".github/scripts/main_audit.py", ".github/CODEOWNERS")
 # What a script of an interpreter must not contain (merge, push to main, bypasses).
 SCRIPT_DANGER = re.compile(
     r"gh\W+(\w+\W+){0,3}?pr\W+merge|pulls/[^\s\"']*/merge|/merges\b|mergePullRequest|"

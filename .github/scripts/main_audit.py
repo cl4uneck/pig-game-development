@@ -26,6 +26,14 @@ When the audit fails on an API error (exit 2, main goes red): run
 `gh run rerun <run id>` (allowed; it is not a `fix-main` PR). A rerun repeats the
 audit of the same push.
 
+- one-off exceptions: docs/team/audit-exceptions.txt (lines `owner/repo#N`, a comment
+  starts with `#` at the line start or after whitespace) lists PRs of this repository
+  that were merged by hand with the lead's permission; the audit accepts the commit of
+  such a PR and says so in the output. The file is read from the same tree as
+  humans.txt (ROOT): the trusted commit before the push, or, in the first-push
+  fallback only, the pushed commit (see .github/workflows/main-audit.yml). A broken
+  line is an audit error (exit 2), a missing file is an empty list.
+
 Self-contained (no tools/lib): the same file is used in several repositories.
 Usage: main_audit.py <path to the push event JSON>  (GH_REPO=owner/repo)
 Exit 0 when clean, 1 when an issue was opened, 2 on any error (with a message).
@@ -47,13 +55,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HUMANS = ROOT / "docs/team/humans.txt"
+EXCEPTIONS = ROOT / "docs/team/audit-exceptions.txt"
+# `owner/repo#N`, then optionally whitespace and a `# comment`; `#` right after the repo is the number.
+EXCEPTION_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)(?:\s+#.*)?$")
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
 ZERO = "0" * 40
 # Equal to guard_paths / guard_exclude of tools/merge_policy.json (tests/test_merge_audit.py checks).
 GUARD_PATHS = (
     "**/AGENTS.md", "**/CLAUDE.md", ".claude/**", ".codex/**", ".githooks/**", ".github/**",
     "tools/merge*", "tools/merge_policy.json", "tools/lib/**", "tools/install-agent-guards*",
-    "tools/contracts.json", "docs/team/humans.txt", "CODEOWNERS", "**/CODEOWNERS",
+    "tools/contracts.json", "docs/team/humans.txt", "docs/team/audit-exceptions.txt",
+    "CODEOWNERS", "**/CODEOWNERS",
 )
 GUARD_EXCLUDE = (".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md")
 FILES_API_LIMIT = 3000  # the pulls/N/files API returns at most this many files
@@ -108,6 +120,33 @@ def participants():
     if not logins:
         raise GhError(f"{HUMANS} пуст: участников нет")
     return logins
+
+
+def parse_exceptions(text, repo):
+    """PR numbers of `repo` listed in the text of audit-exceptions.txt; a bad line raises GhError."""
+    numbers = set()
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = EXCEPTION_RE.match(line)
+        if not match:
+            raise GhError(f"{EXCEPTIONS.name}:{no}: некорректная строка {raw!r} "
+                          "(нужно owner/repo#N, комментарий — после пробела и #)")
+        if match.group(1).lower() == (repo or "").lower():
+            numbers.add(int(match.group(2)))
+    return numbers
+
+
+def exceptions(repo):
+    """PR numbers exempt from the audit in this repository. A missing file is an empty list."""
+    try:
+        text = EXCEPTIONS.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    except OSError as exc:
+        raise GhError(f"не прочитать {EXCEPTIONS}: {exc}") from exc
+    return parse_exceptions(text, repo)
 
 
 def parse_time(value):
@@ -269,6 +308,7 @@ def audit(event, repo):
     if event.get("forced"):
         problems.append(f"force push в main: {event.get('before')} -> {event.get('after')}")
     humans = participants()
+    exempt = exceptions(repo)
     shas, notes = pushed_shas(event, repo)
     for sha in shas:
         pr = merged_pr_of(sha, repo)
@@ -276,6 +316,12 @@ def audit(event, repo):
             problems.append(f"коммит {sha} не является merge-коммитом слитого PR в main")
             continue
         tag = f"PR #{pr.get('number')} ({sha[:7]})"
+        if pr.get("number") in exempt:
+            note = (f"{tag}: ИСКЛЮЧЕНИЕ аудита, PR есть в docs/team/audit-exceptions.txt; "
+                    "маркер swarm:merge и одобрения не проверялись")
+            print(f"main-audit: {note}", file=sys.stderr)
+            notes.append(note)
+            continue
         for why in (marker_problem(pr, repo, humans), approval_problem(pr, repo, humans)):
             if why:
                 problems.append(f"{tag} слит в обход tools/merge: {why}")
