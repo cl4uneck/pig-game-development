@@ -46,7 +46,7 @@ class BaseCopiesTest(unittest.TestCase):
         finally:
             sys.dont_write_bytecode = keep
         text = (base / "docs/team/audit-exceptions.txt").read_text(encoding="utf-8")
-        self.assertEqual(audit.parse_exceptions(text, "cl4uneck/pig-game-base"), {3, 4, 5})
+        self.assertEqual(audit.parse_exceptions(text, "cl4uneck/pig-game-base"), {3, 4, 5, 11})
         self.assertEqual(audit.parse_exceptions(text, "cl4uneck/pig-game-development"), set())
 
     def test_base_settings_wire_the_same_hook(self):
