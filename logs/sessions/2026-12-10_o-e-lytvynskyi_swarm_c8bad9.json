@@ -124,6 +124,68 @@
         "pr": 11,
         "proposal": true
       }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-development",
+        "pr": 165
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-development",
+        "pr": 166,
+        "class": "K3"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "tools/swarm_config.json: open_prs_per_contributor, tasks_per_contributor",
+        "what": "Пределы 5 PR и 3 клейма остановили взятие задач, когда ревьюить было некому",
+        "cost_min": 30,
+        "fix": "Калибровка №1: null = без предела",
+        "issue": 163
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T12:01:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 163,
+      "pr": null,
+      "task_id": "SI-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
     }
   ]
 }
