@@ -232,7 +232,7 @@ class MainAuditTest(unittest.TestCase):
         self.script = root / ".github/scripts/main_audit.py"
 
     def test_exception_from_trusted_tree_passes_and_is_reported(self):
-        self.tree("# разовое\no/r#1  # решение владельца\n")
+        self.tree("# разовое\no/r#1  # указание участника\n")
         out = self.audit(self.merged(), [])  # no marker, no approval
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(self.calls("issue-create"), [])
