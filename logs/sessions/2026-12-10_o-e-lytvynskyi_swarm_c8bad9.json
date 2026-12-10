@@ -426,7 +426,7 @@
     "stop_reason": "done",
     "limits": {
       "start_left_pct": 30.0,
-      "end_left_pct": 85.0
+      "end_left_pct": 91.0
     }
   }
 }
