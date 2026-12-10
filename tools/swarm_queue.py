@@ -829,8 +829,11 @@ def candidate_key(c: dict) -> tuple:
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
+    # Порог остановки по лимиту подписки не калибруется: `null` его не отключает.
     stop = q.limit("quota_stop_percent", 20)
-    if a.left_pct is not None and stop is not None and a.left_pct <= stop:
+    if stop is None:
+        stop = 20
+    if a.left_pct is not None and a.left_pct <= stop:
         return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
     own_claims = len(q.own_claims(handle))

@@ -1,0 +1,129 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_c8bad9",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "task/163-swarm-self-improve",
+  "worktree": true,
+  "base_sha": "cc2fd10",
+  "lead_model": "anthropic/claude-fable-5-2",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SI-01-dev",
+      "title": "Калибровка №1, событие friction, сводка трений, скилл, AGENTS.md",
+      "summary": "Ветки task/163-swarm-self-improve (32667c6) и -guards (1edb6d9); 541 тест OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 2700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-base",
+      "title": "Дизайн роя: раздел 15 «Самоулучшение», калибровка №1",
+      "summary": "Голова 52a2533; PR base#11 (proposal)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 720,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-10T11:40:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 163,
+      "pr": null,
+      "task_id": "SI-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T11:44:44Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-base",
+        "pr": 11,
+        "proposal": true
+      }
+    }
+  ]
+}
