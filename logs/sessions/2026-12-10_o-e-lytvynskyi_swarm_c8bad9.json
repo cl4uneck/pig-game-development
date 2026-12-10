@@ -209,6 +209,86 @@
         "suites_passed": 0,
         "fail_fast_disabled": false
       }
+    },
+    {
+      "task_id": "SI-01-demo",
+      "title": "Демо-калибровка №2 (dev и база)",
+      "summary": "Головы 3d5a064, 497cef3, f7f0a7b; 550 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUDIT-01",
+      "title": "Сверка сообщений участника с результатами сессии",
+      "summary": "44 требования; не учтённых нет, 8 частично или ждут других",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1200,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
     }
   ],
   "machine": "lead-mac",
@@ -346,7 +426,7 @@
     "stop_reason": "done",
     "limits": {
       "start_left_pct": 30.0,
-      "end_left_pct": 95.0
+      "end_left_pct": 85.0
     }
   }
 }
