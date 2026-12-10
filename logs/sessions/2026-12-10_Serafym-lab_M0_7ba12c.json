@@ -106,6 +106,49 @@
         "cost_min": 1,
         "fix": "Запускать проектные проверки через .venv/bin/python."
       }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T23:27:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 77,
+      "pr": 180,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:27:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 77,
+      "pr": null,
+      "task_id": "0.7-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T23:27:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 181,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
     }
-  ]
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
 }
