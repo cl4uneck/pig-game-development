@@ -163,6 +163,30 @@
         "branch": "task/183-claude-usage-api",
         "result": "won"
       }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:44:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T23:45:00Z",
+      "repo": null,
+      "issue": 183,
+      "pr": 187,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
     }
   ],
   "swarm": {
