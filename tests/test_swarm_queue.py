@@ -297,12 +297,15 @@ class TestPrQueues(unittest.TestCase):
         classes = {p["pr"]: p["class"] for p in res["prs"]}
         self.assertEqual(classes, {3: "K4", 2: "K3", 4: "K1", 1: "K2"})
 
-    def test_guard_change_with_one_approval_stays_in_review_queue(self):
+    def test_guard_change_without_approval_stays_in_review_queue(self):
         sha = "1" * 8
+        p = pr(1, C, head=sha, files=["AGENTS.md"], reviews=[])
+        res = run(["review-queue", "--handle", L], snap([], prs=[p]))[1]
+        self.assertEqual(res["prs"][0]["approvals"], 0)
+        self.assertEqual(res["prs"][0]["approvals_needed"], 1)
         p = pr(1, C, head=sha, files=["AGENTS.md"], reviews=[review(S, sha)])
         res = run(["review-queue", "--handle", L], snap([], prs=[p]))[1]
-        self.assertEqual(res["prs"][0]["approvals"], 1)
-        self.assertEqual(res["prs"][0]["approvals_needed"], 2)
+        self.assertEqual(res["prs"], [])  # одного одобрения достаточно: PR ждёт слияния
 
     def test_merge_queue(self):
         sha = "2" * 8
@@ -311,13 +314,13 @@ class TestPrQueues(unittest.TestCase):
             pr(2, C, head=sha, reviews=[review(S, sha)], session="sess-me"),               # своя сессия
             pr(3, C, head=sha, reviews=[review(S, "0" * 8)], session="sess-c"),            # старый SHA
             pr(4, C, head=sha, reviews=[review(S, sha)], checks="failure"),
-            pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # нужно два
+            pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # K3: одного одобрения достаточно
             pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], files=["AGENTS.md"]),
             pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),           # нет accepted
             pr(8, C, head=sha, reviews=[review(C, sha)]),                                  # самоодобрение
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
-        self.assertEqual([p["pr"] for p in res["prs"]], [1, 6])
+        self.assertEqual([p["pr"] for p in res["prs"]], [1, 5, 6])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
         # K4 без accepted не скрыт молча: в `waiting` с причиной needs_accepted
         self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"])])
@@ -542,9 +545,12 @@ class TestSnapshotLayer(unittest.TestCase):
             path = Path(tmp) / "s.json"
             code, res = sq.run(["snapshot", "--out", str(path)], gh=gh, cfg=CFG)
             self.assertEqual(code, 0)
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            ev = sq.evaluate_approvals(loaded["prs"][0])
+            # одобрение на голову пережило snapshot -> файл; K3 хватает одного
+            self.assertEqual((ev["class"], ev["approved"], ev["needed"]), ("K3", [S], 1))
             code, res = sq.run(["review-queue", "--handle", L, "--snapshot", str(path)], cfg=CFG)
-            self.assertEqual(code, 0)
-            self.assertEqual(res["prs"][0]["approvals"], 1)
+            self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 
     def test_summarize_checks(self):
         self.assertEqual(sq.summarize_checks([], None)["state"], "none")

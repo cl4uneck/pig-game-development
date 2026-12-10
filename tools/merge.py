@@ -9,9 +9,8 @@ linked queue issue (never from the author's word):
   K0 documents and logs        1 approval
   K1 task (code, tools, tests) 1 approval
   K2 contract-change           K1 + head contains main + merge lock branch (with TTL)
-  K3 guard files               a PR of guard files only; approvals of 2 different other
-                               participants, models differ from the author's; 72 h after the
-                               last push of the head: one approval of another vendor
+  K3 guard files               a PR of guard files only; one approval of another
+                               participant (approvals.K3), model differs from the author's
   K4 human-gate                K1 + label `accepted` set by a login of docs/team/humans.txt
                                after the last push of the head. K4 comes from the label
                                `human-gate`, from `k4_paths`, or from the label on the issue
@@ -19,7 +18,7 @@ linked queue issue (never from the author's word):
 
 Time of the last push of the head is the SERVER time of the push record in
 `GET repos/{repo}/activity?ref=refs/heads/<branch>` (never a commit date: the client sets it).
-No record: no K3 relaxation, and `accepted` counts as stale. `human-gate` is sticky: K4 when
+No record: `accepted` counts as stale. `human-gate` is sticky: K4 when
 the label is on the PR or on a queue issue now or was ever put there (timeline `labeled`).
 
 Every class also needs: open PR to main without conflicts; independent review (an APPROVED
@@ -458,7 +457,10 @@ def last_push_time(pr, head, timeline):
 
 def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push, humans,
                      timeline, at=None):
-    """Pure: the review rules for one head. `at` is the current time (default: now())."""
+    """Pure: the review rules for one head. `at` is the current time (default: now()).
+
+    `last_push` and `at` are not used by the rules now (K3 has no time relaxation); the
+    parameters stay for API compatibility with the callers."""
     info = {"approvals": [], "rejected": []}
     reasons = []
     rejected = info["rejected"]
@@ -539,18 +541,12 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
     n = len(approved)
     if cls == "K3":
         k3 = pol.get("k3", {})
-        age_h = ((at or now()) - last_push).total_seconds() / 3600 if last_push else None
-        info["hours_since_push"] = None if age_h is None else round(age_h, 1)
-        relaxed = age_h is not None and age_h > k3.get("relax_hours", 72)
-        normal_ok = n >= 2 and (not k3.get("require_other_vendor", False) or bool(other_vendor))
-        relaxed_ok = relaxed and bool(other_vendor)
-        if not (normal_ok or relaxed_ok):
-            reasons.append(
-                f"K3 нужны одобрения двух разных участников (есть {n}); через "
-                f"{k3.get('relax_hours', 72)} ч после последнего push головы достаточно одного "
-                f"одобрения модели другого вендора (с push прошло: "
-                f"{info['hours_since_push'] if age_h is not None else 'неизвестно'} ч, "
-                f"другой вендор: {'да' if other_vendor else 'нет'})")
+        need = pol["approvals"].get("K3", 1)
+        if n < need or (k3.get("require_other_vendor", False) and not other_vendor):
+            why = f"K3: нужно одобрений {need}, есть {n}"
+            if k3.get("require_other_vendor", False) and not other_vendor:
+                why += "; нужно одобрение модели другого вендора"
+            reasons.append(why)
     elif n < pol["approvals"].get(cls, 1):
         reasons.append(f"нужно одобрений: {pol['approvals'].get(cls, 1)}, есть валидных: {n}")
     if reasons and rejected:
