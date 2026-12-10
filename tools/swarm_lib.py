@@ -80,9 +80,34 @@ def render_marker(name: str, payload: dict) -> str:
     return f"<!-- swarm:{name} {body} -->"
 
 
-# Где искать маркер: `task`/`pr`/`human` — только в первой строке тела, `seed` — в последней
-# непустой. Это отсекает маркеры внутри цитат и блоков кода посреди текста.
-MARKER_LINE_RULES = {"task": "first", "pr": "first", "human": "first", "seed": "last"}
+# Где искать маркер: `task`/`human` — только в первой строке тела, `seed` — в последней
+# непустой, `pr` — в любой строке, целиком состоящей из маркера (берётся последняя; не в цитате
+# `>` и не в блоке кода: шаблон PR и скилл ставят его в конец, после него идёт подпись).
+MARKER_LINE_RULES = {"task": "first", "pr": "own-line", "human": "first", "seed": "last"}
+_FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+
+
+def _own_line_markers(text: str, name: str) -> list[dict]:
+    """Маркеры `swarm:<name>` из строк, целиком состоящих из маркера, вне цитат и блоков кода."""
+    pat = re.compile(r"^\s*<!--\s*swarm:" + re.escape(name) + r"\s+(\{.*\})\s*-->\s*$")
+    out: list[dict] = []
+    fence = None
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        m = _FENCE_RE.match(raw)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+            continue
+        if fence or raw.startswith(("    ", "\t")) or raw.lstrip().startswith(">"):
+            continue
+        hit = pat.match(raw)
+        if hit:
+            try:
+                data = json.loads(hit.group(1))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict):
+                out.append(data)
+    return out
 
 
 def _marker_line(text: str, line: str) -> str:
@@ -95,13 +120,17 @@ def _marker_line(text: str, line: str) -> str:
 def parse_marker(text: str | None, name: str, which: str = "first", line: str | None = "auto") -> dict | None:
     """Найти маркер `swarm:<name>`; `which` — `first` или `last`. Битый JSON пропускается.
 
-    `line`: `first`/`last` — искать только в первой/последней непустой строке; `None` — во всём
-    тексте; `auto` (по умолчанию) — по `MARKER_LINE_RULES`, для прочих имён — во всём тексте.
+    `line`: `first`/`last` — искать только в первой/последней непустой строке; `own-line` — в любой
+    строке, целиком состоящей из маркера, вне цитат и блоков кода (берётся последний); `None` — во
+    всём тексте; `auto` (по умолчанию) — по `MARKER_LINE_RULES`, для прочих имён — во всём тексте.
     """
     if not text:
         return None
     if line == "auto":
         line = MARKER_LINE_RULES.get(name)
+    if line == "own-line":
+        found = _own_line_markers(text, name)  # `which` не учитывается: всегда последний
+        return found[-1] if found else None
     if line in ("first", "last"):
         text = _marker_line(text, line)
     found: list[dict] = []

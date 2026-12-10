@@ -28,6 +28,25 @@ class TestParseMarkerLines(unittest.TestCase):
         self.assertIsNone(lib.parse_marker("текст\n" + good, "pr"))  # другое имя
         self.assertEqual(lib.parse_marker("текст\n" + good, "task", line=None)["id"], "A1")
 
+    def test_pr_marker_from_any_own_line_the_last_one(self):
+        old = lib.render_marker("pr", {"session": "old"})
+        new = lib.render_marker("pr", {"session": "new", "author_model": "m"})
+        sign = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        self.assertEqual(lib.parse_marker(f"## Что сделано\n\nтекст\n\n{new}\n\n{sign}", "pr")["session"], "new")
+        self.assertEqual(lib.parse_marker(f"{old}\nтекст\n{new}\n", "pr")["session"], "new")
+        self.assertEqual(lib.parse_marker(new + "\r\nтекст\r\n", "pr")["session"], "new")
+        self.assertEqual(lib.parse_marker("  " + old, "pr")["session"], "old")
+
+    def test_pr_marker_ignores_quotes_code_and_inline(self):
+        mk = lib.render_marker("pr", {"session": "x"})
+        for body in ("> " + mk, "текст\n  > " + mk, "```\n" + mk + "\n```", "~~~\n" + mk + "\n~~~",
+                     "    " + mk, "\t" + mk, "текст " + mk, mk + " текст"):
+            with self.subTest(body=body):
+                self.assertIsNone(lib.parse_marker(body, "pr"))
+        # a fence closed: the marker after it counts; a quoted later one does not replace it
+        self.assertEqual(lib.parse_marker("```\nx\n```\n" + mk + "\n> " + lib.render_marker("pr", {"session": "q"}),
+                                          "pr")["session"], "x")
+
     def test_seed_marker_from_last_line(self):
         seed = lib.render_marker("seed", {"hash": "h"})
         self.assertEqual(lib.parse_marker("тело\n" + seed + "\n", "seed", "last")["hash"], "h")

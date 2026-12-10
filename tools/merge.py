@@ -17,6 +17,11 @@ linked queue issue (never from the author's word):
                                `human-gate`, from `k4_paths`, or from the label on the issue
                                named by `Closes`.
 
+Time of the last push of the head is the SERVER time of the push record in
+`GET repos/{repo}/activity?ref=refs/heads/<branch>` (never a commit date: the client sets it).
+No record: no K3 relaxation, and `accepted` counts as stale. `human-gate` is sticky: K4 when
+the label is on the PR or on a queue issue now or was ever put there (timeline `labeled`).
+
 Every class also needs: open PR to main without conflicts; independent review (an APPROVED
 GitHub review on the current head by a participant of docs/team/humans.txt read from
 origin/main, who is neither the PR author nor an author of a PR commit, with the marker
@@ -39,6 +44,9 @@ Method: squash (label `history-import`: merge commit), the expected head sha goe
 the merge request. After the merge: comment with `<!-- swarm:merge {...} -->`, branch
 deleted, tools/swarm_queue.py unblock --apply (when the file exists), session-log event
 `merge` via swarm_lib.emit_event (--session-log or PIG_SESSION_LOG; a failure only warns).
+Before the PUT the PR, reviews, comments and timeline are read again and the decision is
+recomputed (a refusal on the second pass wins); for K2 the merge lock must still be ours.
+The wrappers tools/merge and tools/merge.cmd run `python -I -B`.
 
 --dry-run prints the decision as JSON and merges nothing.
 Exit codes: 0 merged (or would merge), 1 refused, 2 usage or gh error, 3 merge lock busy
@@ -60,8 +68,18 @@ from datetime import datetime, timedelta, timezone  # noqa: E402
 from functools import lru_cache  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+# python -I does not put the script directory on sys.path: add the tools directory explicitly
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE / "lib"))
+if str(_HERE) not in sys.path:
+    sys.path.append(str(_HERE))
 from github import GhError, gh, gh_json, gh_paginated  # noqa: E402
+from urllib.parse import quote  # noqa: E402
+
+try:
+    import swarm_lib as lib  # noqa: E402
+except ImportError:  # pr_marker then refuses: the marker cannot be read
+    lib = None
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 POLICY_PATH = REPO_ROOT / "tools/merge_policy.json"
@@ -71,7 +89,6 @@ PR_REF = "refs/pig-merge/head"
 
 PR_FIELDS = ("number,url,state,isDraft,baseRefName,headRefName,headRefOid,labels,body,"
              "reviews,comments,commits,author,createdAt,mergeable,isCrossRepository,changedFiles")
-SWARM_PR_RE = re.compile(r"<!--\s*swarm:pr\s+(\{.*?\})\s*-->", re.DOTALL)
 REVIEW_RE = re.compile(r"<!--\s*agent-review:?\s+(.*?)-->", re.DOTALL)
 KEY_RE = re.compile(r"(?<![\w])(\w+)=")
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
@@ -216,6 +233,8 @@ def integrity(opts, pol):
     _, head = git("rev-parse", "HEAD")
     _, remote = git("rev-parse", f"origin/{branch}")
     _, status = git("status", "--porcelain")
+    _, ignored = git("status", "--porcelain", "--ignored", "--", "tools")
+    ignored = [x for x in ignored.splitlines() if x.startswith("!!")]
     if opts.bootstrap:
         if git("cat-file", "-e", f"origin/{branch}:tools/merge.py")[0] == 0:
             problems.append("--bootstrap разрешён, только пока на origin/main нет tools/merge.py")
@@ -228,6 +247,9 @@ def integrity(opts, pol):
     if status:
         problems.append("дерево не чистое (git status --porcelain): "
                         + "; ".join(status.splitlines()[:5]))
+    if ignored:
+        problems.append("в tools/ есть игнорируемые файлы (удалите: git clean -fdX tools): "
+                        + "; ".join(x[3:] for x in ignored[:5]))
     if not problems:
         return True, ("--bootstrap: чистое дерево, tools/merge.py на origin/main ещё нет"
                       if opts.bootstrap else f"чистый checkout {branch} == origin/{branch}")
@@ -334,15 +356,12 @@ def norm_verdict(value):
 
 
 def pr_marker(body):
-    m = SWARM_PR_RE.search(unquoted(body))
-    if not m:
-        return None, "в описании PR нет маркера <!-- swarm:pr {...} -->"
-    try:
-        data = json.loads(m.group(1))
-    except ValueError:
-        return None, "маркер swarm:pr не разобрать как JSON"
-    if not isinstance(data, dict):
-        return None, "маркер swarm:pr не объект"
+    if lib is None:
+        return None, "swarm_lib не импортируется: маркер swarm:pr не прочитать"
+    data = lib.parse_marker(body, "pr")  # one parser for merge and queue: own line, the last one
+    if not data:
+        return None, ("в описании PR нет маркера <!-- swarm:pr {...} --> отдельной строкой "
+                      "(вне цитаты и блока кода) или его JSON не разобрать")
     missing = [k for k in ("session", "author_model", "author_vendor")
                if not str(data.get(k) or "").strip()]
     if missing:
@@ -374,13 +393,54 @@ def review_marker(body, head):
                   else f"нет маркера agent-review sha={head[:7]}…")
 
 
-def dismissed_by(timeline, who):
-    return any(isinstance(e, dict) and e.get("event") == "review_dismissed"
-               and login(e.get("actor")) == who for e in timeline)
+def dismissed_by(timeline, who, review_id):
+    """The reviewer dismissed exactly this review (event `review_dismissed`, `review_id`).
+
+    No id on the review or on the event: cannot be matched, so the dismissal does not count."""
+    if review_id in (None, ""):
+        return False
+    for e in timeline:
+        if isinstance(e, dict) and e.get("event") == "review_dismissed" \
+                and login(e.get("actor")) == who:
+            rid = (e.get("dismissed_review") or {}).get("review_id")
+            if rid not in (None, "") and str(rid) == str(review_id):
+                return True
+    return False
+
+
+def server_push_time(repo, branch, head):
+    """Server time of the last push of the head: `activity` record whose `after` is the head
+    (the latest such record), else the latest push record of the branch. None: unknown."""
+    if not branch:
+        return None
+    ref = "refs/heads/" + branch
+    try:
+        rows = gh_json("activity", ["api", f"repos/{repo}/activity?ref={quote(ref, safe='/')}"
+                                    "&per_page=100"])
+    except (GhError, ValueError):
+        return None
+    if not isinstance(rows, list):
+        return None
+    mine, anyone = [], []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("activity_type") not in (
+                "push", "force_push", "branch_creation"):
+            continue
+        if row.get("ref") not in (None, ref):
+            continue
+        when = ts(row.get("timestamp"))
+        if when is None:
+            continue
+        anyone.append(when)
+        if row.get("after") == head:
+            mine.append(when)
+    found = mine or anyone
+    return max(found) if found else None
 
 
 def last_push_time(pr, head, timeline):
-    """Latest of: committed date of the head commit, head push events of the timeline."""
+    """ADVISORY only (the queue snapshot has no server push data): client dates. tools/merge
+    itself uses server_push_time()."""
     dates = []
     commits = [c for c in pr.get("commits") or [] if isinstance(c, dict)]
     mine = [c for c in commits if c.get("oid") == head] or commits[-1:]
@@ -427,16 +487,16 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                     key=lambda r: r.get("submittedAt") or ""):
         who, state = login(r.get("author")), r.get("state")
         if state == "DISMISSED":
-            if dismissed_by(timeline, who):
+            if dismissed_by(timeline, who, r.get("_review_id")):
                 continue
             state = "CHANGES_REQUESTED"  # not dismissed by the reviewer himself: still active
-            r = dict(r, _dismissed=True)
+            r = dict(r, _dismissed=True)  # not matched to a self-dismissal: still active
         if state in ("APPROVED", "CHANGES_REQUESTED"):
             formal[who] = (state, r)
     for who, (state, r) in formal.items():
         if state == "CHANGES_REQUESTED" and counts(who):
             reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED"
-                           + (", снят не им самим" if r.get("_dismissed") else "")
+                           + (", снят не им самим или не сопоставлен с ревью" if r.get("_dismissed") else "")
                            + ") и не одобрил позже")
 
     author_model, _ = norm_model(str(meta["author_model"]))
@@ -570,7 +630,34 @@ def refusal(checks, repo, number, cls=None):
             "checks": checks.items, "reasons": checks.reasons()}, None
 
 
-def decide(repo, number, pol, session, opts, expected_head=None, gates_done=False):
+def ever_labeled(events, name):
+    return any(isinstance(e, dict) and e.get("event") == "labeled"
+               and ((e.get("label") or {}).get("name") or "").lower() == name for e in events)
+
+
+def attach_review_ids(repo, number, pr):
+    """Numeric review ids (REST) for DISMISSED reviews: `gh pr view` has only node ids. A review
+    that cannot be matched keeps no id, so its dismissal does not count."""
+    reviews = [r for r in pr.get("reviews") or [] if isinstance(r, dict)]
+    if not any(r.get("state") == "DISMISSED" for r in reviews):
+        return
+    try:
+        rest = gh_paginated("pr-reviews", f"repos/{repo}/pulls/{number}/reviews")
+    except (GhError, ValueError):
+        return
+    index = {}
+    for x in rest:
+        if isinstance(x, dict) and x.get("id") is not None:
+            index.setdefault((login(x.get("user")), x.get("submitted_at")), []).append(x["id"])
+    for r in reviews:
+        if r.get("state") == "DISMISSED":
+            ids = index.get((login(r.get("author")), r.get("submittedAt"))) or []
+            if len(ids) == 1:  # ambiguous: no id
+                r["_review_id"] = ids[0]
+
+
+def decide(repo, number, pol, session, opts, first=None, gates_done=False, locked=False):
+    """One full pass. `first` (second pass): {head, class, contract} of the first pass."""
     checks = Checks()
     ok, text = integrity(opts, pol)
     checks.add("integrity", ok, text)
@@ -599,9 +686,10 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
     _, fetched = git("rev-parse", PR_REF)
     checks.add("pr-fetch", bool(head) and fetched == head,
                f"refs/pull/{number}/head ({fetched[:7]}) не равен голове PR ({head[:7]})")
-    if expected_head is not None:
-        checks.add("head-expected", head == expected_head,
-                   f"head сменился между проходами: {expected_head} -> {head}")
+    if first is not None:
+        checks.add("head-expected", head == first["head"],
+                   f"head сменился между проходами: {first['head']} -> {head}")
+    attach_review_ids(repo, number, pr)
     labels = {lab.get("name") for lab in pr.get("labels") or []}
     author = login(pr.get("author"))
     commit_logins = [login(a) for c in pr.get("commits") or [] for a in c.get("authors") or []]
@@ -631,21 +719,31 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
                "macOS/Windows): " + "; ".join(" | ".join(g) for g in bad[:3]))
 
     queue_repo = pol.get("queue_repo", pol["default_repo"])
-    inherited = False
+    timeline = gh_paginated("timeline", f"repos/{repo}/issues/{number}/timeline")
+    meta, why = pr_marker(pr.get("body"))
+    raw = lib.parse_marker(pr.get("body"), "pr") if lib else None
     issues = closes_refs(pr.get("body"), repo, queue_repo)
+    marked = (raw or {}).get("issue")
+    if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 \
+            and marked not in issues:
+        issues.append(marked)
+    # human-gate is sticky: set now or ever put on the PR or on a queue issue
+    inherited = ever_labeled(timeline, "human-gate")
     for n in issues:
         info_issue = expect(gh_json(f"issue-{n}", ["api", f"repos/{queue_repo}/issues/{n}"]),
                             dict, "issue")
         inherited = inherited or any(lab.get("name") == "human-gate"
                                      for lab in info_issue.get("labels") or [])
+        inherited = inherited or ever_labeled(
+            gh_paginated(f"issue-timeline-{n}", f"repos/{queue_repo}/issues/{n}/timeline"),
+            "human-gate")
     contracts = load_contract_paths(pol) if own else []
     cls, flags, problems = classify(files, labels, repo_pol, pol, contracts, inherited,
                                     bootstrap=opts.bootstrap)
 
     ref = PR_REF if opts.bootstrap else f"origin/{branch}"
     humans = load_humans(ref) if own else load_humans(f"origin/{branch}")
-    timeline = gh_paginated("timeline", f"repos/{repo}/issues/{number}/timeline")
-    last_push = last_push_time(pr, head, timeline)
+    last_push = server_push_time(repo, pr.get("headRefName"), head)
 
     if opts.bootstrap:
         _, local = git("rev-parse", "HEAD")
@@ -663,7 +761,6 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
         if cls == "K3":
             checks.add("commit-authors", False,
                        "у автора коммита нет GitHub-логина (непривязанный email): для K3 отказ")
-    meta, why = pr_marker(pr.get("body"))
     checks.add("swarm:pr", meta is not None, why or "")
 
     me = login(expect(gh_json("me", ["api", "user"]), dict, "api user"))
@@ -690,10 +787,11 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
                     and by in humans and when and last_push and when > last_push)
         checks.add("human-gate", good,
                    "нужна метка accepted, поставленная логином из docs/team/humans.txt ПОСЛЕ "
-                   "последнего push головы "
+                   "последнего push головы (по серверному времени push; нет данных о push: "
+                   "метка считается устаревшей) "
                    f"(метка: {'есть' if 'accepted' in labels else 'нет'}, поставил: {by or '-'}, "
                    f"когда: {last.get('created_at') if last else '-'}, последний push: "
-                   f"{last_push.isoformat() if last_push else '-'}, "
+                   f"{last_push.isoformat() if last_push else 'неизвестен'}, "
                    f"humans.txt: {'пуст' if not humans else 'ок'})")
 
     # contracts: head must contain main (K2); contract paths changed on main after the merge-base
@@ -732,7 +830,9 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
                        "проверки ещё идут: " + ", ".join(pending) if pending else "",
                        "проверки не прошли: " + ", ".join(failed) if failed else "",
                        "нет обязательных проверок: " + ", ".join(missing) if missing else ""])))
-    elif gates:
+    # no required checks configured: the local gates always run (checks and statuses of the
+    # head are anyone's to create and never cancel them); with required checks they replace gates
+    if not required and gates:
         if not checks.all_ok():
             checks.add("local-gates", True, "пропущены: другие проверки не прошли")
         elif gates_done:
@@ -740,7 +840,7 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
         else:
             ok, reason = run_gates(gates, head)
             checks.add("local-gates", ok, reason)
-    else:
+    elif not items and not required:
         checks.add("checks", True, "у PR нет проверок и статусов, локальных гейтов для "
                                    "репозитория нет")
 
@@ -749,6 +849,12 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
     checks.add("head-stable", again.get("headRefOid") == head,
                f"head сменился во время проверки: {head} -> {again.get('headRefOid')}")
 
+    if first is not None:
+        checks.add("class-stable", cls == first["class"] and flags["contract"] == first["contract"],
+                   f"класс или признак контракта сменился между проходами: {first['class']} -> "
+                   f"{cls} (контракт {first['contract']} -> {flags['contract']})")
+        checks.add("lock", not flags["contract"] or locked,
+                   "K2: замок слияния не взят, а на втором проходе нужен")
     method = "merge" if "history-import" in labels else "squash"
     decision = {
         "pr": int(number), "repo": repo, "url": pr.get("url"), "head_sha": head, "class": cls,
@@ -759,6 +865,7 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
            "cross": bool(pr.get("isCrossRepository")), "needs_contract": flags["contract"],
            "labels": labels, "issue": issues[0] if issues else (meta or {}).get("issue"),
            "reviewers": [a["login"] for a in info.get("approvals", [])], "meta": meta,
+           "class": cls,
            "gates_ok": any(c["name"] == "local-gates" and c["result"] == "ok"
                            for c in checks.items)}
     return decision, ctx
@@ -784,14 +891,9 @@ def lock_commit(lock, parent, meta):
 
 
 def lock_age_minutes(commit):
-    meta = {}
-    text = (commit or {}).get("message") or ""
-    if "\n\n" in text:
-        try:
-            meta = json.loads(text.split("\n\n", 1)[1])
-        except ValueError:
-            meta = {}
-    when = ts(meta.get("at")) or ts(((commit or {}).get("committer") or {}).get("date"))
+    """Age of the lock by the SERVER date of its commit (created through the API without an
+    explicit date); the `at` of the message is the holder's clock and does not count."""
+    when = ts(((commit or {}).get("committer") or {}).get("date"))
     return None if when is None else (now() - when).total_seconds() / 60
 
 
@@ -831,15 +933,24 @@ def take_lock(pol, meta):
     return new
 
 
+def lock_holder(pol):
+    """sha the lock ref points at; raises GhError when it cannot be read."""
+    lock = pol["lock"]
+    ref = gh_json("lock-ref", ["api", f"repos/{lock['repo']}/git/ref/heads/{lock['branch']}"])
+    return ((ref or {}).get("object") or {}).get("sha")
+
+
 def release_lock(pol, mine):
+    """Delete the lock only when it is read and points at our commit."""
     lock = pol["lock"]
     try:
         try:
-            ref = gh_json("lock-ref", ["api", f"repos/{lock['repo']}/git/ref/heads/{lock['branch']}"])
-            current = ((ref or {}).get("object") or {}).get("sha")
-        except GhError:
-            current = None  # cannot read: best effort delete
-        if current is not None and mine is not None and current != mine:
+            current = lock_holder(pol)
+        except GhError as exc:
+            print(f"tools/merge: замок {lock['branch']} не читается ({exc}), не снимаю",
+                  file=sys.stderr)
+            return
+        if mine is None or current != mine:
             print(f"tools/merge: замок {lock['branch']} уже чужой, не снимаю", file=sys.stderr)
             return
         gh("lock-delete", ["api", "-X", "DELETE",
@@ -848,7 +959,14 @@ def release_lock(pol, mine):
         print(f"tools/merge: замок {lock['branch']} не снят: {exc}", file=sys.stderr)
 
 
-def do_merge(repo, number, decision, ctx, pol, opts):
+def do_merge(repo, number, decision, ctx, pol, opts, mine=None):
+    if ctx["needs_contract"]:  # last look: the lock must still be ours right before the PUT
+        try:
+            holder = lock_holder(pol)
+        except GhError as exc:
+            raise LockBusy(f"замок не читается перед слиянием: {exc}") from exc
+        if mine is None or holder != mine:
+            raise LockBusy("замок перехвачен другим перед слиянием")
     body = ["api", "-X", "PUT", f"repos/{repo}/pulls/{number}/merge",
             "-f", f"merge_method={ctx['method']}", "-f", f"sha={ctx['head']}"]
     out = gh("merge", body, write=True)
@@ -972,6 +1090,8 @@ def main(argv=None):
             for reason in decision["reasons"]:
                 print(f"  - {reason}", file=sys.stderr)
             return EXIT_REFUSED
+        first = {"head": decision["head_sha"], "class": ctx["class"],
+                 "contract": ctx["needs_contract"]}
         if ctx["needs_contract"]:
             if "contract-change" not in ctx["labels"]:
                 gh("label-add", ["pr", "edit", args.pr, "-R", repo, "--add-label",
@@ -980,15 +1100,16 @@ def main(argv=None):
                                    "session": args.session, "machine": platform.node(),
                                    "pr": f"{repo}#{args.pr}"})
             locked = True
-            decision, ctx = decide(repo, args.pr, pol, args.session, args,
-                                   expected_head=decision["head_sha"], gates_done=True)
-            if not decision["ok"]:
-                print(f"tools/merge: PR #{args.pr} не сливаю (после взятия замка):",
-                      file=sys.stderr)
-                for reason in decision["reasons"]:
-                    print(f"  - {reason}", file=sys.stderr)
-                return EXIT_REFUSED
-        sha = do_merge(repo, args.pr, decision, ctx, pol, args)
+        # second pass right before the PUT: PR, reviews, comments, timeline are read again
+        decision, ctx = decide(repo, args.pr, pol, args.session, args, first=first,
+                               gates_done=True, locked=locked)
+        if not decision["ok"]:
+            print(f"tools/merge: PR #{args.pr} не сливаю (повторная проверка перед слиянием):",
+                  file=sys.stderr)
+            for reason in decision["reasons"]:
+                print(f"  - {reason}", file=sys.stderr)
+            return EXIT_REFUSED
+        sha = do_merge(repo, args.pr, decision, ctx, pol, args, mine=mine)
     except LockBusy as exc:
         print(f"tools/merge: замок слияния занят ({exc}), повторите позже.", file=sys.stderr)
         return EXIT_BUSY
