@@ -26,6 +26,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         shutil.copytree(ROOT / "templates", self.tmp / "templates")
         if (ROOT / ".github").is_dir():
             shutil.copytree(ROOT / ".github", self.tmp / ".github")
+        if (ROOT / "docs").is_dir():  # цели ссылок из library.md/AGENTS.md (docs/swarm/calibration.md)
+            shutil.copytree(ROOT / "docs", self.tmp / "docs")
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)

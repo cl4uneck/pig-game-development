@@ -65,8 +65,13 @@ def snap(issues=(), prs=(), claims=(), merged=()):
             "issues": list(issues), "prs": list(prs), "merged_prs": list(merged), "claims": list(claims)}
 
 
-def run(argv, snapshot):
-    return sq.run(argv, snapshot=snapshot, cfg=CFG)
+def run(argv, snapshot, cfg=None):
+    return sq.run(argv, snapshot=snapshot, cfg=cfg or CFG)
+
+
+def cfg_limits(**limits):
+    """Конфиг с заданными пределами (калибровка №1 сняла числовые пределы клеймов и PR)."""
+    return {**CFG, "limits": {**CFG["limits"], **limits}}
 
 
 def codes(item):
@@ -82,8 +87,10 @@ def cand(res):
 
 
 class TestNext(unittest.TestCase):
+    cfg = None
+
     def nxt(self, snapshot, handle=L, *extra):
-        code, res = run(["next", "--handle", handle, *extra], snapshot)
+        code, res = run(["next", "--handle", handle, *extra], snapshot, self.cfg)
         self.assertEqual(code, 0)
         return res
 
@@ -173,6 +180,7 @@ class TestNext(unittest.TestCase):
         self.assertFalse(sq.zones_overlap([], []))
 
     def test_claim_limit(self):
+        self.cfg = cfg_limits(tasks_per_contributor=3)
         issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3)]
         issues.append(issue(4, "N1"))
         claims = [claim(i, L) for i in (1, 2, 3)]
@@ -182,11 +190,29 @@ class TestNext(unittest.TestCase):
         self.assertEqual(cand(self.nxt(snap(issues, claims=claims), C)), [4])
 
     def test_open_pr_limit(self):
+        self.cfg = cfg_limits(open_prs_per_contributor=5)
         prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 6)]
         res = self.nxt(snap([issue(1, "A1")], prs=prs))
         self.assertIn("pr_limit", codes(refused(res, 1)))
         res = self.nxt(snap([issue(1, "A1")], prs=prs[:4]))
         self.assertEqual(cand(res), [1])
+
+    def test_null_limits_mean_unlimited(self):
+        """Калибровка №1: `null` — без предела; claim_limit и pr_limit не появляются."""
+        self.cfg = cfg_limits(tasks_per_contributor=None, open_prs_per_contributor=None)
+        issues = [issue(i, f"C{i}", status="status:claimed", files=[f"d{i}/x"]) for i in (1, 2, 3, 4, 5)]
+        issues.append(issue(9, "N1"))
+        claims = [claim(i, L) for i in (1, 2, 3, 4, 5)]
+        prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 9)]
+        res = self.nxt(snap(issues, prs=prs, claims=claims))
+        self.assertEqual(cand(res), [9])
+        self.assertNotIn("claim_limit", [r["code"] for r in res["refused"] for r in r["reasons"]])
+
+    def test_missing_limit_key_keeps_default(self):
+        limits = {k: v for k, v in CFG["limits"].items() if k not in ("tasks_per_contributor", "open_prs_per_contributor")}
+        self.cfg = {**CFG, "limits": limits}
+        prs = [pr(i, L, head=f"h{i}111111") for i in range(1, 6)]
+        self.assertIn("pr_limit", codes(refused(self.nxt(snap([issue(1, "A1")], prs=prs)), 1)))
 
     def test_milestone_limit(self):
         active = [issue(i, f"W{i}", status="status:claimed", labels=[m], files=[f"z{i}/**"])

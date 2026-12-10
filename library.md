@@ -36,6 +36,7 @@
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
 | Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
 | Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |
+| Журнал калибровок роя | [docs/swarm/calibration.md](docs/swarm/calibration.md) | Каждая смена числа из `tools/swarm_config.json` — строка здесь (`AGENTS.md`, раздел 9, п. 8); трения — `tools/swarm_stats.py frictions` |
 | Шаблоны и настройка GitHub | `.github/` | Формы issues, шаблон PR; настраивается `tools/swarm_github_setup.py` |
 | Проектные скиллы (общие для Claude и Codex) | `.agents/skills/` | Каталог — [skills.md](skills.md) |
 | Данные команды | `docs/team/` | Опись машин `machines.yaml` |

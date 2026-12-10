@@ -464,6 +464,15 @@ def merge_ready(pr: dict, now=None, ev: dict | None = None) -> tuple[bool, dict]
 class Queue:
     """Производные данные снимка. Не ходит в сеть."""
 
+    def limit(self, name: str, default: int | None) -> int | None:
+        """Предел из конфига: нет ключа — `default`, `null` — без предела (None)."""
+        return self.limits[name] if name in self.limits else default
+
+    def reached(self, name: str, default: int | None, value: int) -> bool:
+        """`value` достиг предела `name`; у `null`-предела — никогда."""
+        cap = self.limit(name, default)
+        return cap is not None and value >= cap
+
     def __init__(self, snapshot: dict, cfg: dict) -> None:
         self.snap, self.cfg = snapshot, cfg
         self.now = lib.parse_iso(snapshot["now"])
@@ -781,12 +790,13 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
             if m != n and q.target_repo(m) == q.target_repo(n) and zones_overlap(zone, q.files(m)):
                 reasons.append(_reason("file_zone_conflict", m))
                 break
-    if own_claims >= q.limits.get("tasks_per_contributor", 3):
+    if q.reached("tasks_per_contributor", 3, own_claims):
         reasons.append(_reason("claim_limit"))
-    if own_prs >= q.limits.get("open_prs_per_contributor", 5):
+    if q.reached("open_prs_per_contributor", 5, own_prs):
         reasons.append(_reason("pr_limit"))
     ms = q.milestone_labels(n)
-    if ms and not set(ms) <= swarm_ms and len(swarm_ms | set(ms)) > q.limits.get("milestones_global", 3):
+    if ms and not set(ms) <= swarm_ms and (q.limit("milestones_global", 3) is not None
+                                              and len(swarm_ms | set(ms)) > q.limit("milestones_global", 3)):
         reasons.append(_reason("milestone_limit", sorted(swarm_ms)))
     if a.left_pct is not None and a.left_pct <= 50 and q.prio(n) != 1:
         reasons.append(_reason("quota_prio_only"))
@@ -819,8 +829,8 @@ def candidate_key(c: dict) -> tuple:
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
-    stop = q.limits.get("quota_stop_percent", 20)
-    if a.left_pct is not None and a.left_pct <= stop:
+    stop = q.limit("quota_stop_percent", 20)
+    if a.left_pct is not None and stop is not None and a.left_pct <= stop:
         return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
     own_claims = len(q.own_claims(handle))
@@ -853,7 +863,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         candidates = candidates[:max_effective]
     takeovers = []
     suppressed = None
-    if own_claims >= q.limits.get("tasks_per_contributor", 3):
+    if q.reached("tasks_per_contributor", 3, own_claims):
         suppressed = "claim_limit"
     else:
         for n, claim in sorted(q.claims.items()):
@@ -1200,7 +1210,7 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     def count(label: str) -> int:
         return sum(1 for n in opened if label in q.labels(n) and not q.needs_human(n))
 
-    minimum = q.limits.get("queue_min_ready", 6)
+    minimum = q.limit("queue_min_ready", 6) or 0
     return EXIT_OK, {
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
