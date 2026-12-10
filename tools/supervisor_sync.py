@@ -2,7 +2,7 @@
 """Library Supervisor sync tool.
 
 Aggregates per-session logs (logs/sessions/*.json), updates all contributor
-profiles (logs/contributors/*.json), regenerates the 3 tables + summary block
+profiles (logs/contributors/*.json), regenerates the 4 tables (incl. «Рой») + summary block
 in README.md, and validates local documentation links & banned-model rules.
 """
 
@@ -18,6 +18,7 @@ from pathlib import Path
 
 from contributor import empty_profile
 from log_session import estimate_cost_usd, is_banned_subagent_model, load_pricing
+import swarm_stats
 
 START_MARKER = "<!-- STATS:START -->"
 END_MARKER = "<!-- STATS:END -->"
@@ -252,6 +253,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
         "active_milestones": sorted(active_milestones),
         "total_sessions": total_sessions,
         "parallel_stats": parallel_stats,
+        "swarm": swarm_stats.build(sessions_dir),
     }
     return summary, violations
 
@@ -329,6 +331,20 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
                 f"| {row['date']} | {row['milestone']} | {task_label} | `{row['contributor']}` | {row['models']} | {format_duration(row['active_sec'])} | {row['used']} | {format_usd(row['cost'])} |"
             )
 
+    swarm = summary.get("swarm") or swarm_stats.compute_metrics([])
+    lines.append("")
+    lines.append("## 4. Рой")
+    lines.append("")
+    lines.append(
+        "| Участник | Клеймы | Слито | Ревью | Возвраты | Перехваты | claim → слияние (медиана) | Токенов на слитую задачу | API-стоимость на слитую задачу |"
+    )
+    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+    if not swarm["participants"]:
+        lines.append("| *(Нет событий роя)* | — | — | — | — | — | — | — | — |")
+    else:
+        for handle, p in swarm["participants"].items():
+            lines.append(swarm_stats.participant_row(handle, p))
+
     lines.append("")
     lines.append("---")
     lines.append("")
@@ -391,6 +407,13 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
         f"- **Использованные ресурсы (`home` vs `external`):** скиллов `{sk_all}` (`{sk_ext}` external), субагентов `{sa_all}` (`{sa_ext}` external), тулзов `{tl_all}` (`{tl_ext}` external)"
     )
     lines.append(f"- **Параллельные тесты (без `fail-fast`):** {par_text}")
+    sw = swarm["swarm"]
+    c2m = sw["parts"]["claim_to_merge"]
+    lines.append(
+        f"- **Рой:** событий `{sw['events_total']}`, слито задач `{sw['tasks_merged']}`, "
+        f"claim → слияние: медиана `{swarm_stats.fmt_dur(c2m['median_sec'])}` / p90 `{swarm_stats.fmt_dur(c2m['p90_sec'])}`, "
+        f"проиграно гонок `{sw['lost_races']}`, перехватов `{sw['takeovers']}`, возвратов `{sw['returns']}`"
+    )
     lines.append("")
     lines.append("### Расход токенов (внизу, по контрибьюторам и итого)")
     lines.append("")
@@ -443,10 +466,12 @@ def main(argv: list[str] | None = None) -> int:
 
     root = repo_root(args.root)
     summary, violations = aggregate(root)
-    link_issues = check_local_links(root) if args.check_links else []
 
     if not args.dry_run:
         write_updates(root, summary)
+    # Links are checked after README is regenerated: the old README may point to
+    # profiles that exist only in another checkout (stale links must not fail the run).
+    link_issues = check_local_links(root) if args.check_links else []
 
     report = {
         "status": "ok" if not (violations or link_issues) else "issues_found",

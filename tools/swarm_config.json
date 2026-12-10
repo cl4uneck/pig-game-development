@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "queue_repo": "cl4uneck/pig-game-development",
+  "repos": {
+    "development": "cl4uneck/pig-game-development",
+    "base": "cl4uneck/pig-game-base"
+  },
+  "default_branch": "main",
+  "claim": {
+    "ref_prefix": "refs/heads/claim/",
+    "lease_hours": 6,
+    "takeover_unconditional_hours": 24,
+    "revision_takeover_hours": 24,
+    "reap_grace_minutes": 10,
+    "resume_min_age_minutes": 30
+  },
+  "limits": {
+    "tasks_per_contributor": 3,
+    "milestones_global": 3,
+    "subagents_per_session": 6,
+    "open_prs_per_contributor": 5,
+    "queue_min_ready": 6,
+    "quota_stop_percent": 20
+  },
+  "participants": {
+    "o-e-lytvynskyi": "L",
+    "cl4uneck": "C",
+    "Serafym-lab": "S"
+  },
+  "unity": {
+    "ram_reserve_gb": 8,
+    "ram_per_editor_gb": 8
+  }
+}
