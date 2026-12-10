@@ -81,7 +81,7 @@
     {
       "task_id": "H-SI-02",
       "title": "Реализация: охранные файлы, копии base, тексты",
-      "summary": "",
+      "summary": "Реализация и прогоны тестов в общем дереве до разделения на PR #170 и #171. Числа наборов параллельного прогона в той сессии не были сохранены (стояли нули). Счётчики ниже взяты из повторного прогона tools/parallel_test_runner.py на ветке task/167-k3-texts в сессии 2026-12-10_o-e-lytvynskyi_swarm_529f06 (доработка после ревью): 25 наборов, 25 успешных; команда, SHA и код возврата — в описании PR #171.",
       "status": "done",
       "runs": [
         {
@@ -125,8 +125,8 @@
       ],
       "parallel_tests": {
         "used": true,
-        "suites_total": 0,
-        "suites_passed": 0,
+        "suites_total": 25,
+        "suites_passed": 25,
         "fail_fast_disabled": true
       }
     },
