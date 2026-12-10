@@ -412,11 +412,17 @@ class ClaudeSettingsTest(unittest.TestCase):
                      "Bash(git config core.hooksPath *)", "Bash(unity auth *)",
                      "Bash(unity license *)", "Bash(unity terms *)", "Bash(unity setup *)"):
             self.assertIn(rule, deny)
-        for rule in ("Bash(gh api *pulls/*/merge*)", "Bash(gh pr edit*--add-label*accepted*)",
-                     "Bash(gh issue edit*--add-label*accepted*)", "Bash(gh api *dismissals*)",
-                     "Bash(gh pr create*--label*accepted*)", "Bash(git push * :claim/*)",
-                     "Bash(git push * --delete * claim/*)", "Bash(gh api *git/refs/heads/claim/*)"):
+        for rule in ("Bash(gh api *dismissals*)", "Bash(git push * :claim/*)",
+                     "Bash(git push * --delete * claim/*)", "Bash(gh auth token*)"):
             self.assertIn(rule, deny)
+        # a `*` inside the text of a PR/commit/comment must not trigger a rule: the
+        # hook checks these forms exactly (P2-11)
+        for rule in ("Bash(gh api *pulls/*/merge*)", "Bash(gh api *merges*)",
+                     "Bash(gh pr edit*--add-label*accepted*)", "Bash(gh pr create*--label*accepted*)",
+                     "Bash(gh pr create*-l *accepted*)", "Bash(gh api *labels*accepted*)",
+                     "Bash(gh api *git/refs/heads/claim/*)", "Bash(git * push * main)",
+                     "Bash(git *core.hookspath*)"):
+            self.assertNotIn(rule, deny)
         allow = self.settings["permissions"]["allow"]
         self.assertIn("Bash(tools/merge*)", allow)
         self.assertIn("Bash(tools/install-agent-guards*)", allow)

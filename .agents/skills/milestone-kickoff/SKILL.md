@@ -10,7 +10,7 @@ description: Одноразовый ритуал подготовки перед
 ## Порядок действий
 1. Проверь онбординг: `python tools/contributor.py check <handle>`. Если профиля нет — выполни онбординг по первой секции `AGENTS.md` и создай профиль через `tools/contributor.py ensure <handle>`.
 2. Проверь опись машины: `python3 .agents/skills/machine-inventory/scripts/merge_inventory.py --check` (Windows: `py -3 …`). Код `1` — один раз выполни скилл `machine-inventory`.
-3. Проверь клиентские запреты: `python3 tools/install-agent-guards --check` (Windows: `py -3 …`). Не прошла — `python3 tools/install-agent-guards` и повтор.
+3. Проверь клиентские запреты: `tools/install-agent-guards --check` (macOS/Linux), `tools\install-agent-guards.cmd --check` (Windows). Не прошла — `tools/install-agent-guards` (Windows: `tools\install-agent-guards.cmd`) и повтор.
 4. Проверь Git-изоляцию: `python tools/worktree_guard.py check`. Если ты не в `worktree` — создай отдельный `worktree` и рабочую ветку (пуш в `main` запрещён).
 5. Прочитай один раз: `library.md` (включая **таблицу шаблонов**), `skills.md` и `subagents.md`.
 6. Найди нужные решения в базе знаний без лишнего контекста:

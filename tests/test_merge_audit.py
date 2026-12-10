@@ -53,6 +53,8 @@ class MainAuditTest(unittest.TestCase):
         self.put("commit-pulls", pulls)
         self.put("audit-comments", [comments])
         self.put("audit-reviews", [[self.approval()] if reviews is None else reviews])
+        if not (self.fake / "audit-files.json").exists():
+            self.put("audit-files", [[{"filename": "README.md"}]])
         return subprocess.run([sys.executable, str(SCRIPT), str(self.tmp / "event.json")],
                               env=self.env, capture_output=True, text=True, encoding="utf-8")
 
@@ -132,6 +134,71 @@ class MainAuditTest(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("main-audit: ошибка", out.stderr)
 
+    def files(self, *names):
+        self.put("audit-files", [[{"filename": n} for n in names]])
+
+    def test_guard_path_pr_with_one_approval_flags(self):
+        self.files(".claude/settings.json", "docs/x.md")
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("2", self.issue_text())
+
+    def test_guard_path_pr_with_two_approvals_passes(self):
+        self.files("tools/merge.py")
+        reviews = [self.approval("cl4uneck"), self.approval("o-e-lytvynskyi")]
+        out = self.audit(self.merged(), [self.marker(user="o-e-lytvynskyi")], reviews)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_same_participant_twice_counts_once(self):
+        self.files("AGENTS.md")
+        out = self.audit(self.merged(), [self.marker()],
+                         [self.approval("cl4uneck"), self.approval("cl4uneck")])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_author_approval_does_not_count_for_guard(self):
+        self.files(".githooks/pre-push")
+        out = self.audit(self.merged(author="cl4uneck"), [self.marker()],
+                         [self.approval("cl4uneck"), self.approval("o-e-lytvynskyi")])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_non_guard_pr_needs_one_approval(self):
+        self.files("decisions/README.md", ".github/ISSUE_TEMPLATE/task.yml")
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_renamed_away_from_guard_path_counts(self):
+        self.put("audit-files", [[{"filename": "old/x.md", "previous_filename": ".claude/hooks/guard.sh"}]])
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_case_variant_of_guard_path_counts(self):
+        self.files("TOOLS/MERGE.PY")
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_truncated_file_list_counts_as_guard(self):
+        self.put("audit-files", [[{"filename": f"f{i}.md"} for i in range(3000)]])
+        out = self.audit(self.merged(), [self.marker()])
+        self.assertEqual(out.returncode, 1, out.stderr)
+
+    def test_guard_constants_equal_policy_file(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("main_audit", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        policy = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(mod.GUARD_EXCLUDE), policy["guard_exclude"])
+        for name, repo in policy["repos"].items():
+            with self.subTest(repo=name):
+                self.assertEqual(list(mod.GUARD_PATHS), repo["guard_paths"])
+
+    def test_docs_say_how_to_rerun_and_what_audit_proves(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        yml = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
+        for blob in (text, yml):
+            self.assertIn("gh run rerun", blob)
+            self.assertIn("NOT prove", blob)
+
     def test_workflow_uses_trusted_scripts_and_no_merge_py(self):
         text = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
         self.assertIn("github.event.before", text)
@@ -152,7 +219,9 @@ class MainAuditTest(unittest.TestCase):
         self.assertNotIn("(CODEOWNERS)", text)
 
     def test_script_has_no_tools_lib_import(self):
-        self.assertNotIn("tools/lib", SCRIPT.read_text(encoding="utf-8").split('"""', 2)[2])
+        body = SCRIPT.read_text(encoding="utf-8").split('"""', 2)[2]
+        self.assertNotRegex(body, r"(?m)^\s*(from|import)\s+(tools|lib)\b")
+        self.assertNotIn("sys.path", body)
 
 
 if __name__ == "__main__":

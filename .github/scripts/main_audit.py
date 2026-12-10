@@ -9,8 +9,22 @@ PR into main, and the merge must be provable:
 - the audit does not trust the marker alone: it rechecks on the server that the
   PR has an APPROVED review on the head sha from a participant who is not the
   PR author.
+- the audit recomputes by itself whether the PR touches guard paths (the
+  constants GUARD_PATHS / GUARD_EXCLUDE below equal guard_paths / guard_exclude of
+  tools/merge_policy.json; a test compares them). For a guard PR it requires
+  APPROVED reviews on the head from two different participants other than the
+  author; for the rest, from one.
 A commit that came around tools/merge (direct push, `gh pr merge`, API merge,
-forged marker) opens an issue with the labels guard-change and prio:1.
+forged marker, too few approvals) opens an issue with the labels guard-change and prio:1.
+
+What the audit proves, and what not: it catches a merge that went AROUND
+tools/merge (no marker, a forged marker, approvals missing on the head). It does
+NOT prove that every rule of tools/merge was kept (review verdicts, other-model
+rule, local gates, accepted label, 72-hour relaxation): a clean audit is not a
+review of the merge.
+When the audit fails on an API error (exit 2, main goes red): run
+`gh run rerun <run id>` (allowed; it is not a `fix-main` PR). A rerun repeats the
+audit of the same push.
 
 Self-contained (no tools/lib): the same file is used in several repositories.
 Usage: main_audit.py <path to the push event JSON>  (GH_REPO=owner/repo)
@@ -35,6 +49,14 @@ ROOT = Path(__file__).resolve().parents[2]
 HUMANS = ROOT / "docs/team/humans.txt"
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
 ZERO = "0" * 40
+# Equal to guard_paths / guard_exclude of tools/merge_policy.json (tests/test_merge_audit.py checks).
+GUARD_PATHS = (
+    "**/AGENTS.md", "**/CLAUDE.md", ".claude/**", ".codex/**", ".githooks/**", ".github/**",
+    "tools/merge*", "tools/merge_policy.json", "tools/lib/**", "tools/install-agent-guards*",
+    "tools/contracts.json", "docs/team/humans.txt", "CODEOWNERS", "**/CODEOWNERS",
+)
+GUARD_EXCLUDE = (".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md")
+FILES_API_LIMIT = 3000  # the pulls/N/files API returns at most this many files
 
 
 class GhError(RuntimeError):
@@ -168,22 +190,75 @@ def marker_problem(pr, repo, humans):
     return why
 
 
+def norm_path(path):
+    parts = (path or "").replace("\\", "/").split("/")
+    parts = [p if p in ("", ".", "..") else (p.rstrip(". ") or p) for p in parts]
+    return "/".join(parts).casefold()
+
+
+def glob_re(pattern):
+    out, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif pattern.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif pattern[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif pattern[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(pattern[i]), i + 1
+    return re.compile(out + "$")
+
+
+def is_guard_path(path):
+    low = norm_path(path)
+    return (any(glob_re(p.casefold()).match(low) for p in GUARD_PATHS)
+            and not any(glob_re(p.casefold()).match(low) for p in GUARD_EXCLUDE))
+
+
+def touches_guard(pr, repo):
+    """Does the PR change a guard path? Decided by the audit itself from the PR files.
+
+    Renames count with both names; a list cut at the API limit counts as guard.
+    """
+    pages = gh_json("audit-files", ["api", f"repos/{repo}/pulls/{pr.get('number')}/files",
+                                    "--paginate", "--slurp"]) or []
+    names = []
+    for page in pages:
+        for item in page if isinstance(page, list) else [page]:
+            item = item or {}
+            names += [item.get("filename") or "", item.get("previous_filename") or ""]
+    count = sum(1 for page in pages for _ in (page if isinstance(page, list) else [page]))
+    return count >= FILES_API_LIMIT or any(n and is_guard_path(n) for n in names)
+
+
 def approval_problem(pr, repo, humans):
-    """None when the PR has an APPROVED review on its head from a participant other than the author."""
+    """None when the PR has enough APPROVED reviews on its head.
+
+    One participant other than the author; for a PR touching guard paths, two
+    different participants other than the author.
+    """
+    need = 2 if touches_guard(pr, repo) else 1
     number = pr.get("number")
     head = (pr.get("head") or {}).get("sha")
     author = ((pr.get("user") or {}).get("login") or "").lower()
     pages = gh_json("audit-reviews", ["api", f"repos/{repo}/pulls/{number}/reviews",
                                       "--paginate", "--slurp"]) or []
+    approvers = set()
     for page in pages:
         for review in page if isinstance(page, list) else [page]:
             review = review or {}
             login = ((review.get("user") or {}).get("login") or "").lower()
             if (review.get("state") == "APPROVED" and head and review.get("commit_id") == head
                     and login in humans and login != author):
-                return None
-    return ("нет одобрения APPROVED на голове PR "
-            f"({(head or '?')[:7]}) от участника, отличного от автора")
+                approvers.add(login)
+    if len(approvers) >= need:
+        return None
+    return (f"нет одобрения APPROVED на голове PR ({(head or '?')[:7]}) от участника, отличного "
+            f"от автора: нужно разных участников {need}, есть {len(approvers)}"
+            + (" (PR меняет охранные пути)" if need > 1 else ""))
 
 
 def audit(event, repo):

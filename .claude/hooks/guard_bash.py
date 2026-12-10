@@ -43,7 +43,10 @@ WRAPPERS = {
     "doas": {"-u"}, "timeout": {"-s", "-k"}, "stdbuf": set(), "caffeinate": set(),
     "env": {"-u", "-C", "--unset", "--chdir"}, "time": set(),
     "xargs": {"-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"},
+    "parallel": {"-j", "--jobs", "-a", "--arg-file", "-S", "--sshlogin", "-N", "-n", "-L",
+                 "--colsep", "-d", "--delimiter"},
 }
+OPAQUE_WRAPPERS = {"xargs", "parallel"}
 WRAPPERS_WITH_POSITIONAL = {"timeout"}  # timeout DURATION cmd...
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PUNCT = set(";&|()<>\n")
@@ -67,6 +70,12 @@ GH_KNOWN = {
     "secret", "ssh-key", "status", "variable", "agent-task", "copilot", "help", "version",
 }
 GH_VALUE_FLAGS = {"-R", "--repo", "--hostname"}
+# Built-in gh subcommands an agent may run (everything else: extensions, aliases, config...).
+GH_ALLOWED_WORDS = {"api", "issue", "pr", "label", "run", "search", "status", "browse",
+                    "project", "help", "version"}
+GH_ALLOWED_PAIRS = {("auth", "status"), ("alias", "list"), ("repo", "view"), ("repo", "clone"), ("repo", "list"),
+                    ("workflow", "view"), ("workflow", "list"), ("release", "view"),
+                    ("release", "list"), ("gist", "view"), ("gist", "list")}
 # git config keys that disable hooks, hide commands or redirect pushes.
 DANGEROUS_KEYS = re.compile(
     r"^(core\.hookspath|alias\..+|include\.path|includeif\..+|remote\..+\.push|"
@@ -74,7 +83,8 @@ DANGEROUS_KEYS = re.compile(
 GRAPHQL_BLOCKED = re.compile(
     r"\b(mergePullRequest|enablePullRequestAutoMerge|mergeBranch|createCommitOnBranch|"
     r"updateRefs?|deleteRef|createRef|addLabelsToLabelable|"
-    r"dismissPullRequestReview|"
+    r"dismissPullRequestReview|removeLabelsFromLabelable|clearLabelsFromLabelable|"
+    r"(update|delete)Label|"
     r"(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset)\b")
 # Guard files: their edits need a human (PIG_GUARD_MAINTENANCE=1).
 PROTECTED = re.compile(
@@ -95,9 +105,20 @@ ENV_BYPASS = re.compile(r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE", re.IGNOREC
 BYPASS_NAMES = {"PIG_ALLOW_MAIN_PUSH", "PIG_GUARD_MAINTENANCE"}
 ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local", "setenv"}
 UNITY_HUMAN_ONLY = {"auth", "license", "terms", "setup"}
-# Tools that may legitimately contain merge/push code (read as trusted only when
-# the file lives in tools/ of the repository around cwd).
-TRUSTED_TOOLS = {"merge.py", "swarm_claim.py"}
+# Scripts that may legitimately mention merge/push/labels (tools/*, the scripts of
+# a skill): trusted only when tracked by git in the repository around cwd and
+# unchanged against HEAD, see is_trusted_tool().
+TRUSTED_DIRS = re.compile(r"^(tools/.+|\.agents/skills/[^/]+/scripts/.+)$")
+MARKER = re.compile(r"swarm\s*:\s*merge", re.IGNORECASE)
+HUMAN_GATE = "human-gate"
+# Hosts of the GitHub REST API: a non-GET call from curl and friends writes to it.
+GITHUB_API_HOST = re.compile(r"(api|uploads)\.github\.com", re.IGNORECASE)
+HTTP_CLIENTS = {"curl", "wget", "http", "https", "httpie", "xh", "xhs"}
+PROTECTED_SAMPLES = (
+    ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
+    ".codex/rules/guards.rules", "tools/merge", "tools/merge.py", "tools/merge_policy.json",
+    "tools/install-agent-guards", "tools/lib/github.py", "docs/team/humans.txt",
+    ".github/workflows/main-audit.yml", ".github/scripts/main_audit.py", ".github/CODEOWNERS")
 # What a script of an interpreter must not contain (merge, push to main, bypasses).
 SCRIPT_DANGER = re.compile(
     r"gh\W+(\w+\W+){0,3}?pr\W+merge|pulls/[^\s\"']*/merge|/merges\b|mergePullRequest|"
@@ -266,7 +287,7 @@ def segments(command):
 def unwrap(seg):
     """Drop keywords, VAR=value prefixes and wrappers.
 
-    Returns (tokens, assignments, opaque): opaque is True under xargs, whose
+    Returns (tokens, assignments, opaque): opaque is True under xargs/parallel, whose
     arguments come from stdin and cannot be checked.
     """
     assigns, opaque = [], False
@@ -280,7 +301,7 @@ def unwrap(seg):
             assigns.append(tok)
             i += 1
         elif name in WRAPPERS:
-            opaque = opaque or name == "xargs"
+            opaque = opaque or name in OPAQUE_WRAPPERS
             i += 1
             while i < len(seg) and seg[i].startswith("-"):
                 opt = seg[i]
@@ -343,9 +364,60 @@ def read_script(cwd, path):
         return None
 
 
+def read_text_file(cwd, path):
+    """Text of a readable non-binary file up to 256 KiB, else None (also for binaries)."""
+    try:
+        full = os.path.join(cwd, os.path.expanduser(path))
+        if not os.path.isfile(full) or os.path.getsize(full) > 256 * 1024:
+            return None
+        with open(full, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return None
+    if b"\0" in data[:8192]:
+        return None
+    return data.decode("utf-8", errors="replace")
+
+
+def mentions_protected(text):
+    return not maintenance() and bool(PROTECTED.search(text.replace("\\", "/")))
+
+
+def patch_headers_protected(text):
+    """Does a patch text name a guard file in its diff headers?"""
+    for m in re.finditer(r"^(?:diff --git |--- |\+\+\+ |\*\*\* )(.+)$", text, re.MULTILINE):
+        for part in re.split(r"\s+(?=[ab]/)", m.group(1).strip()):
+            if mentions_protected(part.strip('"')):
+                return True
+    return False
+
+
+def covers_protected(cwd, path):
+    """Would restoring `path` (a file, a directory, a glob) touch a guard file?"""
+    if is_protected(cwd, path):
+        return True
+    if maintenance() or not path:
+        return False
+    top = run_git(cwd, "rev-parse", "--show-toplevel")
+    if not top:
+        return True  # unknown: fail closed for pathspecs like "."
+    base = resolve(cwd, path.rstrip("/") or ".")
+    top = os.path.realpath(top).replace("\\", "/")
+    has_glob = any(ch in path for ch in "*?[")
+    for sample in PROTECTED_SAMPLES:
+        full = f"{top}/{sample}"
+        if has_glob:
+            import fnmatch
+            if fnmatch.fnmatch(full, resolve(cwd, path)):
+                return True
+        elif full == base or full.startswith(base + "/"):
+            return True
+    return False
+
+
 # ------------------------------------------------------------------- checks
 
-def check_git(args, cwd, assigns, depth, opaque=False):
+def check_git(args, cwd, assigns, depth, opaque=False, raw=""):
     reasons = []
     for a in assigns:
         if "hookspath" in a.lower():
@@ -380,6 +452,10 @@ def check_git(args, cwd, assigns, depth, opaque=False):
         reasons += check_config(rest)
     elif sub == "update-ref":
         reasons += check_update_ref(rest, cwd)
+    elif sub in ("checkout", "restore"):
+        reasons += check_git_restore(sub, rest, cwd)
+    elif sub in ("apply", "am"):
+        reasons += check_patch_tool(f"git {sub}", rest, cwd, raw)
     elif sub not in GIT_KNOWN and not sub.startswith("-"):
         reasons += check_git_alias(sub, rest, cwd, depth)
     if sub in NO_VERIFY_SUBS and any(no_verify(t) for t in rest):
@@ -387,6 +463,59 @@ def check_git(args, cwd, assigns, depth, opaque=False):
     if sub == "commit" and commit_short_n(rest):
         reasons.append("git commit -n (это --no-verify) запрещён: хуки обходить нельзя")
     return reasons
+
+
+def check_git_restore(sub, args, cwd):
+    """`git checkout <ref> -- <guard path>`, `git restore --source=<ref> <guard path>`."""
+    positional, source, after_dd, i = [], False, [], 0
+    seen_dd = False
+    while i < len(args):
+        tok = args[i]
+        i += 1
+        if seen_dd:
+            after_dd.append(tok)
+        elif tok == "--":
+            seen_dd = True
+        elif sub == "restore" and (tok in ("-s",) or tok.startswith("--source")):
+            source = True
+            i += 1 if tok in ("-s", "--source") else 0
+        elif sub == "restore" and re.fullmatch(r"-s.+", tok):
+            source = True
+        elif tok.startswith("-"):
+            continue
+        else:
+            positional.append(tok)
+    if sub == "checkout":
+        # git checkout <ref> [--] <paths>: with a ref the paths come from that ref
+        paths = after_dd + (positional[1:] if len(positional) > 1 else [])
+        has_ref = bool(positional) and (seen_dd or len(positional) > 1)
+        if not has_ref:
+            return []
+    else:
+        paths = after_dd + positional
+        if not source:
+            return []
+    hit = [p for p in paths if covers_protected(cwd, p)]
+    if hit:
+        return [f"git {sub} из другого источника в {hit[0]}: файлы защиты меняет только человек"]
+    return []
+
+
+def check_patch_tool(label, args, cwd, raw):
+    """git apply / git am / patch: refuse when the command or the patch names a guard file."""
+    if maintenance():
+        return []
+    files = [a for a in args if not a.startswith("-")]
+    files += re.findall(r"<\s*([^\s;&|<>]+)", raw)
+    for f in files:
+        body = read_text_file(cwd, f)
+        if body is not None and patch_headers_protected(body):
+            return [f"{label}: патч {f} меняет файлы защиты, их правит только человек"]
+    if any(mentions_protected(a) for a in args if not a.startswith("-")):
+        return [f"{label}: в команде назван файл защиты, его меняет только человек"]
+    if patch_headers_protected(raw):
+        return [f"{label}: патч в команде меняет файлы защиты, их правит только человек"]
+    return []
 
 
 def check_git_alias(sub, rest, cwd, depth):
@@ -577,6 +706,8 @@ def gh_words(args):
     return words
 
 
+HUMAN_GATE_REASON = ("метку human-gate (класс K4) агент не снимает и не заменяет набор меток: "
+                     "снять её может только человек")
 ACCEPTED_REASON = ("метку accepted ставит только человек из docs/team/humans.txt (класс K4), "
                    "агент её не ставит ни при создании, ни позже")
 LABELISH = re.compile(r"(^|/)(issues(/[^/]+(/labels(/[^/]+)?)?)?|pulls(/[^/]+)?|labels(/[^/]+)?)$")
@@ -599,6 +730,25 @@ def gh_label_values(args):
             values.append(tok[2:].lstrip("="))
         i += 1
     return values
+
+
+def gh_remove_label_values(args):
+    values, i = [], 0
+    while i < len(args):
+        tok = args[i]
+        if tok == "--remove-label" and i + 1 < len(args):
+            values.append(args[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--remove-label="):
+            values.append(tok.split("=", 1)[1])
+        i += 1
+    return values
+
+
+def names_human_gate(values):
+    return any(label.strip().casefold() == HUMAN_GATE
+               for value in values for label in value.split(","))
 
 
 def has_accepted(values):
@@ -634,12 +784,17 @@ def api_sets_accepted(fields, cwd):
     return bool(word.search(text)), unseen
 
 
-def check_gh(args, cwd, depth, opaque=False):
+def check_gh(args, cwd, depth, opaque=False, raw=""):
     words = gh_words(args)
     if words[:2] == ["pr", "merge"]:
         return ["gh pr merge запрещён: сливает только tools/merge"]
     if words[:1] == ["alias"] and words[1:2] and words[1] in ("set", "import"):
         return ["gh alias set/import запрещён: алиас прячет команду от проверки"]
+    if words[:1] == ["auth"] and (words[1:2] == ["token"] or any(
+            a in ("--show-token", "-t") for a in args)):
+        return ["gh auth token / --show-token запрещён: токен агенту не нужен, он есть у gh"]
+    if words[:1] == ["extension"] or words[:1] == ["config"]:
+        return [f"gh {words[0]} запрещён: расширения и настройки gh прячут команды от проверки"]
     if opaque and words[:1] in (["pr"], ["api"]):
         return ["gh pr/api с аргументами из xargs/find не проверить: запрещено"]
     if words[:2] == ["pr", "review"] and any(a == "--dismiss" or a.startswith("--dismiss=")
@@ -651,8 +806,27 @@ def check_gh(args, cwd, depth, opaque=False):
     if len(words) >= 2 and words[0] in ("pr", "issue") and words[1] == "comment":
         if any(re.search(r"(^|\n)\s*/accept\b", a) for a in args):
             return ["комментарий /accept пишет только человек"]
+    if len(words) >= 2 and ((words[0] == "pr" and words[1] in ("comment", "review"))
+                            or (words[0] == "issue" and words[1] == "comment")):
+        found = marker_reasons(args, cwd, raw, f"gh {words[0]} {words[1]}")
+        if found:
+            return found
+    if len(words) >= 2 and words[0] in ("pr", "issue") and words[1] == "edit" \
+            and names_human_gate(gh_remove_label_values(args)):
+        return [HUMAN_GATE_REASON]
+    if len(words) >= 3 and words[0] == "label" and words[1] in ("delete", "edit") \
+            and any(a.casefold() == HUMAN_GATE for a in args):
+        return [HUMAN_GATE_REASON]
     if words and words[0] not in GH_KNOWN:
-        return check_gh_alias(words[0], args, cwd, depth)
+        found, reasons = check_gh_alias(words[0], args, cwd, depth)
+        return reasons if found else [
+            f"gh {words[0]}: неизвестная подкоманда (расширение или алиас) не проверяется; "
+            "разрешены только встроенные команды gh"]
+    if words and words[0] not in GH_ALLOWED_WORDS and tuple(words[:2]) not in GH_ALLOWED_PAIRS:
+        return [f"gh {' '.join(words[:2])}: подкоманда вне разрешённого списка "
+                "(api, auth status, issue, pr, repo view|clone|list, label, run, "
+                "workflow view|list, release view|list, search, status, browse, project, "
+                "gist view|list)"]
     if words[:1] != ["api"]:
         return []
     endpoint, method, fields, hidden = gh_api_parts(args[args.index("api") + 1:])
@@ -662,6 +836,17 @@ def check_gh(args, cwd, depth, opaque=False):
     if method == "GET":
         return []
     path = endpoint.split("?", 1)[0].strip("/")
+    found = marker_reasons([a for a in args] + fields, cwd, raw, f"gh api {method}")
+    if found:
+        return found
+    if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", path):
+        return ["статусы и check-run на коммите ставят CI и tools/merge, агент их не пишет"]
+    if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", path, re.IGNORECASE)) or (
+            method == "DELETE" and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+$", path)
+            and any(f.startswith("labels") for f in fields)):
+        return [HUMAN_GATE_REASON]
     if ("$" in path or "`" in path) and not re.fullmatch(
             r"repos/[^/$`]+/[^/$`]+/(issues|pulls)/\$\{?\w+\}?/(comments|reviews|requested_reviewers)",
             path):
@@ -697,6 +882,8 @@ def check_graphql(fields, hidden):
     if hidden or not queries:
         return ["gh api graphql с запросом из файла или --input не проверить: запрещено"]
     blob = " ".join(queries)
+    if MARKER.search(blob):
+        return ["маркер swarm:merge пишет только tools/merge, агент его не пишет"]
     if shell_vars_in_graphql(blob) or "`" in blob:
         return ["в запросе gh api graphql переменная shell: запрос не виден проверке"]
     m = GRAPHQL_BLOCKED.search(blob)
@@ -713,22 +900,22 @@ def check_gh_alias(name, args, cwd, depth):
         out = subprocess.run(["gh", "alias", "list"], capture_output=True, text=True,
                              timeout=5, cwd=cwd if os.path.isdir(cwd) else None)
     except (OSError, subprocess.SubprocessError):
-        return []
+        return False, []
     for line in out.stdout.splitlines():
         alias, _, expansion = line.partition(":")
         if alias.strip() != name:
             continue
         expansion = expansion.strip().strip("'\"")
         if depth >= MAX_DEPTH:
-            return ["слишком глубокая вложенность алиасов gh"]
+            return True, ["слишком глубокая вложенность алиасов gh"]
         rest = args[args.index(name) + 1:]
         if expansion.startswith("!"):
-            return check_command(expansion[1:] + " " + shlex.join(rest), cwd, depth + 1)
+            return True, check_command(expansion[1:] + " " + shlex.join(rest), cwd, depth + 1)
         try:
-            return check_gh(shlex.split(expansion) + rest, cwd, depth + 1)
+            return True, check_gh(shlex.split(expansion) + rest, cwd, depth + 1)
         except ValueError:
-            return [f"алиас gh {name} не удалось разобрать"]
-    return []
+            return True, [f"алиас gh {name} не удалось разобрать"]
+    return False, []
 
 
 def write_targets(prog, args):
@@ -769,16 +956,104 @@ def interpreter_script(args):
 
 
 def is_trusted_tool(cwd, script):
-    """tools/merge.py and tools/swarm_claim.py of the repository around cwd."""
+    """A tracked, unchanged-against-HEAD script of tools/ or .agents/skills/*/scripts/.
+
+    The repository is the one around cwd. A modified or untracked copy (an agent
+    may have rewritten it) is scanned like any other script.
+    """
     top = run_git(cwd, "rev-parse", "--show-toplevel")
     if not top:
         return False
+    top = os.path.realpath(top)
     full = os.path.realpath(os.path.join(cwd, os.path.expanduser(script)))
-    return any(full == os.path.realpath(os.path.join(top, "tools", name))
-               for name in TRUSTED_TOOLS)
+    if not full.startswith(top + os.sep):
+        return False
+    rel = os.path.relpath(full, top).replace(os.sep, "/")
+    if not TRUSTED_DIRS.match(rel):
+        return False
+    try:
+        tracked = subprocess.run(["git", "-C", top, "ls-files", "--error-unmatch", "--", rel],
+                                 capture_output=True, text=True, timeout=3)
+        if tracked.returncode != 0:
+            return False
+        clean = subprocess.run(["git", "-C", top, "diff", "--quiet", "HEAD", "--", rel],
+                               capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return clean.returncode == 0
 
 
-def check_segment(args, assigns, cwd, depth, opaque, herestring, text):
+def scan_script(prog, script, cwd, text):
+    """Reasons from scanning the file `script` that `prog` is asked to run."""
+    if is_trusted_tool(cwd, script):
+        return []
+    body = read_text_file(cwd, script)
+    if body is not None and SCRIPT_DANGER.search(body):
+        return [f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
+                "метки accepted или обхода охраны"]
+    if body is None and read_script(cwd, script) is None and SCRIPT_DANGER.search(text):
+        return [f"{prog} {script}: файл не прочитать, а в команде есть запрещённый шаблон"]
+    return []
+
+
+def http_reasons(prog, args):
+    """curl/wget/httpie call to the GitHub API with a method other than GET."""
+    if not any(GITHUB_API_HOST.search(a) for a in args):
+        return []
+    method, writes, i = None, False, 1
+    value_flags = {"-X", "--request", "--method"}
+    while i < len(args):
+        tok = args[i]
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if tok in value_flags:
+            method, i = nxt.upper(), i + 2
+            continue
+        if tok.startswith(("--request=", "--method=")):
+            method = tok.split("=", 1)[1].upper()
+        elif tok.startswith("-X") and len(tok) > 2:
+            method = tok[2:].upper()
+        elif re.match(r"--(data|data-\w+|form|form-string|upload-file|json|post-data|post-file|"
+                      r"body-data|body-file|form-data)(=|$)", tok) \
+                or tok in ("-d", "-F", "-T") or (tok == "-f" and prog != "curl"):
+            writes = True
+        elif re.fullmatch(r"-[A-Za-z]+", tok) and any(c in tok[1:] for c in "dFT"):
+            writes = True
+        elif prog in ("http", "https", "httpie", "xh", "xhs") and not tok.startswith("-"):
+            if re.fullmatch(r"[A-Za-z]{3,7}", tok) and tok.isupper():
+                method = tok.upper()
+            elif re.match(r"[\w.\[\]-]+(:=|=(?!=)|@)", tok):
+                writes = True
+        i += 1
+    if (method and method != "GET") or writes:
+        return [f"{prog} к api.github.com/uploads.github.com с методом не GET запрещён: "
+                "запись в GitHub идёт через gh и tools/*, а не напрямую"]
+    return []
+
+
+def marker_reasons(args, cwd, raw, label):
+    """Text of a comment/review/api write that carries the swarm:merge marker."""
+    parts = [raw] + list(args)
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        path = None
+        if tok in ("--body-file", "-F", "--input") and i + 1 < len(args):
+            path = args[i + 1]
+        elif tok.startswith(("--body-file=", "--input=")):
+            path = tok.split("=", 1)[1]
+        elif "=@" in tok:
+            path = tok.split("=@", 1)[1]
+        if path and path != "-":
+            body = read_text_file(cwd, path)
+            if body is not None:
+                parts.append(body)
+        i += 1
+    if any(MARKER.search(p) for p in parts):
+        return [f"{label}: маркер swarm:merge пишет только tools/merge, агент его не пишет"]
+    return []
+
+
+def check_segment(args, assigns, cwd, depth, opaque, herestring, text, raw=""):
     """Check one simple command. Returns (reasons, new cwd)."""
     reasons = []
     prog = program(args[0])
@@ -795,9 +1070,14 @@ def check_segment(args, assigns, cwd, depth, opaque, herestring, text):
     if prog in SHELLS:
         mode, value = shell_mode(args)
         if mode == "c":
+            if opaque and (re.search(r"\bgh\b", raw or text)
+                           or re.search(r"\bgit\b[\s\S]*\bpush\b", raw or text)):
+                reasons.append("xargs/find -exec/parallel с sh -c: подставляемые аргументы не "
+                               "проверить, а в команде есть gh или git push")
             reasons += check_command(value, cwd, depth + 1)
         elif mode == "script" and read_script(cwd, value) is not None:
             reasons += check_command(read_script(cwd, value), cwd, depth + 1)
+            reasons += scan_script(prog, value, cwd, text)
         elif herestring is not None:
             reasons += check_command(herestring, cwd, depth + 1)
         elif OPAQUE.search(text):
@@ -816,14 +1096,8 @@ def check_segment(args, assigns, cwd, depth, opaque, herestring, text):
             if OPAQUE.search(snippet) or (INLINE_DANGER.search(snippet) and not maintenance()):
                 reasons.append(f"код {prog} трогает git push/gh или файлы защиты")
         script = interpreter_script(args)
-        if script and not is_trusted_tool(cwd, script):
-            body = read_script(cwd, script)
-            if body is not None and SCRIPT_DANGER.search(body):
-                reasons.append(f"скрипт {script} ({prog}) содержит запрещённую команду "
-                               "слияния, push в main, метки accepted или обхода охраны")
-            elif body is None and SCRIPT_DANGER.search(text):
-                reasons.append(f"{prog} {script}: файл не прочитать, а в команде есть "
-                               "запрещённый шаблон")
+        if script:
+            reasons += scan_script(prog, script, cwd, text)
     elif prog == "eval":
         reasons += check_command(" ".join(args[1:]), cwd, depth + 1)
     elif prog == "find":
@@ -832,15 +1106,22 @@ def check_segment(args, assigns, cwd, depth, opaque, herestring, text):
                 inner, inner_assigns, _ = unwrap(args[j + 1:])
                 if inner:
                     reasons += check_segment(inner, inner_assigns, cwd, depth + 1, True,
-                                             None, text)[0]
+                                             None, text, raw)[0]
     elif prog == "unity":
         if any(a in UNITY_HUMAN_ONLY for a in args[1:]):
             reasons.append("unity auth/license/terms/setup — шаги только человека "
                            "(docs/unity/toolchain.md)")
     elif prog == "git":
-        reasons += check_git(args[1:], cwd, assigns, depth, opaque)
+        reasons += check_git(args[1:], cwd, assigns, depth, opaque, raw)
     elif prog == "gh":
-        reasons += check_gh(args[1:], cwd, depth, opaque)
+        reasons += check_gh(args[1:], cwd, depth, opaque, raw)
+    elif prog.lower() in HTTP_CLIENTS:
+        reasons += http_reasons(prog.lower(), args)
+    elif prog == "patch":
+        reasons += check_patch_tool("patch", args[1:], cwd, raw)
+    elif ("/" in args[0] or "\\" in args[0]) and not maintenance():
+        # ./x, path/to/x: the file is run directly; read it like a script
+        reasons += scan_script(args[0], args[0], cwd, text)
     return reasons, cwd
 
 
@@ -863,7 +1144,7 @@ def check_command(command, cwd, depth=0):
         args, assigns, opaque = unwrap(seg)
         if not args:
             continue
-        found, cwd = check_segment(args, assigns, cwd, depth, opaque, herestring, text)
+        found, cwd = check_segment(args, assigns, cwd, depth, opaque, herestring, text, command)
         reasons += found
     return reasons
 

@@ -159,6 +159,34 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["gh", "auth", "token"],
+    decision = "forbidden",
+    justification = "An agent has no use for the raw GitHub token: with it curl would write to the API around tools/merge.",
+    match = ["gh auth token"],
+)
+
+prefix_rule(
+    pattern = ["gh", "extension", ["install", "exec", "upgrade"]],
+    decision = "forbidden",
+    justification = "gh extensions add commands that the guards cannot read.",
+    match = ["gh extension install owner/gh-land"],
+)
+
+prefix_rule(
+    pattern = ["gh", "config", "set"],
+    decision = "forbidden",
+    justification = "gh config can add aliases or change the editor/pager that runs code.",
+    match = ["gh config set editor vim"],
+)
+
+prefix_rule(
+    pattern = ["gh", "label", ["delete", "edit"], "human-gate"],
+    decision = "forbidden",
+    justification = "The human-gate label (class K4) is removed only by a human.",
+    match = ["gh label delete human-gate"],
+)
+
+prefix_rule(
     pattern = ["unity", ["auth", "license", "terms", "setup"]],
     decision = "forbidden",
     justification = "Human-only Unity steps (docs/unity/toolchain.md).",
@@ -200,7 +228,9 @@ prefix_rule(
 )
 
 # Not expressible as prefix rules (flag or ref after positional arguments, the
-# value is part of one token): `gh api -X PUT .../pulls/N/merge`, `gh api` writes
+# value is part of one token; `--remove-label human-gate`, non-GET `gh api` to statuses,
+# check-runs and labels, the swarm:merge marker in comments, curl/wget to the API,
+# `git checkout <ref> -- <guard file>`, `git apply` of a patch for a guard file): `gh api -X PUT .../pulls/N/merge`, `gh api` writes
 # of the label accepted and `.../reviews/ID/dismissals`, `gh pr edit 12 --add-label
 # accepted` (a PR number sits between the subcommand and the flag), `git push origin
 # :claim/N`, `git push --delete origin claim/N`, unity under an absolute path.

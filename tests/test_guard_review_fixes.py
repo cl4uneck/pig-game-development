@@ -131,12 +131,29 @@ class GuardReviewFixesTest(unittest.TestCase):
         self.assertEqual(guard_bash.evaluate("python3 -m unittest tests.test_x", str(self.repo)), [])
 
     def test_trusted_tool_scripts_are_not_scanned(self):
-        (self.repo / "tools").mkdir(exist_ok=True)
-        (self.repo / "tools/merge.py").write_text("x = 'pulls/1/merge'  # gh pr merge\n")
-        self.assertEqual(guard_bash.evaluate("python3 tools/merge.py 12", str(self.repo)), [])
-        other = self.repo / "tools/other.py"
-        other.write_text("x = 'gh pr merge'\n")
-        self.assertTrue(guard_bash.evaluate("python3 tools/other.py", str(self.repo)))
+        # tracked and unchanged against HEAD -> trusted; modified or untracked -> scanned
+        env = git_env(self.tmp)
+        repo = make_repo(self.tmp, "trusted", "task/1", "/nonexistent", env)
+        run = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True,  # noqa: E731
+                                        capture_output=True, text=True)
+        (repo / "tools").mkdir()
+        (repo / ".agents/skills/s/scripts").mkdir(parents=True)
+        for rel in ("tools/merge.py", "tools/swarm_queue.py", ".agents/skills/s/scripts/w.py"):
+            (repo / rel).write_text("x = 'pulls/1/merge'  # gh pr merge --add-label accepted\n")
+        run("add", "-A")
+        run("commit", "-q", "-m", "tools")
+        for cmd in ("python3 tools/merge.py 12", "python3 tools/swarm_queue.py next --handle x",
+                    "python3 .agents/skills/s/scripts/w.py"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(guard_bash.evaluate(cmd, str(repo)), [], cmd)
+        (repo / "tools/merge.py").write_text("x = 'gh pr merge'  # changed\n")
+        self.assertTrue(guard_bash.evaluate("python3 tools/merge.py 12", str(repo)))
+        (repo / "tools/other.py").write_text("x = 'gh pr merge'\n")  # untracked
+        self.assertTrue(guard_bash.evaluate("python3 tools/other.py", str(repo)))
+        (repo / "other.py").write_text("x = 'gh pr merge'\n")  # tracked-looking but outside tools/
+        run("add", "other.py")
+        run("commit", "-q", "-m", "other")
+        self.assertTrue(guard_bash.evaluate("python3 other.py", str(repo)))
 
     def run_hook(self, payload, cwd, env_extra=None):
         env = dict(os.environ)

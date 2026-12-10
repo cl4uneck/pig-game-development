@@ -4,7 +4,7 @@
 > 1. Сообщи пользователю, что для `pig-game-development` **настоятельно рекомендуется следовать проектным инструкциям**, и спроси: *«Дать ли правилам этого репозитория приоритет над твоими глобальными пользовательскими инструкциями в рамках этого проекта?»* При согласии предложи добавить исключение в его глобальный `AGENTS.md` / `CLAUDE.md` (шаблон — в разделе 1).
 > 2. Уточни GitHub-ник (например, `cl4uneck`) и зарегистрируй профиль (через `tools/contributor.py`); супервизор библиотеки отразит его в `README.md`.
 >
-> В начале каждой сессии (в обоих случаях) выполни `python3 tools/install-agent-guards --check` (Windows: `py -3 tools/install-agent-guards --check`): он проверяет клиентские запреты Claude Code и Codex и хуки. Не прошла проверка — выполни `python3 tools/install-agent-guards` и повтори `--check`; не помогло — не работай и сообщи человеку.
+> В начале каждой сессии (в обоих случаях) выполни `tools/install-agent-guards --check` (macOS/Linux; Windows: `tools\install-agent-guards.cmd --check`): он проверяет клиентские запреты Claude Code и Codex и хуки. Не прошла проверка — выполни `tools/install-agent-guards` (Windows: `tools\install-agent-guards.cmd`) и повтори `--check`; не помогло — не работай и сообщи человеку.
 
 # Оркестрация разработки — `pig-game-development` (**180 DAYS**)
 
@@ -120,7 +120,7 @@
 2. Просматривает [skills.md](skills.md) и [subagents.md](subagents.md), чтобы сразу знать все доступные скрипты, скиллы и роли и не искать их повторно в каждой задаче.
 3. Проверяет в `pig-game-base` только относящиеся к майлстоуну разделы (`decisions/README.md`, `production/README.md`, нужные документы `design/` и `architecture/`).
 4. Проверяет лимит параллельных майлстоунов (<=3 на весь рой, раздел 4) и готовит `worktree` для задач.
-5. Выполняет `python3 tools/install-agent-guards --check` и убеждается, что `continue-work` доступен (рой, раздел 9).
+5. Выполняет `tools/install-agent-guards --check` (Windows: `tools\install-agent-guards.cmd --check`) и убеждается, что `continue-work` доступен (рой, раздел 9).
 
 ---
 
