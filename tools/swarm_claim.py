@@ -705,21 +705,23 @@ def cmd_reap(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
         elif "status:claimed" in labels:  # одновременно in-review: просто убрать лишнюю метку
             ops.append(label_remove(ctx, n, "status:claimed"))
             add(n, "drop_claimed_label_in_review", expect, ops)
-        else:
+        elif "claim:stale" in labels:
             add(n, "unlabel_stale_no_ref", expect, ops)
+        # иначе нечего чинить: issue попал в выборку по метке, которой у него уже нет
+        # (список по метке отстаёт от issue после release) — ложного действия не создаём
 
     actions = [{k: v for k, v in it.items() if k not in ("ops", "expect_sha")} for it in items]
     if a.dry_run:
         return EXIT_OK, {"ok": True, "dry_run": True, "repo": ctx.repo, "actions": actions, "skipped": skipped}
     errors: list[str] = []
-    applied = 0
+    applied: list[dict] = []
     for item, action in zip(items, actions):
         reason = reap_recheck(ctx, item)
         if reason:
             action["skipped"] = reason
             continue
         errs = apply_ops(ctx, item["ops"])
-        applied += 1
+        applied.append(action)
         if errs:
             action["errors"] = errs
             errors.extend(errs)
@@ -728,7 +730,7 @@ def cmd_reap(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
         result["errors"] = errors
     if applied:
         emit(ctx, lib.make_event("reap", ctx.repo, None, None, getattr(a, "handle", None) or "swarm",
-                                 getattr(a, "machine", None), {"actions": applied},
+                                 getattr(a, "machine", None), {"actions": [{"issue": x["issue"], "action": x["action"]} for x in applied]},
                                  at=lib.iso(ctx.gh.now())))
     return (EXIT_ERROR if errors else EXIT_OK), result
 

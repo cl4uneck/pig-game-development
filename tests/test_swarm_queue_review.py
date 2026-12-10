@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import swarm_lib as lib  # noqa: E402
 import swarm_queue as sq  # noqa: E402
+from approval_cases import CASES, build  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
 from test_swarm_queue import (C, CFG, L, NOW, S, cand, claim, codes, issue, pr, refused, review, run,  # noqa: E402
                               snap)
@@ -49,41 +50,28 @@ class TestApprovalRules(unittest.TestCase):
     """Те же строки-маркеры, что в tests/test_merge.py ветки meta/swarm-guard."""
 
     def test_table(self):
-        cases = [
-            ("canonical", mpr([rv()]), ["bob"]),
-            ("old commit_id", mpr([rv(commit=OTHER)]), []),
-            ("marker on old sha", mpr([rv(sha=OTHER, commit=HEAD)]), []),
-            ("short sha prefix", mpr([rv(sha=HEAD[:7])]), []),
-            ("author", mpr([rv("alice")]), []),
-            ("commit author", mpr([rv()], commit_authors=["alice", "bob"]), []),
-            ("same model", mpr([rv(model=AUTHOR_MODEL, vendor="anthropic")]), []),
-            ("no reviewer_model", mpr([rv(body=f"<!-- agent-review: vendor=codex verdict=approve sha={HEAD} -->")]), []),
-            ("return verdict", mpr([rv(verdict="RETURN_FOR_REVISION")]), []),
-            ("quoted marker", mpr([rv(body=f"> {marker(HEAD)}")]), []),
-            ("legacy space verdict (merge rejects)",
-             mpr([rv(body=f"<!-- agent-review sha={HEAD} verdict=RECOMMEND MERGE reviewer_model=x/y -->")]), []),
-            ("bare line + no verdict attr",
-             mpr([rv(body=f"RECOMMEND MERGE\n<!-- agent-review sha={HEAD} reviewer_model=x/y -->")]), ["bob"]),
-            ("changes_requested later", mpr([rv(at="2026-12-10T09:00:00Z"),
-                                              rv(state="CHANGES_REQUESTED", at="2026-12-10T10:00:00Z")]), []),
-            ("approved after changes_requested", mpr([rv(state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"),
-                                                       rv(at="2026-12-10T10:00:00Z")]), ["bob"]),
-            ("no swarm:pr marker", {**mpr([rv()]), "body": "text"}, []),
-        ]
-        for name, p, want in cases:
+        """Общая таблица с `tests/test_merge.py`: правила одобрения у очереди и `tools/merge` одни."""
+        for name, specs, commit_authors, want in CASES:
             with self.subTest(name):
+                p = mpr([build(x, HEAD) for x in specs], commit_authors=commit_authors)
                 self.assertEqual(approved(p), want)
 
+    def test_no_swarm_pr_marker(self):
+        p = {**mpr([rv()]), "body": "text"}
+        ev = sq.evaluate_approvals(p)
+        self.assertEqual((approved(p), ev["ok"]), ([], False))
+
     def test_changes_requested_blocks_merge_queue(self):
-        p = mpr([rv(state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"), rv("carol", model="g/x", vendor="google")])
+        p = mpr([rv(state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"), rv("carol", model="google/x", vendor="google")])
         self.assertEqual(approved(p), ["carol"])
         self.assertFalse(sq.merge_ready(p)[0])
         code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))
         self.assertEqual(res["count"], 0)
 
-    def test_k3_by_label_and_by_paths(self):
+    def test_k3_by_paths_only(self):
         one = [rv()]
-        self.assertEqual(sq.evaluate_approvals(mpr(one, labels=["guard-change"]))["class"], "K3")
+        # метка guard-change класс не задаёт: `tools/merge` решает по путям
+        self.assertEqual(sq.evaluate_approvals(mpr(one, labels=["guard-change"]))["class"], "K1")
         p = mpr(one)
         p["files"] = ["AGENTS.md"]
         ev = sq.evaluate_approvals(p, lib.parse_iso(NOW))
@@ -93,28 +81,45 @@ class TestApprovalRules(unittest.TestCase):
         p["files"] = [".github/workflows/ci.yml"]
         self.assertEqual(sq.evaluate_approvals(p)["class"], "K3")
         p["repo"] = "cl4uneck/pig-game-base"
-        p["files"] = ["tools/merge.py"]  # охранный путь только у development
-        self.assertEqual(sq.evaluate_approvals(p)["class"], "K0/K1")
+        p["files"] = ["tools/merge.py"]  # путь охранный в политике обоих репозиториев
+        self.assertEqual(sq.evaluate_approvals(p)["class"], "K3")
+        p["files"] = ["docs/a.md"]
+        self.assertEqual(sq.evaluate_approvals(p)["class"], "K0")
+
+    def test_k3_mixed_content_is_reported_not_hidden(self):
+        p = mpr([rv(), rv("carol", model="google/g", vendor="google")])
+        p["files"] = ["AGENTS.md", "tools/swarm_queue.py"]
+        ev = sq.evaluate_approvals(p)
+        self.assertEqual((ev["class"], ev["ok"]), ("K3", True))
+        self.assertTrue(ev["problems"])  # `tools/merge` без --bootstrap откажет, очередь это показывает
+        code, res = run(["review-queue", "--handle", L], snap(prs=[mpr([rv()], files=["AGENTS.md", "x.py"])]))
+        self.assertEqual(res["prs"][0]["class_problems"][0][:14], "раздели PR: ох")
 
     def test_k3_two_approvals_need_other_vendor(self):
         two_same = mpr([rv("bob", vendor="anthropic", model="anthropic/claude-opus-5-5"),
-                        rv("carol", vendor="anthropic", model="anthropic/claude-haiku-5-5")], labels=["guard-change"])
-        self.assertFalse(sq.evaluate_approvals(two_same)["ok"])
-        two = mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], labels=["guard-change"])
+                        rv("carol", vendor="anthropic", model="anthropic/claude-haiku-5-5")], files=["AGENTS.md"])
+        # политика: k3.require_other_vendor = false — два разных участника достаточно (как в `tools/merge`)
+        self.assertTrue(sq.evaluate_approvals(two_same)["ok"])
+        strict = json.loads(json.dumps(sq.load_policy()))
+        strict["k3"]["require_other_vendor"] = True
+        self.assertFalse(sq.evaluate_approvals(two_same, pol=strict)["ok"])
+        self.assertTrue(sq.evaluate_approvals(
+            mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], files=["AGENTS.md"]), pol=strict)["ok"])
+        two = mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], files=["AGENTS.md"])
         self.assertTrue(sq.evaluate_approvals(two)["ok"])
 
     def test_k3_after_72_hours_one_other_vendor(self):
-        old = mpr([rv()], labels=["guard-change"], created="2026-12-06T08:00:00Z")
+        old = mpr([rv()], files=["AGENTS.md"], created="2026-12-06T08:00:00Z")
         ev = sq.evaluate_approvals(old, lib.parse_iso(NOW))
         self.assertEqual((ev["relaxed"], ev["needed"], ev["ok"]), (True, 1, True))
-        young = mpr([rv()], labels=["guard-change"], created="2026-12-09T08:00:00Z")
+        young = mpr([rv()], files=["AGENTS.md"], created="2026-12-09T08:00:00Z")
         self.assertFalse(sq.evaluate_approvals(young, lib.parse_iso(NOW))["ok"])
-        same_vendor = mpr([rv(vendor="anthropic", model="anthropic/claude-opus-5-5")], labels=["guard-change"],
+        same_vendor = mpr([rv(vendor="anthropic", model="anthropic/claude-opus-5-5")], files=["AGENTS.md"],
                           created="2026-12-06T08:00:00Z")
         self.assertFalse(sq.evaluate_approvals(same_vendor, lib.parse_iso(NOW))["ok"])
 
     def test_merge_queue_shows_k3_older_than_72h(self):
-        old = mpr([rv()], labels=["guard-change"], created="2026-12-06T08:00:00Z")
+        old = mpr([rv()], files=["AGENTS.md"], created="2026-12-06T08:00:00Z")
         code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[old]))
         self.assertEqual([r["pr"] for r in res["prs"]], [1])
         self.assertEqual(res["prs"][0]["approvals_needed"], 1)
@@ -127,13 +132,15 @@ class TestApprovalRules(unittest.TestCase):
         code, res = run(["review-queue", "--handle", L], snap(prs=[p]))
         self.assertEqual(res["prs"][0]["class"], "K3")
 
-    def test_fallback_policy_equals_policy_file_when_present(self):
-        path = ROOT / "tools" / "merge_policy.json"
-        if not path.is_file():
-            self.skipTest("merge_policy.json нет в этой ветке")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        for repo, pol in data["repos"].items():
-            self.assertEqual(sq.FALLBACK_POLICY["repos"][repo]["guard_paths"], pol["guard_paths"])
+    def test_policy_and_rules_come_from_merge_py(self):
+        """Своей копии правил и запасного списка охранных путей в очереди нет."""
+        self.assertEqual(sq.load_policy(), sq.mg.load_policy())
+        for name in ("FALLBACK_POLICY", "guard_files", "parse_review_markers", "pr_class"):
+            self.assertFalse(hasattr(sq, name), name)
+
+    def test_humans_file_is_the_source_of_participants(self):
+        self.assertEqual(sq.mg.parse_humans(sq.HUMANS_PATH.read_text(encoding="utf-8")),
+                         {"o-e-lytvynskyi", "cl4uneck", "serafym-lab"})
 
 
 class TestReturns(unittest.TestCase):
@@ -168,10 +175,11 @@ class TestReturns(unittest.TestCase):
         self.assertEqual([r["pr"] for r in res["prs"]], [2, 1])
 
     def test_markers_canonical_and_legacy_space(self):
-        canon = sq.parse_review_markers(marker(verdict="RETURN_FOR_REVISION"))[0]
+        canon = sq.head_marker({"body": marker(verdict="RETURN_FOR_REVISION")}, HEAD)
         self.assertEqual(canon["verdict"], "RETURN FOR REVISION")
-        legacy = sq.parse_review_markers(f"<!-- agent-review sha={HEAD} verdict=RETURN FOR REVISION -->")[0]
-        self.assertEqual(legacy["lenient"], "RETURN FOR REVISION")
+        legacy = sq.head_marker({"body": f"<!-- agent-review sha={HEAD} verdict=RETURN FOR REVISION -->"}, HEAD)
+        self.assertEqual(legacy["verdict"], "RETURN FOR REVISION")
+        self.assertIsNone(sq.head_marker({"body": marker(sha=OTHER)}, HEAD))
         p = mpr([rv("bob", state="COMMENTED", body=f"<!-- agent-review sha={HEAD} verdict=RETURN FOR REVISION -->")])
         self.assertEqual(sq.pr_return(p)["via"], "agent-review")
 

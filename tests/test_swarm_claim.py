@@ -365,6 +365,50 @@ class TestListAndReap(SwarmTestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.labels(), ["status:ready"])
 
+    def test_reap_clean_queue_with_tombstone_has_no_actions(self):
+        """После release надгробие на ref не порождает действий (раньше: unlabel_stale_no_ref)."""
+        self.run_cmd(args("claim"))
+        self.assertEqual(self.run_cmd(args("release", to="ready"))[0], 0)
+        self.assertEqual(self.labels(), ["status:ready"])
+        out = self.run_cmd(["reap"])[1]
+        self.assertEqual((out["actions"], out["skipped"]), ([], []))
+        self.gh.advance(minutes=30)
+        self.assertEqual(self.run_cmd(["reap"])[1]["actions"], [])
+
+    def test_reap_ignores_issue_listed_by_label_it_no_longer_has(self):
+        """Список issues по метке отстаёт: issue без `claim:stale` и без исполнителя не чиним."""
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="ready"))
+        lagging = [dict(self.gh.issues[12], number=12)]
+        with mock.patch.object(sc, "fetch_issues", return_value=lagging):
+            out = self.run_cmd(["reap"])[1]
+        self.assertEqual(out["actions"], [])
+        self.assertEqual(self.labels(), ["status:ready"])
+
+    def test_reap_still_removes_real_stale_label_without_ref_claim(self):
+        self.run_cmd(args("claim"))
+        self.run_cmd(args("release", to="ready"))
+        self.gh.issues[12]["labels"] = ["status:ready", "claim:stale"]
+        out = self.run_cmd(["reap"])[1]
+        self.assertEqual(self.actions(out), [(12, "unlabel_stale_no_ref")])
+        self.assertEqual(self.labels(), ["status:ready"])
+
+    def test_reap_event_lists_actions_and_stats_count_them(self):
+        import subprocess
+        import swarm_stats
+        root = tempfile.mkdtemp()
+        init = subprocess.run([sys.executable, str(ROOT / "tools/log_session.py"), "--root", root, "init",
+                               "--contributor", "alice", "--milestone", "swarm", "--branch", "x",
+                               "--lead-model", "m"], capture_output=True, text=True, check=True)
+        log = Path(json.loads(init.stdout)["path"])
+        self.run_cmd(args("claim"))
+        self.gh.advance(hours=7)
+        code, out = self.run_cmd(["reap", "--session-log", str(log)])
+        self.assertEqual((code, self.actions(out)), (0, [(12, "label_stale")]))
+        events = [e for e in json.loads(log.read_text())["swarm_events"] if e["type"] == "reap"]
+        self.assertEqual(events[0]["details"]["actions"], [{"issue": 12, "action": "label_stale"}])
+        self.assertEqual(swarm_stats.build(log.parent)["swarm"]["stale_claims_reaped"], 1)
+
     def test_reap_stale_label_set_and_removed(self):
         self.run_cmd(args("claim"))
         self.gh.advance(hours=7)

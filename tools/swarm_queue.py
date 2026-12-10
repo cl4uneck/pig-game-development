@@ -13,18 +13,16 @@
 (первый в теле issue/PR) и строки `agent-review …` из тел ревью.
 
 Решения, которых нет в спецификации:
-- Ревью-маркер совпадает с `tools/merge.py`: `<!-- agent-review sha=<полный SHA> verdict=RECOMMEND_MERGE
-  reviewer_model=<m> reviewer_vendor=<v> -->` (второй вердикт `RETURN_FOR_REVISION`); атрибуты
-  `key=value`, `_`/`-`/пробел в вердикте равнозначны, цитаты (`>`) не считаются.
-- Одобрение = как `evaluate_reviews` в `merge.py`: последнее `APPROVED|CHANGES_REQUESTED` ревьюера, SHA
-  маркера и `commit_id` равны голове, ревьюер не автор PR и не автор коммитов, `reviewer_model` не равна
-  `author_model` из `swarm:pr`; K3 (метка `guard-change` или охранные пути из `merge_policy.json`) —
-  два одобрения и хотя бы одно от другого вендора, старше 72 ч — одно от другого вендора.
+- Правила одобрения и классы K0–K4 — не копия: очередь вызывает функции `tools/merge.py`
+  (`classify`, `pr_marker`, `review_marker`, `evaluate_reviews`, `parse_humans`, политика
+  `tools/merge_policy.json`) на данных снимка. Одобряющий — из `docs/team/humans.txt`. Чего в снимке нет
+  (timeline, события меток, комментарии, локальный git), очередь не проверяет: она может показать PR,
+  который `tools/merge` отклонит, но не скрывает PR, который он примет.
 - Возврат «ждёт автора» — только `CHANGES_REQUESTED`/маркер `RETURN_FOR_REVISION` на текущей голове.
   `CHANGES_REQUESTED` на старой голове — PR снова в `review-queue` с `re_review`.
 - Сводка проверок `checks.state`: `failure` | `pending` | `success` | `none` (проверок нет).
   `none` не считается красным: решает `tools/merge --dry-run`. Черновики в очередях не участвуют.
-  `merge-queue` пропускает `human-gate` без метки `accepted`.
+  `merge-queue` показывает K4 без метки `accepted` в `waiting` с причиной `needs_accepted`.
 - Приоритет без метки `prio:*` — `prio:2`. Задача без метки майлстоуна лимит майлстоунов не затрагивает.
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
@@ -47,6 +45,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import merge as mg  # noqa: E402  (правила одобрения: единственный источник)
 import swarm_claim as sc  # noqa: E402
 import swarm_lib as lib  # noqa: E402
 from swarm_lib import GitHub, GitHubError  # noqa: E402
@@ -56,28 +55,12 @@ SNAPSHOT_SCHEMA = 1
 STATUS_LABELS = ("status:ready", "status:blocked", "status:claimed", "status:in-review")
 TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
-REVIEW_RE = re.compile(r"<!--\s*agent-review:?\s+(.*?)-->", re.DOTALL)
-ATTR_RE = re.compile(r'(\w+)=("[^"]*"|[^\s]+)')
-LENIENT_VERDICT_RE = re.compile(r"verdict=\"?(RECOMMEND[ _-]MERGE|RETURN[ _-]FOR[ _-]REVISION|APPROVE)\b", re.IGNORECASE)
-CLOSES_RE = re.compile(r"(?:Closes|Fixes|Resolves)\s+(?:([\w.-]+/[\w.-]+))?#(\d+)", re.IGNORECASE)
-MERGE_OK_VERDICTS = {"RECOMMEND MERGE", "APPROVE"}  # как в tools/merge.py
-RETURN_VERDICT = "RETURN FOR REVISION"
 MAX_TASKS_NO_LIMIT = 2
 LETTER_SHIFT = {"L": 0, "C": 1, "S": 2}
-POLICY_PATH = Path(__file__).resolve().parent / "merge_policy.json"
-# Запасная политика, если `tools/merge_policy.json` нет рядом (копия охранных путей из него).
-_FALLBACK_GUARD_COMMON = ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".claude/settings.local.json",
-                          ".claude/hooks/**", ".codex/**", ".githooks/**", ".github/workflows/**"]
-FALLBACK_POLICY = {
-    "approvals": {"K0": 1, "K1": 1, "K2": 1, "K3": 2, "K4": 1},
-    "k3_relax_hours": 72,
-    "repos": {
-        "cl4uneck/pig-game-development": {"guard_paths": _FALLBACK_GUARD_COMMON + [
-            ".github/scripts/**", "tools/merge", "tools/merge.cmd", "tools/merge.py", "tools/merge_policy.json",
-            "tools/lib/**", "tools/install-agent-guards*", "docs/team/humans.txt"]},
-        "cl4uneck/pig-game-base": {"guard_paths": list(_FALLBACK_GUARD_COMMON)},
-    },
-}
+HUMANS_PATH = Path(__file__).resolve().parent.parent / "docs" / "team" / "humans.txt"
+CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
+_HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
+
 TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
 
 
@@ -180,11 +163,15 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
                                "commit_id": r.get("commit_id"), "body": r.get("body") or "",
                                "submitted_at": r.get("submitted_at")} for r in reviews]
             authors: list[str] = []
+            pushed = None
             for c in _get(gh, f"repos/{repo}/pulls/{number}/commits"):
+                if c.get("sha") == row["head"] or pushed is None:
+                    pushed = ((c.get("commit") or {}).get("committer") or {}).get("date") or pushed
                 for who in (_login(c.get("author")), _login(c.get("committer"))):
                     if who and who not in authors:
                         authors.append(who)
             row["commit_authors"] = authors
+            row["head_committed_at"] = pushed  # для послабления K3 через 72 ч после последнего push
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
@@ -281,82 +268,45 @@ def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
 
 # --------------------------------------------------------------------------- ревью и правила слияния
 
-_POLICY_CACHE: dict | None = None
-
-
 def load_policy() -> dict:
-    """Политика слияния: `tools/merge_policy.json`, если есть рядом, иначе запасная."""
-    global _POLICY_CACHE
-    if _POLICY_CACHE is None:
+    """Политика слияния — та же, что читает `tools/merge.py` (`tools/merge_policy.json`)."""
+    return mg.load_policy()
+
+
+def load_humans() -> frozenset:
+    """Участники из `docs/team/humans.txt` (рабочая копия; `tools/merge` читает его с `origin/main`)."""
+    global _HUMANS
+    if _HUMANS is None:
         try:
-            data = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
-            _POLICY_CACHE = data if isinstance(data, dict) and data.get("repos") else FALLBACK_POLICY
-        except (OSError, json.JSONDecodeError):
-            _POLICY_CACHE = FALLBACK_POLICY
-    return _POLICY_CACHE
+            _HUMANS = frozenset(mg.parse_humans(HUMANS_PATH.read_text(encoding="utf-8")))
+        except OSError:
+            _HUMANS = frozenset()
+    return _HUMANS
 
 
-def _glob_re(pattern: str) -> re.Pattern:
-    out, i = "", 0
-    while i < len(pattern):
-        if pattern.startswith("**/", i):
-            out, i = out + "(?:.*/)?", i + 3
-        elif pattern.startswith("**", i):
-            out, i = out + ".*", i + 2
-        elif pattern[i] == "*":
-            out, i = out + "[^/]*", i + 1
-        elif pattern[i] == "?":
-            out, i = out + "[^/]", i + 1
-        else:
-            out, i = out + re.escape(pattern[i]), i + 1
-    return re.compile(out + "$")
+def load_contract_paths() -> list[str]:
+    try:
+        data = json.loads(CONTRACTS_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    paths = data.get("paths") if isinstance(data, dict) else data
+    return [p for p in (paths or []) if isinstance(p, str)]
 
 
-def guard_files(pr: dict, pol: dict | None = None) -> list[str]:
-    pol = pol or load_policy()
-    repos = pol.get("repos", {})
-    repo_pol = repos.get(pr.get("repo")) or next(iter(repos.values()), {})
-    pats = [_glob_re(p) for p in repo_pol.get("guard_paths", [])]
-    return [f for f in pr.get("files") or [] if any(p.match(f) for p in pats)]
-
-
-def unquoted(text: str | None) -> str:
-    """Текст без цитат (`>`): цитируемый маркер не считается."""
-    return "\n".join(line for line in (text or "").splitlines() if not line.lstrip().startswith(">"))
-
-
-def parse_attrs(text: str) -> dict:
-    return {k.lower(): v.strip('"') for k, v in ATTR_RE.findall(text)}
-
-
-def _norm_verdict(v: str | None) -> str:
-    return (v or "").replace("_", " ").replace("-", " ").upper().strip()
-
-
-def parse_review_markers(body: str | None) -> list[dict]:
-    """Маркеры `agent-review` из тела ревью (без цитат), как `merge.py`.
-
-    `verdict` — по правилам `merge.py` (значение атрибута до пробела); `lenient` — старая форма
-    `verdict=RECOMMEND MERGE` с пробелом (для возвратов; одобрением она не считается: `merge.py` её отвергает).
-    """
-    text = unquoted(body)
-    out = []
-    for m in REVIEW_RE.finditer(text):
-        attrs = parse_attrs(m.group(1))
-        verdict = _norm_verdict(attrs.get("verdict"))
-        if not verdict and re.search(r"^\s*RECOMMEND MERGE\s*$", text, re.MULTILINE):
-            verdict = "RECOMMEND MERGE"
-        lenient = LENIENT_VERDICT_RE.search(m.group(1))
-        out.append({"sha": attrs.get("sha"), "verdict": verdict,
-                    "lenient": _norm_verdict(lenient.group(1)) if lenient else verdict,
-                    "model": (attrs.get("reviewer_model") or "").lower(),
-                    "vendor": (attrs.get("reviewer_vendor") or attrs.get("vendor") or "").lower()})
-    return out
+def _sorted_reviews(pr: dict) -> list[dict]:
+    return sorted((r for r in pr.get("reviews") or [] if isinstance(r, dict)),
+                  key=lambda r: r.get("submitted_at") or "")
 
 
 def head_marker(r: dict, head: str | None) -> dict | None:
-    """Первый маркер ревью, чей `sha` равен голове (полное равенство)."""
-    return next((m for m in parse_review_markers(r.get("body")) if head and m["sha"] == head), None)
+    """Маркер `agent-review` ревью на полной текущей голове (разбор — `merge.review_marker`)."""
+    if not head:
+        return None
+    attrs, _ = mg.review_marker(r.get("body"), head)
+    if not attrs:
+        return None
+    return {"sha": attrs.get("sha"), "verdict": attrs["verdict_n"], "model": attrs["model_raw"].lower(),
+            "vendor": attrs["vendor"]}
 
 
 def review_markers(pr: dict) -> list[dict]:
@@ -369,11 +319,6 @@ def review_markers(pr: dict) -> list[dict]:
     return out
 
 
-def _sorted_reviews(pr: dict) -> list[dict]:
-    return sorted((r for r in pr.get("reviews") or [] if isinstance(r, dict)),
-                  key=lambda r: r.get("submitted_at") or "")
-
-
 def latest_reviews(pr: dict) -> dict[str, dict]:
     """Последнее `APPROVED|CHANGES_REQUESTED` каждого ревьюера."""
     latest: dict[str, dict] = {}
@@ -383,86 +328,63 @@ def latest_reviews(pr: dict) -> dict[str, dict]:
     return latest
 
 
-def pr_author_meta(pr: dict) -> dict | None:
-    """`swarm:pr` с `author_model` и `author_vendor` или None (как `pr_marker` в `merge.py`)."""
-    data = lib.parse_marker(unquoted(pr.get("body")), "pr")
-    if not data or not data.get("author_model") or not data.get("author_vendor"):
-        return None
-    return data
+def as_merge_pr(pr: dict) -> dict:
+    """Строка снимка в виде ответа `gh pr view`, который читает `merge.evaluate_reviews`.
+
+    В снимке нет timeline и комментариев: снятые ревью (`DISMISSED`) не считаются блокирующими,
+    маркеры из комментариев не видны. Очередь может показать PR, который `tools/merge` отклонит
+    по этим причинам, но не скрывает PR, который он примет."""
+    head = pr.get("head")
+    pushed = pr.get("head_committed_at") or pr.get("created_at")
+    return {
+        "reviews": [{"author": {"login": r.get("user")}, "state": r.get("state"), "body": r.get("body") or "",
+                     "submittedAt": r.get("submitted_at"), "commit": {"oid": r.get("commit_id")}}
+                    for r in _sorted_reviews(pr) if r.get("state") != "DISMISSED"],
+        "comments": [], "commits": [{"oid": head, "committedDate": pushed, "authors": []}],
+    }
 
 
-def pr_class(labels: list[str], pr: dict | None = None) -> str:
-    if "guard-change" in labels or (pr is not None and guard_files(pr)):
-        return "K3"
-    if "contract-change" in labels:
-        return "K2"
-    if "human-gate" in labels:
-        return "K4"
-    return "K0/K1"
+def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
+                       inherited_human: bool = False) -> dict:
+    """Правила `tools/merge` на данных снимка (функции `merge.py`, без своей копии правил).
 
-
-def pr_age_hours(pr: dict, now) -> float:
-    created = pr.get("created_at")
-    return (now - lib.parse_iso(created)).total_seconds() / 3600.0 if created and now else 0.0
-
-
-def evaluate_approvals(pr: dict, now=None, pol: dict | None = None) -> dict:
-    """Правила `evaluate_reviews` из `merge.py`: `{approved, rejected, needed, ok, reasons, class}`."""
+    `{class, flags, problems, approved, rejected, needed, relaxed, other_vendor, needs_accepted,
+    reasons, ok}`; `reasons` — тексты причин из `merge.py`."""
     pol = pol or load_policy()
-    cls = pr_class(pr.get("labels", []), pr)
-    head, author = pr.get("head"), pr.get("author")
-    info: dict = {"approved": [], "rejected": [], "reasons": [], "class": cls, "needed": 1,
-                  "other_vendor": False, "relaxed": False}
-    meta = pr_author_meta(pr)
+    humans = load_humans() if humans is None else humans
+    repos = pol["repos"]
+    repo_pol = repos.get(pr.get("repo")) or repos[pol["default_repo"]]
+    labels = set(pr.get("labels") or [])
+    cls, flags, problems = mg.classify(list(pr.get("files") or []), labels, repo_pol, pol,
+                                       load_contract_paths(), inherited_human)
+    info: dict = {"class": cls, "flags": flags, "problems": problems, "approved": [], "rejected": [],
+                  "reasons": [], "needed": pol["approvals"].get(cls, 1), "relaxed": False,
+                  "other_vendor": False,
+                  "needs_accepted": bool(flags["human"]) and "accepted" not in labels}
+    meta, why = mg.pr_marker(pr.get("body"))
     if meta is None:
-        info["reasons"].append("no_author_marker")
+        info["reasons"].append(why)
         info["ok"] = False
-        info["needed"] = 2 if cls == "K3" else 1
         return info
-    latest = latest_reviews(pr)
-    for who, r in latest.items():
-        if r["state"] == "CHANGES_REQUESTED":
-            info["reasons"].append(f"changes_requested:{who}")
-    author_model = str(meta["author_model"]).lower()
-    author_vendor = str(meta["author_vendor"]).lower()
-    approved: dict[str, dict] = {}
-    for r in _sorted_reviews(pr):
-        who = r.get("user")
-        if r.get("state") != "APPROVED" or latest.get(who) is not r:
-            continue
-        if who == author:
-            info["rejected"].append({"login": who, "why": "author"})
-        elif who in (pr.get("commit_authors") or []):
-            info["rejected"].append({"login": who, "why": "commit_author"})
-        elif r.get("commit_id") != head:
-            info["rejected"].append({"login": who, "why": "not_on_head"})
-        else:
-            mk = head_marker(r, head)
-            if not mk:
-                info["rejected"].append({"login": who, "why": "no_marker"})
-            elif mk["verdict"] not in MERGE_OK_VERDICTS:
-                info["rejected"].append({"login": who, "why": "verdict"})
-            elif not mk["model"]:
-                info["rejected"].append({"login": who, "why": "no_reviewer_model"})
-            elif mk["model"] == author_model:
-                info["rejected"].append({"login": who, "why": "same_model"})
-            else:
-                approved[who] = mk
-    info["approved"] = sorted(approved)
-    n = len(approved)
-    info["other_vendor"] = any(m["vendor"] and m["vendor"] != author_vendor for m in approved.values())
+    head = pr.get("head")
+    author = (pr.get("author") or "").lower()
+    commit_authors = {a.lower() for a in pr.get("commit_authors") or [] if a}
+    merge_pr = as_merge_pr(pr)
+    last_push = mg.last_push_time(merge_pr, head, [])
+    rev, reasons = mg.evaluate_reviews(merge_pr, head, author, commit_authors, meta, cls, pol, last_push,
+                                       humans, [], at=now)
+    names = {(r.get("user") or "").lower(): r.get("user") for r in pr.get("reviews") or []}
+    info["approved"] = sorted(names.get(a["login"], a["login"]) for a in rev["approvals"])
+    info["rejected"] = [{**x, "login": names.get(x["login"], x["login"])} for x in rev["rejected"]]
+    info["reasons"] = reasons
+    author_vendor = str(meta["author_vendor"]).strip().lower()
+    info["other_vendor"] = any(a["vendor"] and a["vendor"] != author_vendor for a in rev["approvals"])
     if cls == "K3":
-        relax = pol.get("k3_relax_hours", 72)
-        relaxed = bool(now) and pr_age_hours(pr, now) > relax
-        info["relaxed"] = relaxed
-        info["needed"] = 1 if relaxed else 2
-        if n < info["needed"] or not info["other_vendor"]:
-            info["reasons"].append("k3_approvals")
-    else:
-        info["needed"] = pol.get("approvals", {}).get("K2" if cls == "K2" else "K4" if cls == "K4" else "K1", 1)
-        if n < info["needed"]:
-            info["reasons"].append("approvals")
-    info["ok"] = not info["reasons"]
+        hours = rev.get("hours_since_push")
+        relax = pol.get("k3", {}).get("relax_hours", 72)
+        info["relaxed"] = hours is not None and hours > relax
+        info["needed"] = 1 if info["relaxed"] else pol["approvals"].get("K3", 2)
+    info["ok"] = not reasons
     return info
 
 
@@ -476,7 +398,7 @@ def approvals_needed(pr: dict, now=None) -> int:
 
 
 def blocking_changes(pr: dict) -> list[str]:
-    """Ревьюеры с последним `CHANGES_REQUESTED` (на любой голове): `merge.py` такой PR не сливает."""
+    """Ревьюеры с последним `CHANGES_REQUESTED` (на любой голове)."""
     return sorted(u for u, r in latest_reviews(pr).items() if r["state"] == "CHANGES_REQUESTED")
 
 
@@ -492,7 +414,7 @@ def pr_return(pr: dict) -> dict | None:
         if r.get("user") and mk:
             last_marker[r["user"]] = {**r, "marker": mk}
     for user, r in last_marker.items():
-        if r["marker"]["lenient"] == RETURN_VERDICT:
+        if r["marker"]["verdict"] == "RETURN FOR REVISION":
             return {"since": r.get("submitted_at"), "by": user, "via": "agent-review"}
     return None
 
@@ -508,11 +430,14 @@ def checks_state(pr: dict) -> str:
     return (pr.get("checks") or {}).get("state", "none")
 
 
-def merge_ready(pr: dict, now=None) -> tuple[bool, dict]:
-    """Кандидат на слияние по правилам `merge.py`: (готов, оценка одобрений)."""
-    ev = evaluate_approvals(pr, now)
-    ok = (not pr.get("draft") and not pr_return(pr) and not blocking_changes(pr)
-          and checks_state(pr) not in ("failure", "pending") and ev["ok"])
+def merge_ready(pr: dict, now=None, ev: dict | None = None) -> tuple[bool, dict]:
+    """Кандидат на слияние по правилам `merge.py`: (готов, оценка одобрений).
+
+    Готов = не черновик, проверки не красные и не идут, правила ревью выполнены, а для K4
+    есть метка `accepted` (кем и когда её поставили, проверяет только `tools/merge`)."""
+    ev = ev or evaluate_approvals(pr, now)
+    ok = (not pr.get("draft") and checks_state(pr) not in ("failure", "pending") and ev["ok"]
+          and not ev["needs_accepted"])
     return ok, ev
 
 
@@ -671,26 +596,38 @@ class Queue:
         n = marker.get("issue")
         if isinstance(n, int) and n > 0:
             return n
-        queue_repo = str(self.snap.get("queue_repo", "")).lower()
-        for m in CLOSES_RE.finditer(unquoted(pr.get("body"))):
-            repo = (m.group(1) or "").lower()
-            if (repo and repo == queue_repo) or (not repo and str(pr.get("repo", "")).lower() == queue_repo):
-                return int(m.group(2))
-        return None
+        found = mg.closes_refs(pr.get("body"), str(pr.get("repo", "")), str(self.snap.get("queue_repo", "")))
+        return found[0] if found else None
+
+    def inherited_human(self, pr: dict) -> bool:
+        """K4 по метке `human-gate` на issue очереди из `Closes`."""
+        queue_repo = str(self.snap.get("queue_repo", ""))
+        return any("human-gate" in self.labels(n) for n in mg.closes_refs(pr.get("body"), str(pr.get("repo", "")), queue_repo)
+                   if n in self.issues)
+
+    def ev(self, pr: dict) -> dict:
+        """Оценка PR по правилам `tools/merge` (с учётом метки `human-gate` на issue)."""
+        return evaluate_approvals(pr, self.now, inherited_human=self.inherited_human(pr))
+
+    def ready(self, pr: dict) -> tuple[bool, dict]:
+        return merge_ready(pr, self.now, self.ev(pr))
 
     def pr_row(self, pr: dict) -> dict:
         marker = lib.parse_marker(pr.get("body"), "pr") or {}
         issue = self.pr_issue(pr)
         task_id = marker.get("task_id") or (self.ids.get(issue) if issue else None)
-        ev = evaluate_approvals(pr, self.now)
-        return {
+        ev = self.ev(pr)
+        row = {
             "repo": pr["repo"], "pr": pr["number"], "title": pr.get("title"), "issue": issue, "task_id": task_id,
             "author": pr.get("author"), "author_model": marker.get("author_model"),
             "author_vendor": marker.get("author_vendor"), "session": marker.get("session"),
             "head": pr.get("head"), "labels": pr.get("labels", []),
-            "class": pr_class(pr.get("labels", []), pr), "checks": checks_state(pr),
+            "class": ev["class"], "checks": checks_state(pr),
             "approvals": len(ev["approved"]), "approvals_needed": ev["needed"],
         }
+        if ev["problems"]:
+            row["class_problems"] = ev["problems"]  # например, смешанный K3: `tools/merge` откажет
+        return row
 
     def issue_url(self, n: int) -> str:
         return f"https://github.com/{self.snap['queue_repo']}/issues/{n}"
@@ -721,7 +658,7 @@ def cmd_mine(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                       "session": c.get("session"), "checkpoint_url": cp.get("url"),
                       "checkpoint": cp.get("marker")})
     for pr in own:
-        if merge_ready(pr, q.now)[0]:
+        if q.ready(pr)[0]:
             items.append({"priority": 4, "kind": "ready_to_merge", **q.pr_row(pr)})
     for n in sorted(q.issues):
         if q.is_open(n) and q.needs_human(n) and q.for_letter(n) in (None, letter):
@@ -744,7 +681,7 @@ def cmd_review_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             continue  # ждёт автора: возврат стоит на текущей голове
         if any(r["user"] == handle and r["marker"] for r in review_markers(pr)):
             continue
-        if merge_ready_approvals(pr, q.now):
+        if q.ev(pr)["ok"]:
             continue
         row = q.pr_row(pr)
         back = stale_returns(pr)
@@ -762,28 +699,32 @@ def cmd_review_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     return EXIT_OK, {"ok": True, "handle": handle, "count": len(out), "prs": out}
 
 
-def merge_ready_approvals(pr: dict, now) -> bool:
-    """Одобрений по правилам `merge.py` достаточно и возврата нет (ревью больше не нужно)."""
-    return evaluate_approvals(pr, now)["ok"]
-
-
 def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
-    rows = []
+    """`prs` — кандидаты на слияние сейчас; `waiting` — готовы по ревью, но ждут человека (`needs_accepted`).
+
+    Очередь не знает timeline, комментариев и локального git: решает `tools/merge --dry-run`."""
+    rows, waiting = [], []
     for pr in q.prs:
-        marker = lib.parse_marker(unquoted(pr.get("body")), "pr") or {}
-        ok, ev = merge_ready(pr, q.now)
-        if not ok:
+        marker = lib.parse_marker(mg.unquoted(pr.get("body")), "pr") or {}
+        ev = q.ev(pr)
+        ok, _ = merge_ready(pr, q.now, ev)
+        gated = not ok and ev["needs_accepted"] and merge_ready(pr, q.now, {**ev, "needs_accepted": False})[0]
+        if not (ok or gated):
             continue
         if marker.get("session") and marker.get("session") == a.session:
             continue
-        if "human-gate" in pr.get("labels", []) and "accepted" not in pr.get("labels", []):
-            continue
         row = q.pr_row(pr)
         row["approved_by"] = ev["approved"]
-        rows.append(row)
-    rows.sort(key=lambda r: (0 if "fix-main" in r["labels"] else 1, r["repo"], r["pr"]))
+        if gated:
+            row["reasons"] = [_reason("needs_accepted")]
+            waiting.append(row)
+        else:
+            rows.append(row)
+    key = lambda r: (0 if "fix-main" in r["labels"] else 1, r["repo"], r["pr"])  # noqa: E731
+    rows.sort(key=key)
+    waiting.sort(key=key)
     return EXIT_OK, {"ok": True, "handle": a.handle, "session": a.session, "count": len(rows),
-                     "prs": rows, "note": "кандидаты; решает tools/merge --dry-run"}
+                     "prs": rows, "waiting": waiting, "note": "кандидаты; решает tools/merge --dry-run"}
 
 
 def _reason(code: str, detail: Any = None) -> dict:

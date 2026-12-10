@@ -16,6 +16,8 @@ from swarm_fakes import FakeGitHub  # noqa: E402
 NOW = "2026-12-10T12:00:00Z"
 CFG = lib.load_config()
 L, C, S = "o-e-lytvynskyi", "cl4uneck", "Serafym-lab"
+# участники для правил одобрения (в проде — docs/team/humans.txt); тесты читают этот набор
+sq._HUMANS = frozenset({L.lower(), C.lower(), S.lower(), "alice", "bob", "carol", "dave"})
 
 
 def task_body(ident, deps=(), files=(), repo="development", **extra):
@@ -44,12 +46,12 @@ def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-1
 
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
        session="sess-author", repo="cl4uneck/pig-game-development", draft=False, created="2026-12-09T10:00:00Z",
-       task_id=None):
+       task_id=None, files=()):
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
     return {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
             "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
-            "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
+            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
             "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
 
 
@@ -98,6 +100,13 @@ class TestNext(unittest.TestCase):
         # prio 1 раньше; среди prio:1 A4 разблокирует двух; затем майлстоун M0 < M1a; затем номер
         self.assertEqual(cand(res), [4, 3, 2, 1])
         self.assertEqual(res["candidates"][0]["unblocks"], 2)
+
+    def test_human_gate_task_is_a_normal_candidate(self):
+        """Работу над задачей `human-gate` делает агент; человек только ставит `accepted` на PR."""
+        s = snap([issue(1, "G1", labels=["human-gate", "prio:1"]), issue(2, "G2", labels=["prio:2"])])
+        res = self.nxt(s, L, "--left-pct", "100")
+        self.assertEqual(cand(res), [1, 2])
+        self.assertEqual(res["refused"], [])
 
     def test_milestone_order_and_number(self):
         s = snap([issue(10, "X1", labels=["prio:2", "M1b"]), issue(11, "X2", labels=["prio:2", "M1a"]),
@@ -273,24 +282,24 @@ class TestPrQueues(unittest.TestCase):
         self.assertEqual(res["prs"][1]["approvals"], 0)
         row = res["prs"][0]
         self.assertEqual((row["author"], row["author_model"], row["author_vendor"], row["class"], row["issue"]),
-                         (C, "claude-x", "anthropic", "K0/K1", 11))
+                         (C, "claude-x", "anthropic", "K1", 11))
 
     def test_review_queue_order_and_class(self):
         s = snap([issue(1, "A0", status="status:in-review"), issue(2, "B1", status="status:blocked", deps=["A0"]),
                   issue(3, "B2", status="status:blocked", deps=["A0"])],
                  prs=[pr(1, C, issue_n=90, created="2026-12-01T00:00:00Z", labels=["contract-change"]),
                       pr(2, C, head="e" * 8, issue_n=1, task_id="A0", created="2026-12-09T00:00:00Z",
-                         labels=["guard-change"]),
+                         files=["AGENTS.md"]),
                       pr(3, S, head="f" * 8, issue_n=91, created="2026-12-09T05:00:00Z", labels=["fix-main", "human-gate"]),
                       pr(4, S, head="9" * 8, issue_n=92, created="2026-11-01T00:00:00Z")])
         res = run(["review-queue", "--handle", L], s)[1]
         self.assertEqual([p["pr"] for p in res["prs"]], [3, 2, 4, 1])
         classes = {p["pr"]: p["class"] for p in res["prs"]}
-        self.assertEqual(classes, {3: "K4", 2: "K3", 4: "K0/K1", 1: "K2"})
+        self.assertEqual(classes, {3: "K4", 2: "K3", 4: "K1", 1: "K2"})
 
     def test_guard_change_with_one_approval_stays_in_review_queue(self):
         sha = "1" * 8
-        p = pr(1, C, head=sha, labels=["guard-change"], reviews=[review(S, sha)])
+        p = pr(1, C, head=sha, files=["AGENTS.md"], reviews=[review(S, sha)])
         res = run(["review-queue", "--handle", L], snap([], prs=[p]))[1]
         self.assertEqual(res["prs"][0]["approvals"], 1)
         self.assertEqual(res["prs"][0]["approvals_needed"], 2)
@@ -302,14 +311,27 @@ class TestPrQueues(unittest.TestCase):
             pr(2, C, head=sha, reviews=[review(S, sha)], session="sess-me"),               # своя сессия
             pr(3, C, head=sha, reviews=[review(S, "0" * 8)], session="sess-c"),            # старый SHA
             pr(4, C, head=sha, reviews=[review(S, sha)], checks="failure"),
-            pr(5, C, head=sha, reviews=[review(S, sha)], labels=["guard-change"]),         # нужно два
-            pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], labels=["guard-change"]),
+            pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # нужно два
+            pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], files=["AGENTS.md"]),
             pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),           # нет accepted
             pr(8, C, head=sha, reviews=[review(C, sha)]),                                  # самоодобрение
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
         self.assertEqual([p["pr"] for p in res["prs"]], [1, 6])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
+        # K4 без accepted не скрыт молча: в `waiting` с причиной needs_accepted
+        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"])])
+
+    def test_merge_queue_k4_with_accepted_and_inherited_human_gate(self):
+        sha = "2" * 8
+        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"])
+        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5)
+        inherited["body"] += "\nCloses cl4uneck/pig-game-development#5"
+        s = snap([issue(5, "H1", status="status:in-review", labels=["human-gate"])], prs=[own, inherited])
+        res = run(["merge-queue", "--handle", L, "--session", "x"], s)[1]
+        self.assertEqual([p["pr"] for p in res["prs"]], [1])
+        self.assertEqual([(p["pr"], p["class"], codes(p)) for p in res["waiting"]],
+                         [(2, "K4", ["needs_accepted"])])
 
     def test_review_markers_and_returns(self):
         sha = "3" * 8

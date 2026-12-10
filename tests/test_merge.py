@@ -28,6 +28,10 @@ DEV = "cl4uneck/pig-game-development"
 BASE = "cl4uneck/pig-game-base"
 
 
+sys.path.insert(0, str(REPO / "tests"))
+import approval_cases  # noqa: E402  (table shared with tests/test_swarm_queue_review.py)
+
+
 def load_merge_module():
     sys.path.insert(0, str(REPO / "tools/lib"))
     sys.dont_write_bytecode = True
@@ -145,6 +149,7 @@ class MergeCase(unittest.TestCase):
     def add_script(self):
         shutil.copyfile(REPO / "tools/merge.py", self.clone / "tools/merge.py")
         shutil.copyfile(REPO / "tools/lib/github.py", self.clone / "tools/lib/github.py")
+        shutil.copyfile(REPO / "tools/swarm_lib.py", self.clone / "tools/swarm_lib.py")
         policy = json.loads((REPO / "tools/merge_policy.json").read_text())
         policy["repos"][DEV]["local_gates"] = []
         policy["repos"][BASE]["remote"] = str(self.origin)
@@ -255,6 +260,16 @@ class ClassTest(MergeCase):
         self.set_pr(reviews=[review("bob"), review("carol", model="google/gemini", vendor="google")])
         out = self.dry()
         self.assertEqual((out.returncode, self.decision["class"]), (0, "K3"), self.decision)
+
+    def test_shared_approval_table(self):
+        """Общая таблица с очередью (`tests/approval_cases.py`): те же случаи, те же одобряющие."""
+        for name, specs, commit_authors, want in approval_cases.CASES:
+            with self.subTest(name):
+                reviews = [approval_cases.to_gh(approval_cases.build(x, HEAD)) for x in specs]
+                self.set_pr(reviews=reviews, commits=commits(authors=commit_authors))
+                self.dry()
+                got = sorted(a["login"] for a in self.decision["review"].get("approvals", []))
+                self.assertEqual(got, sorted(want), self.decision["review"])
 
     def test_k3_mixed_is_refused(self):
         self.defaults(files=("AGENTS.md", "tools/other.py"))
@@ -874,21 +889,62 @@ class MergeActionTest(MergeCase):
         self.defaults()
         self.set_pr(body=swarm_marker() + "\nCloses #7")
         self.put("issue-7", {"labels": []})
-        log = self.tmp / "session.jsonl"
+        log = self.session_log()
         out = self.merge("--session-log", str(log))
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual((self.clone / "tools/q.out").read_text(), "unblock --apply")
-        event = json.loads(log.read_text().splitlines()[0])
-        self.assertEqual((event["event"], event["repo"], event["pr"], event["issue"],
-                          event["task_id"], event["class"], event["actor"]),
-                         ("merge", DEV, 12, 7, "A1", "K1", "alice"))
+        event = self.merge_event(log)
+        self.assertEqual((event["repo"], event["pr"], event["issue"], event["task_id"],
+                          event["actor"]), (DEV, 12, 7, "A1", "alice"))
+        self.assertEqual(event["details"], {"class": "K1", "sha": HEAD})
         self.assertIn("machine", event)
+        self.assertNotIn("event", event)
+
+    def session_log(self):
+        """A real session log (schema 2) created by tools/log_session.py in a temp root."""
+        root = self.tmp / "logroot"
+        out = subprocess.run(
+            [sys.executable, str(REPO / "tools/log_session.py"), "--root", str(root), "init",
+             "--contributor", "alice", "--milestone", "swarm", "--branch", "x",
+             "--lead-model", "m"], capture_output=True, text=True, env=self.env, check=True)
+        return Path(json.loads(out.stdout)["path"])
+
+    def merge_event(self, log):
+        events = json.loads(log.read_text())["swarm_events"]
+        self.assertEqual([e["type"] for e in events], ["merge"])
+        return events[0]
 
     def test_session_log_from_environment_and_no_queue_script(self):
-        log = self.tmp / "env.jsonl"
+        log = self.session_log()
         self.env["PIG_SESSION_LOG"] = str(log)
         self.assertEqual(self.merge().returncode, 0)
-        self.assertEqual(json.loads(log.read_text())["event"], "merge")
+        self.assertEqual(self.merge_event(log)["pr"], 12)
+
+    def test_merge_event_passes_log_validation_and_stats_count_it(self):
+        sys.path.insert(0, str(REPO / "tools"))
+        import log_session
+        import swarm_stats
+        self.set_pr(body=swarm_marker() + "\nCloses #7")
+        self.put("issue-7", {"labels": []})
+        log = self.session_log()
+        self.assertEqual(self.merge("--session-log", str(log)).returncode, 0)
+        data = json.loads(log.read_text())
+        self.assertEqual(data["schema_version"], 2)
+        log_session.validate_event(data["swarm_events"][0])
+        result = swarm_stats.build(log.parent)
+        self.assertEqual(result["swarm"]["tasks_merged"], 1)
+
+    def test_missing_swarm_lib_only_warns(self):
+        (self.clone / "tools/swarm_lib.py").unlink()
+        self.commit_all("no swarm_lib")
+        run(["git", "push", "-q", "origin", "main"], self.clone, self.env)
+        self.new_head()
+        self.defaults()
+        log = self.session_log()
+        out = self.merge("--session-log", str(log))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("swarm_lib", out.stderr)
+        self.assertEqual(json.loads(log.read_text()).get("swarm_events") or [], [])
 
 
 class IntegrityTest(MergeCase):
@@ -984,10 +1040,20 @@ class BootstrapTest(MergeCase):
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("bootstrap", out.stderr)
 
-    def test_bootstrap_pr_must_add_the_script(self):
-        self.put("pr-files", [[{"filename": "tools/other.py"}]])
+    def test_bootstrap_allows_mixed_guard_and_swarm_files_as_k3(self):
+        files = ("tools/merge.py", "tools/swarm_queue.py", "tools/swarm_lib.py")
+        self.put("pr-files", [[{"filename": f} for f in files]])
+        out = self.dry("--bootstrap")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.decision["class"], "K3")
+        self.assertEqual(len(self.decision["review"]["approvals"]), 2)
+
+    def test_bootstrap_mixed_still_needs_two_approvals(self):
+        self.put("pr-files", [[{"filename": f} for f in ("tools/merge.py", "tools/swarm_queue.py")]])
+        self.set_pr(reviews=[review("bob")])
         out = self.merge("--bootstrap")
         self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("K3", out.stderr)
 
     def test_bootstrap_keeps_review_rules(self):
         self.set_pr(reviews=[review("bob")])

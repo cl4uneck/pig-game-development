@@ -38,7 +38,7 @@ clean and the PR must add tools/merge.py.
 Method: squash (label `history-import`: merge commit), the expected head sha goes into
 the merge request. After the merge: comment with `<!-- swarm:merge {...} -->`, branch
 deleted, tools/swarm_queue.py unblock --apply (when the file exists), session-log event
-`merge` (--session-log or PIG_SESSION_LOG).
+`merge` via swarm_lib.emit_event (--session-log or PIG_SESSION_LOG; a failure only warns).
 
 --dry-run prints the decision as JSON and merges nothing.
 Exit codes: 0 merged (or would merge), 1 refused, 2 usage or gh error, 3 merge lock busy
@@ -243,13 +243,18 @@ def show(ref, rel):
     return out if code == 0 else None
 
 
-def load_humans(ref):
+def parse_humans(text):
+    """Logins (lower case) of docs/team/humans.txt content; pure."""
     logins = set()
-    for line in (show(ref, "docs/team/humans.txt") or "").splitlines():
+    for line in (text or "").splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
             logins.add(line.lstrip("@").lower())
     return logins
+
+
+def load_humans(ref):
+    return parse_humans(show(ref, "docs/team/humans.txt"))
 
 
 def load_contract_paths(pol):
@@ -268,8 +273,12 @@ def is_participant(who, humans):
 
 # --------------------------------------------------------------------------- classification
 
-def classify(files, labels, repo_pol, pol, contracts, inherited_human=False):
-    """Returns (class, flags, problems). All path matching ignores case."""
+def classify(files, labels, repo_pol, pol, contracts, inherited_human=False, bootstrap=False):
+    """Returns (class, flags, problems). All path matching ignores case.
+
+    Pure: no network, no git. A K3 change must hold guard files and companion tests only;
+    with bootstrap (the first install PR: guard files plus swarm tools) a mixed content is
+    allowed, the class stays K3."""
     exclude = pol.get("guard_exclude", [])
     guard = [f for f in files if matches(f, repo_pol["guard_paths"]) and not matches(f, exclude)]
     companions = [f for f in files if f not in guard and matches(f, pol["guard_companions"])]
@@ -281,7 +290,7 @@ def classify(files, labels, repo_pol, pol, contracts, inherited_human=False):
     problems = []
     if guard:
         cls = "K3"
-        if others:
+        if others and not bootstrap:
             problems.append("раздели PR: охранные файлы смешаны с остальными ("
                             + ", ".join(others[:5]) + (", …" if len(others) > 5 else "") + ")")
     elif needs_human:
@@ -388,7 +397,8 @@ def last_push_time(pr, head, timeline):
 
 
 def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push, humans,
-                     timeline):
+                     timeline, at=None):
+    """Pure: the review rules for one head. `at` is the current time (default: now())."""
     info = {"approvals": [], "rejected": []}
     reasons = []
     rejected = info["rejected"]
@@ -469,7 +479,7 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
     n = len(approved)
     if cls == "K3":
         k3 = pol.get("k3", {})
-        age_h = (now() - last_push).total_seconds() / 3600 if last_push else None
+        age_h = ((at or now()) - last_push).total_seconds() / 3600 if last_push else None
         info["hours_since_push"] = None if age_h is None else round(age_h, 1)
         relaxed = age_h is not None and age_h > k3.get("relax_hours", 72)
         normal_ok = n >= 2 and (not k3.get("require_other_vendor", False) or bool(other_vendor))
@@ -629,7 +639,8 @@ def decide(repo, number, pol, session, opts, expected_head=None, gates_done=Fals
         inherited = inherited or any(lab.get("name") == "human-gate"
                                      for lab in info_issue.get("labels") or [])
     contracts = load_contract_paths(pol) if own else []
-    cls, flags, problems = classify(files, labels, repo_pol, pol, contracts, inherited)
+    cls, flags, problems = classify(files, labels, repo_pol, pol, contracts, inherited,
+                                    bootstrap=opts.bootstrap)
 
     ref = PR_REF if opts.bootstrap else f"origin/{branch}"
     humans = load_humans(ref) if own else load_humans(f"origin/{branch}")
@@ -884,15 +895,25 @@ def after_merge(repo, number, decision, ctx, opts):
             print(f"tools/merge: swarm_queue unblock не выполнен: {exc}", file=sys.stderr)
     path = opts.session_log or os.environ.get("PIG_SESSION_LOG")
     if path:
-        event = {"event": "merge", "at": now().strftime("%Y-%m-%dT%H:%M:%SZ"), "repo": repo,
-                 "pr": int(number), "issue": ctx.get("issue"),
-                 "task_id": (ctx.get("meta") or {}).get("task_id"), "class": decision["class"],
-                 "actor": decision["merged_by"], "machine": platform.node()}
         try:
-            with open(path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
-        except OSError as exc:
+            sys.path.insert(0, str(REPO_ROOT / "tools"))
+            import swarm_lib  # noqa: PLC0415
+        except ImportError as exc:
+            print(f"tools/merge: событие merge не записано (swarm_lib не импортируется: {exc})",
+                  file=sys.stderr)
+            return
+        event = swarm_lib.make_event(
+            "merge", repo, ctx.get("issue"), (ctx.get("meta") or {}).get("task_id"),
+            decision["merged_by"], platform.node(),
+            {"class": decision["class"], "sha": decision["head_sha"]}, pr=int(number),
+            at=now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+        try:
+            written = swarm_lib.emit_event(event, path)
+        except Exception as exc:  # the merge is done: a log problem must not fail it
             print(f"tools/merge: событие merge не записано: {exc}", file=sys.stderr)
+            return
+        if not written:
+            print("tools/merge: событие merge не записано (см. сообщение выше)", file=sys.stderr)
 
 
 # --------------------------------------------------------------------------- main
