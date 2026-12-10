@@ -57,9 +57,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M0",
                 "--branch",
                 "m0/test",
-                "--lead-model",
+                "--orchestrator-model",
                 "antigravity/gemini-4-neon",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "high",
                 "--session-id",
                 "s1",
@@ -143,9 +143,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M0",
                 "--branch",
                 "m0/setup",
-                "--lead-model",
+                "--orchestrator-model",
                 "antigravity/gemini-4-neon",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "high",
                 "--session-id",
                 "2026-12-09_cl4uneck_M0_01",
@@ -204,9 +204,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M1",
                 "--branch",
                 "m1/netcode",
-                "--lead-model",
+                "--orchestrator-model",
                 "anthropic/claude-opus-5-5",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "medium",
                 "--session-id",
                 "2026-12-09_teammate2_M1_01",
@@ -267,7 +267,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
 
     def _init(self, sid="sw1", *extra):
         rc = log_session.main(["--root", str(self.tmp), "init", "--contributor", "l", "--milestone", "swarm",
-                               "--branch", "b", "--lead-model", "anthropic/claude-opus-5-5",
+                               "--branch", "b", "--orchestrator-model", "anthropic/claude-opus-5-5",
                                "--session-id", sid, *extra])
         self.assertEqual(rc, 0)
         return self.tmp / "logs" / "sessions" / f"{sid}.json"

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Опись машины для docs/team/machines.yaml (задача 0.7 M0, скилл machine-inventory). macOS и Linux.
-# Запуск: bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка-машины> <владелец S|L|C>
+# Запуск: bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка-машины> <владелец S|O|C>
 # Печатает YAML-запись в stdout. Ничего не ставит и никуда не отправляет.
 # Имя хоста, серийный номер и имя пользователя не собираем: в репозиторий они не нужны.
 set -euo pipefail
 
 label="${1:?нужна метка машины, например oleksandr-mac}"
-owner="${2:?нужен владелец: S, L или C}"
+owner="${2:?нужен владелец: S, O или C}"
 
 yaml_str() { printf '"%s"' "$(printf '%s' "$1" | tr -d '"' | tr '\n' ' ' | sed 's/  */ /g; s/ $//')"; }
 

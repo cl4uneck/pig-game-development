@@ -20,7 +20,7 @@ decisions:
 
 machines:
 - label: "oleksandr-mac"
-  owner: "L"
+  owner: "O"
   ram_gb: 24
   at_or_below_reference_pc: false   # comment
   second_steam_account: null
@@ -31,7 +31,7 @@ machines:
 
 def entry(label: str, ram: int) -> str:
     return (
-        f'- label: "{label}"\n  owner: "L"\n  ram_gb: {ram}\n'
+        f'- label: "{label}"\n  owner: "O"\n  ram_gb: {ram}\n'
         "  at_or_below_reference_pc: null   # comment\n  second_steam_account: null\n"
         '  runner_candidate: null\n  notes: ""\n'
     )
@@ -100,7 +100,7 @@ class TestMergeInventory(unittest.TestCase):
         text = "machines:\n" + "".join("  " + line for line in entry("oleksandr-mac", 24).splitlines(keepends=True))
         text = text.replace('- label: "oleksandr-mac"', '- label: "oleksandr-mac"   # Oleksandr')
         out = mi.merge(text, entry("s-win", 32))
-        self.assertIn('\n  - label: "s-win"\n    owner: "L"\n', out)
+        self.assertIn('\n  - label: "s-win"\n    owner: "O"\n', out)
         replaced = mi.merge(out, entry("oleksandr-mac", 48))
         self.assertEqual(replaced.count("- label:"), 2)
         self.assertIn("    ram_gb: 48", replaced)

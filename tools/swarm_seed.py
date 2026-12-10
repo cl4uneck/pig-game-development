@@ -35,7 +35,7 @@ MILESTONES = ("M0", "M1a", "M1b", "M2", "M3", "M4", "M5", "M6")
 TRACKS = ("A", "B", "C", "D", "meta")
 REPOS = ("development", "base")
 SIZES = ("S", "M", "L")
-FORS = ("L", "S", "C")
+FORS = ("O", "S", "C")
 HUMAN_KINDS = ("auth", "license", "modal", "secret", "payment", "style", "playtest", "physical")
 PRIORITIES = (1, 2, 3)
 
@@ -117,7 +117,7 @@ def normalize(objs: list[dict]) -> list[dict]:
             "repo": raw.get("repo"), "source": _str(raw.get("source")).strip(),
             "depends_on": list(raw.get("depends_on") or []), "files": list(raw.get("files") or []),
             "unity_editor": raw.get("unity_editor", False), "role": _str(raw.get("role")).strip(),
-            "size": raw.get("size"), "for": raw.get("for") or None,
+            "size": raw.get("size"), "for": lib.normalize_letter(raw.get("for")) or None,
             "needs_human": bool(raw.get("needs_human", False)),
             "human_reason": _str(raw.get("human_reason")).strip(),
             "human_kind": raw.get("human_kind") or None, "tried": _str(raw.get("tried")).strip(),

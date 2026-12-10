@@ -25,8 +25,8 @@ def ev(type_, hhmm, issue, actor, pr=None, task_id=None, details=None):
 
 def session(handle, events, runs=None, version=2):
     data = {"schema_version": version, "session_id": f"s_{handle}", "date": "2026-12-10", "contributor": handle,
-            "milestone": "swarm", "branch": "b", "worktree": True, "base_sha": "x", "lead_model": "m",
-            "lead_effort": "high", "tasks": [], "swarm_events": events}
+            "milestone": "swarm", "branch": "b", "worktree": True, "base_sha": "x", "orchestrator_model": "m",
+            "orchestrator_effort": "high", "tasks": [], "swarm_events": events}
     if runs:
         data["tasks"] = [{"task_id": "T", "title": "t", "summary": "", "status": "completed", "runs": runs}]
     return data

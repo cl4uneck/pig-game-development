@@ -61,7 +61,7 @@ STATUS_LABELS = ("status:ready", "status:blocked", "status:claimed", "status:in-
 TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
 MAX_TASKS_NO_LIMIT = 2
-LETTER_SHIFT = {"L": 0, "C": 1, "S": 2}
+LETTER_SHIFT = {"O": 0, "C": 1, "S": 2}
 HUMANS_PATH = Path(__file__).resolve().parent.parent / "docs" / "team" / "humans.txt"
 CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
@@ -472,6 +472,7 @@ class Queue:
         self.prs = snapshot.get("prs", [])
         self.claims = {c["issue"]: c for c in snapshot.get("claims", [])}
         self.participants = cfg.get("participants", {})
+        self.cfg = cfg
         self.meta: dict[int, dict] = {}
         self.human_meta: dict[int, dict] = {}
         self.ids: dict[int, str | None] = {}
@@ -561,9 +562,9 @@ class Queue:
     def for_letter(self, n: int) -> str | None:
         for l in self.labels(n):
             if l.startswith("for:"):
-                return l[4:]
+                return lib.normalize_letter(l[4:], self.cfg)
         v = self.meta[n].get("for") or self.human_meta[n].get("for")
-        return str(v) if v else None
+        return lib.normalize_letter(str(v), self.cfg) if v else None
 
     def unity_editor(self, n: int) -> bool:
         return "unity-editor" in self.labels(n) or bool(self.meta[n].get("unity_editor"))
@@ -1000,7 +1001,7 @@ def render_board_block(q: Queue, handle: str | None = None) -> str:
     _, humans = cmd_humans(q, argparse.Namespace(letter=None))
     lines += ["", "### Ждёт человека"]
     groups = humans["groups"]
-    order = [l for l in ("L", "S", "C") if l in groups] + sorted(k for k in groups if k not in ("L", "S", "C"))
+    order = [l for l in ("O", "S", "C") if l in groups] + sorted(k for k in groups if k not in ("O", "S", "C"))
     if order:
         for letter in order:
             lines.append(f"- **{'любой' if letter == 'any' else letter}:**")
@@ -1213,11 +1214,12 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
 
 def cmd_humans(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     groups: dict[str, list[dict]] = {}
+    a_letter = lib.normalize_letter(a.letter, q.cfg)
     for n in sorted(q.issues):
         if not q.is_open(n) or not q.needs_human(n):
             continue
         target = q.for_letter(n) or "any"
-        if a.letter and target not in (a.letter, "any"):
+        if a.letter and target not in (a_letter, "any"):
             continue
         ident = q.ids.get(n)
         blocks = list(q.human_meta[n].get("blocks") or [])
@@ -1229,7 +1231,7 @@ def cmd_humans(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         groups.setdefault(target, []).append({
             **_issue_ref(q, n), "blocks": blocks, "age_days": age, "kind": q.human_meta[n].get("kind"),
             "url": q.issue_url(n)})
-    return EXIT_OK, {"ok": True, "letter": a.letter, "total": sum(len(v) for v in groups.values()),
+    return EXIT_OK, {"ok": True, "letter": a_letter, "total": sum(len(v) for v in groups.values()),
                      "groups": groups}
 
 

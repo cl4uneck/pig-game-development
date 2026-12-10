@@ -8,7 +8,7 @@ description: Основной цикл роя агентов «продолжи 
 Исполняемая инструкция: идёшь по шагам 0 → 7 строго по порядку, не пропуская. Обоснования, числа и устройство тулз — [дизайн роя](../../../../pig-game-base/production/swarm/README.md) (разделы 3–10). Правила — `AGENTS.md` на `main` (разделы 2–9); скилл их исполняет, а не заменяет. При расхождении скилла и `AGENTS.md` прав `AGENTS.md`, расхождение запиши в отчёт.
 
 Обозначения. Подставляй буквальные значения, не переменные оболочки.
-- `H` — GitHub-ник участника, `L` — буква (L/C/S), `M` — метка машины, `V` — вендор агента, `S` — `session_id`, `LOG` — путь к логу сессии.
+- `H` — GitHub-ник участника, `LET` — буква участника (O/C/S), `M` — метка машины, `V` — вендор агента, `S` — `session_id`, `LOG` — путь к логу сессии.
 - `Q` = `cl4uneck/pig-game-development` (очередь и репозиторий разработки), `B` = `cl4uneck/pig-game-base`.
 - `PY` — `python3` (Windows: `py -3`).
 - События роя в лог сессии пишут сами тулзы: у `swarm_claim.py`, `swarm_seed.py`, `swarm_queue.py unblock` и `tools/merge` есть флаг `--session-log <LOG>` (он же — переменная окружения `PIG_SESSION_LOG`). Флаг стоит в каждой команде ниже; не убирай его. Событие, которое тулза не пишет (`review`, `return`, `pr_open`, `needs_human`, `proposal`), добавляй сам: `PY tools/log_session.py add-event --session <LOG> --type <тип> …`.
@@ -46,7 +46,7 @@ description: Основной цикл роя агентов «продолжи 
 | Что в `mine` | Действие |
 | --- | --- |
 | Красные проверки на своём PR | Worktree задачи (см. ниже) → бриф субагенту с логом падения (`gh pr checks <PR> --repo <repo>`) → починка → пуш → `PY tools/swarm_claim.py heartbeat --session-log <LOG> <N> --handle <H> --session <S> --machine <M>` |
-| Возврат ревью (`RETURN FOR REVISION`) | `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --kind revision` → субагент правит по списку P0/P1 из ревью → пуш → ответь на каждое замечание комментарием в PR (что сделано, коммит) → при необходимости новый внутренний `code-reviewer` → `release --to in-review` |
+| Возврат ревью (`RETURN FOR REVISION`) | `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V> --branch task/<N>-<slug> --kind revision` → субагент правит по списку P0/P1 из ревью → пуш → ответь на каждое замечание комментарием в PR (что сделано, коммит) → при необходимости новый внутренний `code-reviewer` → `release --to in-review` |
 | Свои клеймы (любое состояние: `fresh`, `stale`, `expired`) | `PY tools/swarm_claim.py heartbeat --session-log <LOG> <N> --handle <H> --session <S> --machine <M>` (всегда первым; держатель клейма — участник, поэтому новая сессия продолжает задачу этой же командой, ответ `result: resume`). Код 4 с причиной `live_session_other_machine` — над задачей прямо сейчас работает другая твоя сессия на другой машине: не трогай, в отчёт. Дальше → `PY tools/swarm_claim.py checkpoint <N> --latest` → сверь ветку и SHA с `git rev-parse` ветки в worktree (`git fetch` до этого) → продолжай с пункта «Точный следующий шаг». SHA разошёлся — не угадывай: принимай состояние ветки на GitHub, отметь расхождение в чекпоинте |
 | `heartbeat` ответил «клейм чужой» (код 4) | Задача перехвачена другим участником: сними её из плана, свою ветку не удаляй |
 | PR уже открыт, замок ещё держишь | `PY tools/swarm_claim.py release --session-log <LOG> <N> --handle <H> --machine <M> --to in-review` |
@@ -96,7 +96,7 @@ description: Основной цикл роя агентов «продолжи 
 
 1. Слоты Unity: `PY .agents/skills/continue-work/scripts/unity_slots.py` → `slots_free` (`U`). `U = 0` — берёшь только задачи без метки `unity-editor`, не ждёшь.
 2. Очередь: `PY tools/swarm_queue.py next --handle <H> --unity-slots-free <U> --left-pct <P> --max 3` → `candidates`, `refused` (с причинами), `takeover_candidates`, `revision_candidates`. Пустой `candidates` и нет кандидатов на перехват → шаг 6/7.
-3. Клейм по очереди кандидатов: `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug>`.
+3. Клейм по очереди кандидатов: `PY tools/swarm_claim.py claim --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V> --branch task/<N>-<slug>`.
    - код 0 — задача твоя; `heartbeat` потом после каждого пуша;
    - код 3 — проиграл гонку: **это норма**, бери следующего кандидата, ничего не чини;
    - код 4 — отказ по правилам (закрыта, не `status:ready`, `needs-human`, чужой клейм; `hint: use heartbeat` — это твой же клейм из прошлой сессии, продли его по шагу 2): следующий кандидат; код 2 — ошибка сети/`gh`: повтори один раз, иначе следующий.
@@ -106,12 +106,12 @@ description: Основной цикл роя агентов «продолжи 
    `<!-- swarm:pr {"task_id":"<ID>","issue":<N>,"session":"<S>","author_model":"<провайдер/модель, писавшая код>","author_vendor":"<V>"} -->`.
    Логи сессии добавь в ветку (`logs/sessions/*.json`), `README.md` и чужие профили не трогай. Охранные файлы — только отдельным PR (K3).
 7. `PY tools/swarm_claim.py release --session-log <LOG> <N> --handle <H> --machine <M> --to in-review`; событие `pr_open`: `PY tools/log_session.py add-event --session <LOG> --type pr_open --issue <N> --pr <PR> --actor <H>`.
-8. **Перехват зависшего клейма** — только кандидаты из `takeover_candidates` команды `next`, не по своему вкусу: `PY tools/swarm_claim.py takeover --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V> --branch task/<N>-<slug> --reason <blocking|no-ready>` (для `expired` причина не нужна, укажи `no-ready`, если `next` так вернул). Затем `PY tools/swarm_claim.py checkpoint <N> --latest`, забери ветку с GitHub, сверь SHA, продолжай с «Точного следующего шага». Нет ни ветки, ни чекпоинта — начни заново (скилл `checkpoint-handoff`). Отказ (код 4) — не перехватывай.
+8. **Перехват зависшего клейма** — только кандидаты из `takeover_candidates` команды `next`, не по своему вкусу: `PY tools/swarm_claim.py takeover --session-log <LOG> <N> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V> --branch task/<N>-<slug> --reason <blocking|no-ready>` (для `expired` причина не нужна, укажи `no-ready`, если `next` так вернул). Затем `PY tools/swarm_claim.py checkpoint <N> --latest`, забери ветку с GitHub, сверь SHA, продолжай с «Точного следующего шага». Нет ни ветки, ни чекпоинта — начни заново (скилл `checkpoint-handoff`). Отказ (код 4) — не перехватывай.
 
 ## Шаг 6. Нарезка
 
 1. `PY tools/swarm_queue.py depth` → поле `needs_slicing`. `false` — пропусти шаг.
-2. Клейм служебной задачи: найди номер `SW-SLICE` (`PY tools/swarm_queue.py index`) и `PY tools/swarm_claim.py claim --session-log <LOG> <номер> --handle <H> --session <S> --machine <M> --letter <L> --vendor <V>`. Код 3/4 — нарезает другой: **пропусти шаг**.
+2. Клейм служебной задачи: найди номер `SW-SLICE` (`PY tools/swarm_queue.py index`) и `PY tools/swarm_claim.py claim --session-log <LOG> <номер> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V>`. Код 3/4 — нарезает другой: **пропусти шаг**.
 3. Субагент `researcher` (Balanced, `medium`): читает граф роадмапы `pig-game-base/production/roadmap/…`, считает выполненное по закрытым issues (`swarm_queue.py index`) и пишет seed-файл следующих задач **по графу**: ID роадмапы без выдумок, критерии приёмки из роадмапы, зависимости по ID, зона файлов, не пересекающаяся с зонами задач в `claimed`/`in-review`, размер ≤ 10–15 файлов или 500–700 строк, метка `unity-editor` для задач с редактором, `repo:*`, `track:*`, `prio:*`, `for:*` только при адресате. Формат — по `queue-seed-2026-12-10.json` в `pig-game-base/production/swarm/`. Шаги человека — объекты `"type": "human"`.
 4. `PY tools/swarm_seed.py validate --seed <файл>` → `plan --seed <файл>` (проверь: нет дублей ID, нет циклов) → `apply --seed <файл> --session-log <LOG>`. Ошибки validate — субагенту на правку, не применяй руками.
 5. Событие `slice` пишет тулза. Снять клейм: `PY tools/swarm_claim.py release --session-log <LOG> <номер SW-SLICE> --handle <H> --machine <M> --to ready`. Ветка `claim/<N>` после `release` остаётся на GitHub — это отметка «свободно», руками её не удаляй.
@@ -130,7 +130,7 @@ description: Основной цикл роя агентов «продолжи 
 6. Лог сессии `logs/sessions/*.json` закоммить: в ветку последней задачи (уже в её PR) либо отдельным PR класса K0 (`gh pr create`, ветка `logs/<S>`); `README.md` не трогай.
 7. **Короткий отчёт человеку** (до 15 строк, по-русски):
    - сделано: слито N PR (номера), открыто N PR, отревьюено N, взято N задач, нарезано N;
-   - ждёт именно тебя: `PY tools/swarm_queue.py humans --letter <L>` (список с номерами и что сделать);
+   - ждёт именно тебя: `PY tools/swarm_queue.py humans --letter <LET>` (список с номерами и что сделать);
    - ждёт других: чужие PR без ревью, чужие `needs-human`, возвраты;
    - сообщения: расхождение pig-sync, нарушения `check`, подозрительные тексты, расхождения скилла с `AGENTS.md`;
    - остаток лимита и причина остановки.

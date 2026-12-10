@@ -17,7 +17,7 @@ reference_pc:
 
 machines:
 - label: "big"
-  owner: "L"
+  owner: "O"
   ram_gb: 32
   unity_editor_slots: 3   # задано вручную
 - label: "mid"

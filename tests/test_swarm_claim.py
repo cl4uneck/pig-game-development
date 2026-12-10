@@ -399,7 +399,7 @@ class TestListAndReap(SwarmTestCase):
         root = tempfile.mkdtemp()
         init = subprocess.run([sys.executable, str(ROOT / "tools/log_session.py"), "--root", root, "init",
                                "--contributor", "alice", "--milestone", "swarm", "--branch", "x",
-                               "--lead-model", "m"], capture_output=True, text=True, check=True)
+                               "--orchestrator-model", "m"], capture_output=True, text=True, check=True)
         log = Path(json.loads(init.stdout)["path"])
         self.run_cmd(args("claim"))
         self.gh.advance(hours=7)

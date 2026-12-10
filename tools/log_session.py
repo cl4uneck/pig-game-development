@@ -199,10 +199,17 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
         for ev in data["swarm_events"]:
             validate_event(ev)
 
-    lead_effort = str(data.get("lead_effort", "n/a")).lower()
-    if lead_effort not in VALID_EFFORTS:
-        raise ValueError(f"Invalid lead_effort: {lead_effort!r}")
-    data["lead_effort"] = lead_effort
+    # Старые логи (до TEAM-01) хранят lead_model/lead_effort: читаем их, пишем только новые ключи.
+    if "lead_model" in data:
+        data.setdefault("orchestrator_model", data["lead_model"])
+        del data["lead_model"]
+    legacy_effort = data.pop("lead_effort", None)
+    if "orchestrator_effort" not in data and legacy_effort is not None:
+        data["orchestrator_effort"] = legacy_effort
+    orchestrator_effort = str(data.get("orchestrator_effort", "n/a")).lower()
+    if orchestrator_effort not in VALID_EFFORTS:
+        raise ValueError(f"Invalid orchestrator_effort: {orchestrator_effort!r}")
+    data["orchestrator_effort"] = orchestrator_effort
 
     for task in data.get("tasks", []):
         for run in task.get("runs", []):
@@ -264,8 +271,13 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--milestone", required=True)
     p_init.add_argument("--branch", required=True)
     p_init.add_argument("--base-sha", default="unknown")
-    p_init.add_argument("--lead-model", required=True)
-    p_init.add_argument("--lead-effort", default="high")
+    p_init.add_argument("--orchestrator-model", dest="orchestrator_model", default=None,
+                        help="Модель оркестратора (обязательно).")
+    p_init.add_argument("--orchestrator-effort", dest="orchestrator_effort", default=None,
+                        help="Effort оркестратора (по умолчанию high).")
+    # Устаревшие синонимы: открытые ветки других задач ещё зовут старые флаги.
+    p_init.add_argument("--lead-model", dest="orchestrator_model", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p_init.add_argument("--lead-effort", dest="orchestrator_effort", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     p_init.add_argument("--worktree", action="store_true", default=True)
     p_init.add_argument("--session-id", default=None)
     p_init.add_argument("--machine", default=None, help="Machine label from docs/team/machines.yaml.")
@@ -323,6 +335,10 @@ def main(argv: list[str] | None = None) -> int:
             path = session_file_path(root, sid)
             if path.exists():
                 raise ValueError(f"Session file already exists: {path}")
+            if not args.orchestrator_model:
+                raise ValueError("--orchestrator-model is required")
+            if args.orchestrator_effort is None:
+                args.orchestrator_effort = "high"
             payload = {
                 "schema_version": SCHEMA_VERSION,
                 "session_id": sid,
@@ -332,8 +348,8 @@ def main(argv: list[str] | None = None) -> int:
                 "branch": args.branch,
                 "worktree": bool(args.worktree),
                 "base_sha": args.base_sha,
-                "lead_model": args.lead_model,
-                "lead_effort": args.lead_effort,
+                "orchestrator_model": args.orchestrator_model,
+                "orchestrator_effort": args.orchestrator_effort,
                 "tasks": [],
             }
             if args.machine:

@@ -1,8 +1,8 @@
 # Опись машин команды (задача 0.7 M0, ADR-007).
 # Каждый участник запускает на каждой своей машине:
 #   скилл machine-inventory (.agents/skills/machine-inventory/SKILL.md) делает это сам, один раз на машину.
-#   Вручную, macOS / Linux:  bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка> <S|L|C>
-#   Вручную, Windows:        powershell -ExecutionPolicy Bypass -File .agents\skills\machine-inventory\scripts\machine-inventory.ps1 -Label <метка> -Owner <S|L|C>
+#   Вручную, macOS / Linux:  bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка> <S|O|C>
+#   Вручную, Windows:        powershell -ExecutionPolicy Bypass -File .agents\skills\machine-inventory\scripts\machine-inventory.ps1 -Label <метка> -Owner <S|O|C>
 # Скилл сам дописывает запись в список machines ниже и спрашивает у человека поля с null.
 # Имена хостов, серийные номера, логины и имена аккаунтов Steam сюда не пишем.
 #
@@ -27,7 +27,7 @@ decisions:
 
 machines:
 - label: "oleksandr-mac"
-  owner: "L"
+  owner: "O"
   collected_by: machine-inventory.sh
   collected_on: "2026-12-09"
   os: "macOS 27.0.1 (26A434)"
