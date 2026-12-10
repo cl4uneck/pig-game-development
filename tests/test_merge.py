@@ -1063,7 +1063,7 @@ class MergeActionTest(MergeCase):
         out = subprocess.run(
             [sys.executable, str(REPO / "tools/log_session.py"), "--root", str(root), "init",
              "--contributor", "alice", "--milestone", "swarm", "--branch", "x",
-             "--lead-model", "m"], capture_output=True, text=True, env=self.env, check=True)
+             "--orchestrator-model", "m"], capture_output=True, text=True, env=self.env, check=True)
         return Path(json.loads(out.stdout)["path"])
 
     def merge_event(self, log):

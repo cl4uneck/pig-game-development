@@ -61,6 +61,19 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
         return json.load(fh)
 
 
+# Буква участника: первая буква имени/хэндла (O, C, S). Старая `L` (от удалённой роли) на входе
+# принимается как синоним `O`, пишется только `O`. Переопределяется `letter_aliases` в swarm_config.json.
+DEFAULT_LETTER_ALIASES = {"L": "O"}
+
+
+def normalize_letter(value: Any, cfg: dict | None = None) -> Any:
+    """Привести букву участника к актуальной (`L` → `O`); не-строки и пустое возвращает как есть."""
+    if not isinstance(value, str) or not value:
+        return value
+    aliases = (cfg or {}).get("letter_aliases", DEFAULT_LETTER_ALIASES)
+    return aliases.get(value, value)
+
+
 # --------------------------------------------------------------------------- маркеры
 
 _MARKER_CACHE: dict[str, re.Pattern[str]] = {}

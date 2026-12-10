@@ -23,9 +23,12 @@
     "quota_stop_percent": 20
   },
   "participants": {
-    "o-e-lytvynskyi": "L",
+    "o-e-lytvynskyi": "O",
     "cl4uneck": "C",
     "Serafym-lab": "S"
+  },
+  "letter_aliases": {
+    "L": "O"
   },
   "unity": {
     "ram_reserve_gb": 8,

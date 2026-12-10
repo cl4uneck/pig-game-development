@@ -126,6 +126,7 @@ class Ctx:
         self.prefix = c["ref_prefix"]  # refs/heads/claim/
         self.branch = cfg.get("default_branch", "main")
         self.participants = cfg.get("participants", {})
+        self.cfg = cfg
         self.session_log = getattr(args, "session_log", None)
 
     def ref_name(self, issue: int) -> str:
@@ -403,7 +404,7 @@ def finish(ctx: Ctx, result: dict, mirror_errors: list[str], event: dict | None)
 # --------------------------------------------------------------------------- команды
 
 def claim_payload(ctx: Ctx, a: argparse.Namespace, task_meta: dict | None, kind: str) -> dict:
-    letter = a.letter or ctx.participants.get(a.handle)
+    letter = lib.normalize_letter(a.letter, ctx.cfg) or ctx.participants.get(a.handle)
     return {
         "issue": a.issue, "task_id": (task_meta or {}).get("id"), "holder": a.handle, "letter": letter,
         "session": a.session, "machine": a.machine, "vendor": a.vendor, "kind": kind,

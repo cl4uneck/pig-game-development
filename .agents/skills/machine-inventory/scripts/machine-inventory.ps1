@@ -3,7 +3,7 @@
 # Печатает YAML-запись. Ничего не ставит и никуда не отправляет. Имя хоста и пользователя не собираем.
 param(
   [Parameter(Mandatory = $true)][string]$Label,
-  [Parameter(Mandatory = $true)][ValidateSet('S', 'L', 'C')][string]$Owner
+  [Parameter(Mandatory = $true)][ValidateSet('S', 'O', 'C')][string]$Owner
 )
 $ErrorActionPreference = 'Stop'
 function Q([string]$s) { '"' + (($s -replace '"', '') -replace '\s+', ' ').Trim() + '"' }

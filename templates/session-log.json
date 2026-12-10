@@ -7,8 +7,8 @@
   "branch": "m0/bootstrap-orchestration",
   "worktree": true,
   "base_sha": "<40-char-sha>",
-  "lead_model": "antigravity/gemini-4-neon",
-  "lead_effort": "high",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
   "tasks": [
     {
       "task_id": "M0-T1",
@@ -56,7 +56,7 @@
       }
     }
   ],
-  "machine": "lead-mac",
+  "machine": "oleksandr-mac",
   "vendor": "anthropic",
   "swarm": {
     "skill": "continue-work",
@@ -75,7 +75,7 @@
       "pr": null,
       "task_id": "A1",
       "actor": "o-e-lytvynskyi",
-      "machine": "lead-mac",
+      "machine": "oleksandr-mac",
       "details": {
         "result": "won"
       }
@@ -88,7 +88,7 @@
       "pr": 31,
       "task_id": "A1",
       "actor": "o-e-lytvynskyi",
-      "machine": "lead-mac",
+      "machine": "oleksandr-mac",
       "details": {}
     },
     {
@@ -99,7 +99,7 @@
       "pr": 31,
       "task_id": "A1",
       "actor": "o-e-lytvynskyi",
-      "machine": "lead-mac",
+      "machine": "oleksandr-mac",
       "details": {
         "verdict": "approve"
       }
@@ -112,7 +112,7 @@
       "pr": 31,
       "task_id": "A1",
       "actor": "o-e-lytvynskyi",
-      "machine": "lead-mac",
+      "machine": "oleksandr-mac",
       "details": {}
     },
     {
@@ -123,7 +123,7 @@
       "pr": null,
       "task_id": "A1",
       "actor": "o-e-lytvynskyi",
-      "machine": "lead-mac",
+      "machine": "oleksandr-mac",
       "details": {
         "ready": 0
       }

@@ -30,7 +30,7 @@ def obj(id_, **kw):
 
 
 def human(id_, **kw):
-    base = obj(id_, type="human", **{"for": "L", "needs_human": True, "human_reason": "секрет",
+    base = obj(id_, type="human", **{"for": "O", "needs_human": True, "human_reason": "секрет",
                                       "tried": "Попробовал gh secret set, нет прав", "human_kind": "secret",
                                       "files": [], "role": "researcher", "size": "S"})
     base.update(kw)
@@ -94,14 +94,14 @@ class TestPure(unittest.TestCase):
             self.assertEqual(ss.seed_id_of({"title": ss.render_title(o), "body": ""}), oid)
 
     def test_body_sections_match_template(self):
-        o = ss.normalize([obj("A1", depends_on=["A0"], **{"for": "L"})])[0]
+        o = ss.normalize([obj("A1", depends_on=["A0"], **{"for": "O"})])[0]
         body = ss.render_body(o, {"A0": 7}, "https://github.com/cl4uneck/pig-game-base/blob/main/")
         for head in ("Цель", "Источник", "Зависимости", "Зона файлов", "Критерии приёмки", "Доказательства",
                      "Редактор Unity", "Размер", "Исполнитель", "Заметки"):
             self.assertIn(f"## {head}\n", body)
         self.assertIn("- A0 (#7)", body)
         self.assertIn("- [ ] критерий A1", body)
-        self.assertIn("Адресат: L", body)
+        self.assertIn("Адресат: O", body)
         self.assertIn("blob/main/production/roadmap/parallel-plan.md#", body)
         self.assertEqual(lib.parse_marker(body, "seed", "last")["hash"], ss.object_hash(o))
         self.assertTrue(body.rstrip().endswith("-->"))
@@ -111,13 +111,13 @@ class TestPure(unittest.TestCase):
         self.assertEqual(o["blocks"], ["A1"])
         body = ss.render_body(o, {"A1": 5}, "https://x/")
         meta = lib.parse_marker(body, "human")
-        self.assertEqual(meta, {"id": "H-A0", "for": "L", "blocks": ["A1"], "kind": "secret"})
+        self.assertEqual(meta, {"id": "H-A0", "for": "O", "blocks": ["A1"], "kind": "secret"})
         for head in ("Что нужно от человека", "Что попробовал агент и почему не может сам",
                      "Как проверить, что сделано", "Что это блокирует"):
             self.assertIn(f"## {head}\n", body)
         self.assertIn("## Что это блокирует\n- A1\n", body)
         labels = ss.derived_labels(o)
-        for l in ("type:human", "needs-human", "for:L", "M1a", "prio:2", "repo:development", "track:A"):
+        for l in ("type:human", "needs-human", "for:O", "M1a", "prio:2", "repo:development", "track:A"):
             self.assertIn(l, labels)
         self.assertEqual(ss.desired_status(o, set()), "status:ready")
 
@@ -260,7 +260,7 @@ class TestApply(SeedTestCase):
         self.assertNotIn("track:None", zr["labels"])
         self.assertFalse([l for l in zr["labels"] if l.startswith("track:")])
         _, h = self.by_id("H-A0")
-        for l in ("needs-human", "type:human", "status:ready", "for:L"):
+        for l in ("needs-human", "type:human", "status:ready", "for:O"):
             self.assertIn(l, h["labels"])
         self.assertIn("## Что попробовал агент и почему не может сам\nПопробовал", h["body"])
         for _, i in self.gh.issues.items():

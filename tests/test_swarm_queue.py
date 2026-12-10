@@ -134,7 +134,7 @@ class TestNext(unittest.TestCase):
         self.assertIn("deps_unmet", codes(refused(res, 2)))
 
     def test_for_letter(self):
-        s = snap([issue(1, "A1", labels=["for:S"]), issue(2, "A2", labels=["for:L"]), issue(3, "A3")])
+        s = snap([issue(1, "A1", labels=["for:S"]), issue(2, "A2", labels=["for:O"]), issue(3, "A3")])
         self.assertEqual(cand(self.nxt(s, L)), [2, 3])
         self.assertIn("for_other", codes(refused(self.nxt(s, L), 1)))
         self.assertEqual(cand(self.nxt(s, S)), [1, 3])
@@ -353,7 +353,7 @@ class TestMine(unittest.TestCase):
         sha = "4" * 8
         cp = {"url": "https://x/cp", "marker": {"branch": "task/5-a", "head_sha": "abc"}}
         s = snap(
-            [issue(20, "H-A1", status="", labels=["needs-human", "type:human", "for:L"]),
+            [issue(20, "H-A1", status="", labels=["needs-human", "type:human", "for:O"]),
              issue(21, "H-A2", status="", labels=["needs-human", "for:S"]),
              issue(22, "H-A3", status="", labels=["needs-human"])],
             prs=[pr(1, L, head=sha, checks="failure", issue_n=5),
@@ -439,7 +439,7 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
         code, res = run(["depth"], snap(ready + extra, claims=[claim(8, C)]))
         self.assertEqual(code, 0)
         self.assertEqual(res["ready"], 7)
-        self.assertEqual(res["by_letter"], {"C": 6, "L": 6, "S": 7})
+        self.assertEqual(res["by_letter"], {"C": 6, "O": 6, "S": 7})
         self.assertEqual(res["by_milestone"], {"M0": 5, "M1a": 1, "none": 1})
         self.assertFalse(res["needs_slicing"])
         self.assertEqual((res["blocked"], res["claimed"], res["in_review"], res["needs_human"]), (1, 1, 1, 1))
@@ -448,19 +448,19 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
         self.assertEqual(res["ready"], 5)
 
     def test_humans(self):
-        human = issue(1, "H-A1", status="", labels=["needs-human", "type:human", "for:L"], created="2026-12-07T12:00:00Z")
-        human["body"] = lib.render_marker("human", {"id": "H-A1", "for": "L", "blocks": ["A1"], "kind": "auth"})
+        human = issue(1, "H-A1", status="", labels=["needs-human", "type:human", "for:O"], created="2026-12-07T12:00:00Z")
+        human["body"] = lib.render_marker("human", {"id": "H-A1", "for": "O", "blocks": ["A1"], "kind": "auth"})
         other = issue(2, "H-A2", status="", labels=["needs-human", "for:S"])
         anyone = issue(3, "H-A3", status="", labels=["needs-human"], created="2026-12-09T12:00:00Z")
         waits = issue(4, "A2", status="status:blocked", deps=["H-A3"])
         s = snap([human, other, anyone, waits, issue(5, "A1", status="status:blocked", deps=["H-A1"])])
         res = run(["humans"], s)[1]
         self.assertEqual(res["total"], 3)
-        self.assertEqual(res["groups"]["L"][0]["blocks"], ["A1"])
-        self.assertEqual(res["groups"]["L"][0]["age_days"], 3.0)
+        self.assertEqual(res["groups"]["O"][0]["blocks"], ["A1"])
+        self.assertEqual(res["groups"]["O"][0]["age_days"], 3.0)
         self.assertEqual(res["groups"]["any"][0]["blocks"], ["A2"])
-        res = run(["humans", "--letter", "L"], s)[1]
-        self.assertEqual(sorted(res["groups"]), ["L", "any"])
+        res = run(["humans", "--letter", "O"], s)[1]
+        self.assertEqual(sorted(res["groups"]), ["O", "any"])
 
     def test_index(self):
         s = snap([issue(1, "A0", state="closed", status="", reason="not_planned"), issue(2, "A1"),

@@ -68,7 +68,7 @@ class TestEmitEvent(unittest.TestCase):
         sid = "s1"
         self.assertEqual(log_session.main(
             ["--root", str(self.tmp), "init", "--contributor", "cl4uneck", "--milestone", "M0", "--branch", "m0/x",
-             "--lead-model", "anthropic/claude-opus-5-5", "--lead-effort", "high", "--session-id", sid]), 0)
+             "--orchestrator-model", "anthropic/claude-opus-5-5", "--orchestrator-effort", "high", "--session-id", sid]), 0)
         path = self.tmp / "logs" / "sessions" / f"{sid}.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         data["schema_version"] = 1  # лог, начатый до появления swarm_events

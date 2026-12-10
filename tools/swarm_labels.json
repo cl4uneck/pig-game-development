@@ -176,9 +176,9 @@
       "description": "Целевой репозиторий: pig-game-base"
     },
     {
-      "name": "for:L",
+      "name": "for:O",
       "color": "bfd4f2",
-      "description": "Адресат: участник L"
+      "description": "Адресат: участник O"
     },
     {
       "name": "for:S",

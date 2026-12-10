@@ -17,7 +17,7 @@ SPEC_LABELS = [
     "unity-editor", "contract-change", "guard-change", "history-import", "proposal", "claim:stale",
     "track:A", "track:B", "track:C", "track:D", "track:meta",
     "M0", "M1a", "M1b", "M2", "M3", "M4", "M5", "M6",
-    "repo:development", "repo:base", "for:L", "for:S", "for:C",
+    "repo:development", "repo:base", "for:O", "for:S", "for:C",
     "prio:1", "prio:2", "prio:3",
 ]
 

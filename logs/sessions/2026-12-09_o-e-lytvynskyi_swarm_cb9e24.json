@@ -7,8 +7,8 @@
   "branch": "meta/swarm-tools",
   "worktree": true,
   "base_sha": "4140b2ca22b30dfce0c5cc4a6228151b457bfb49",
-  "lead_model": "anthropic/claude-fable-5-2",
-  "lead_effort": "high",
+  "orchestrator_model": "anthropic/claude-fable-5-2",
+  "orchestrator_effort": "high",
   "tasks": [
     {
       "task_id": "swarm-D01",

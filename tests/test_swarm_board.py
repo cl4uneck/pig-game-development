@@ -36,7 +36,7 @@ def fixture():
         issue(3, "A3", status="status:claimed"),
         issue(4, "A4", status="status:blocked", deps=("A9",)),
         issue(5, "A5", status="status:in-review"),
-        human_issue(6, "H-1", "L"),
+        human_issue(6, "H-1", "O"),
         human_issue(7, "H-2", "S"),
         BOARD_ISSUE,
     ]
@@ -107,7 +107,7 @@ class TestRender(unittest.TestCase):
     def test_humans_by_letter(self):
         md = self.render()
         section = md.split("### Ждёт человека")[1]
-        self.assertLess(section.index("**L:**"), section.index("**S:**"))
+        self.assertLess(section.index("**O:**"), section.index("**S:**"))
         self.assertIn("#6", section)
         self.assertIn("#7", section)
 

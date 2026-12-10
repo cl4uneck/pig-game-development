@@ -57,9 +57,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M0",
                 "--branch",
                 "m0/test",
-                "--lead-model",
+                "--orchestrator-model",
                 "antigravity/gemini-4-neon",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "high",
                 "--session-id",
                 "s1",
@@ -143,9 +143,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M0",
                 "--branch",
                 "m0/setup",
-                "--lead-model",
+                "--orchestrator-model",
                 "antigravity/gemini-4-neon",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "high",
                 "--session-id",
                 "2026-12-09_cl4uneck_M0_01",
@@ -204,9 +204,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                 "M1",
                 "--branch",
                 "m1/netcode",
-                "--lead-model",
+                "--orchestrator-model",
                 "anthropic/claude-opus-5-5",
-                "--lead-effort",
+                "--orchestrator-effort",
                 "medium",
                 "--session-id",
                 "2026-12-09_teammate2_M1_01",
@@ -267,7 +267,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
 
     def _init(self, sid="sw1", *extra):
         rc = log_session.main(["--root", str(self.tmp), "init", "--contributor", "l", "--milestone", "swarm",
-                               "--branch", "b", "--lead-model", "anthropic/claude-opus-5-5",
+                               "--branch", "b", "--orchestrator-model", "anthropic/claude-opus-5-5",
                                "--session-id", sid, *extra])
         self.assertEqual(rc, 0)
         return self.tmp / "logs" / "sessions" / f"{sid}.json"
@@ -296,9 +296,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
 
     def test_v2_init_events_finish(self) -> None:
-        sfile = self._init("sw1", "--machine", "lead-mac", "--vendor", "anthropic")
+        sfile = self._init("sw1", "--machine", "oleksandr-mac", "--vendor", "anthropic")
         data = json.loads(sfile.read_text(encoding="utf-8"))
-        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "lead-mac", "anthropic"))
+        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "oleksandr-mac", "anthropic"))
 
         def add(*args):
             return log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args])
@@ -317,7 +317,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "tired"])
         data = json.loads(sfile.read_text(encoding="utf-8"))
         self.assertEqual(len(data["swarm_events"]), 2)
-        self.assertEqual(data["swarm_events"][0]["machine"], "lead-mac")  # inherited from the session
+        self.assertEqual(data["swarm_events"][0]["machine"], "oleksandr-mac")  # inherited from the session
         self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
                                          "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
         self.assertEqual(list(sfile.parent.glob("*.tmp")), [])

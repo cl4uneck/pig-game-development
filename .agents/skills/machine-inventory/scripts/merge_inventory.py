@@ -2,7 +2,7 @@
 """Дописать или заменить запись машины в docs/team/machines.yaml и поставить отметку на машине.
 
 Запуск (из корня worktree pig-game-development; на Windows вместо python3 — py -3):
-  bash machine-inventory.sh <метка> <S|L|C> | python3 merge_inventory.py --file docs/team/machines.yaml
+  bash machine-inventory.sh <метка> <S|O|C> | python3 merge_inventory.py --file docs/team/machines.yaml
   python3 merge_inventory.py --mark <метка> --pr <URL PR>   # отметка «опись на этой машине снята»
   python3 merge_inventory.py --check                        # код 0, если отметка есть, иначе 1
 

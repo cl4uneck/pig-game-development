@@ -85,11 +85,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p_start = sub.add_parser("start", help="Start an active interval for a task/label.")
     p_start.add_argument("--task", required=True)
-    p_start.add_argument("--label", default="lead")
+    p_start.add_argument("--label", default="orchestrator")
 
     p_stop = sub.add_parser("stop", help="Stop an active interval and accumulate seconds.")
     p_stop.add_argument("--task", required=True)
-    p_stop.add_argument("--label", default="lead")
+    p_stop.add_argument("--label", default="orchestrator")
 
     p_status = sub.add_parser("status", help="Show accumulated active seconds for a task.")
     p_status.add_argument("--task", required=True)
