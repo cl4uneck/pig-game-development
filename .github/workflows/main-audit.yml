@@ -6,9 +6,8 @@ name: main-audit
 # participant other than the author. Anything else opens an issue labelled
 # guard-change, prio:1. This does not prevent a bad push, it finds it within a
 # minute. One short job per push.
-# For any PR the audit needs an approval on the head from one participant other
-# than the author. It finds a merge that went AROUND tools/merge; it does NOT prove that every rule of
-# tools/merge was kept. If the job fails on an API error (main goes red), rerun
+# It finds a merge that went AROUND tools/merge; it does NOT prove that every
+# rule of tools/merge was kept. If the job fails on an API error (main goes red), rerun
 # it: `gh run rerun <run id>` (allowed); do not open a fix-main PR for it.
 # The audit scripts and docs/team/humans.txt are checked out from the commit
 # before the push, so a push cannot rewrite its own audit. When that commit has

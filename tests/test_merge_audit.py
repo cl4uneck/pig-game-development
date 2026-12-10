@@ -106,7 +106,7 @@ class MainAuditTest(unittest.TestCase):
                 self.setUp()
                 out = self.audit(self.merged(), [self.marker()], reviews=reviews)
                 self.assertEqual(out.returncode, 1, out.stderr)
-                self.assertIn("нет одобрения APPROVED", self.issue_text())
+                self.assertIn("нет одобрения участника, не автора PR", self.issue_text())
 
     def test_history_import_merge_commits_pass(self):
         pulls = self.merged(sha="4" * 40, labels=["history-import"])
@@ -133,19 +133,19 @@ class MainAuditTest(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("main-audit: ошибка", out.stderr)
 
-    def test_guard_path_pr_with_one_approval_passes(self):
+    def test_pr_with_one_approval_passes(self):
         out = self.audit(self.merged(), [self.marker()])
         self.assertEqual(out.returncode, 0, out.stderr)
 
-    def test_guard_path_pr_without_approval_flags(self):
+    def test_pr_without_approval_flags(self):
         out = self.audit(self.merged(), [self.marker()], [])
         self.assertEqual(out.returncode, 1, out.stderr)
-        self.assertIn("нужно разных участников 1", self.issue_text())
+        self.assertIn("нет одобрения участника, не автора PR", self.issue_text())
 
-    def test_same_participant_twice_counts_once(self):
-        out = self.audit(self.merged(), [self.marker()],
-                         [self.approval("cl4uneck"), self.approval("cl4uneck")])
-        self.assertEqual(out.returncode, 0, out.stderr)
+    def test_two_approvals_of_pr_author_do_not_count(self):
+        out = self.audit(self.merged(author="cl4uneck"), [self.marker()],
+                         [self.approval("cl4uneck"), self.approval("CL4UNECK")])
+        self.assertEqual(out.returncode, 1, out.stderr)
 
     def test_author_approval_does_not_count(self):
         out = self.audit(self.merged(author="cl4uneck"), [self.marker()],

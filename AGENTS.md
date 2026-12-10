@@ -172,10 +172,10 @@
      | K0 | документы, логи, записи базы без смены статусов решений | одно одобрение другого участника |
      | K1 | задача: код, тулзы, тесты, контент | `code-reviewer` закрыл `P0`/`P1`; одобрение `pr-reviewer` другого участника |
      | K2 `contract-change` | пути из `tools/contracts.json` | K1 + актуальный `main`; сливаются строго по одному |
-     | K3 `guard-change` | `AGENTS.md`, `.claude/**`, `.codex/**`, `.githooks/**`, `.github/workflows/**`, `tools/merge*`, `tools/install-agent-guards*`, `docs/team/humans.txt`, `docs/team/audit-exceptions.txt` | отдельный PR только из охранных файлов; одобрение агента одного другого участника (модель отличается от модели автора) |
+     | K3 `guard-change` | `AGENTS.md`, `.claude/**`, `.codex/**`, `.githooks/**`, `.github/workflows/**`, `tools/merge*`, `tools/install-agent-guards*`, `docs/team/humans.txt`, `docs/team/audit-exceptions.txt` | отдельный PR только из охранных файлов; одно одобрение агента другого участника (модель отличается от модели автора) |
      | K4 `human-gate` | утверждение визуального стиля, вердикт плейтеста и правки по нему | K1 + метка `accepted` человека из `humans.txt` |
 5. **Синхронизация библиотеки (решение команды 10.12.2026):** не «во время merge», а **отдельным PR класса K0** под замком `SW-SYNC`: `library-supervisor` запускает `python tools/supervisor_sync.py --check-links`, подтягивает новые `logs/sessions/*.json`, обновляет профили и пересобирает 3 таблицы + сводку в [README.md](README.md).
-6. **Первое слияние:** пока `tools/merge` нет на `main`, первый PR с ним сливается тем же скриптом из ветки PR с флагом `--bootstrap` после одобрения агента одного другого участника; подробности — дизайн роя, раздел 12.
+6. **Первое слияние:** пока `tools/merge` нет на `main`, первый PR с ним сливается тем же скриптом из ветки PR с флагом `--bootstrap` после одного одобрения агента другого участника; подробности — дизайн роя, раздел 12.
 
 ---
 

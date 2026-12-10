@@ -513,8 +513,8 @@ class TestSnapshotLayer(unittest.TestCase):
             if method == "GET" and p == "repos/cl4uneck/pig-game-base/pulls":
                 return 200, [], self._headers()
             if p.endswith("/pulls/5/reviews"):
-                return 200, [{"user": {"login": S}, "state": "APPROVED", "commit_id": "b" * 8,  # не голова: не считается
-                              "body": "<!-- agent-review sha=bbbbbbbb verdict=RECOMMEND_MERGE reviewer_model=m reviewer_vendor=v -->",
+                return 200, [{"user": {"login": S}, "state": "APPROVED", "commit_id": "a" * 8,
+                              "body": "<!-- agent-review sha=aaaaaaaa verdict=RECOMMEND_MERGE reviewer_model=m reviewer_vendor=v -->",
                               "submitted_at": "x"}], self._headers()
             if p.endswith("/pulls/5/files"):
                 return 200, [{"filename": "AGENTS.md"}, {"filename": "x.py", "previous_filename": "y.py"}], self._headers()
@@ -545,9 +545,12 @@ class TestSnapshotLayer(unittest.TestCase):
             path = Path(tmp) / "s.json"
             code, res = sq.run(["snapshot", "--out", str(path)], gh=gh, cfg=CFG)
             self.assertEqual(code, 0)
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            ev = sq.evaluate_approvals(loaded["prs"][0])
+            # одобрение на голову пережило snapshot -> файл; K3 хватает одного
+            self.assertEqual((ev["class"], ev["approved"], ev["needed"]), ("K3", [S], 1))
             code, res = sq.run(["review-queue", "--handle", L, "--snapshot", str(path)], cfg=CFG)
-            self.assertEqual(code, 0)
-            self.assertEqual(res["prs"][0]["approvals"], 0)
+            self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 
     def test_summarize_checks(self):
         self.assertEqual(sq.summarize_checks([], None)["state"], "none")

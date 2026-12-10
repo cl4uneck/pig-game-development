@@ -6,11 +6,9 @@ PR into main, and the merge must be provable:
   written by tools/merge: author of the comment is a login from
   docs/team/humans.txt, created_at >= merged_at of the PR, marker.sha ==
   merge_commit_sha of the PR;
-- the audit does not trust the marker alone: it rechecks on the server that the
+- the audit does not trust the marker alone: it rechecks on the server that any
   PR has an APPROVED review on the head sha from a participant who is not the
   PR author.
-- for any PR it requires an APPROVED review on the head from one participant
-  other than the author.
 A commit that came around tools/merge (direct push, `gh pr merge`, API merge,
 forged marker, too few approvals) opens an issue with the labels guard-change and prio:1.
 
@@ -239,8 +237,8 @@ def approval_problem(pr, repo, humans):
                 approvers.add(login)
     if len(approvers) >= need:
         return None
-    return (f"нет одобрения APPROVED на голове PR ({(head or '?')[:7]}) от участника, отличного "
-            f"от автора: нужно разных участников {need}, есть {len(approvers)}")
+    return (f"нет одобрения участника, не автора PR, на голове PR ({(head or '?')[:7]}): "
+            f"нужно {need}, есть {len(approvers)}")
 
 
 def audit(event, repo):

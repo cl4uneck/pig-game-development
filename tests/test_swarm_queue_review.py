@@ -101,12 +101,12 @@ class TestApprovalRules(unittest.TestCase):
         self.assertEqual(res["prs"][0]["class_problems"][0][:14], "раздели PR: ох")
 
     def test_k3_one_approval_other_vendor_only_if_policy_requires(self):
-        two_same = mpr([rv("bob", vendor="anthropic", model="anthropic/claude-opus-5-5")], files=["AGENTS.md"])
+        one_same = mpr([rv("bob", vendor="anthropic", model="anthropic/claude-opus-5-5")], files=["AGENTS.md"])
         # политика: k3.require_other_vendor = false — одного одобрения достаточно (как в `tools/merge`)
-        self.assertTrue(sq.evaluate_approvals(two_same)["ok"])
+        self.assertTrue(sq.evaluate_approvals(one_same)["ok"])
         strict = json.loads(json.dumps(sq.load_policy()))
         strict["k3"]["require_other_vendor"] = True
-        self.assertFalse(sq.evaluate_approvals(two_same, pol=strict)["ok"])
+        self.assertFalse(sq.evaluate_approvals(one_same, pol=strict)["ok"])
         self.assertTrue(sq.evaluate_approvals(
             mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], files=["AGENTS.md"]), pol=strict)["ok"])
         two = mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], files=["AGENTS.md"])

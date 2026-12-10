@@ -554,7 +554,7 @@ class ReviewTest(MergeCase):
         policy = json.loads(path.read_text())
         policy["k3"]["require_other_vendor"] = True
         path.write_text(json.dumps(policy))
-        self.assert_refused("review", "другой вендор: нет")
+        self.assert_refused("review", "нужно одобрение модели другого вендора")
 
     def test_k3_same_model_as_author_refused(self):
         self.defaults(files=("AGENTS.md",))
@@ -572,6 +572,8 @@ class ReviewTest(MergeCase):
         self.put("activity", [])  # no push record: one approval is still enough
         self.assertEqual(self.dry().returncode, 0, self.decision)
 
+
+class HumanGateTest(MergeCase):
     def labeled(self, actor, at="2026-12-10T10:00:00Z", event="labeled"):
         return [[{"event": event, "label": {"name": "accepted"}, "actor": {"login": actor},
                   "created_at": at}]]
@@ -1244,10 +1246,12 @@ class BootstrapTest(MergeCase):
         self.assertIn("K3", out.stderr)
 
     def test_bootstrap_keeps_review_rules(self):
-        self.set_pr(reviews=[])
+        # одобрение моделью автора (claude-sonnet-5-5) не засчитывается и в bootstrap
+        self.set_pr(reviews=[review("bob", vendor="anthropic", model="claude-sonnet-5-5")])
         out = self.merge("--bootstrap")
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("review", out.stderr)
+        self.assertIn("модель ревьюера совпадает с автором", out.stderr)
 
     def test_bootstrap_humans_come_from_pr_head(self):
         self.set_pr(reviews=[review("random", model="google/g", vendor="google")])

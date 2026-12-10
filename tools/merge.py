@@ -457,7 +457,10 @@ def last_push_time(pr, head, timeline):
 
 def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push, humans,
                      timeline, at=None):
-    """Pure: the review rules for one head. `at` is the current time (default: now())."""
+    """Pure: the review rules for one head. `at` is the current time (default: now()).
+
+    `last_push` and `at` are not used by the rules now (K3 has no time relaxation); the
+    parameters stay for API compatibility with the callers."""
     info = {"approvals": [], "rejected": []}
     reasons = []
     rejected = info["rejected"]
@@ -540,9 +543,10 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
         k3 = pol.get("k3", {})
         need = pol["approvals"].get("K3", 1)
         if n < need or (k3.get("require_other_vendor", False) and not other_vendor):
-            reasons.append(
-                f"K3: нужно одобрений {need}, есть {n} "
-                f"(другой вендор: {'да' if other_vendor else 'нет'})")
+            why = f"K3: нужно одобрений {need}, есть {n}"
+            if k3.get("require_other_vendor", False) and not other_vendor:
+                why += "; нужно одобрение модели другого вендора"
+            reasons.append(why)
     elif n < pol["approvals"].get(cls, 1):
         reasons.append(f"нужно одобрений: {pol['approvals'].get(cls, 1)}, есть валидных: {n}")
     if reasons and rejected:
