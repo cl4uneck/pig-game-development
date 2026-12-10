@@ -19,6 +19,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / "tools"
 FIXTURES = REPO / "tests" / "game_tools" / "fixtures"
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOOLS))
 
 from checks import (  # noqa: E402

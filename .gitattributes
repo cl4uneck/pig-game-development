@@ -1,4 +1,4 @@
-# Перенос из 180-days (ЗР-01): только правила Unity и LFS. Глобальные eol-правила не переносились: они перенормализовали бы охранные .cmd (см. docs/migration/180-days-merge-map.md).
+# Перенос из 180-days (ЗР-01): правила Unity и LFS и построчные eol=crlf для перенесённых .cmd. Глобальные eol-правила не переносились: они перенормализовали бы охранные .cmd (см. docs/migration/180-days-merge-map.md).
 
 *.cs                 text eol=lf diff=csharp
 *.asmdef             text eol=lf
@@ -77,3 +77,7 @@ LightingData.asset   filter=lfs diff=lfs merge=lfs -text
 *.[rR][aA][rR]                                     filter=lfs diff=lfs merge=lfs -text
 *.[gG][zZ]                                         filter=lfs diff=lfs merge=lfs -text
 *.[tT][aA][rR]                                     filter=lfs diff=lfs merge=lfs -text
+tools/check.cmd text eol=crlf
+tools/env-check.cmd text eol=crlf
+tools/github-bootstrap.cmd text eol=crlf
+tools/lfs-usage.cmd text eol=crlf

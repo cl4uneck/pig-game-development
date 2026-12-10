@@ -97,6 +97,15 @@ def main(argv=None):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
         print("github-bootstrap: нужен аргумент вида owner/repo", file=sys.stderr)
         return 2
+    if not args.dry_run:
+        print("github-bootstrap: режим применения отключён, пока скрипт не сведён с каноном роя. "
+              "Он ставит allow_merge_commit=false (сломает слияние PR с меткой history-import: "
+              "tools/merge сливает их merge-коммитом) и has_projects=true с проектом «180 DAYS» "
+              "(доски Projects нет, решение команды 10.12.2026), а метки расходятся с "
+              "tools/swarm_labels.json. Используйте tools/swarm_github_setup.py. "
+              "Подробности: docs/migration/180-days-merge-map.md. "
+              "Проверка плана: --dry-run.", file=sys.stderr)
+        return 3
     calls = plan(args.repo)
     report = {"repo": args.repo, "dry_run": args.dry_run, "steps": []}
     failed = False
