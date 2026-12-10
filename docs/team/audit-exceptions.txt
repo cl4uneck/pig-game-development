@@ -13,3 +13,9 @@
 # Разовое исключение, указание Oleksandr 10 декабря 2026: стартовые PR роя слиты без одобрений
 # других участников.
 cl4uneck/pig-game-development#152
+# Разовое исключение, указание Oleksandr 10 декабря 2026 (задача cl4uneck/pig-game-development#167):
+# PR, слитые вручную сразу после перехода K3 на одно одобрение, чтобы вернуть main в зелёное состояние.
+cl4uneck/pig-game-development#160
+cl4uneck/pig-game-development#161
+cl4uneck/pig-game-development#165
+cl4uneck/pig-game-development#166

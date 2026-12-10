@@ -254,7 +254,7 @@ class MainAuditTest(unittest.TestCase):
         try:
             import main_audit
             text = (REPO / "docs/team/audit-exceptions.txt").read_text(encoding="utf-8")
-            self.assertEqual(main_audit.parse_exceptions(text, "cl4uneck/pig-game-development"), {152})
+            self.assertEqual(main_audit.parse_exceptions(text, "cl4uneck/pig-game-development"), {152, 160, 161, 165, 166})
             self.assertEqual(main_audit.parse_exceptions(text, "cl4uneck/pig-game-base"), set())
         finally:
             sys.dont_write_bytecode = keep
