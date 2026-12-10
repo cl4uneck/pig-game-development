@@ -1,0 +1,176 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_M0_19e40c",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M0",
+  "branch": "task/si-07-claude-usage-api",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-opus-5-5",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SI-07",
+      "title": "Лимит подписки Claude без окна T3: usage-эндпоинт Anthropic",
+      "summary": "Диагностика: T3 обновляет кэш лимитов только при окне в фокусе; t3_limits.py и heavy-research limits.py берут /api/oauth/usage при устаревшем кэше",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 2400,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 28,
+        "suites_passed": 28,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SI-07-review",
+      "title": "Внутреннее ревью SI-07",
+      "summary": "P0 нет; P1: необработанные исключения в fetch_usage и разборе ответа — исправлены; P2/P3 частично закрыты",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": 73229,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.219687
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:34:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SI-07",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:34:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:34:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/183-claude-usage-api",
+        "result": "won"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 84.0,
+      "end_left_pct": 80.0
+    }
+  }
+}
