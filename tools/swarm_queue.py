@@ -191,7 +191,7 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
                     if who and who not in authors:
                         authors.append(who)
             row["commit_authors"] = authors
-            row["head_committed_at"] = pushed  # время последнего push головы
+            row["head_committed_at"] = pushed  # для послабления K3 через 72 ч после последнего push
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
@@ -368,7 +368,7 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
                        inherited_human: bool = False) -> dict:
     """Правила `tools/merge` на данных снимка (функции `merge.py`, без своей копии правил).
 
-    `{class, flags, problems, approved, rejected, needed, other_vendor, needs_accepted,
+    `{class, flags, problems, approved, rejected, needed, relaxed, other_vendor, needs_accepted,
     reasons, ok}`; `reasons` — тексты причин из `merge.py`."""
     pol = pol or load_policy()
     humans = load_humans() if humans is None else humans
@@ -378,7 +378,7 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     cls, flags, problems = mg.classify(list(pr.get("files") or []), labels, repo_pol, pol,
                                        load_contract_paths(), inherited_human)
     info: dict = {"class": cls, "flags": flags, "problems": problems, "approved": [], "rejected": [],
-                  "reasons": [], "needed": pol["approvals"].get(cls, 1),
+                  "reasons": [], "needed": pol["approvals"].get(cls, 1), "relaxed": False,
                   "other_vendor": False,
                   "needs_accepted": bool(flags["human"]) and "accepted" not in labels}
     meta, why = mg.pr_marker(pr.get("body"))
@@ -399,6 +399,11 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     info["reasons"] = reasons
     author_vendor = str(meta["author_vendor"]).strip().lower()
     info["other_vendor"] = any(a["vendor"] and a["vendor"] != author_vendor for a in rev["approvals"])
+    if cls == "K3":
+        hours = rev.get("hours_since_push")
+        relax = pol.get("k3", {}).get("relax_hours", 72)
+        info["relaxed"] = hours is not None and hours > relax
+        info["needed"] = 1 if info["relaxed"] else pol["approvals"].get("K3", 2)
     info["ok"] = not reasons
     return info
 

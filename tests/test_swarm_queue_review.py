@@ -75,12 +75,7 @@ class TestApprovalRules(unittest.TestCase):
         p = mpr(one)
         p["files"] = ["AGENTS.md"]
         ev = sq.evaluate_approvals(p, lib.parse_iso(NOW))
-        self.assertEqual((ev["class"], ev["needed"], ev["ok"]), ("K3", 1, True))
-        p = mpr([])
-        p["files"] = ["AGENTS.md"]
-        ev = sq.evaluate_approvals(p, lib.parse_iso(NOW))
-        self.assertEqual((ev["class"], ev["needed"], ev["ok"]), ("K3", 1, False))
-        p = mpr(one)
+        self.assertEqual((ev["class"], ev["needed"], ev["ok"]), ("K3", 2, False))
         p["files"] = ["tools/other.py", "docs/a.md"]
         self.assertTrue(sq.evaluate_approvals(p)["ok"])
         p["files"] = [".github/workflows/ci.yml"]
@@ -97,12 +92,13 @@ class TestApprovalRules(unittest.TestCase):
         ev = sq.evaluate_approvals(p)
         self.assertEqual((ev["class"], ev["ok"]), ("K3", True))
         self.assertTrue(ev["problems"])  # `tools/merge` без --bootstrap откажет, очередь это показывает
-        code, res = run(["review-queue", "--handle", L], snap(prs=[mpr([], files=["AGENTS.md", "x.py"])]))
+        code, res = run(["review-queue", "--handle", L], snap(prs=[mpr([rv()], files=["AGENTS.md", "x.py"])]))
         self.assertEqual(res["prs"][0]["class_problems"][0][:14], "раздели PR: ох")
 
-    def test_k3_one_approval_other_vendor_only_if_policy_requires(self):
-        two_same = mpr([rv("bob", vendor="anthropic", model="anthropic/claude-opus-5-5")], files=["AGENTS.md"])
-        # политика: k3.require_other_vendor = false — одного одобрения достаточно (как в `tools/merge`)
+    def test_k3_two_approvals_need_other_vendor(self):
+        two_same = mpr([rv("bob", vendor="anthropic", model="anthropic/claude-opus-5-5"),
+                        rv("carol", vendor="anthropic", model="anthropic/claude-haiku-5-5")], files=["AGENTS.md"])
+        # политика: k3.require_other_vendor = false — два разных участника достаточно (как в `tools/merge`)
         self.assertTrue(sq.evaluate_approvals(two_same)["ok"])
         strict = json.loads(json.dumps(sq.load_policy()))
         strict["k3"]["require_other_vendor"] = True
@@ -112,19 +108,24 @@ class TestApprovalRules(unittest.TestCase):
         two = mpr([rv("bob"), rv("carol", model="google/g", vendor="google")], files=["AGENTS.md"])
         self.assertTrue(sq.evaluate_approvals(two)["ok"])
 
-    def test_k3_age_does_not_relax(self):
-        for created in ("2026-12-06T08:00:00Z", "2026-12-09T08:00:00Z"):
-            ev = sq.evaluate_approvals(mpr([], files=["AGENTS.md"], created=created), lib.parse_iso(NOW))
-            self.assertEqual((ev["needed"], ev["ok"]), (1, False))
+    def test_k3_after_72_hours_one_other_vendor(self):
+        old = mpr([rv()], files=["AGENTS.md"], created="2026-12-06T08:00:00Z")
+        ev = sq.evaluate_approvals(old, lib.parse_iso(NOW))
+        self.assertEqual((ev["relaxed"], ev["needed"], ev["ok"]), (True, 1, True))
+        young = mpr([rv()], files=["AGENTS.md"], created="2026-12-09T08:00:00Z")
+        self.assertFalse(sq.evaluate_approvals(young, lib.parse_iso(NOW))["ok"])
+        same_vendor = mpr([rv(vendor="anthropic", model="anthropic/claude-opus-5-5")], files=["AGENTS.md"],
+                          created="2026-12-06T08:00:00Z")
+        self.assertFalse(sq.evaluate_approvals(same_vendor, lib.parse_iso(NOW))["ok"])
 
-    def test_merge_queue_shows_k3_with_one_approval(self):
-        old = mpr([rv()], files=["AGENTS.md"], created="2026-12-09T08:00:00Z")
+    def test_merge_queue_shows_k3_older_than_72h(self):
+        old = mpr([rv()], files=["AGENTS.md"], created="2026-12-06T08:00:00Z")
         code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[old]))
         self.assertEqual([r["pr"] for r in res["prs"]], [1])
         self.assertEqual(res["prs"][0]["approvals_needed"], 1)
 
     def test_k3_by_path_in_queue(self):
-        p = mpr([])
+        p = mpr([rv()])
         p["files"] = ["tools/merge.py"]
         code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))
         self.assertEqual(res["count"], 0)
