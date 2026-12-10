@@ -28,6 +28,10 @@
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
 - Кандидаты на перехват не показываются при `quota_stop` и при исчерпанном лимите своих клеймов.
+- `board` рисует Markdown закреплённой issue-доски `[SW-BOARD]` из тех же функций очереди; это
+  производное представление для людей, источник истины — метки и ветки-замки. Issue с первой строкой
+  `<!-- swarm:board -->` не задача: снимок и очередь её не видят. `board --apply` пишет в GitHub только
+  блок между `<!-- swarm:board:start -->` и `<!-- swarm:board:end -->` и только если он изменился.
 """
 
 from __future__ import annotations
@@ -63,6 +67,21 @@ CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
 
 TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
+
+BOARD_MARKER = "<!-- swarm:board -->"
+BOARD_START, BOARD_END = "<!-- swarm:board:start -->", "<!-- swarm:board:end -->"
+BOARD_TITLE_PREFIX = "[SW-BOARD]"
+BOARD_TITLE = "[SW-BOARD] Доска роя"
+BOARD_STAMP = "_Сформировано:"  # строка времени: при сравнении блоков не учитывается
+BOARD_READY_LIMIT = 15
+
+
+def is_board_issue(issue: dict) -> bool:
+    """Issue-доска: первая непустая строка тела — `<!-- swarm:board -->`. Это не задача очереди."""
+    for line in (issue.get("body") or "").splitlines():
+        if line.strip():
+            return line.strip() == BOARD_MARKER
+    return False
 
 
 class QueueError(Exception):
@@ -152,8 +171,8 @@ def _check_runs(gh: Any, repo: str, sha: str) -> list[dict]:
 def collect_snapshot(gh: Any, cfg: dict) -> dict:
     """Собрать снимок GitHub. Только чтение."""
     queue_repo = cfg["queue_repo"]
-    issues = [_issue_row(i) for i in _get(gh, f"repos/{queue_repo}/issues", {"state": "all"})
-              if "pull_request" not in i]
+    issues = [row for row in (_issue_row(i) for i in _get(gh, f"repos/{queue_repo}/issues", {"state": "all"})
+                              if "pull_request" not in i) if not is_board_issue(row)]
     prs: list[dict] = []
     for repo in dict.fromkeys(cfg["repos"].values()):
         for pr in _get(gh, f"repos/{repo}/pulls", {"state": "open"}):
@@ -449,7 +468,7 @@ class Queue:
         self.snap, self.cfg = snapshot, cfg
         self.now = lib.parse_iso(snapshot["now"])
         self.limits = cfg.get("limits", {})
-        self.issues = {i["number"]: i for i in snapshot.get("issues", [])}
+        self.issues = {i["number"]: i for i in snapshot.get("issues", []) if not is_board_issue(i)}
         self.prs = snapshot.get("prs", [])
         self.claims = {c["issue"]: c for c in snapshot.get("claims", [])}
         self.participants = cfg.get("participants", {})
@@ -792,6 +811,11 @@ def shift_ties(candidates: list[dict], letter: str | None, all_letters: list[str
     return out
 
 
+def candidate_key(c: dict) -> tuple:
+    """Порядок кандидатов `next`: приоритет, сколько задач разблокирует, майлстоун, номер."""
+    return (c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"])
+
+
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
@@ -818,7 +842,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                            "unblocks": q.unblocks(ident), "milestone": ms[0] if ms else None,
                            "files": q.files(n), "unity_editor": q.unity_editor(n),
                            "role": meta.get("role"), "size": meta.get("size"), "url": q.issue_url(n)})
-    candidates.sort(key=lambda c: (c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"]))
+    candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
     limit_unknown = a.left_pct is None
@@ -873,6 +897,202 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     if limit_unknown:
         result["hint"] = "limit_unknown_max_2_tasks"
         result["max_effective"] = max_effective
+    return EXIT_OK, result
+
+
+# --------------------------------------------------------------------------- доска (issue [SW-BOARD])
+
+def _cell(value: Any, limit: int = 70) -> str:
+    """Текст из issue/PR — данные: без переводов строк, `|`, `<`, упоминаний; обрезается."""
+    text = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
+    text = text.replace("|", "/").replace("<", "‹").replace(">", "›").replace("@", "@\u200b").replace("`", "'")
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _age(hours: Any) -> str:
+    if not isinstance(hours, (int, float)):
+        return "—"
+    if hours < 1:
+        return "<1 ч"
+    return f"{hours:.0f} ч" if hours < 48 else f"{hours / 24:.0f} дн"
+
+
+def _repo_short(repo: str) -> str:
+    return repo.rsplit("/", 1)[-1]
+
+
+def pr_blocker(q: Queue, pr: dict) -> str:
+    """Что мешает слиянию, коротко; решения — функции очереди (`merge_ready`, `pr_return`)."""
+    if pr.get("draft"):
+        return "черновик"
+    ret = pr_return(pr)
+    if ret:
+        return f"возврат на доработку (`{_cell(ret['by'])}`)"
+    state = checks_state(pr)
+    if state == "failure":
+        return "красные проверки"
+    if state == "pending":
+        return "проверки идут"
+    ok, ev = q.ready(pr)
+    if ok:
+        return "готов к слиянию"
+    if ev["needs_accepted"] and not ev["reasons"]:
+        return "ждёт метку accepted от человека"
+    if ev["reasons"]:
+        return _cell(ev["reasons"][0], 80)
+    return f"одобрений {len(ev['approved'])}/{ev['needed']}"
+
+
+def board_ready(q: Queue) -> list[dict]:
+    """Готовые к захвату в порядке `next` (без привязки к участнику и без сдвига по букве)."""
+    out = []
+    for n in ready_issues(q):
+        if q.unmet(n):
+            continue
+        ms = q.milestone_labels(n)
+        out.append({"issue": n, "id": q.ids.get(n), "prio": q.prio(n), "unblocks": q.unblocks(q.ids.get(n)),
+                    "milestone": ms[0] if ms else None, "for": q.for_letter(n),
+                    "track": next((l[6:] for l in q.labels(n) if l.startswith("track:")), None),
+                    "title": q.issues[n].get("title")})
+    out.sort(key=candidate_key)
+    return out
+
+
+def render_board_block(q: Queue, handle: str | None = None) -> str:
+    """Markdown доски: всё, что лежит между маркерами в теле issue."""
+    now = lib.parse_iso(q.snap["now"]).strftime("%Y-%m-%d %H:%M UTC")
+    _, depth = cmd_depth(q, argparse.Namespace())
+    who = f"`{_cell(handle, 40)}`" if handle else "неизвестен"
+    lines = [f"{BOARD_STAMP} {now}; кем: {who}_",
+             "Производное представление для людей: источник истины — метки issues и ветки-замки `claim/*`.",
+             "",
+             f"**ready {depth['ready']} · claimed {depth['claimed']} · in-review {depth['in_review']} · "
+             f"blocked {depth['blocked']} · needs-human {depth['needs_human']}**",
+             "", "### В работе"]
+    claims = sorted(q.claims.values(), key=lambda c: c["issue"])
+    if claims:
+        lines += ["| Issue | ID | Держатель | Возраст клейма | Состояние |", "|---|---|---|---|---|"]
+        for c in claims:
+            n = c["issue"]
+            lines.append(f"| #{n} | {_cell(c.get('task_id') or q.ids.get(n) or '—', 30)} | "
+                         f"`{_cell(c.get('holder'), 40)}` | {_age(c.get('age_hours'))} | {_cell(c.get('state'), 20)} |")
+    else:
+        lines.append("Нет клеймов.")
+    lines += ["", "### На ревью"]
+    if q.prs:
+        lines += ["| Issue | PR | Автор | Что мешает слиянию |", "|---|---|---|---|"]
+        for pr in sorted(q.prs, key=lambda p: (p["repo"], p["number"])):
+            issue = q.pr_issue(pr)
+            link = f"[{_repo_short(pr['repo'])}#{pr['number']}](https://github.com/{pr['repo']}/pull/{pr['number']})"
+            lines.append(f"| {'#' + str(issue) if issue else '—'} | {link} | `{_cell(pr.get('author'), 40)}` | "
+                         f"{pr_blocker(q, pr)} |")
+    else:
+        lines.append("Нет открытых PR.")
+    ready = board_ready(q)
+    lines += ["", f"### Готово к захвату (первые {BOARD_READY_LIMIT} из {len(ready)})"]
+    if ready:
+        lines += ["| Issue | ID | for | prio | track | Название |", "|---|---|---|---|---|---|"]
+        for r in ready[:BOARD_READY_LIMIT]:
+            lines.append(f"| #{r['issue']} | {_cell(r['id'] or '—', 30)} | {_cell(r['for'] or 'любой', 10)} | "
+                         f"prio:{r['prio']} | {_cell(r['track'] or '—', 10)} | {_cell(r['title'])} |")
+    else:
+        lines.append("Очередь готовых пуста.")
+    _, humans = cmd_humans(q, argparse.Namespace(letter=None))
+    lines += ["", "### Ждёт человека"]
+    groups = humans["groups"]
+    order = [l for l in ("L", "S", "C") if l in groups] + sorted(k for k in groups if k not in ("L", "S", "C"))
+    if order:
+        for letter in order:
+            lines.append(f"- **{'любой' if letter == 'any' else letter}:**")
+            for item in groups[letter]:
+                days = item.get("age_days")  # целые дни: иначе блок меняется при каждом запуске
+                age = "" if days is None else f", {int(days)} дн" if days >= 1 else ", сегодня"
+                lines.append(f"  - #{item['issue']} {_cell(item.get('title'))}{age}")
+    else:
+        lines.append("Никто не ждёт.")
+    lines += ["", f"Заблокировано задач: {depth['blocked']}."]
+    return "\n".join(lines)
+
+
+def board_body(block: str) -> str:
+    return (f"{BOARD_MARKER}\nАвтоматическая доска роя (`python3 tools/swarm_queue.py board --apply`). "
+            f"Не редактируй вручную: содержимое между маркерами заменяется.\n\n"
+            f"{BOARD_START}\n{block}\n{BOARD_END}\n")
+
+
+def replace_board_block(body: str, block: str) -> str:
+    """Подставить блок между маркерами; нет маркеров — добавить в конец."""
+    start, end = body.find(BOARD_START), body.find(BOARD_END)
+    if start != -1 and end > start:
+        return f"{body[:start + len(BOARD_START)]}\n{block}\n{body[end:]}"
+    return f"{body.rstrip()}\n\n{BOARD_START}\n{block}\n{BOARD_END}\n"
+
+
+def _block_of(body: str) -> str | None:
+    start, end = body.find(BOARD_START), body.find(BOARD_END)
+    if start == -1 or end <= start:
+        return None
+    return body[start + len(BOARD_START):end].strip("\n")
+
+
+def _without_stamp(block: str | None) -> str | None:
+    if block is None:
+        return None
+    return "\n".join(l for l in block.splitlines() if not l.startswith(BOARD_STAMP)).strip()
+
+
+def find_board_issue(gh: Any, repo: str) -> dict | None:
+    status, data, _ = gh.api("GET", f"repos/{repo}/issues", {"state": "open"}, True)
+    if status != 200:
+        raise QueueError(f"GET repos/{repo}/issues: HTTP {status}")
+    boards = [i for i in data if "pull_request" not in i and str(i.get("title", "")).startswith(BOARD_TITLE_PREFIX)]
+    return min(boards, key=lambda i: i["number"]) if boards else None
+
+
+def apply_board(gh: Any, repo: str, block: str) -> dict:
+    """Создать или обновить issue-доску. Пишет только при изменении блока (без строки времени)."""
+    issue = find_board_issue(gh, repo)
+    if issue is None:
+        out = gh.cli("issue", "create", "--repo", repo, "--title", BOARD_TITLE, "--label", "track:meta",
+                     "--body", board_body(block))
+        m = re.search(r"/issues/(\d+)", out or "")
+        result: dict = {"action": "created", "issue": int(m.group(1)) if m else None}
+        if m:
+            try:
+                gh.cli("issue", "pin", m.group(1), "--repo", repo)
+                result["pinned"] = True
+            except GitHubError as exc:
+                result["pinned"] = False
+                result["warning"] = f"issue не закреплена: {exc}"
+        return result
+    body = issue.get("body") or ""
+    result = {"issue": issue["number"]}
+    if not is_board_issue({"body": body}):
+        result["warning"] = f"первая строка тела #{issue['number']} не {BOARD_MARKER}: очередь будет считать её задачей"
+    if _without_stamp(_block_of(body)) == _without_stamp(block):
+        return {**result, "action": "unchanged"}
+    gh.cli("issue", "edit", str(issue["number"]), "--repo", repo, "--body-file", "-",
+           input_text=replace_board_block(body, block))
+    return {**result, "action": "updated"}
+
+
+def _login_of(gh: Any) -> str | None:
+    try:
+        status, data, _ = gh.api("GET", "user")
+    except GitHubError:
+        return None
+    return data.get("login") if status == 200 and isinstance(data, dict) else None
+
+
+def cmd_board(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, dict]:
+    """Без `--apply` — Markdown доски (ничего не пишет). С `--apply` — обновляет issue `[SW-BOARD]`."""
+    handle = a.handle or os.environ.get("PIG_HANDLE") or (_login_of(gh) if gh is not None else None)
+    block = render_board_block(q, handle)
+    result: dict = {"ok": True, "markdown": block}
+    if a.apply:
+        if gh is None:
+            raise QueueError("--apply требует доступ к GitHub")
+        result["apply"] = apply_board(gh, a.repo or q.snap["queue_repo"], block)
     return EXIT_OK, result
 
 
@@ -1125,6 +1345,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--letter")
     sub.add_parser("index", parents=[common], help="таблица ID → issue")
     sub.add_parser("check", parents=[common], help="целостность очереди")
+    p = sub.add_parser("board", parents=[common], help="Markdown доски; --apply обновляет issue [SW-BOARD]")
+    p.add_argument("--apply", action="store_true", help="записать в закреплённую issue (иначе только stdout)")
+    p.add_argument("--repo", help="OWNER/NAME репозитория доски (по умолчанию репозиторий очереди)")
+    p.add_argument("--handle", default=None, help="кто сгенерировал (иначе PIG_HANDLE или логин gh)")
     return parser
 
 
@@ -1162,6 +1386,10 @@ def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         q = Queue(snapshot, cfg)
         if args.command == "unblock":
             return cmd_unblock(q, args, None if args.snapshot else live)
+        if args.command == "board":
+            if live is None and args.apply:
+                live = GitHub(cfg["queue_repo"])
+            return cmd_board(q, args, live)
         return COMMANDS[args.command](q, args)
     except (QueueError, GitHubError, KeyError) as exc:
         return EXIT_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -1174,7 +1402,17 @@ COMMANDS = {
 
 
 def main(argv: list[str] | None = None) -> int:
-    code, result = run(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    code, result = run(argv)
+    if argv[:1] == ["board"] and result.get("ok"):
+        if "apply" in result:  # --apply: итог записи в JSON, Markdown не повторяем
+            warning = result["apply"].get("warning")
+            if warning:
+                print(f"swarm_queue: предупреждение: {warning}", file=sys.stderr)
+            print(json.dumps({"ok": True, "apply": result["apply"]}, ensure_ascii=False, indent=2))
+        else:
+            print(result["markdown"])
+        return code
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code
 

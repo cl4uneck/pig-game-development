@@ -125,9 +125,10 @@ description: Основной цикл роя агентов «продолжи 
 1. Для каждой незавершённой задачи (свои клеймы без PR): запушь ветку; чекпоинт по скиллу `checkpoint-handoff` и `templates/checkpoint.md`; `PY tools/swarm_claim.py checkpoint --session-log <LOG> <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA>`. Клейм **не снимай**: он живёт 6 часов, дальше задачу перехватят с чекпоинта.
 2. `PY tools/timer.py stop --task <S> --label lead`; прогоны субагентов — в лог (`add-task`).
 3. `PY tools/swarm_stats.py metrics --markdown` — выжимку в 3–5 строк возьми в отчёт.
-4. `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
-5. Лог сессии `logs/sessions/*.json` закоммить: в ветку последней задачи (уже в её PR) либо отдельным PR класса K0 (`gh pr create`, ветка `logs/<S>`); `README.md` не трогай.
-6. **Короткий отчёт человеку** (до 15 строк, по-русски):
+4. `PY tools/swarm_queue.py board --snapshot <файл> --apply` — обновить закреплённую issue-доску `[SW-BOARD]` для людей (снимок тот же, что снят на этом шаге; новый не снимай; нет снимка — пропусти; сбой доски остановку не задерживает). Доска — производное представление, источник истины — метки и клеймы.
+5. `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error> --limit-start-pct <START_PCT> --limit-end-pct <текущий>`.
+6. Лог сессии `logs/sessions/*.json` закоммить: в ветку последней задачи (уже в её PR) либо отдельным PR класса K0 (`gh pr create`, ветка `logs/<S>`); `README.md` не трогай.
+7. **Короткий отчёт человеку** (до 15 строк, по-русски):
    - сделано: слито N PR (номера), открыто N PR, отревьюено N, взято N задач, нарезано N;
    - ждёт именно тебя: `PY tools/swarm_queue.py humans --letter <L>` (список с номерами и что сделать);
    - ждёт других: чужие PR без ревью, чужие `needs-human`, возвраты;

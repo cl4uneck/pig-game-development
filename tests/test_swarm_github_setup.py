@@ -23,12 +23,11 @@ SPEC_LABELS = [
 
 
 class FakeGh:
-    """In-memory gh: метки по репозиториям, журнал вызовов, опциональный отказ по scope."""
+    """In-memory gh: метки по репозиториям, журнал вызовов, ."""
 
-    def __init__(self, labels=None, no_scope=False):
+    def __init__(self, labels=None):
         self.labels = {r: {k: dict(v) for k, v in (labels or {}).get(r, {}).items()} for r in sgs.DEFAULT_REPOS}
         self.calls = []
-        self.no_scope = no_scope
 
     def __call__(self, args, stdin=None):
         self.calls.append(list(args))
@@ -43,15 +42,10 @@ class FakeGh:
                 "description": args[args.index("--description") + 1],
             }
             return 0, "", ""
-        if args[0] == "project":
-            if self.no_scope:
-                return 1, "", "error: your authentication token is missing required scopes [read:project]"
-            if args[1] == "list":
-                return 0, json.dumps({"projects": []}), ""
         return 1, "", "unexpected: " + " ".join(args)
 
     def writes(self):
-        return [c for c in self.calls if c[:2] == ["label", "create"] or c[:2] in (["project", "create"], ["project", "link"])]
+        return [c for c in self.calls if c[:2] == ["label", "create"]]
 
 
 def run(argv, fake):
@@ -120,54 +114,19 @@ class TestLabelsPlan(unittest.TestCase):
         self.assertFalse([c for c in fake.calls if c[:2] == ["label", "delete"]])
 
 
-class TestBoard(unittest.TestCase):
-    def test_missing_scope_exit_5(self):
-        code, res = run(["board", "--dry-run"], FakeGh(no_scope=True))
-        self.assertEqual(code, 5)
-        self.assertEqual(res["board"], "skipped")
-        self.assertEqual(res["reason"], "missing_scope_project")
-        self.assertEqual(res["fix"], "gh auth refresh -s project,read:project")
-
-    def test_all_skips_board_but_ok(self):
-        code, res = run(["all", "--dry-run"], FakeGh(no_scope=True))
+class TestAll(unittest.TestCase):
+    def test_all_is_labels_and_templates(self):
+        code, res = run(["all", "--dry-run"], FakeGh())
         self.assertEqual(code, 0)
-        self.assertEqual(res["skipped"], ["board"])
         self.assertEqual(res["done"], ["labels", "templates"])
-        self.assertEqual(res["board"], "skipped_missing_scope_project")
-        self.assertEqual(res["board_detail"]["fix"], "gh auth refresh -s project,read:project")
+        self.assertNotIn("board", res)
 
-    def test_all_require_board_exit_5(self):
-        code, res = run(["all", "--dry-run", "--require-board"], FakeGh(no_scope=True))
-        self.assertEqual(code, 5)
-        self.assertEqual(res["board"], "skipped_missing_scope_project")
-
-    def test_project_link_error_goes_to_warnings(self):
-        runner_calls = []
-
-        def runner(args, stdin=None):
-            runner_calls.append(args)
-            if args[:2] == ["project", "link"]:
-                return 1, "", "boom"
-            if args[:2] == ["project", "list"]:
-                return 0, json.dumps({"projects": [{"title": sgs.BOARD_TITLE, "number": 7, "id": "P"}]}), ""
-            return 0, "{}", ""
-        res = sgs.cmd_board(runner, "cl4uneck", True, ["a/b"])
-        self.assertTrue(any("boom" in w for w in res.get("warnings", [])), res)
-
-    def test_board_dry_run_without_board_plans_create(self):
-        fake = FakeGh()
-        code, res = run(["board", "--dry-run"], fake)
-        self.assertEqual(code, 0)
-        self.assertIn("create_board", res["actions"])
-        self.assertEqual(fake.writes(), [])
-
-    def test_desired_status(self):
-        f = sgs.desired_status
-        self.assertEqual(f(["status:ready", "needs-human"], "OPEN", False), "Needs human")
-        self.assertEqual(f(["status:claimed"], "OPEN", False), "Claimed")
-        self.assertEqual(f([], "OPEN", True), "In review")
-        self.assertEqual(f(["status:ready"], "CLOSED", False), "Done")
-        self.assertEqual(f([], "MERGED", True), "Done")
+    def test_board_subcommands_are_gone(self):
+        for name in ("board", "board-sync"):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                sgs.build_parser().parse_args([name])
+        self.assertFalse(hasattr(sgs, "cmd_board"))
+        self.assertFalse(hasattr(sgs, "MissingScope"))
 
 
 class TestTemplates(unittest.TestCase):
