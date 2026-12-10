@@ -67,6 +67,21 @@ class TestFrictionValidation(unittest.TestCase):
         self.reject({**GOOD, "fix": 5}, "fix")
         self.reject({**GOOD, "issue": "170"}, "issue")
 
+    def test_link_event(self):
+        link = {"kind": "tool", "where": "tools/swarm_queue.py", "issue": 170, "link": True}
+        self.check(link)
+        self.check({**link, "what": "связано с #170"})
+        self.reject({k: v for k, v in link.items() if k != "issue"}, "issue")
+        self.reject({k: v for k, v in link.items() if k != "where"}, "where")
+        self.reject({**link, "kind": "bug"}, "kind")
+        self.reject({**link, "link": "yes"}, "link")
+        # без link: what по-прежнему обязателен
+        self.reject({k: v for k, v in link.items() if k != "link"}, "what")
+
+    def test_event_types_and_kinds_match_between_modules(self):
+        self.assertEqual(log_session.EVENT_TYPES, lib.EVENT_TYPES)
+        self.assertEqual(log_session.FRICTION_KINDS, lib.FRICTION_KINDS)
+
     def test_other_types_unaffected(self):
         log_session.validate_event({"type": "claim", "at": AT})
 
@@ -108,6 +123,46 @@ class TestFrictionsStats(unittest.TestCase):
         self.assertEqual((b["last_what"], b["last_fix"]), ("позднее", "f2"))
         self.assertEqual((r["repeat"], r["needs_task"], r["issue"]), (True, False, 170))
         self.assertEqual(rows[0]["where"], "b.md")  # needs_task — первыми
+
+    def test_link_lifecycle(self):
+        def link(session, at, issue=170):
+            return {"_session": session, **event({"kind": "doc", "where": "b.md", "issue": issue, "link": True}, at=at)}
+
+        def row(events):
+            return swarm_stats.compute_frictions(events)[0]
+
+        base = [fr("s1", "doc", "b.md", at="2026-12-01T10:00:00Z", cost_min=3),
+                fr("s2", "doc", "b.md", at="2026-12-02T10:00:00Z", cost_min=2)]
+        r = row(base)
+        self.assertEqual((r["count"], r["needs_task"], r["recurred_after_link"]), (2, True, False))
+        # привязка: needs_task гаснет, count/сессии/минуты не растут
+        linked = base + [link("s3", "2026-12-03T10:00:00Z")]
+        r = row(linked)
+        self.assertEqual((r["count"], r["sessions"], r["cost_min"]), (2, 2, 5))
+        self.assertEqual((r["needs_task"], r["recurred_after_link"], r["issue"]), (False, False, 170))
+        # трение после привязки
+        again = linked + [fr("s4", "doc", "b.md", at="2026-12-04T10:00:00Z")]
+        r = row(again)
+        self.assertEqual((r["count"], r["needs_task"], r["recurred_after_link"]), (3, False, True))
+        # новая привязка позже — флаг снова гаснет, issue берётся из самой поздней
+        relinked = again + [link("s5", "2026-12-05T10:00:00Z", issue=175)]
+        r = row(relinked)
+        self.assertEqual((r["count"], r["recurred_after_link"], r["issue"]), (3, False, 175))
+        # привязки без самих трений группу не создают
+        self.assertEqual(swarm_stats.compute_frictions([link("s1", AT)]), [])
+        md = swarm_stats.render_frictions_markdown(swarm_stats.compute_frictions(again))
+        self.assertIn("Повтор после привязки", md)
+
+    def test_link_not_counted_in_metrics(self):
+        evs = [fr("s1", "doc", "b.md", at="2026-12-01T10:00:00Z"), fr("s2", "doc", "b.md", at="2026-12-02T10:00:00Z"),
+               {"_session": "s3", "type": "friction", "at": "2026-12-03T10:00:00Z",
+                "details": {"kind": "doc", "where": "b.md", "issue": 9, "link": True}},
+               fr("s4", "doc", "b.md", at="2026-12-04T10:00:00Z")]
+        sw = swarm_stats.compute_metrics(evs, [])["swarm"]
+        self.assertEqual((sw["frictions_total"], sw["frictions_repeat_without_task"],
+                          sw["frictions_recurred_after_link"]), (3, 0, 1))
+        self.assertIn("повторились после привязки: 1", swarm_stats.render_markdown(
+            swarm_stats.compute_metrics(evs, [])))
 
     def test_empty(self):
         self.assertEqual(swarm_stats.compute_frictions([]), [])
@@ -153,7 +208,7 @@ class TestFrictionsCli(unittest.TestCase):
         result = swarm_stats.compute_metrics(swarm_stats.collect_events(sessions), sessions)
         self.assertEqual(result["swarm"]["frictions_total"], 4)
         self.assertEqual(result["swarm"]["frictions_repeat_without_task"], 1)
-        self.assertIn("Трений: 4; повторных без задачи: 1", swarm_stats.render_markdown(result))
+        self.assertIn("Трений: 4; повторных без задачи: 1; повторились после привязки: 0", swarm_stats.render_markdown(result))
 
 
 if __name__ == "__main__":

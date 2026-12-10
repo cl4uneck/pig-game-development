@@ -466,7 +466,11 @@ class Queue:
 
     def limit(self, name: str, default: int | None) -> int | None:
         """Предел из конфига: нет ключа — `default`, `null` — без предела (None)."""
-        return self.limits[name] if name in self.limits else default
+        value = self.limits[name] if name in self.limits else default
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise QueueError(f"limits.{name} в swarm_config.json: нужно целое число или null, "
+                             f"получено {value!r}")
+        return value
 
     def reached(self, name: str, default: int | None, value: int) -> bool:
         """`value` достиг предела `name`; у `null`-предела — никогда."""
@@ -829,10 +833,9 @@ def candidate_key(c: dict) -> tuple:
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
-    # Порог остановки по лимиту подписки не калибруется: `null` его не отключает.
-    stop = q.limit("quota_stop_percent", 20)
-    if stop is None:
-        stop = 20
+    # Порог остановки по лимиту подписки не калибруется: поднять можно, опустить нельзя.
+    # `null` и отсутствие ключа дают 20; значение ниже 20 тоже превращается в 20.
+    stop = max(20, q.limit("quota_stop_percent", 20) or 0)
     if a.left_pct is not None and a.left_pct <= stop:
         return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}

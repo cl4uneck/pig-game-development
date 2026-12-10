@@ -168,17 +168,26 @@ FRICTION_KINDS = ("rule", "tool", "skill", "template", "doc", "env")
 
 
 def validate_friction_details(details: Any) -> None:
-    """`friction`: обязательны kind/where/what; cost_min, fix, issue — по желанию."""
+    """`friction`: обязательны kind/where/what; cost_min, fix, issue — по желанию.
+
+    Событие-привязка (`link: true`) связывает группу трений с задачей:
+    обязательны kind, where, issue; `what` необязателен.
+    """
     if not isinstance(details, dict):
         raise ValueError("событие 'friction': нужен 'details' с kind, where, what")
+    link = details.get("link")
+    if link is not None and not isinstance(link, bool):
+        raise ValueError("событие 'friction': details.link должно быть булевым")
     if details.get("kind") not in FRICTION_KINDS:
         raise ValueError(f"событие 'friction': details.kind — одно из {', '.join(FRICTION_KINDS)}, "
                          f"получено {details.get('kind')!r}")
-    for key in ("where", "what"):
+    required = ("where",) if link else ("where", "what")
+    for key in required:
         val = details.get(key)
         if not isinstance(val, str) or not val.strip():
             raise ValueError(f"событие 'friction': details.{key} должно быть непустой строкой")
-    if "\n" in details["what"].strip():
+    what = details.get("what")
+    if what is not None and (not isinstance(what, str) or "\n" in what.strip()):
         raise ValueError("событие 'friction': details.what — одна строка")
     cost = details.get("cost_min")
     if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float))):
@@ -188,6 +197,8 @@ def validate_friction_details(details: Any) -> None:
     issue = details.get("issue")
     if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int)):
         raise ValueError("событие 'friction': details.issue должно быть целым")
+    if link and issue is None:
+        raise ValueError("событие 'friction': у привязки (link: true) обязателен details.issue")
 
 
 def validate_event(event: Any) -> dict:

@@ -22,7 +22,7 @@
 | `checkpoint-handoff` | `home` | Сохранение и возобновление состояния по `templates/checkpoint.md`; в рое чекпоинт публикуется комментарием в issue (`tools/swarm_claim.py checkpoint`), возобновление — с любой машины | `.agents/skills/checkpoint-handoff/SKILL.md` |
 | `unity-safe-edit` | `home` | Безопасная работа с `.unity`, `.prefab`, `.asset`, `.meta` и GUID | `.agents/skills/unity-safe-edit/SKILL.md` |
 | `library-maintenance` | `home` | Регламент работы `library-supervisor`: сбор логов сессий, пересборка `README.md`, чистка дублей; синхронизация отдельным PR класса K0 под замком `SW-SYNC` | `.agents/skills/library-maintenance/SKILL.md` |
-| `milestone-retro-log` | `home` | Формирование рекомендаций в `pig-game-base/log/` в конце майлстоуна (`recommendations-only`) | `.agents/skills/milestone-retro-log/SKILL.md` |
+| `milestone-retro-log` | `home` | Формирование рекомендаций в `pig-game-base/log/` в конце майлстоуна (файл — только запись; по каждой рекомендации задача `swarm-improve`, калибровка или `proposal` со ссылкой рядом) | `.agents/skills/milestone-retro-log/SKILL.md` |
 | `heavy-research` | `home` | Тяжёлые исследования (Workflow, deep research, фактчекинг) этапами с остановкой по лимиту: проверка остатка (`scripts/limits.py`) перед каждым этапом, чекпоинты в `pig-game-base/research/architecture/<run>/`, шаблон `templates/staged-workflow.js` | `.agents/skills/heavy-research/SKILL.md` |
 | `machine-inventory` | `home` | Один раз на машину: опись железа в `docs/team/machines.yaml` через PR (задача 0.7). Хук `pig-sync.sh` напоминает, пока отметки нет | `.agents/skills/machine-inventory/SKILL.md` |
 

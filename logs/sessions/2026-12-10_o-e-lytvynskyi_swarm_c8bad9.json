@@ -167,7 +167,7 @@
       "machine": "lead-mac",
       "details": {
         "kind": "rule",
-        "where": "tools/swarm_config.json: open_prs_per_contributor, tasks_per_contributor",
+        "where": "tools/swarm_config.json",
         "what": "Пределы 5 PR и 3 клейма остановили взятие задач, когда ревьюить было некому",
         "cost_min": 30,
         "fix": "Калибровка №1: null = без предела",
