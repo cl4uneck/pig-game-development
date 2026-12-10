@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "session_id": "2026-12-09_cl4uneck_M0_001",
   "date": "2026-12-09",
   "contributor": "cl4uneck",
@@ -27,23 +27,105 @@
             "output": 3200,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.00
+          "estimated_api_cost_usd": 0.0
         }
       ],
       "skills_used": [
-        { "name": "task-delegation", "origin": "home" }
+        {
+          "name": "task-delegation",
+          "origin": "home"
+        }
       ],
       "subagents_used": [
-        { "name": "gameplay-programmer", "origin": "home" }
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
       ],
       "tools_used": [
-        { "name": "parallel_test_runner.py", "origin": "home" }
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
       ],
       "parallel_tests": {
         "used": true,
         "suites_total": 4,
         "suites_passed": 4,
         "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": 92.0,
+      "end_left_pct": 41.5
+    }
+  },
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-10T10:00:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 12,
+      "pr": null,
+      "task_id": "A1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T11:10:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 12,
+      "pr": 31,
+      "task_id": "A1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "review",
+      "at": "2026-12-10T11:40:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 12,
+      "pr": 31,
+      "task_id": "A1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "approve"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-10T12:05:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 12,
+      "pr": 31,
+      "task_id": "A1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "stop",
+      "at": "2026-12-10T12:10:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": "A1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "ready": 0
       }
     }
   ]

@@ -10,15 +10,80 @@ Enforces:
 
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
+import os
 import re
-import sys
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 VALID_EFFORTS = {"low", "medium", "high", "default", "none", "n/a"}
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMAS = {1, 2}
+EVENT_TYPES = (
+    "claim", "heartbeat", "release", "takeover", "reap", "checkpoint", "pr_open",
+    "review", "return", "merge", "slice", "unblock", "needs_human", "proposal", "stop",
+)
+STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
+
+
+def atomic_write_json(path: Path, data: dict) -> None:
+    """Atomic write (tmp + rename): swarm_lib.emit_event writes to the same file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _iso_ok(value: object) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def validate_event(event: object) -> dict:
+    if not isinstance(event, dict):
+        raise ValueError(f"swarm event must be an object, got {type(event).__name__}")
+    etype = event.get("type")
+    if etype not in EVENT_TYPES:
+        raise ValueError(f"Unknown swarm event type {etype!r}; allowed: {', '.join(EVENT_TYPES)}")
+    if not _iso_ok(event.get("at")):
+        raise ValueError(f"Swarm event {etype!r} has invalid or missing 'at': {event.get('at')!r}")
+    if "details" in event and not isinstance(event["details"], dict):
+        raise ValueError(f"Swarm event {etype!r}: 'details' must be an object")
+    for key in ("issue", "pr"):
+        val = event.get(key)
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+            raise ValueError(f"Swarm event {etype!r}: {key!r} must be an integer or null")
+    return event
+
+
+def validate_swarm_block(swarm: object) -> None:
+    if not isinstance(swarm, dict):
+        raise ValueError("'swarm' must be an object")
+    reason = swarm.get("stop_reason")
+    if reason is not None and reason not in STOP_REASONS:
+        raise ValueError(f"Invalid stop_reason {reason!r}; allowed: {', '.join(STOP_REASONS)}")
+    limits = swarm.get("limits")
+    if limits is not None and not isinstance(limits, dict):
+        raise ValueError("'swarm.limits' must be an object")
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -121,6 +186,19 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
     pricing = load_pricing(root)
     catalog = parse_home_catalog(root)
 
+    version = data.get("schema_version", 1)
+    if version not in SUPPORTED_SCHEMAS:
+        raise ValueError(f"Unsupported schema_version: {version!r}")
+    if version == 1 and any(k in data for k in ("swarm", "swarm_events", "machine", "vendor")):
+        raise ValueError("Fields machine/vendor/swarm/swarm_events require schema_version 2")
+    if "swarm" in data:
+        validate_swarm_block(data["swarm"])
+    if "swarm_events" in data:
+        if not isinstance(data["swarm_events"], list):
+            raise ValueError("'swarm_events' must be an array")
+        for ev in data["swarm_events"]:
+            validate_event(ev)
+
     lead_effort = str(data.get("lead_effort", "n/a")).lower()
     if lead_effort not in VALID_EFFORTS:
         raise ValueError(f"Invalid lead_effort: {lead_effort!r}")
@@ -190,6 +268,26 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--lead-effort", default="high")
     p_init.add_argument("--worktree", action="store_true", default=True)
     p_init.add_argument("--session-id", default=None)
+    p_init.add_argument("--machine", default=None, help="Machine label from docs/team/machines.yaml.")
+    p_init.add_argument("--vendor", default=None, help="Agent vendor (anthropic, openai, ...).")
+
+    p_ev = sub.add_parser("add-event", help="Append a swarm event to an existing session file.")
+    p_ev.add_argument("--session", required=True)
+    p_ev.add_argument("--type", required=True, help="One of: " + ", ".join(EVENT_TYPES))
+    p_ev.add_argument("--repo", default=None)
+    p_ev.add_argument("--issue", type=int, default=None)
+    p_ev.add_argument("--pr", type=int, default=None)
+    p_ev.add_argument("--task-id", default=None)
+    p_ev.add_argument("--actor", default=None)
+    p_ev.add_argument("--machine", default=None)
+    p_ev.add_argument("--details", default=None, help="JSON object with event details.")
+    p_ev.add_argument("--at", default=None, help="ISO timestamp (default: now, UTC).")
+
+    p_fin = sub.add_parser("finish", help="Write the swarm block (stop reason, limits) into a session file.")
+    p_fin.add_argument("--session", required=True)
+    p_fin.add_argument("--stop-reason", required=True, choices=STOP_REASONS)
+    p_fin.add_argument("--limit-start-pct", type=float, default=None)
+    p_fin.add_argument("--limit-end-pct", type=float, default=None)
 
     p_task = sub.add_parser("add-task", help="Append a task and run record to an existing session file.")
     p_task.add_argument("--session", required=True, help="Path to session JSON file.")
@@ -226,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
             if path.exists():
                 raise ValueError(f"Session file already exists: {path}")
             payload = {
-                "schema_version": 1,
+                "schema_version": SCHEMA_VERSION,
                 "session_id": sid,
                 "date": today,
                 "contributor": args.contributor,
@@ -238,9 +336,12 @@ def main(argv: list[str] | None = None) -> int:
                 "lead_effort": args.lead_effort,
                 "tasks": [],
             }
+            if args.machine:
+                payload["machine"] = args.machine
+            if args.vendor:
+                payload["vendor"] = args.vendor
             payload = validate_and_enrich_session(payload, root)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            atomic_write_json(path, payload)
             print(json.dumps({"status": "created", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
 
@@ -282,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
             }
             data.setdefault("tasks", []).append(task)
             data = validate_and_enrich_session(data, root)
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            atomic_write_json(path, data)
             last_run = data["tasks"][-1]["runs"][-1]
             print(
                 json.dumps(
@@ -297,13 +398,61 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
+        if args.cmd == "add-event":
+            path = Path(args.session).resolve()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            details = {}
+            if args.details:
+                try:
+                    details = json.loads(args.details)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"--details is not valid JSON: {exc}") from exc
+            event = {
+                "type": args.type,
+                "at": args.at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "repo": args.repo,
+                "issue": args.issue,
+                "pr": args.pr,
+                "task_id": args.task_id,
+                "actor": args.actor,
+                "machine": args.machine or data.get("machine"),
+                "details": details,
+            }
+            validate_event(event)
+            data["schema_version"] = max(SCHEMA_VERSION, int(data.get("schema_version", 1)))
+            events = data.get("swarm_events")
+            if not isinstance(events, list):
+                events = []
+            events.append(event)
+            data["swarm_events"] = events
+            data = validate_and_enrich_session(data, root)
+            atomic_write_json(path, data)
+            print(json.dumps({"status": "event_added", "type": args.type, "events": len(events), "path": str(path)}, ensure_ascii=False))
+            return 0
+
+        if args.cmd == "finish":
+            path = Path(args.session).resolve()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for name, val in (("--limit-start-pct", args.limit_start_pct), ("--limit-end-pct", args.limit_end_pct)):
+                if val is not None and not 0 <= val <= 100:
+                    raise ValueError(f"{name} must be within 0..100")
+            data["schema_version"] = max(SCHEMA_VERSION, int(data.get("schema_version", 1)))
+            swarm = data.get("swarm") if isinstance(data.get("swarm"), dict) else {}
+            swarm["skill"] = swarm.get("skill") or "continue-work"
+            swarm["stop_reason"] = args.stop_reason
+            swarm["limits"] = {"start_left_pct": args.limit_start_pct, "end_left_pct": args.limit_end_pct}
+            data["swarm"] = swarm
+            data = validate_and_enrich_session(data, root)
+            atomic_write_json(path, data)
+            print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path)}, ensure_ascii=False))
+            return 0
+
         if args.cmd == "from-json":
             raw = json.loads(Path(args.input).read_text(encoding="utf-8"))
             data = validate_and_enrich_session(raw, root)
             sid = data.get("session_id") or f"{data.get('date', 'session')}_{uuid.uuid4().hex[:6]}"
             path = session_file_path(root, sid)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            atomic_write_json(path, data)
             print(json.dumps({"status": "written", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
     except ValueError as exc:

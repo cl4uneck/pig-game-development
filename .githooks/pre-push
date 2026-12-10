@@ -1,0 +1,56 @@
+#!/bin/sh
+# Refuses any push that updates refs/heads/main on the remote (ADR-007, layer 2).
+# Covers "main", "HEAD:main", "+main", force pushes and deletes: git hands the
+# hook every ref update as "<local ref> <local oid> <remote ref> <remote oid>".
+#
+# Bypass: PIG_ALLOW_MAIN_PUSH=1 git push ...
+# For the human, emergencies only. The main-audit workflow reports every commit
+# on main that did not come from a merged PR, so a bypass gets audited.
+
+input=$(cat)
+blocked=""
+nl='
+'
+IFS_OLD=$IFS
+IFS=$nl
+set -f
+for line in $input; do
+    remote_ref=$(printf '%s\n' "$line" | awk '{print $3}')
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        blocked="$blocked$line$nl"
+    fi
+done
+IFS=$IFS_OLD
+set +f
+
+if [ -n "$blocked" ]; then
+    if [ "${PIG_ALLOW_MAIN_PUSH:-}" = "1" ]; then
+        echo "pre-push: PIG_ALLOW_MAIN_PUSH=1, пропускаю push в main. Это аварийный обход, его отметит аудит main." >&2
+    else
+        cat >&2 <<'MSG'
+
+pre-push: push в main запрещён.
+
+В main код попадает только через pull request:
+  1. работайте в ветке задачи (например task/123-short-name) и пушьте её;
+  2. откройте PR с доказательствами и маркером swarm:pr;
+  3. ревью делает агент другого участника (другая модель);
+  4. сливает только tools/merge <номер PR> --session <id>.
+
+Аварийный обход для человека: PIG_ALLOW_MAIN_PUSH=1 git push ...
+Каждый такой push попадёт в аудит main (workflow main-audit).
+
+MSG
+        exit 1
+    fi
+fi
+
+# Hand the same ref list to Git LFS, whose own pre-push hook is bypassed by
+# core.hooksPath. Without it LFS objects would never reach the remote.
+if command -v git-lfs >/dev/null 2>&1; then
+    printf '%s\n' "$input" | git lfs pre-push "$@" || exit $?
+elif grep -qs 'filter=lfs' "$(git rev-parse --show-toplevel)/.gitattributes"; then
+    echo "pre-push: git-lfs не найден, а репозиторий использует LFS. Установите git-lfs." >&2
+    exit 2
+fi
+exit 0

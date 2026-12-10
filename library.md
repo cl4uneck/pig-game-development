@@ -11,11 +11,13 @@
 
 | Шаблон | Назначение | Кто использует | Путь |
 | :--- | :--- | :--- | :--- |
-| **Бриф задачи субагенту** | Постановка задачи, `worktree`, commit SHA, owned files, критерии приёмки, блок телеметрии | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
-| **Лог сессии (JSON)** | По-сессионная фиксация задач, моделей, `effort`, активного времени, токенов, скиллов/ролей/тулзов | `orchestrator` / `tools/log_session.py` | [templates/session-log.json](templates/session-log.json) |
-| **Чекпоинт сессии** | Сохранение состояния при паузе, передаче работы или достижении лимита квоты | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
+| **Бриф задачи субагенту** | Постановка задачи, `worktree`, commit SHA, owned files, критерии приёмки, блок телеметрии; для задач роя — issue и ID роадмапы | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
+| **Лог сессии (JSON)** | По-сессионная фиксация задач, моделей, `effort`, активного времени, токенов, скиллов/ролей/тулзов; схема v2 с событиями роя (`swarm_events`) и блоком `swarm` | `orchestrator` / `tools/log_session.py` | [templates/session-log.json](templates/session-log.json) |
+| **Чекпоинт сессии** | Сохранение состояния при паузе, передаче работы или достижении лимита квоты; в рое публикуется комментарием в issue задачи | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
 | **Отчёт внутреннего ревью** | Единый формат замечаний (`P0`/`P1`/`P2`), вердикта и проверок внутри ветки | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
-| **Отчёт ревью PR майлстоуна** | Проверка формальностей PR, рекомендации, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` | [templates/pr-review.md](templates/pr-review.md) |
+| **Отчёт ревью PR майлстоуна** | Ревью PR задачи: формальности, замечания, маркер `agent-review`, класс изменения K0–K4, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` другого участника | [templates/pr-review.md](templates/pr-review.md) |
+| **Предложение решения** | Предложение по протоколу совместных решений: PR с меткой `proposal`, два раунда, потом развязка | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
+| **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
 | **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (`recommendations-only`) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---
@@ -32,7 +34,11 @@
 | Скрипты автоматизации, учёта и параллельных тестов | `tools/` | Python-скрипты и `tools/pricing.json` |
 | По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | 1 файл JSON на 1 сессию |
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
-| Чекпоинты сессий | `logs/checkpoints/` | Незавершённые сессии и handoff |
+| Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
+| Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |
+| Шаблоны и настройка GitHub | `.github/` | Формы issues, шаблон PR; настраивается `tools/swarm_github_setup.py` |
+| Проектные скиллы (общие для Claude и Codex) | `.agents/skills/` | Каталог — [skills.md](skills.md) |
+| Данные команды | `docs/team/` | Опись машин `machines.yaml` |
 | Код и ассеты игры Unity *(после M0)* | `unity/` *(или `src/`)* | Уточняется по итогам инициализации M0 |
 
 ---
@@ -47,14 +53,20 @@
 | Геймдизайн, кор-луп, кооп, баланс | `design/README.md` | Механики, прогрессия, открытые вопросы |
 | Архитектура Unity, сеть, симуляция, сейвы | `architecture/README.md` | Инварианты, стек, сетевая модель |
 | Принятые решения (ADR, Р1–Р35) | `decisions/README.md` | **Обязательно сверять перед реализацией** |
+| Тексты ADR | `decisions/adr/` | ADR-001…, переехали из репозитория исследований |
+| Роадмапа, план параллельной работы, ЗР | `production/roadmap/` | Роадмапа, `parallel-plan.md`, карточки решений ЗР |
+| Дизайн роя агентов и опись шагов человека | `production/swarm/` | Протоколы клейма, ревью, слияния, совместных решений |
+| Среда разработчика | `production/setup/` | Инструкции настройки ОС и машин |
+| Рабочее пространство | `production/workspace/` | Раскладка репозиториев, таблица «откуда → куда» |
+| Unity toolchain | `architecture/unity/` | Версии, пакеты, сборка |
 | Роадмап M0–M6, среда Unity, Steam | `production/README.md` | Майлстоуны, критерии приёмки, инструкции среды |
 | Арт, стиль, звук, пайплайн ассетов | `art-audio/README.md` | Референсы, правила ассетов, лицензии |
 | Тестирование, пробы, плейтесты | `testing/README.md` | Методики QA и протоколы плейтестов |
-| Первичные исследования и архивы | `research/README.md` | Открывать только когда нужны первичные данные |
+| Первичные исследования и архивы | `research/README.md` (`research/architecture/`, `research/archive/`) | Открывать только когда нужны первичные данные |
 | **Логи рекомендаций после майлстоунов** | `log/README.md` | Рекомендации по скиллам/субагентам/тулзам (`recommendations-only`) |
 
 ---
 
-## 4. Исходные исследования (`cl4uneck/project-pig-research`)
+## 4. Исходные исследования (`cl4uneck/project-pig-research`) — выведен из работы
 
-Архивный репозиторий исследований ([GitHub](https://github.com/cl4uneck/project-pig-research), локально `../project-pig-research`). Не сканировать целиком — открывать только конкретные файлы по ссылкам из `pig-game-base` (`roadmap/README.md`, `ADR-007`, инструкции настройки ОС).
+Репозиторий выведен из работы 10 декабря 2026, его содержимое переехало в `pig-game-base`. Таблица «откуда → куда»: [../pig-game-base/production/workspace/README.md](../pig-game-base/production/workspace/README.md). Правило «не сканировать целиком» теперь относится к `research/` базы: открывать только конкретные файлы по ссылкам из индексов.

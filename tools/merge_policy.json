@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "_comment": "Политика tools/merge (design: pig-game-base production/swarm/README.md, разд. 5). Файл охранный (класс K3): меняется отдельным PR. Пути сравниваются без учёта регистра.",
+  "default_repo": "cl4uneck/pig-game-development",
+  "default_branch": "main",
+  "queue_repo": "cl4uneck/pig-game-development",
+  "lock": {"repo": "cl4uneck/pig-game-development", "branch": "claim/merge-lock"},
+  "merge_lock_ttl_minutes": 45,
+  "approvals": {"K0": 1, "K1": 1, "K2": 1, "K3": 2, "K4": 1},
+  "k3": {"relax_hours": 72, "require_other_vendor": false},
+  "required_checks": [],
+  "contracts_file": "tools/contracts.json",
+  "k4_paths": [],
+  "_k4_paths_note": "Пути, изменение которых делает PR классом K4 (human-gate), например утверждение визуального стиля. Пока пусто: K4 определяют метка human-gate на PR или на issue из Closes.",
+  "k1_min_paths": ["decisions/**"],
+  "guard_exclude": [".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md"],
+  "guard_companions": [
+    "tests/test_merge*.py",
+    "tests/test_guard*.py",
+    "tests/test_install_agent_guards*.py"
+  ],
+  "repos": {
+    "cl4uneck/pig-game-development": {
+      "kind": "development",
+      "guard_paths": [
+        "**/AGENTS.md",
+        "**/CLAUDE.md",
+        ".claude/**",
+        ".codex/**",
+        ".githooks/**",
+        ".github/**",
+        "tools/merge*",
+        "tools/merge_policy.json",
+        "tools/lib/**",
+        "tools/install-agent-guards*",
+        "tools/contracts.json",
+        "docs/team/humans.txt",
+        "docs/team/audit-exceptions.txt",
+        "CODEOWNERS",
+        "**/CODEOWNERS"
+      ],
+      "k0_paths": ["logs/**", "README.md"],
+      "local_gates": [["python3", "-m", "unittest", "discover", "-s", "tests"]]
+    },
+    "cl4uneck/pig-game-base": {
+      "kind": "base",
+      "guard_paths": [
+        "**/AGENTS.md",
+        "**/CLAUDE.md",
+        ".claude/**",
+        ".codex/**",
+        ".githooks/**",
+        ".github/**",
+        "tools/merge*",
+        "tools/merge_policy.json",
+        "tools/lib/**",
+        "tools/install-agent-guards*",
+        "tools/contracts.json",
+        "docs/team/humans.txt",
+        "docs/team/audit-exceptions.txt",
+        "CODEOWNERS",
+        "**/CODEOWNERS"
+      ],
+      "k0_paths": ["**"],
+      "k0_exclude": ["decisions/**"],
+      "local_gates": [],
+      "_todo": "Гейт для base (проверка ссылок) добавит отдельная задача; пока PR в base сливается без локальных гейтов"
+    }
+  }
+}

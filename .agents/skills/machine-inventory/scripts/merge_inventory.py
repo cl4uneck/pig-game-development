@@ -14,12 +14,13 @@
 """
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import datetime as dt
 import json
 import os
 import re
-import sys
 from pathlib import Path
 
 HUMAN_FIELDS = ("at_or_below_reference_pc", "second_steam_account", "runner_candidate", "notes")
