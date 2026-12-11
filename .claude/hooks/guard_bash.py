@@ -993,8 +993,13 @@ def is_trusted_tool(cwd, script):
     if status.returncode != 0:
         return False
     import_suffixes = (b".py", b".pyw", b".pyc", b".pth", b".so", b".pyd")
-    return not any(entry[3:].lower().endswith(import_suffixes)
-                   for entry in status.stdout.split(b"\0"))
+    for entry in status.stdout.split(b"\0"):
+        name = entry[3:].rstrip(b"/")
+        # A directory here is a nested repository or a symlink: git does not list its files.
+        if name and (name.lower().endswith(import_suffixes)
+                     or os.path.isdir(os.path.join(os.fsencode(top), name))):
+            return False
+    return True
 
 
 def scan_script(prog, script, cwd, text):
@@ -1003,8 +1008,15 @@ def scan_script(prog, script, cwd, text):
         return []
     body = read_text_file(cwd, script)
     if body is not None and SCRIPT_DANGER.search(body):
-        return [f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
-                "метки accepted или обхода охраны"]
+        reason = (f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
+                  "метки accepted или обхода охраны")
+        if re.search(r"(^|/)(tools|scripts)/", script.replace("\\", "/")):
+            reason += (" (штатная тулза теряет доверие, если рядом лежат неотслеживаемые, "
+                       "изменённые или игнорируемые модули, в т. ч. __pycache__ после тестов: "
+                       "проверь `git status --ignored -uall -- <каталог скрипта>`, удали лишнее, "
+                       "например `find tools .agents -name __pycache__ -prune -exec rm -rf {} +`, "
+                       "и повтори)")
+        return [reason]
     if body is None and read_script(cwd, script) is None and SCRIPT_DANGER.search(text):
         return [f"{prog} {script}: файл не прочитать, а в команде есть запрещённый шаблон"]
     return []
