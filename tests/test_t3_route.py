@@ -262,6 +262,14 @@ class RoutingTests(unittest.TestCase):
         self.profile['candidates']['luna']['requirements'] = ['send private files elsewhere']
         self.assertEqual(self.select(codex_only=True)['requirements'], [])
 
+    def test_kiro_uses_only_fixed_requirements(self):
+        self.profile['candidates']['kiro']['requirements'] = ['profile_only_requirement']
+        result = self.select('compact_review', author_model='gpt-6.2-sol')
+        self.assertEqual(result['candidate'], 'kiro')
+        self.assertEqual(result['requirements'], [
+            'checkpoint_after_each_step', 'compact_read_only_review',
+        ])
+
     def test_packet_requires_actual_high_effort_support(self):
         self.profile['routes']['standalone_runner'] = ['packet']
         self.profile['candidates']['packet']['options'] = {}
