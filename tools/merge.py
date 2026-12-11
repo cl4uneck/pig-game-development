@@ -89,6 +89,7 @@ POLICY_PATH = REPO_ROOT / "tools/merge_policy.json"
 EXIT_OK, EXIT_REFUSED, EXIT_ERROR, EXIT_BUSY = 0, 1, 2, 3
 MAIN_REF = "refs/pig-merge/main"
 PR_REF = "refs/pig-merge/head"
+PARALLEL_RUNNER = "tools/parallel_test_runner.py"
 
 PR_FIELDS = ("number,url,state,isDraft,baseRefName,headRefName,headRefOid,labels,body,"
              "reviews,comments,commits,author,createdAt,mergeable,isCrossRepository,changedFiles")
@@ -613,7 +614,7 @@ def head_checks(repo, head):
 
 
 def run_gates(gates, head):
-    """Run local gates on the PR head in a temporary worktree with a clean environment."""
+    """Run local gates on the exact PR head, using the verified main runner."""
     tmp = cfg = None
     try:
         tmp = tempfile.mkdtemp(prefix="pig-merge-")
@@ -625,6 +626,14 @@ def run_gates(gates, head):
         env["GH_CONFIG_DIR"] = cfg
         for gate in gates:
             cmd = [sys.executable if gate[0] == "python3" else gate[0], *gate[1:]]
+            if gate[:3] == ["python3", "-B", PARALLEL_RUNNER]:
+                code, source = git("show", f"origin/main:{PARALLEL_RUNNER}", raw=True)
+                if code or not source.strip():
+                    return False, f"runner гейта отсутствует на origin/main: {source}"
+                runner = Path(cfg) / Path(PARALLEL_RUNNER).name
+                runner.write_text(source, encoding="utf-8")
+                # Isolate imports in the controller. The runner starts unittest in the PR tree.
+                cmd = [sys.executable, "-I", "-B", str(runner), *gate[3:]]
             res = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, env=env,
                                  encoding="utf-8", timeout=1800)
             if res.returncode:

@@ -31,6 +31,7 @@
         ".github/**",
         "tools/merge*",
         "tools/merge_policy.json",
+        "tools/parallel_test_runner.py",
         "tools/lib/**",
         "tools/install-agent-guards*",
         "tools/contracts.json",
@@ -40,8 +41,8 @@
         "**/CODEOWNERS"
       ],
       "k0_paths": ["logs/**", "README.md"],
-      "local_gates": [["python3", "-B", "tools/parallel_test_runner.py", "--tests-dir", "tests", "--workers", "4", "--timeout", "1200"]],
-      "_local_gates_note": "Активация параллельного гейта опирается на tools/parallel_test_runner.py из парного K1 PR #232."
+      "local_gates": [["python3", "-B", "tools/parallel_test_runner.py", "--full-gate", "--tests-dir", "tests", "--workers", "4", "--timeout", "1200"]],
+      "_local_gates_note": "Полный прогон без фильтров. Перед активацией принять и слить K1 PR #232. tools/merge запускает runner из origin/main, тесты — на точном SHA головы PR."
     },
     "cl4uneck/pig-game-base": {
       "kind": "base",
