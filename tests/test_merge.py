@@ -303,6 +303,51 @@ class ClassTest(MergeCase):
         self.assertEqual(self.calls("merge")[0]["args"][5], "merge_method=merge")
 
 
+class MergeMethodTest(MergeCase):
+    def settings(self, **flags):
+        self.put("repo-settings", flags)
+
+    def merge_args(self):
+        out = self.merge()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return self.calls("merge")[0]["args"]
+
+    def test_squash_allowed(self):
+        self.settings(allow_squash_merge=True, allow_merge_commit=True)
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+        self.assertEqual(self.merge_args()[5], "merge_method=squash")
+
+    def test_squash_forbidden_uses_merge_commit(self):
+        self.settings(allow_squash_merge=False, allow_merge_commit=True)
+        self.dry()
+        self.assertEqual(self.decision["method"], "merge")
+        self.assertEqual(self.merge_args()[5], "merge_method=merge")
+
+    def test_history_import_keeps_merge(self):
+        self.settings(allow_squash_merge=True)
+        self.set_pr(labels=[{"name": "history-import"}])
+        self.dry()
+        self.assertEqual(self.decision["method"], "merge")
+
+    def test_both_methods_forbidden_refuses_before_merge(self):
+        self.settings(allow_squash_merge=False, allow_merge_commit=False)
+        self.assert_refused("method", "запрещены")
+        out = self.merge()
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(self.calls("merge"), [])
+
+    def test_unknown_settings_use_squash(self):
+        self.dry()  # no canned repo-settings: the call fails
+        self.assertEqual(self.decision["method"], "squash")
+        self.settings(allow_merge_commit=True)  # the field is missing
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+        self.put("repo-settings", None)
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+
+
 class PathTest(MergeCase):
     def test_case_variant_of_guard_path_is_k3(self):
         for path in (".Claude/settings.json", "Tools/lib/GitHub.py", ".GITHOOKS/pre-push",
@@ -468,6 +513,75 @@ class ReviewTest(MergeCase):
         self.set_pr(reviews=[review("bob", state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"),
                              review("bob", at="2026-12-10T10:00:00Z")])
         self.assertEqual(self.dry().returncode, 0)
+
+    def supersede(self, *logins):
+        return "RECOMMEND MERGE\n" + marker().replace(
+            " -->", f" supersedes={','.join(logins)} -->")
+
+    def old_cr(self, who="carol", at="2026-12-10T09:00:00Z"):
+        return review(who, state="CHANGES_REQUESTED", commit=OTHER, at=at)
+
+    def test_supersedes_closes_old_changes_requested(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+        # login comparison ignores case
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("CAROL"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+
+    def test_old_changes_requested_without_supersedes_blocks(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob")])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_changes_requested_after_head_push_blocks(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(at="2026-12-10T09:45:00Z"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_unknown_head_push_time_blocks_old_changes_requested(self):
+        self.put("activity", [])
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_does_not_help_on_k3(self):
+        self.defaults(files=("tools/merge.py",))
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_changes_requested_on_head_blocks_despite_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[review("carol", state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_in_comment_does_not_add(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob")],
+                    comments=[comment("bob", self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_later_comment_does_not_cancel_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))],
+                    comments=[comment("bob", "RECOMMEND MERGE\n" + marker())])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+
+    def test_push_of_another_head_is_not_head_push(self):
+        self.pushed("2026-12-10T09:30:00Z", head=OTHER)
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_several_logins(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), self.old_cr("dave"),
+                             review("bob", body=self.supersede("carol", "dave"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+        self.set_pr(reviews=[self.old_cr(), self.old_cr("dave"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=dave")
 
     def test_return_for_revision_comment_blocks(self):
         ret = "ВЕРНУТЬ\n" + marker(verdict="RETURN_FOR_REVISION")

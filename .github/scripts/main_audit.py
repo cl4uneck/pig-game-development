@@ -12,6 +12,19 @@ PR into main, and the merge must be provable:
 A commit that came around tools/merge (direct push, `gh pr merge`, API merge,
 forged marker, too few approvals) opens an issue with the labels guard-change and prio:1.
 
+Merge by a human: a PR whose swarm:merge marker is missing or invalid but whose
+`merged_by` (read from repos/<repo>/pulls/<N>) is a login from docs/team/humans.txt was
+merged by a person with the GitHub button. That is a normal path: no approvals are
+required, no issue is opened. The audit writes a note and one PR comment with the
+marker `<!-- swarm:human-merge {"pr":N,"sha":"<merge_commit_sha>","by":"<login>"} -->`
+(the next swarm session finishes `swarm_queue.py unblock --apply` and the follow-ups);
+the comment is written once per (pr, sha), and a failed write is only a note. A merge
+by anyone else (not in humans.txt, a bot, unknown) stays an alarm.
+
+Own commits of a PR that arrived with a merge commit: a commit of a PR merged into main
+is accepted when that PR's merge_commit_sha is among the commits of the same push. The
+PR itself is checked once, by its merge commit; its own commits give only a note.
+
 What the audit proves, and what not: it catches a merge that went AROUND
 tools/merge (no marker, a forged marker, approvals missing on the head). It does
 NOT prove that every rule of tools/merge was kept (review verdicts, other-model
@@ -55,6 +68,7 @@ EXCEPTIONS = ROOT / "docs/team/audit-exceptions.txt"
 # `owner/repo#N`, then optionally whitespace and a `# comment`; `#` right after the repo is the number.
 EXCEPTION_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)(?:\s+#.*)?$")
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
+HUMAN_MARKER_RE = re.compile(r"<!--\s*swarm:human-merge\s+(\{.*?\})\s*-->", re.DOTALL)
 ZERO = "0" * 40
 
 
@@ -161,12 +175,13 @@ def pushed_shas(event, repo):
     return shas, notes
 
 
-def merged_pr_of(sha, repo):
+def merged_pr_of(sha, repo, shas=()):
     """The merged PR into main (API object) that produced sha, or None.
 
     A squash commit is the PR's merge_commit_sha; a history-import PR (merge
     commit) also brings its own commits, which the commits/<sha>/pulls API
-    reports with the same PR.
+    reports with the same PR. Any other own commit of a merged PR is accepted
+    when the PR's merge_commit_sha is among `shas` (the same push).
     """
     attempts = int(os.environ.get("PIG_AUDIT_PULLS_ATTEMPTS") or 3)
     delay = float(os.environ.get("PIG_AUDIT_RETRY_DELAY") or 10)
@@ -175,7 +190,8 @@ def merged_pr_of(sha, repo):
         for p in pulls:
             labels = {lab.get("name") for lab in p.get("labels") or []}
             if p.get("merged_at") and (p.get("base") or {}).get("ref") == "main" and (
-                    p.get("merge_commit_sha") == sha or "history-import" in labels):
+                    p.get("merge_commit_sha") == sha or "history-import" in labels
+                    or (p.get("merge_commit_sha") and p.get("merge_commit_sha") in shas)):
                 return p
         if attempt + 1 < attempts:
             time.sleep(delay)
@@ -241,6 +257,35 @@ def approval_problem(pr, repo, humans):
             f"нужно {need}, есть {len(approvers)}")
 
 
+def merger_of(pr, repo):
+    full = gh_json("pull", ["api", f"repos/{repo}/pulls/{pr.get('number')}"]) or {}
+    return ((full.get("merged_by") or {}).get("login") or "").lower()
+
+
+def write_human_merge_comment(pr, repo, login):
+    """Once per (pr, sha): a PR comment with the swarm:human-merge marker. Raises GhError."""
+    number, sha = pr.get("number"), pr.get("merge_commit_sha")
+    pages = gh_json("audit-comments", ["api", f"repos/{repo}/issues/{number}/comments",
+                                       "--paginate", "--slurp"]) or []
+    for page in pages:
+        for comment in page if isinstance(page, list) else [page]:
+            for raw in HUMAN_MARKER_RE.findall((comment or {}).get("body") or ""):
+                try:
+                    marker = json.loads(raw)
+                except ValueError:
+                    continue
+                if marker.get("pr") == number and marker.get("sha") == sha:
+                    return False
+    marker = json.dumps({"pr": number, "sha": sha, "by": login}, ensure_ascii=False)
+    body = (f"<!-- swarm:human-merge {marker} -->\n"
+            f"Аудит main: PR слит человеком ({login}) кнопкой GitHub, без `tools/merge`; "
+            "одобрения не требуются. Следующая сессия роя доделывает "
+            "`swarm_queue.py unblock --apply` и замечания.")
+    gh("human-merge-comment", ["api", f"repos/{repo}/issues/{number}/comments",
+                               "-f", f"body={body}"], write=True)
+    return True
+
+
 def audit(event, repo):
     """Returns (problems, checked shas, notes)."""
     problems = []
@@ -251,21 +296,50 @@ def audit(event, repo):
     humans = participants()
     exempt = exceptions(repo)
     shas, notes = pushed_shas(event, repo)
+    checked = set()
     for sha in shas:
-        pr = merged_pr_of(sha, repo)
+        pr = merged_pr_of(sha, repo, set(shas))
         if pr is None:
             problems.append(f"коммит {sha} не является merge-коммитом слитого PR в main")
             continue
-        tag = f"PR #{pr.get('number')} ({sha[:7]})"
-        if pr.get("number") in exempt:
+        number = pr.get("number")
+        labels = {lab.get("name") for lab in pr.get("labels") or []}
+        if (pr.get("merge_commit_sha") != sha and "history-import" not in labels):
+            note = (f"коммит {sha[:7]} — коммит PR #{number}, пришёл merge-коммитом "
+                    f"{str(pr.get('merge_commit_sha'))[:7]}")
+            notes.append(note)
+            continue
+        if number in checked:
+            continue
+        checked.add(number)
+        tag = f"PR #{number} ({sha[:7]})"
+        if number in exempt:
             note = (f"{tag}: ИСКЛЮЧЕНИЕ аудита, PR есть в docs/team/audit-exceptions.txt; "
                     "маркер swarm:merge и одобрения не проверялись")
             print(f"main-audit: {note}", file=sys.stderr)
             notes.append(note)
             continue
-        for why in (marker_problem(pr, repo, humans), approval_problem(pr, repo, humans)):
+        why = marker_problem(pr, repo, humans)
+        if why is None:
+            why = approval_problem(pr, repo, humans)
             if why:
                 problems.append(f"{tag} слит в обход tools/merge: {why}")
+            continue
+        merger = merger_of(pr, repo)
+        if merger not in humans:
+            problems.append(f"{tag} слит в обход tools/merge: {why}; "
+                            f"слил не участник ({merger or '?'})")
+            continue
+        note = (f"{tag}: слияние человеком {merger} кнопкой GitHub (без tools/merge); "
+                "одобрения не требуются")
+        print(f"main-audit: {note}", file=sys.stderr)
+        notes.append(note)
+        try:
+            write_human_merge_comment(pr, repo, merger)
+        except GhError as exc:
+            note = f"{tag}: комментарий swarm:human-merge не записан: {exc}"
+            print(f"main-audit: {note}", file=sys.stderr)
+            notes.append(note)
     return problems, shas, notes
 
 
