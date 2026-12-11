@@ -8,11 +8,13 @@
   "merge_lock_ttl_minutes": 45,
   "approvals": {"K0": 1, "K1": 1, "K2": 1, "K3": 1, "K4": 1},
   "pr_review_policy": {
-    "allowed_models": ["gpt-6.2-astra", "claude-fable"],
+    "allowed_models": ["gpt-6.2-astra", "claude-fable", "gemini-4-neon"],
+    "required_classes": ["K2", "K3", "milestone-gate"],
+    "fallback_models": ["gpt-6.2-sol", "claude-opus-5-5", "gemini-4-hydrogen", "deepseek-v4.1-reasoner"],
     "required_effort": "high",
     "enforce": false
   },
-  "_enforce_note": "Включить true после обновления фикстур tests/approval_cases.py и tests/test_swarm_queue*.py (K1)",
+  "_enforce_note": "Включить enforce после обновления фикстур tests/approval_cases.py и tests/test_swarm_queue*.py и перехода по #182. Указать enforce_from (UTC-время слияния #248), чтобы сохранить прежние одобрения текущей головы.",
   "k3": {"require_other_vendor": false},
   "required_checks": [],
   "contracts_file": "tools/contracts.json",

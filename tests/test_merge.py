@@ -456,16 +456,29 @@ class ReviewPolicyTest(unittest.TestCase):
         cls.pol["pr_review_policy"]["enforce"] = True
 
     def evaluate(self, model, vendor="openai", effort="high", author_model=AUTHOR_MODEL,
-                 pr_class="K1", policy=None, sha=None):
+                 pr_class="K2", policy=None, sha=None, labels=(), task_id="A1",
+                 fallback=None, reason="", pushed_at=None, submitted_at=NOW,
+                 opened_at=OPENED, milestone_gate=False):
         body = marker(sha=sha, model=model, vendor=vendor)
         if effort is not None:
             body = body.replace(" -->", f" reviewer_effort={effort} -->")
-        pr = base_pr(reviews=[review("bob", body=body)])
-        meta = {"author_model": author_model, "author_vendor": author_model.split("/")[0]}
+        if fallback is not None:
+            body = body.replace(" -->", f" fallback={fallback} -->")
+        pr = base_pr(reviews=[review("bob", body=f"{reason}\n{body}", at=submitted_at)],
+                     labels=[{"name": label} for label in labels], createdAt=opened_at)
+        meta = {"author_model": author_model, "author_vendor": author_model.split("/")[0],
+                "task_id": task_id}
         return self.mod.evaluate_reviews(
             pr, HEAD, "alice", {"alice"}, meta, pr_class,
-            self.pol if policy is None else policy, None, {"alice", "bob"}, [],
+            self.pol if policy is None else policy, self.mod.ts(pushed_at), {"alice", "bob"}, [],
+            milestone_gate=milestone_gate,
         )
+
+    def assert_approved(self, result):
+        info, reasons = result
+        self.assertEqual(len(info["approvals"]), 1)
+        self.assertEqual(info["rejected"], [])
+        self.assertEqual(reasons, [])
 
     def assert_rejected(self, result, message):
         info, reasons = result
@@ -474,14 +487,26 @@ class ReviewPolicyTest(unittest.TestCase):
         self.assertIn(message, info["rejected"][0]["why"])
         self.assertTrue(reasons)
 
-    def test_review_model_astra_high_counts_in_each_class(self):
-        for pr_class in ("K0", "K1", "K2", "K3", "K4"):
+    def test_ultra_and_high_required_for_k2_k3_and_milestone_gates(self):
+        for scope in ({"pr_class": "K2"}, {"pr_class": "K3"},
+                      {"pr_class": "K1", "labels": ("milestone-gate",)},
+                      {"pr_class": "K0", "task_id": "M2-gate"},
+                      {"pr_class": "K4", "milestone_gate": True}):
+            with self.subTest(scope=scope):
+                self.assert_approved(self.evaluate("OpenAI/GPT-6.2-ASTRA", **scope))
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", **scope), "не разрешена")
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None, **scope),
+                                     "reviewer_effort: не указан")
+
+    def test_ordinary_k0_k1_and_k4_keep_legacy_merge_checks(self):
+        for pr_class, effort in (("K0", "medium"), ("K1", "high"), ("K4", None)):
             with self.subTest(pr_class=pr_class):
-                info, reasons = self.evaluate("OpenAI/GPT-6.2-ASTRA", pr_class=pr_class)
-                self.assertEqual(info["approvals"], [
-                    {"login": "bob", "model": "gpt-6.2-astra", "vendor": "openai"},
-                ])
-                self.assertEqual(reasons, [])
+                self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class=pr_class, effort=effort))
+
+    def test_review_model_neon_high_counts(self):
+        self.assert_approved(self.evaluate("google/gemini-4-neon", vendor="google"))
+        self.assert_rejected(self.evaluate("google/gemini-4-neon", vendor="google", effort="medium"),
+                             "reviewer_effort: medium")
 
     def test_review_model_fable_high_accepts_version_suffix(self):
         for model in ("claude-fable", "claude-fable-5-2"):
@@ -516,6 +541,45 @@ class ReviewPolicyTest(unittest.TestCase):
 
     def test_approval_with_stale_marker_is_rejected(self):
         self.assert_rejected(self.evaluate("gpt-6.2-astra", sha=OTHER), "не на head")
+
+    def test_heavy_fallback_counts_at_24_hours_after_head_push(self):
+        kwargs = {"pr_class": "K3", "fallback": "no-ultra", "pushed_at": "2026-12-10T09:00:00Z"}
+        self.assert_approved(self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T09:00:00Z", **kwargs))
+        self.assert_rejected(
+            self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T08:59:59Z", **kwargs),
+            "нужны 24 ч")
+
+    def test_fallback_wait_starts_at_opening_if_head_was_pushed_earlier(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra",
+                                           pushed_at="2026-12-09T08:00:00Z"),
+                             "нужны 24 ч")
+
+    def test_documented_ultra_quota_unlocks_fallback_without_known_push_time(self):
+        self.assert_approved(self.evaluate(
+            "gpt-6.2-sol", fallback="no-ultra", reason="Окно ультра: Weekly · Fable — 20%"))
+        for reason in ("Окно ультра: Weekly · Fable — 21%", "> Окно ультра: Weekly · Fable — 20%"):
+            with self.subTest(reason=reason):
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason),
+                                     "нужны 24 ч")
+
+    def test_fallback_requires_marker_heavy_high_and_independence(self):
+        reason = "Окно ультра: Weekly · Fable — 0%"
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", reason=reason), "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="other", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.1-terra", fallback="no-ultra", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                           effort="medium"), "reviewer_effort: medium")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol-1", fallback="no-ultra", reason=reason,
+                                           author_model="openai/gpt-6.2-sol"), "совпадает с автором")
+
+    def test_transition_preserves_legacy_approval_on_current_head(self):
+        policy = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce_from=NOW))
+        self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy,
+                                           effort=None, submitted_at="2026-12-10T11:59:59Z"))
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy, effort=None),
+                             "не разрешена")
 
     def test_approval_without_policy_enforcement_keeps_legacy_rules(self):
         legacy = {key: value for key, value in self.pol.items() if key != "pr_review_policy"}
