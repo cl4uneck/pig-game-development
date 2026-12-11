@@ -1,0 +1,114 @@
+{
+  "updated_at": "2026-12-09",
+  "currency": "USD",
+  "unit": "per_1m_tokens",
+  "notes": "Ориентировочные API-тарифы для расчёта эквивалентной стоимости работы, даже при использовании подписок или бесплатных квот. Обновляйте при изменении прайсов провайдеров.",
+  "banned_subagent_patterns": [
+    "astra",
+    "fable"
+  ],
+  "ultra_allowed_roles": [
+    "orchestrator",
+    "pr-reviewer"
+  ],
+  "models": {
+    "claude-haiku": {
+      "family": "Claude",
+      "aliases": ["haiku", "claude-haiku-4", "claude-haiku-5"],
+      "input": 0.80,
+      "cached_input": 0.08,
+      "output": 4.00
+    },
+    "claude-sonnet-5-5": {
+      "family": "Claude",
+      "aliases": ["claude-sonnet", "sonnet-5-5", "sonnet-5.5"],
+      "input": 3.00,
+      "cached_input": 0.30,
+      "output": 15.00
+    },
+    "claude-opus-5-5": {
+      "family": "Claude",
+      "aliases": ["claude-opus", "opus-5-5", "opus-5.5"],
+      "input": 15.00,
+      "cached_input": 1.50,
+      "output": 75.00
+    },
+    "claude-fable": {
+      "family": "Claude",
+      "aliases": ["fable"],
+      "input": 30.00,
+      "cached_input": 3.00,
+      "output": 150.00
+    },
+    "gemini-flash-lite": {
+      "family": "Gemini",
+      "aliases": ["flash-lite", "gemini-4-flash-lite"],
+      "input": 0.15,
+      "cached_input": 0.04,
+      "output": 0.60
+    },
+    "gemini-4-hydrogen": {
+      "family": "Gemini",
+      "aliases": ["hydrogen", "gemini-hydrogen"],
+      "input": 1.25,
+      "cached_input": 0.31,
+      "output": 10.00
+    },
+    "gemini-4-neon": {
+      "family": "Gemini",
+      "aliases": ["neon", "gemini-neon"],
+      "input": 3.50,
+      "cached_input": 0.88,
+      "output": 15.00
+    },
+    "gpt-6-luna": {
+      "family": "GPT",
+      "aliases": ["luna", "gpt-6-mini"],
+      "input": 0.40,
+      "cached_input": 0.10,
+      "output": 1.60
+    },
+    "gpt-6.1-terra": {
+      "family": "GPT",
+      "aliases": ["terra", "gpt-6-1-terra"],
+      "input": 1.75,
+      "cached_input": 0.44,
+      "output": 10.00
+    },
+    "gpt-6.2-sol": {
+      "family": "GPT",
+      "aliases": ["sol", "gpt-6-2-sol", "gpt-6.1-sol"],
+      "input": 5.00,
+      "cached_input": 1.25,
+      "output": 20.00
+    },
+    "gpt-6.2-astra": {
+      "family": "GPT",
+      "aliases": ["astra", "gpt-6-2-astra"],
+      "input": 25.00,
+      "cached_input": 6.25,
+      "output": 100.00
+    },
+    "deepseek-v4.1-flash": {
+      "family": "DeepSeek",
+      "aliases": ["deepseek-v4-1-flash", "deepseek-flash", "deepseek-ai-deepseek-v4-1-flash"],
+      "input": 0.28,
+      "cached_input": 0.07,
+      "output": 0.84
+    },
+    "deepseek-v4.1-reasoner": {
+      "family": "DeepSeek",
+      "aliases": ["deepseek-reasoner", "deepseek-v4-1-reasoner", "deepseek-r"],
+      "input": 0.55,
+      "cached_input": 0.14,
+      "output": 2.19
+    },
+    "muse-ember-1.1": {
+      "family": "Other",
+      "aliases": ["muse-ember"],
+      "input": 0.20,
+      "cached_input": 0.05,
+      "output": 0.60
+    }
+  }
+}
