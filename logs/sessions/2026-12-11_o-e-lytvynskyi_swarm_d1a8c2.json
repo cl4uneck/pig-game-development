@@ -4,9 +4,9 @@
   "date": "2026-12-11",
   "contributor": "o-e-lytvynskyi",
   "milestone": "swarm",
-  "branch": "logs/retro",
+  "branch": "logs/2026-12-11_o-e-lytvynskyi_swarm_d1a8c2",
   "worktree": true,
-  "base_sha": "unknown",
+  "base_sha": "9e520192880efe7f2ada14b75877a2ceb3effe20",
   "orchestrator_model": "anthropic/claude-fable-5-2",
   "orchestrator_effort": "high",
   "tasks": [
@@ -22,12 +22,12 @@
           "effort": "default",
           "active_time_sec": 370,
           "tokens": {
-            "input": 53,
-            "cached_input": 4032644,
+            "input": 4032697,
+            "cached_input": 3833457,
             "output": 40307,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 9.071991
+          "estimated_api_cost_usd": 11.761811
         }
       ],
       "skills_used": [
@@ -75,12 +75,12 @@
           "effort": "default",
           "active_time_sec": 317,
           "tokens": {
-            "input": 41,
-            "cached_input": 2521886,
+            "input": 2521927,
+            "cached_input": 2361604,
             "output": 34907,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 6.400854
+          "estimated_api_cost_usd": 8.565276
         }
       ],
       "skills_used": [
@@ -128,12 +128,12 @@
           "effort": "default",
           "active_time_sec": 105,
           "tokens": {
-            "input": 25,
-            "cached_input": 714602,
+            "input": 714627,
+            "cached_input": 637181,
             "output": 13856,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.422221
+          "estimated_api_cost_usd": 0.631332
         }
       ],
       "skills_used": [
@@ -181,12 +181,12 @@
           "effort": "default",
           "active_time_sec": 297,
           "tokens": {
-            "input": 47,
-            "cached_input": 3351259,
+            "input": 3351306,
+            "cached_input": 3120717,
             "output": 32794,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 7.486439
+          "estimated_api_cost_usd": 10.59946
         }
       ],
       "skills_used": [
@@ -234,12 +234,12 @@
           "effort": "default",
           "active_time_sec": 456,
           "tokens": {
-            "input": 51,
-            "cached_input": 3799713,
+            "input": 3799764,
+            "cached_input": 3567286,
             "output": 51011,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 9.525395
+          "estimated_api_cost_usd": 12.663924
         }
       ],
       "skills_used": [
@@ -287,12 +287,12 @@
           "effort": "default",
           "active_time_sec": 381,
           "tokens": {
-            "input": 57,
-            "cached_input": 4202064,
+            "input": 4202121,
+            "cached_input": 3978005,
             "output": 42088,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 9.459696
+          "estimated_api_cost_usd": 12.485347
         }
       ],
       "skills_used": [
@@ -340,12 +340,12 @@
           "effort": "default",
           "active_time_sec": 472,
           "tokens": {
-            "input": 63,
-            "cached_input": 4561927,
+            "input": 4561990,
+            "cached_input": 4353169,
             "output": 53225,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 10.834765
+          "estimated_api_cost_usd": 13.653944
         }
       ],
       "skills_used": [
@@ -393,12 +393,12 @@
           "effort": "default",
           "active_time_sec": 474,
           "tokens": {
-            "input": 75,
-            "cached_input": 5122091,
+            "input": 5122166,
+            "cached_input": 4926673,
             "output": 51291,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 11.529962
+          "estimated_api_cost_usd": 14.16923
         }
       ],
       "skills_used": [
@@ -446,12 +446,12 @@
           "effort": "default",
           "active_time_sec": 360,
           "tokens": {
-            "input": 29,
-            "cached_input": 1535923,
+            "input": 1535952,
+            "cached_input": 1419437,
             "output": 35521,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 4.967959
+          "estimated_api_cost_usd": 6.540955
         }
       ],
       "skills_used": [
@@ -499,12 +499,12 @@
           "effort": "default",
           "active_time_sec": 606,
           "tokens": {
-            "input": 121,
-            "cached_input": 7479551,
+            "input": 7479672,
+            "cached_input": 7330224,
             "output": 41788,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 14.353426
+          "estimated_api_cost_usd": 16.371156
         }
       ],
       "skills_used": [
@@ -552,12 +552,12 @@
           "effort": "default",
           "active_time_sec": 464,
           "tokens": {
-            "input": 53,
-            "cached_input": 3270306,
+            "input": 3270359,
+            "cached_input": 3118958,
             "output": 55127,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 9.039984
+          "estimated_api_cost_usd": 11.083977
         }
       ],
       "skills_used": [
@@ -605,12 +605,12 @@
           "effort": "default",
           "active_time_sec": 549,
           "tokens": {
-            "input": 69,
-            "cached_input": 3840375,
+            "input": 3840444,
+            "cached_input": 3687775,
             "output": 32732,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 8.215462
+          "estimated_api_cost_usd": 10.276597
         }
       ],
       "skills_used": [
@@ -658,12 +658,12 @@
           "effort": "default",
           "active_time_sec": 374,
           "tokens": {
-            "input": 55,
-            "cached_input": 3019857,
+            "input": 3019912,
+            "cached_input": 2869627,
             "output": 47626,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 8.101736
+          "estimated_api_cost_usd": 10.130665
         }
       ],
       "skills_used": [
@@ -711,12 +711,12 @@
           "effort": "default",
           "active_time_sec": 457,
           "tokens": {
-            "input": 55,
-            "cached_input": 3125991,
+            "input": 3126046,
+            "cached_input": 2969215,
             "output": 35225,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 7.330862
+          "estimated_api_cost_usd": 9.448162
         }
       ],
       "skills_used": [
@@ -764,12 +764,12 @@
           "effort": "default",
           "active_time_sec": 311,
           "tokens": {
-            "input": 65,
-            "cached_input": 3572768,
+            "input": 3572833,
+            "cached_input": 3435853,
             "output": 34877,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 7.974927
+          "estimated_api_cost_usd": 9.824254
         }
       ],
       "skills_used": [
@@ -817,12 +817,12 @@
           "effort": "default",
           "active_time_sec": 429,
           "tokens": {
-            "input": 51,
-            "cached_input": 2224627,
+            "input": 2224678,
+            "cached_input": 2114603,
             "output": 16006,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 4.53739
+          "estimated_api_cost_usd": 6.023479
         }
       ],
       "skills_used": [
@@ -870,12 +870,12 @@
           "effort": "high",
           "active_time_sec": 282,
           "tokens": {
-            "input": 23,
-            "cached_input": 890718,
+            "input": 890741,
+            "cached_input": 792386,
             "output": 17639,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.5318
+          "estimated_api_cost_usd": 0.797366
         }
       ],
       "skills_used": [
@@ -923,12 +923,12 @@
           "effort": "high",
           "active_time_sec": 231,
           "tokens": {
-            "input": 27,
-            "cached_input": 1045228,
+            "input": 1045255,
+            "cached_input": 958979,
             "output": 20114,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.615278
+          "estimated_api_cost_usd": 0.848232
         }
       ],
       "skills_used": [
@@ -976,12 +976,12 @@
           "effort": "high",
           "active_time_sec": 208,
           "tokens": {
-            "input": 37,
-            "cached_input": 1808704,
+            "input": 1808741,
+            "cached_input": 1699960,
             "output": 26784,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.944371
+          "estimated_api_cost_usd": 1.238091
         }
       ],
       "skills_used": [
@@ -1029,12 +1029,12 @@
           "effort": "default",
           "active_time_sec": 488,
           "tokens": {
-            "input": 53,
-            "cached_input": 2577906,
+            "input": 2577959,
+            "cached_input": 2455148,
             "output": 20717,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 5.420634
+          "estimated_api_cost_usd": 7.078662
         }
       ],
       "skills_used": [
@@ -1082,12 +1082,12 @@
           "effort": "high",
           "active_time_sec": 54,
           "tokens": {
-            "input": 19,
-            "cached_input": 659188,
+            "input": 659207,
+            "cached_input": 579861,
             "output": 7044,
             "accuracy": "exact"
           },
-          "estimated_api_cost_usd": 0.303416
+          "estimated_api_cost_usd": 0.517656
         }
       ],
       "skills_used": [
