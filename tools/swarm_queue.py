@@ -27,7 +27,8 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
-- Кандидаты на перехват не показываются при `quota_stop` и при исчерпанном лимите своих клеймов.
+- Новые клеймы и перехваты не предлагаются при `quota_stop` и `quota_finish_only`.
+- Кандидаты на перехват не показываются при исчерпанном лимите своих клеймов.
 - `board` рисует Markdown закреплённой issue-доски `[SW-BOARD]` из тех же функций очереди; это
   производное представление для людей, источник истины — метки и ветки-замки. Issue с первой строкой
   `<!-- swarm:board -->` не задача: снимок и очередь её не видят. `board --apply` пишет в GitHub только
@@ -832,18 +833,20 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     # `null`, отсутствующие ключи и меньшие значения дают пороги из правил роя.
     session_stop = max(20, q.limit("quota_stop_percent", 20) or 0)
     weekly_stop = max(5, q.limit("quota_stop_weekly_percent", 5) or 0)
+    weekly_finish_only = max(20, q.limit("quota_finish_only_weekly_percent", 20) or 0)
     decision = a.limit_decision
     lowest = min((pct for pct in (a.left_pct, a.weekly_left_pct) if pct is not None), default=None)
-    if decision is None:
-        if ((a.left_pct is not None and a.left_pct <= session_stop)
-                or (a.weekly_left_pct is not None and a.weekly_left_pct <= weekly_stop)):
-            decision = "stop"
-        else:
-            decision = "unknown" if lowest is None else "continue"
-    if decision == "stop":
-        return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
+    reason = None
+    if (decision == "stop" or (a.left_pct is not None and a.left_pct <= session_stop)
+            or (a.weekly_left_pct is not None and a.weekly_left_pct <= weekly_stop)):
+        reason = "quota_stop"
+    elif a.weekly_left_pct is not None and a.weekly_left_pct < weekly_finish_only:
+        reason = "quota_finish_only"
+    if reason:
+        return EXIT_OK, {**base, "reason": reason, "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
-    economy = decision == "continue" and lowest is not None and lowest <= 50
+    limit_unknown = decision == "unknown" or lowest is None
+    economy = not limit_unknown and lowest <= 50
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
@@ -866,7 +869,6 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
-    limit_unknown = decision == "unknown"
     max_effective = a.max
     if limit_unknown:
         max_effective = MAX_TASKS_NO_LIMIT if a.max is None else min(a.max, MAX_TASKS_NO_LIMIT)
@@ -1354,11 +1356,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("next", parents=[common], help="какую задачу взять следующей")
     p.add_argument("--handle", required=True)
     p.add_argument("--unity-slots-free", type=int, default=0)
-    p.add_argument("--left-pct", type=float, default=None)
-    quota = p.add_mutually_exclusive_group()
-    quota.add_argument("--weekly-left-pct", type=float, help="остаток применимой недельной квоты")
-    quota.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
-                       help="решение t3_limits.py; --left-pct задаёт общий минимум для экономного режима")
+    p.add_argument("--left-pct", type=float,
+                   help="минимум пятичасовых окон и окон неизвестного типа; в старом режиме — общий минимум")
+    p.add_argument("--weekly-left-pct", type=float, help="минимум применимых недельных окон")
+    p.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
+                   help="решение t3_limits.py; остатки окон проверяются по порогам конфига")
     p.add_argument("--max", type=int, default=None)
     p = sub.add_parser("unblock", parents=[common], help="blocked ↔ ready по зависимостям")
     mode = p.add_mutually_exclusive_group()

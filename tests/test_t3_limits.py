@@ -31,8 +31,9 @@ class TestT3Limits(unittest.TestCase):
 
     def test_split_threshold_boundaries(self):
         for session, weekly, code, stop_id in (
-            (21, 6, 0, None), (21, 5, 10, "seven_day"), (20, 100, 10, "five_hour"),
-            (50, 100, 0, None), (51, 100, 0, None),
+            (21, 6, 0, None), (60, 19, 0, None), (60, 20, 0, None),
+            (21, 5, 10, "seven_day"), (20, 100, 10, "five_hour"),
+            (20, 19, 10, "five_hour"), (50, 100, 0, None), (51, 100, 0, None),
         ):
             with self.subTest(session=session, weekly=weekly):
                 exit_code, result = self.check_limits([
@@ -40,7 +41,9 @@ class TestT3Limits(unittest.TestCase):
                 ])
                 self.assertEqual(exit_code, code)
                 self.assertEqual(result["decision"], "stop" if code else "continue")
-                self.assertEqual(result["economy"], code == 0 and min(session, weekly) <= 50)
+                finish_only = code == 0 and 5 < weekly < 20
+                self.assertEqual(result["finish_only"], finish_only)
+                self.assertEqual(result["economy"], code == 0 and not finish_only and min(session, weekly) <= 50)
                 self.assertEqual(result["lowest_remaining_pct"], min(session, weekly))
                 self.assertEqual(result["lowest_session_remaining_pct"], session)
                 self.assertEqual(result["lowest_weekly_remaining_pct"], weekly)
@@ -65,6 +68,32 @@ class TestT3Limits(unittest.TestCase):
                                          (*SPLIT, "--model", "claude-sonnet"))
         self.assertEqual(code, 10)
         self.assertEqual(result["stop_reasons"][0]["id"], "seven_day")
+
+    def test_unknown_model_window_remains_applicable(self):
+        windows = [
+            window("five_hour", "session", 70), window("seven_day", "weekly", 70),
+            window("seven_day_unmapped_shared", "weekly", 3),
+        ]
+        code, result = self.check_limits(windows, (*SPLIT, "--model", "claude-sonnet"))
+        self.assertEqual(code, 10)
+        self.assertEqual(result["lowest_weekly_remaining_pct"], 3)
+        self.assertEqual([r["id"] for r in result["stop_reasons"]], ["seven_day_unmapped_shared"])
+
+    def test_all_planned_models_are_applicable(self):
+        windows = [
+            window("five_hour", "session", 70), window("seven_day", "weekly", 70),
+            window("seven_day_fable", "weekly", 5), window("seven_day_sonnet", "weekly", 19),
+            window("seven_day_opus", "weekly", 2),
+        ]
+        code, result = self.check_limits(windows, (*SPLIT, "--model", "claude-sonnet"))
+        self.assertEqual(code, 0)
+        self.assertTrue(result["finish_only"])
+        code, result = self.check_limits(windows, (
+            *SPLIT, "--model", "claude-sonnet", "--model", "anthropic/claude-fable",
+        ))
+        self.assertEqual(code, 10)
+        self.assertEqual(result["lowest_weekly_remaining_pct"], 5)
+        self.assertEqual([r["id"] for r in result["stop_reasons"]], ["seven_day_fable"])
 
     def test_provider_weekly_pools(self):
         windows = [window("gemini-weekly", "weekly", 3), window("3p-weekly", "weekly", 6)]
@@ -97,6 +126,26 @@ class TestT3Limits(unittest.TestCase):
                 self.assertIsNone(result["lowest_remaining_pct"])
                 self.assertEqual(result["stop_reasons"], [])
                 self.assertFalse(result["economy"])
+
+    def test_missing_or_unrecognized_kind_keeps_session_threshold(self):
+        for kind in (None, "", "unsupported"):
+            with self.subTest(kind=kind):
+                code, result = self.check_limits([window("seven_day", kind, 6)])
+                self.assertEqual(code, 10)
+                self.assertEqual(result["lowest_session_remaining_pct"], 6)
+                self.assertIsNone(result["lowest_weekly_remaining_pct"])
+                self.assertEqual(result["stop_reasons"][0]["kind"], "unknown")
+                self.assertEqual(result["stop_reasons"][0]["threshold_remaining_pct"], 20)
+
+    def test_finish_only_threshold_can_only_be_raised(self):
+        for threshold, remaining, expected in ((10, 19, True), (25, 24, True), (25, 25, False)):
+            with self.subTest(threshold=threshold, remaining=remaining):
+                code, result = self.check_limits(
+                    [window("seven_day", "weekly", remaining)],
+                    (*SPLIT, "--weekly-finish-only-threshold", str(threshold)),
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(result["finish_only"], expected)
 
     def test_unknown_kind_uses_custom_session_threshold(self):
         code, result = self.check_limits([window("other", "other", 25)], ("--session-threshold", "25"))

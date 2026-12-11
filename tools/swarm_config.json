@@ -21,7 +21,8 @@
     "open_prs_per_contributor": null,
     "queue_min_ready": 6,
     "quota_stop_percent": 20,
-    "quota_stop_weekly_percent": 5
+    "quota_stop_weekly_percent": 5,
+    "quota_finish_only_weekly_percent": 20
   },
   "participants": {
     "o-e-lytvynskyi": "O",
