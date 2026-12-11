@@ -255,7 +255,7 @@ description: Основной цикл роя агентов «продолжи 
 Отличается:
 - **Синхронизация:** у Claude Code её запускает хук SessionStart, у Codex хуков нет — шаг 1 выполняется вручную в обоих (повторный запуск безвреден).
 - **Субагенты:** Claude Code — инструмент `Agent` (бриф в `prompt`, модель в `model`); Codex — `spawn_agent` и ожидание результата. В T3 Code — по правилам оркестрации треда. Требования к брифу и телеметрии те же. Вложенных субагентов нет в обоих.
-- **Модели:** выбирай по `AGENTS.md` §5.2 из доступных тебе (Claude: Opus 5.5 / Sonnet 5.5 / Haiku; Codex: GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna); приоритет между несколькими — по личным инструкциям. Вендор в `--vendor` — `anthropic` или `openai`.
+- **Модели:** выбирай по `AGENTS.md` §5.2 из доступных тебе (Claude: Opus 5.5 / Sonnet 5.5 / Haiku; Codex: GPT-6.2 Sol / GPT-6.1 Terra / GPT-6 Luna); приоритет между несколькими — по личным инструкциям. После слияния K3 PR #238 при отсутствии личного порядка применяй порядок провайдеров, проверку целевой квоты и исключения `AGENTS.md` §5.3. Вендор в `--vendor` — `anthropic` или `openai`.
 - **Лимит:** `t3_limits.py --provider claudeAgent` (Claude) или `--provider codex`; `--provider` смотри по `t3_limits.py` без аргументов, если у тебя другой instance.
 - **Лог событий:** флаг `--session-log <LOG>` работает одинаково в обоих агентах; переменные окружения не нужны.
 - **Windows:** `py -3`, `tools\merge.cmd`, `tools\install-agent-guards.cmd`, `pig-sync.sh` через Git Bash.
