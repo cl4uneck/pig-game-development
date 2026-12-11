@@ -21,8 +21,9 @@
   головы (`activity`): K4 (sticky `human-gate`, `accepted` участника ПОСЛЕ push) и CHANGES_REQUESTED на
   старой голове считаются как в `tools/merge`. Чего в снимке нет (комментарии, снятые ревью, локальный
   git), очередь не проверяет: она может показать PR, который `tools/merge` отклонит, но не скрывает PR,
-  который он примет. Старый снимок без этих полей — консервативно: K4 без записи push = `accepted`
-  устарела; sticky `human-gate` только по меткам issue. Серверное время push текущего SHA —
+  который он примет при полных данных снимка. Без истории `human-gate` снимок нужно пересобрать
+  перед выбором кандидатов, а без записи push метка `accepted` считается устаревшей.
+  Серверное время push текущего SHA —
   единственный источник для `supersedes`: без записи этого SHA `CHANGES_REQUESTED` на старой голове
   `supersedes` не снимает. Сбой сети или не-`list` в ответе timeline — как отсутствие данных.
 - Возврат «ждёт автора» — только `CHANGES_REQUESTED`/маркер `RETURN_FOR_REVISION` на текущей голове.
@@ -228,16 +229,19 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["reviews"] = [{"user": _login(r.get("user")), "state": r.get("state"),
                                "commit_id": r.get("commit_id"), "body": r.get("body") or "",
                                "submitted_at": r.get("submitted_at")} for r in reviews]
-            authors: list[str] = []
-            pushed = None
-            for c in _get(gh, f"repos/{repo}/pulls/{number}/commits"):
-                if c.get("sha") == row["head"] or pushed is None:
-                    pushed = ((c.get("commit") or {}).get("committer") or {}).get("date") or pushed
-                for who in (_login(c.get("author")), _login(c.get("committer"))):
-                    if who and who not in authors:
-                        authors.append(who)
-            row["commit_authors"] = authors
-            row["head_committed_at"] = pushed  # время последнего push головы
+            # Тот же источник, что у `tools/merge`: авторы и соавторы, включая непривязанные email.
+            try:
+                details = json.loads(gh.cli("pr", "view", str(number), "-R", repo, "--json", "headRefOid,commits"))
+            except json.JSONDecodeError as exc:
+                raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
+            if details["headRefOid"] != row["head"]:
+                raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
+            commits = details["commits"]
+            commit_logins = [_login(a) for c in commits for a in c.get("authors") or []]
+            row["commit_authors"] = list(dict.fromkeys(a for a in commit_logins if a))
+            row["commit_authors_unlinked"] = any(not a for a in commit_logins)
+            row["head_committed_at"] = next(
+                (c.get("committedDate") for c in commits if c.get("oid") == row["head"]), None)
             row["files"] = _pr_files(gh, repo, number)
             timeline = _try_get(gh, f"repos/{repo}/issues/{number}/timeline", want=list)
             row["timeline"] = gate_events(timeline) if timeline is not None else None
@@ -475,8 +479,7 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
                        inherited_human: bool = False) -> dict:
     """Правила `tools/merge` на данных снимка (функции `merge.py`, без своей копии правил).
 
-    `{class, flags, problems, approved, rejected, needed, other_vendor, needs_accepted,
-    reasons, ok}`; `reasons` — тексты причин из `merge.py`."""
+    `reasons` — причины отказа по ревью, `commit_authors_problem` — отдельная проверка K3."""
     pol = pol or load_policy()
     humans = load_humans() if humans is None else humans
     repos = pol["repos"]
@@ -487,7 +490,15 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
                        or mg.ever_labeled(pr.get("timeline") or [], "human-gate"))
     cls, flags, problems = mg.classify(list(pr.get("files") or []), labels, repo_pol, pol,
                                        load_contract_paths(), inherited_human)
+    commit_authors_problem = None
+    if cls == "K3":
+        unlinked = pr.get("commit_authors_unlinked")
+        if unlinked is True:
+            commit_authors_problem = "у автора коммита нет GitHub-логина"
+        elif unlinked is not False:
+            commit_authors_problem = "нет данных о непривязанных авторах коммитов, пересоберите снимок"
     info: dict = {"class": cls, "flags": flags, "problems": problems, "approved": [], "rejected": [],
+                  "commit_authors_problem": commit_authors_problem,
                   "reasons": [], "needed": pol["approvals"].get(cls, 1),
                   "other_vendor": False,
                   "needs_accepted": False, "accepted": None}
@@ -577,9 +588,10 @@ def merge_ready(pr: dict, now=None, ev: dict | None = None) -> tuple[bool, dict]
     """Кандидат на слияние по правилам `merge.py`: (готов, оценка одобрений).
 
     Готов = не черновик, проверки не красные и не идут, правила ревью выполнены, нет проблем класса
-    (смешанный K3: `tools/merge` откажет), а для K4 есть актуальная `accepted` участника (после push)."""
+    и авторства коммитов K3, история `human-gate` известна, для K4 есть свежая `accepted` участника."""
     ev = ev or evaluate_approvals(pr, now)
     ok = (not pr.get("draft") and checks_state(pr) not in ("failure", "pending") and ev["ok"]
+          and isinstance(pr.get("human_gate_ever"), bool) and not ev["commit_authors_problem"]
           and not ev["problems"] and not ev["needs_accepted"])
     return ok, ev
 
@@ -880,8 +892,13 @@ def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     key = lambda r: (0 if "fix-main" in r["labels"] else 1, r["repo"], r["pr"])  # noqa: E731
     rows.sort(key=key)
     waiting.sort(key=key)
+    note = "кандидаты; решает tools/merge --dry-run"
+    if any(not isinstance(pr.get("human_gate_ever"), bool) for pr in q.prs):
+        note += "; для PR без истории human-gate пересоберите снимок"
+    if any(not isinstance(pr.get("commit_authors_unlinked"), bool) for pr in q.prs):
+        note += "; для K3 без данных об авторах коммитов пересоберите снимок"
     return EXIT_OK, {"ok": True, "handle": a.handle, "session": a.session, "count": len(rows),
-                     "prs": rows, "waiting": waiting, "note": "кандидаты; решает tools/merge --dry-run"}
+                     "prs": rows, "waiting": waiting, "note": note}
 
 
 def _reason(code: str, detail: Any = None) -> dict:
@@ -1076,6 +1093,10 @@ def pr_blocker(q: Queue, pr: dict) -> str:
     ok, ev = q.ready(pr)
     if ok:
         return "готов к слиянию"
+    if not isinstance(pr.get("human_gate_ever"), bool):
+        return "нет истории human-gate, пересоберите снимок"
+    if ev["commit_authors_problem"]:
+        return ev["commit_authors_problem"]
     if ev["needs_accepted"] and not ev["reasons"]:
         return "ждёт метку accepted от человека"
     if ev["reasons"]:

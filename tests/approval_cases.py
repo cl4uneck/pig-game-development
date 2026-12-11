@@ -74,8 +74,9 @@ CASES = [
 #   review     — правила ревью (`evaluate_reviews`), в том числе CHANGES_REQUESTED/supersedes;
 #   human-gate — K4: `accepted` участника ПОСЛЕ серверного push головы;
 #   class      — проблемы класса (смешанный K3).
+#   commit-authors — K3: у каждого автора коммита должен быть GitHub-логин.
 # Фикстуры символические: HUMAN — участник из humans.txt обеих сторон, AGENT — не участник.
-GATE_CHECKS = {"review", "human-gate", "class"}
+GATE_CHECKS = {"review", "human-gate", "class", "commit-authors"}
 HUMAN, AGENT = "dave", "some-agent"
 PUSH = "2026-12-10T09:30:00Z"      # серверное время push головы
 BEFORE_PUSH = "2026-12-10T09:15:00Z"
@@ -122,6 +123,9 @@ GATE_CASES = [
     gate_case("k4 still needs review approval", "K4", {"review"}, labels=["human-gate", "accepted"],
               events=ACC, reviews=[]),
     gate_case("k3 one approval", "K3", files=["AGENTS.md"]),
+    gate_case("k3 unlinked commit author is refused", "K3", {"commit-authors"}, files=["AGENTS.md"],
+              authors=[AUTHOR, ""]),
+    gate_case("k1 unlinked commit author is allowed", "K1", authors=[AUTHOR, ""]),
     gate_case("k3 mixed content is refused", "K3", {"class"}, files=["AGENTS.md", "tools/other.py"]),
     gate_case("k3 changes_requested not superseded", "K3", {"review"}, files=["AGENTS.md"],
               reviews=[rv(**OLD_CR), rv("carol", body=SUPERSEDES_BOB)]),

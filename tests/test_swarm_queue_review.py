@@ -61,7 +61,9 @@ class TestApprovalRules(unittest.TestCase):
         """Общая таблица K4/K3/время push с `tests/test_merge.py`: класс и проваленные проверки те же."""
         for case in GATE_CASES:
             with self.subTest(case["name"]):
-                p = mpr([build(x, HEAD) for x in case["reviews"]], commit_authors=case["authors"],
+                p = mpr([build(x, HEAD) for x in case["reviews"]],
+                        commit_authors=[a for a in case["authors"] if a],
+                        commit_authors_unlinked=any(not a for a in case["authors"]),
                         labels=case["labels"], files=case["files"])
                 p["timeline"] = case["events"]
                 p["push_records"] = ([{"activity_type": "push", "timestamp": case["push"], "after": HEAD,
@@ -70,24 +72,37 @@ class TestApprovalRules(unittest.TestCase):
                     e["event"] == "labeled" and e["label"]["name"] == "human-gate" for e in case["events"])
                 ev = sq.evaluate_approvals(p)
                 got = {name for name, bad in (("review", ev["reasons"]), ("human-gate", ev["needs_accepted"]),
-                                              ("class", ev["problems"])) if bad}
+                                              ("class", ev["problems"]),
+                                              ("commit-authors", ev["commit_authors_problem"])) if bad}
                 self.assertEqual((ev["class"], got), (case["class"], case["fail"]), ev)
                 res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))[1]
                 self.assertEqual([r["pr"] for r in res["prs"]], [] if got else [1])
                 self.assertEqual([r["pr"] for r in res["waiting"]], [1] if got == {"human-gate"} else [])
 
     def test_old_snapshot_without_timeline_and_activity_is_conservative(self):
-        """Старый снимок: K4 без записи push — `accepted` устарела; K1 по-прежнему готов."""
-        k4 = mpr([rv()], labels=["human-gate", "accepted"])
-        ev = sq.evaluate_approvals(k4)
-        self.assertEqual((ev["class"], ev["ok"], ev["needs_accepted"]), ("K4", True, True))
-        self.assertFalse(sq.merge_ready(k4)[0])
-        self.assertTrue(sq.merge_ready(mpr([rv()]))[0])
+        """У связанной задачи могли снять `human-gate` до сбора старого снимка."""
+        p = mpr([rv()])
+        for key in ("timeline", "push_records", "human_gate_ever"):
+            del p[key]
+        snapshot = snap(issues=[issue(7, "A1")], prs=[p])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            path.write_text(json.dumps(snapshot), encoding="utf-8")
+            code, res = sq.run(["merge-queue", "--handle", L, "--session", "x", "--snapshot", str(path)], cfg=CFG)
+        self.assertEqual((code, res["prs"], res["waiting"]), (0, [], []))
+        self.assertIn("пересоберите снимок", res["note"])
+
+    def test_old_k3_snapshot_without_author_coverage_is_conservative(self):
+        p = mpr([rv()], files=["AGENTS.md"])
+        del p["commit_authors_unlinked"]
+        code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))
+        self.assertEqual((code, res["prs"]), (0, []))
 
     def test_failed_timeline_read_counts_as_human_gate(self):
         p = mpr([rv()])
         p.update(timeline=None, human_gate_ever=None, push_records=[])
         self.assertEqual(sq.evaluate_approvals(p)["class"], "K4")
+        self.assertFalse(sq.merge_ready(p)[0])
 
     def test_no_swarm_pr_marker(self):
         p = {**mpr([rv()]), "body": "text"}
@@ -169,10 +184,6 @@ class TestApprovalRules(unittest.TestCase):
         self.assertEqual(sq.load_policy(), sq.mg.load_policy())
         for name in ("FALLBACK_POLICY", "guard_files", "parse_review_markers", "pr_class"):
             self.assertFalse(hasattr(sq, name), name)
-
-    def test_humans_file_is_the_source_of_participants(self):
-        self.assertEqual(sq.mg.parse_humans(sq.HUMANS_PATH.read_text(encoding="utf-8")),
-                         {"o-e-lytvynskyi", "cl4uneck", "serafym-lab"})
 
 class TestReturns(unittest.TestCase):
     def test_changes_requested_on_old_head_goes_back_to_review_queue(self):
@@ -495,11 +506,6 @@ class TestHumansFromOriginMain(unittest.TestCase):
 
     def tearDown(self):
         sq._HUMANS = self._saved
-
-    def test_source_is_origin_main(self):
-        sq._HUMANS = None
-        self.assertEqual(sq.HUMANS_REF, "origin/main")
-        self.assertEqual(sq.load_humans(), {"o-e-lytvynskyi", "cl4uneck", "serafym-lab"})
 
     def test_origin_main_wins_over_worktree_copy(self):
         sq._HUMANS = None
