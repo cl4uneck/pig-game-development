@@ -761,7 +761,7 @@ def _reason(code: str, detail: Any = None) -> dict:
 
 
 def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
-                 own_claims: int, own_prs: int, swarm_ms: set[str]) -> list[dict]:
+                 own_claims: int, own_prs: int, swarm_ms: set[str], economy: bool) -> list[dict]:
     labels = q.labels(n)
     reasons: list[dict] = []
     if not q.is_open(n):
@@ -798,7 +798,7 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
     if ms and not set(ms) <= swarm_ms and (q.limit("milestones_global", 3) is not None
                                               and len(swarm_ms | set(ms)) > q.limit("milestones_global", 3)):
         reasons.append(_reason("milestone_limit", sorted(swarm_ms)))
-    if a.left_pct is not None and a.left_pct <= 50 and q.prio(n) != 1:
+    if economy and q.prio(n) != 1:
         reasons.append(_reason("quota_prio_only"))
     return reasons
 
@@ -829,12 +829,21 @@ def candidate_key(c: dict) -> tuple:
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
-    # Порог остановки по лимиту подписки не калибруется: поднять можно, опустить нельзя.
-    # `null` и отсутствие ключа дают 20; значение ниже 20 тоже превращается в 20.
-    stop = max(20, q.limit("quota_stop_percent", 20) or 0)
-    if a.left_pct is not None and a.left_pct <= stop:
+    # `null`, отсутствующие ключи и меньшие значения дают пороги из правил роя.
+    session_stop = max(20, q.limit("quota_stop_percent", 20) or 0)
+    weekly_stop = max(5, q.limit("quota_stop_weekly_percent", 5) or 0)
+    decision = a.limit_decision
+    lowest = min((pct for pct in (a.left_pct, a.weekly_left_pct) if pct is not None), default=None)
+    if decision is None:
+        if ((a.left_pct is not None and a.left_pct <= session_stop)
+                or (a.weekly_left_pct is not None and a.weekly_left_pct <= weekly_stop)):
+            decision = "stop"
+        else:
+            decision = "unknown" if lowest is None else "continue"
+    if decision == "stop":
         return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
+    economy = decision == "continue" and lowest is not None and lowest <= 50
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
@@ -843,7 +852,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or (
                 not q.meta[n] and not q.human_meta[n] and not q.has_task_type(n)):
             continue
-        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms)
+        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms, economy)
         ident = q.ids.get(n)
         if reasons:
             refused.append({**_issue_ref(q, n), "reasons": reasons})
@@ -857,7 +866,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
-    limit_unknown = a.left_pct is None
+    limit_unknown = decision == "unknown"
     max_effective = a.max
     if limit_unknown:
         max_effective = MAX_TASKS_NO_LIMIT if a.max is None else min(a.max, MAX_TASKS_NO_LIMIT)
@@ -871,7 +880,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         for n, claim in sorted(q.claims.items()):
             if claim.get("holder") == handle or n not in q.issues or not q.is_open(n) or q.is_lock(n):
                 continue
-            filt = [r for r in next_reasons(q, n, a, letter, 0, 0, swarm_ms)
+            filt = [r for r in next_reasons(q, n, a, letter, 0, 0, swarm_ms, economy)
                     if r["code"] in ("for_other", "no_unity_slot", "needs_human", "wrong_type", "deps_unmet")]
             if filt:
                 continue
@@ -1346,6 +1355,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--handle", required=True)
     p.add_argument("--unity-slots-free", type=int, default=0)
     p.add_argument("--left-pct", type=float, default=None)
+    quota = p.add_mutually_exclusive_group()
+    quota.add_argument("--weekly-left-pct", type=float, help="остаток применимой недельной квоты")
+    quota.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
+                       help="решение t3_limits.py; --left-pct задаёт общий минимум для экономного режима")
     p.add_argument("--max", type=int, default=None)
     p = sub.add_parser("unblock", parents=[common], help="blocked ↔ ready по зависимостям")
     mode = p.add_mutually_exclusive_group()

@@ -285,6 +285,36 @@ class TestNext(unittest.TestCase):
         self.assertEqual(cand(self.nxt(s, L, "--left-pct", "80")), [1, 2, 3])
         self.assertEqual(cand(self.nxt(s, L, "--max", "2")), [1, 2])
 
+    def test_split_quota_boundaries(self):
+        s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
+        for session, weekly, expected in (
+            (21, 6, [1]), (21, 5, []), (20, 100, []), (70, 5, []), (70, 70, [1, 2, 3]),
+            (70, 50, [1]), (70, 51, [1, 2, 3]), (None, 6, [1]), (None, 5, []),
+            (21, None, [1]), (20, None, []),
+        ):
+            with self.subTest(session=session, weekly=weekly):
+                args = []
+                if session is not None:
+                    args.extend(("--left-pct", str(session)))
+                if weekly is not None:
+                    args.extend(("--weekly-left-pct", str(weekly)))
+                result = self.nxt(s, L, *args)
+                self.assertEqual(cand(result), expected)
+                self.assertEqual(result.get("reason"), None if expected else "quota_stop")
+                self.assertNotIn("hint", result)
+
+    def test_limit_decision_from_t3_limits(self):
+        s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
+        economy = self.nxt(s, L, "--limit-decision", "continue", "--left-pct", "6")
+        self.assertEqual(cand(economy), [1])
+        self.assertIn("quota_prio_only", codes(refused(economy, 2)))
+        stop = self.nxt(s, L, "--limit-decision", "stop", "--left-pct", "70")
+        self.assertEqual(stop["reason"], "quota_stop")
+        self.assertEqual(cand(stop), [])
+        unknown = self.nxt(s, L, "--limit-decision", "unknown", "--max", "3")
+        self.assertEqual(cand(unknown), [1, 2])
+        self.assertEqual(unknown["hint"], "limit_unknown_max_2_tasks")
+
     def test_needs_human_wrong_type_and_claimed_refused(self):
         s = snap([issue(1, "A1", labels=["needs-human"]), issue(2, "A2", status="status:ready"),
                   issue(3, "A3")], claims=[claim(3, C)])
