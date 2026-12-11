@@ -1,0 +1,135 @@
+{
+  "routes": {
+    "standalone_runner": [
+      "packet",
+      "qoder-efficient",
+      "qoder-fast",
+      "luna"
+    ],
+    "bounded_public_code": [
+      "packet",
+      "qoder-efficient",
+      "qoder-fast",
+      "luna"
+    ],
+    "compact_review": [
+      "kiro",
+      "review-sol",
+      "sol"
+    ],
+    "final_review": [
+      "sol"
+    ]
+  },
+  "candidates": {
+    "packet": {
+      "providerInstanceId": "local-packet",
+      "driverKind": "pi",
+      "model": "packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017",
+      "options": {},
+      "pool": "pi_packet",
+      "input_scopes": [
+        "public",
+        "sanitized"
+      ],
+      "expires_at": "2026-12-16T00:00:00Z",
+      "allow_warn": true,
+      "fresh_quota_seconds": 900
+    },
+    "qoder-efficient": {
+      "providerInstanceId": "local-qoder",
+      "driverKind": "acpRegistry",
+      "model": "efficient",
+      "options": {
+        "mode": "auto"
+      },
+      "pool": "qoder_cli",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ],
+      "expires_at": "2026-12-20T00:00:00Z",
+      "fresh_quota_seconds": 900
+    },
+    "qoder-fast": {
+      "providerInstanceId": "local-qoder",
+      "driverKind": "acpRegistry",
+      "model": "fast",
+      "options": {
+        "mode": "auto"
+      },
+      "pool": "qoder_cli",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ],
+      "expires_at": "2026-12-20T00:00:00Z",
+      "fresh_quota_seconds": 900
+    },
+    "luna": {
+      "providerInstanceId": "local-codex",
+      "driverKind": "codex",
+      "model": "gpt-6-luna",
+      "options": {
+        "reasoningEffort": "low",
+        "serviceTier": "default"
+      },
+      "pool": "codex",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ]
+    },
+    "review-sol": {
+      "providerInstanceId": "local-codex",
+      "driverKind": "codex",
+      "model": "gpt-6.1-sol",
+      "options": {
+        "reasoningEffort": "medium",
+        "serviceTier": "default"
+      },
+      "pool": "codex",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ]
+    },
+    "sol": {
+      "providerInstanceId": "local-codex",
+      "driverKind": "codex",
+      "model": "gpt-6.2-sol",
+      "review_level": "heavy",
+      "options": {
+        "reasoningEffort": "high",
+        "serviceTier": "default"
+      },
+      "pool": "codex",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ]
+    },
+    "kiro": {
+      "providerInstanceId": "local-kiro",
+      "driverKind": "acpRegistry",
+      "model": "claude-sonnet-5.5",
+      "options": {
+        "mode": "semantic_reviewer"
+      },
+      "pool": "kiro_cli",
+      "expires_at": "2027-01-01T00:00:00Z",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ],
+      "allow_warn": true,
+      "fresh_quota_seconds": 900
+    }
+  }
+}
