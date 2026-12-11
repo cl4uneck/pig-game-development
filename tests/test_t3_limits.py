@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -65,6 +66,24 @@ class ParseUsage(unittest.TestCase):
         self.assertEqual(t3.parse_usage([1, 2]), [])
         bad_scope = {"limits": [{"kind": "weekly_scoped", "percent": 3, "scope": "s"}]}
         self.assertEqual(t3.parse_usage(bad_scope), [])
+
+    def test_invalid_percent_dropped(self):
+        for bad in (float("nan"), float("inf"), "5", None, True, -1, 100.5, 1e9):
+            data = {"limits": [{"kind": "session", "percent": bad}, None, 7,
+                               {"kind": "weekly_all", "percent": 20}]}
+            self.assertEqual([w["id"] for w in t3.parse_usage(data)], ["seven_day"], bad)
+            old = {"five_hour": {"utilization": bad}, "seven_day": {"utilization": 3}}
+            self.assertEqual([w["id"] for w in t3.parse_usage(old)], ["seven_day"], bad)
+        self.assertEqual(t3.parse_usage({"limits": [{"kind": "session", "percent": float("nan")}]}), [])
+
+    def test_t3_cache_invalid_windows(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "claudeAgent.json").write_text(json.dumps({"usageLimits": {
+                "checkedAt": iso(NOW), "windows": [None, {"usedPercent": "x"}, {"usedPercent": 500},
+                                                   {"id": "ok", "usedPercent": 10}]}}))
+            (Path(d) / "other.json").write_text('{"usageLimits": {"checkedAt": "%s", "windows": [{"id": "n", "usedPercent": NaN}]}}' % iso(NOW))
+            got = {p["provider"]: [w["id"] for w in p["windows"]] for p in t3.read_providers(Path(d), None, 900, NOW)}
+        self.assertEqual(got, {"claudeAgent": ["ok"], "other": []})
 
     def test_bad_reset_values_are_dropped(self):
         data = {"limits": [{"kind": "session", "percent": 5, "resets_at": 5},
@@ -162,18 +181,111 @@ class Fallback(unittest.TestCase):
         fetch.assert_not_called()
         tok.assert_not_called()
 
-    def test_always_ignores_throttle(self):
+    def test_always_uses_api_with_fresh_t3(self):
         write_t3_cache(self.dir, NOW - timedelta(minutes=2))
-        (self.dir / "api.json").write_text(json.dumps({"checkedAt": iso(NOW), "windows": []}))
         out, fetch, _ = self.run_fallback(mode="always")
         fetch.assert_called_once()
         self.assertEqual(out[0]["source"], "anthropic-api")
+
+    def test_always_does_not_bypass_interval(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=2))
+        self.run_fallback(mode="always")
+        _, fetch, tok = self.run_fallback(mode="always")  # right after: within min_interval
+        fetch.assert_not_called()
+        tok.assert_not_called()
+
+    def test_attempt_recorded_before_request(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        seen = {}
+
+        def fake_fetch(token, version, timeout=10.0):
+            seen["cache"] = json.loads((self.dir / "api.json").read_text())
+            return None
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
+            t3.api_usage_limits(self.dir, NOW, 300)
+        self.assertIn("lastAttemptAt", seen["cache"])
+        self.assertFalse((self.dir / "api.json.lock").exists())  # lock released
+
+    def test_concurrent_runs_make_one_request(self):
+        import threading
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        calls, barrier = [], threading.Barrier(2)
+
+        def fake_fetch(token, version, timeout=10.0):
+            calls.append(1)
+            time.sleep(0.3)  # the other thread arrives while this request is in flight
+            return API_ANSWER
+
+        def worker():
+            barrier.wait()
+            t3.api_usage_limits(self.dir, NOW, 300)
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        self.assertEqual(len(calls), 1)
+
+    def test_lock_held_means_no_request(self):
+        (self.dir / "api.json.lock").write_text("")
+        with mock.patch.object(t3, "fetch_usage") as fetch:
+            self.assertIsNone(t3.api_usage_limits(self.dir, NOW, 300))
+        fetch.assert_not_called()
+
+    def test_stale_lock_is_taken_over(self):
+        lock = self.dir / "api.json.lock"
+        lock.write_text("")
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            self.assertIsNotNone(t3.api_usage_limits(self.dir, NOW, 300))
+        fetch.assert_called_once()
+
+    def test_nan_in_api_answer_gives_unknown(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        bad = {"limits": [{"kind": "session", "percent": float("nan")}]}
+        out, _, _ = self.run_fallback(answer=bad)
+        self.assertEqual(out[0]["source"], "t3-cache")
+        self.assertTrue(out[0]["stale"])
+
+    def test_bad_cache_values_are_dropped(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        (self.dir / "api.json").write_text(json.dumps({
+            "checkedAt": iso(NOW - timedelta(minutes=1)),
+            "windows": [None, "x", {"id": "a", "usedPercent": "5"}, {"id": "b", "usedPercent": None},
+                        {"id": "c", "usedPercent": 150}, {"id": "d", "usedPercent": -1},
+                        {"id": "e", "usedPercent": True}, {"id": "f", "usedPercent": 40}]}))
+        out, fetch, _ = self.run_fallback()
+        fetch.assert_not_called()
+        self.assertEqual([w["id"] for w in out[0]["windows"]], ["f"])
+
+    def test_cache_with_nan_literal(self):
+        (self.dir / "api.json").write_text('{"checkedAt": "%s", "windows": [{"id": "a", "usedPercent": NaN},'
+                                           ' {"id": "b", "usedPercent": Infinity}]}' % iso(NOW))
+        cached = t3.load_api_cache(self.dir / "api.json")
+        self.assertEqual(cached["windows"], [])
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        out, _, _ = self.run_fallback()
+        self.assertEqual(out[0]["windows"], [])
+        self.assertEqual(self.decision(out), "unknown")
+
+    @staticmethod
+    def decision(providers):
+        return "continue" if any(not p["stale"] and p["windows"] for p in providers) else "unknown"
 
     def test_cache_file_has_no_secrets(self):
         self.run_fallback()
         text = (self.dir / "api.json").read_text()
         self.assertNotIn("tok", text)
         self.assertNotIn("example.com", text)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits")
+    def test_cache_file_mode_0600(self):
+        self.run_fallback()
         self.assertEqual(oct((self.dir / "api.json").stat().st_mode & 0o777), "0o600")
 
 

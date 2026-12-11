@@ -14,7 +14,8 @@ GET https://api.anthropic.com/api/oauth/usage with the Claude Code OAuth token
 (macOS Keychain item "Claude Code-credentials" or ~/.claude/.credentials.json).
 It is the same request T3 makes; it does not call a model and costs no usage.
 The answer is cached in ~/.cache/pig-game/claude-usage.json (limits only, never
-the token) and fetched at most once per --api-min-interval seconds.
+the token) and fetched at most once per --api-min-interval seconds
+(in every --api mode, also across concurrent runs).
 
   python3 tools/t3_limits.py                       # table for every provider
   python3 tools/t3_limits.py --provider claudeAgent --threshold 20
@@ -34,10 +35,12 @@ sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/:
 import argparse
 import json
 import http.client
+import math
 import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -57,6 +60,12 @@ def parse_iso(ts: str | None) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def valid_pct(value) -> bool:
+    """A used-percent value: a real number (not bool), finite, within 0..100."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and 0 <= value <= 100)
 
 
 def human_delta(seconds: float) -> str:
@@ -92,7 +101,8 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
             continue
         if not only and not data.get("enabled", True):
             continue
-        limits = data.get("usageLimits") or {}
+        limits = data.get("usageLimits")
+        limits = limits if isinstance(limits, dict) else {}
         checked = parse_iso(limits.get("checkedAt"))
         age = (now - checked).total_seconds() if checked else None
         entry = {
@@ -108,9 +118,9 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
         if unavailable:
             entry["unavailable"] = unavailable.get("message") or unavailable.get("reason") or "unavailable"
         for w in limits.get("windows") or []:
-            used = w.get("usedPercent")
-            if not isinstance(used, (int, float)):
+            if not isinstance(w, dict) or not valid_pct(w.get("usedPercent")):
                 continue
+            used = w["usedPercent"]
             resets = parse_iso(w.get("resetsAt"))
             reset_passed = resets is not None and resets <= now
             entry["windows"].append({
@@ -221,9 +231,9 @@ def _parse_usage(data: dict) -> list[dict]:
         if not isinstance(item, dict):
             continue
         used = item.get("percent_precise")
-        if not isinstance(used, (int, float)):
+        if not valid_pct(used):
             used = item.get("percent")
-        if not isinstance(used, (int, float)):
+        if not valid_pct(used):
             continue
         kind = item.get("kind")
         if kind == "session":
@@ -247,7 +257,7 @@ def _parse_usage(data: dict) -> list[dict]:
     for wid, label, wkind in (("five_hour", "Session", "session"), ("seven_day", "Weekly", "weekly"),
                               ("seven_day_opus", "Weekly · Opus", "weekly"), ("seven_day_sonnet", "Weekly · Sonnet", "weekly")):
         block = data.get(wid)
-        if isinstance(block, dict) and isinstance(block.get("utilization"), (int, float)):
+        if isinstance(block, dict) and valid_pct(block.get("utilization")):
             windows.append({"id": wid, "label": label, "kind": wkind,
                             "usedPercent": block["utilization"], "resetsAt": _reset(block.get("resets_at"))})
     return windows
@@ -262,6 +272,8 @@ def load_api_cache(path: Path) -> dict | None:
         return None
     if not parse_iso(data.get("checkedAt")) and not parse_iso(data.get("lastAttemptAt")):
         return None
+    # Drop broken windows (NaN, strings, null, out of range); an empty list means "no data".
+    data["windows"] = [w for w in data["windows"] if isinstance(w, dict) and valid_pct(w.get("usedPercent"))]
     return data
 
 
@@ -280,26 +292,66 @@ def save_api_cache(path: Path, snapshot: dict) -> None:
         pass
 
 
-def api_usage_limits(directory: Path, now: datetime, min_interval: int, force: bool = False) -> dict | None:
-    """A `usageLimits` block from the Anthropic endpoint, using the local cache to throttle requests."""
+LOCK_STALE_S = 60  # a holder needs at most ~keychain 10 s + request 10 s
+
+
+def _try_lock(lock: Path) -> bool:
+    """Atomically take the per-cache lock (O_CREAT|O_EXCL works on macOS, Linux and Windows)."""
+    for _ in range(2):
+        try:
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return True
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime <= LOCK_STALE_S:
+                    return False
+                lock.unlink()  # left behind by a crashed process
+            except OSError:
+                return False
+        except OSError:
+            return False  # cannot lock (read-only cache dir): do not hit the API unguarded
+    return False
+
+
+def _unlock(lock: Path) -> None:
+    try:
+        lock.unlink()
+    except OSError:
+        pass
+
+
+def api_usage_limits(directory: Path, now: datetime, min_interval: int) -> dict | None:
+    """A `usageLimits` block from the Anthropic endpoint, using the local cache to throttle requests.
+
+    At most one request per min_interval across all processes and modes: the attempt is claimed under
+    an exclusive lock and written to the cache before the request. A process that loses the race, or
+    arrives within the interval, gets the cached answer (or None)."""
     path = api_cache_path()
-    cached = load_api_cache(path)
-    good = cached if cached and parse_iso(cached.get("checkedAt")) else None
-    if cached and not force:
-        # Throttle every attempt, failed ones too: a 401/429 or a Keychain prompt must not repeat per run.
-        last = max(t for t in (parse_iso(cached.get("checkedAt")), parse_iso(cached.get("lastAttemptAt"))) if t)
-        if 0 <= (now - last).total_seconds() < min_interval:
-            return good
-    stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
-    token = read_oauth_token()
-    data = fetch_usage(token, cli_version(directory)) if token else None
-    windows = parse_usage(data) if data else []
-    if windows:
-        snapshot = {"checkedAt": stamp, "windows": windows}
-        save_api_cache(path, snapshot)
-        return snapshot
-    save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp})
-    return good  # failed request: the last good answer, if any (staleness is judged by the caller)
+    lock = path.with_name(path.name + ".lock")
+    if not _try_lock(lock):
+        cached = load_api_cache(path)
+        return cached if cached and parse_iso(cached.get("checkedAt")) else None
+    try:
+        cached = load_api_cache(path)  # re-read under the lock: the previous holder may just have finished
+        good = cached if cached and parse_iso(cached.get("checkedAt")) else None
+        if cached:
+            # Throttle every attempt, failed ones too: a 401/429 or a Keychain prompt must not repeat per run.
+            last = max(t for t in (parse_iso(cached.get("checkedAt")), parse_iso(cached.get("lastAttemptAt"))) if t)
+            if 0 <= (now - last).total_seconds() < min_interval:
+                return good
+        stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
+        save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp})  # claim before the request
+        token = read_oauth_token()
+        data = fetch_usage(token, cli_version(directory)) if token else None
+        windows = parse_usage(data) if data else []
+        if windows:
+            snapshot = {"checkedAt": stamp, "windows": windows}
+            save_api_cache(path, snapshot)
+            return snapshot
+        return good  # failed request: the last good answer, if any (staleness is judged by the caller)
+    finally:
+        _unlock(lock)
 
 
 def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
@@ -311,9 +363,9 @@ def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
                   "stale": age is None or age > max_age, "windows": []})
     entry.pop("unavailable", None)
     for w in limits.get("windows") or []:
-        used = w.get("usedPercent")
-        if not isinstance(used, (int, float)):
+        if not isinstance(w, dict) or not valid_pct(w.get("usedPercent")):
             continue
+        used = w["usedPercent"]
         resets = parse_iso(w.get("resetsAt"))
         reset_passed = resets is not None and resets <= now
         entry["windows"].append({
@@ -334,7 +386,8 @@ def with_api_fallback(providers: list[dict], only: list[str] | None, mode: str, 
     current = next((p for p in providers if p["provider"] == CLAUDE_INSTANCE), None)
     if mode == "auto" and current is not None and not current["stale"] and current["windows"]:
         return providers
-    limits = api_usage_limits(directory, now, min_interval, force=(mode == "always"))
+    # "always" skips only the "T3 data is fresh" shortcut above; the request interval applies to every mode.
+    limits = api_usage_limits(directory, now, min_interval)
     if not limits:
         return providers
     base = current or {"provider": CLAUDE_INSTANCE, "name": "Claude", "plan": None}
@@ -356,7 +409,8 @@ def main() -> int:
     ap.add_argument("--max-age", type=int, default=900, help="seconds after which cached data counts as stale (default 900)")
     ap.add_argument("--cache-dir", help="override ~/.t3/caches (or $T3_HOME/caches)")
     ap.add_argument("--api", choices=("auto", "always", "never"), default="auto",
-                    help="Anthropic usage endpoint for Claude: auto = only when the T3 cache is stale (default)")
+                    help="Anthropic usage endpoint for Claude: auto = only when the T3 cache is stale (default); "
+                         "always = also when T3 data is fresh (the request interval still applies)")
     ap.add_argument("--api-min-interval", type=int, default=300,
                     help="seconds between requests to the usage endpoint (default 300)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
