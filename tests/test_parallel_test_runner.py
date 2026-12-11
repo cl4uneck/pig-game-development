@@ -1,0 +1,181 @@
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from textwrap import dedent
+from unittest.mock import patch
+
+from tools import parallel_test_runner as runner
+
+
+PASSING_SUITE = """
+    import unittest
+
+    class Suite(unittest.TestCase):
+        def test_pass(self):
+            self.assertTrue(True)
+"""
+
+
+class ParallelTestRunnerTests(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.root = Path(temp_dir.name)
+        self.tests = self.root / "tests"
+        self.tests.mkdir()
+
+    def write_suite(self, name, body):
+        path = self.tests / f"{name}.py"
+        path.write_text(dedent(body).lstrip(), encoding="utf-8")
+        return path
+
+    def run_cli(self, *args):
+        with redirect_stdout(io.StringIO()) as output:
+            code = runner.main(["--tests-dir", str(self.tests), *args])
+        return code, json.loads(output.getvalue())
+
+    def test_python_suites_get_private_temp_and_create_no_bytecode(self):
+        tools_dir = self.root / "tools"
+        tools_dir.mkdir()
+        (tools_dir / "runner_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
+        for name in ("test_fails", "test_passes"):
+            self.write_suite(name, f"""
+                import json
+                import os
+                import sys
+                import tempfile
+                import unittest
+                from pathlib import Path
+
+                root = Path(__file__).resolve().parents[1]
+                sys.path.insert(0, str(root / 'tools'))
+                import runner_fixture
+
+                class Suite(unittest.TestCase):
+                    def test_environment(self):
+                        work = Path(tempfile.gettempdir())
+                        with (work / 'owned-by-one-suite').open('x') as marker:
+                            marker.write(__name__)
+                        (root / '{name}.json').write_text(json.dumps({{
+                            key: os.environ[key] for key in
+                            ('TMPDIR', 'TEMP', 'TMP', 'PYTHONDONTWRITEBYTECODE')
+                        }} | {{'tempfile': str(work)}}), encoding='utf-8')
+                        self.assertTrue(sys.flags.dont_write_bytecode)
+                        self.assertEqual(runner_fixture.VALUE, 1)
+                        self.assertFalse({name == 'test_fails'})
+            """)
+
+        suites = runner.discover_python_suites(self.tests)
+        for suite in suites:
+            self.assertEqual(suite["command"][:4], [sys.executable, "-B", "-m", "unittest"])
+        report = runner.run_suites_parallel(suites, workers=2, timeout_sec=10)
+        self.assertEqual(report["failed_suites"], ["test_fails"])
+        self.assertEqual(report["suites_passed"], 1)
+        self.assertTrue(report["fail_fast_disabled"])
+        temp_dirs = set()
+        for name in ("test_fails", "test_passes"):
+            env = json.loads((self.root / f"{name}.json").read_text(encoding="utf-8"))
+            self.assertEqual(env["TMPDIR"], env["TEMP"])
+            self.assertEqual(env["TMPDIR"], env["TMP"])
+            work = Path(env["TMPDIR"])
+            self.assertEqual(work, Path(env["tempfile"]))
+            self.assertEqual(env["PYTHONDONTWRITEBYTECODE"], "1")
+            self.assertTrue(work.name.startswith(f"pig-test-{name}-"))
+            self.assertFalse(work.exists())
+            temp_dirs.add(work)
+        self.assertEqual(len(temp_dirs), 2)
+        self.assertEqual(list(self.root.rglob("__pycache__")), [])
+
+    def test_temp_cleanup_after_timeout_and_start_failure(self):
+        for error, code in ((subprocess.TimeoutExpired("test", 1), 124), (OSError("launch failed"), 1)):
+            with self.subTest(error=error), patch.object(runner.subprocess, "run", side_effect=error) as run:
+                report = runner.run_one_suite({"name": "test_error", "command": [sys.executable]}, 1)
+                self.assertFalse(report["passed"])
+                self.assertEqual(report["returncode"], code)
+                self.assertFalse(Path(run.call_args.kwargs["env"]["TMPDIR"]).exists())
+
+    def test_parallel_group_finishes_before_serial_exclusive_group(self):
+        self.write_suite("test_a_exclusive", "# coding: utf-8\n\n# parallel-test: exclusive\npass\n")
+        self.write_suite("test_b_parallel", "pass\n# parallel-test: exclusive\n")
+        config = self.root / "config.json"
+        config.write_text(json.dumps({"suites": [
+            {"name": "test_c_parallel", "command": ["unused"]},
+            {"name": "test_d_exclusive", "command": ["unused"], "isolation": "exclusive"},
+        ]}), encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests) + runner.load_suites_from_config(config)
+
+        parallel_names = {"test_b_parallel", "test_c_parallel"}
+        finished_parallel = set()
+        exclusive_calls = []
+        barrier = threading.Barrier(2, timeout=5)
+        lock = threading.Lock()
+
+        def run_suite(suite, _timeout):
+            name = suite["name"]
+            if name in parallel_names:
+                barrier.wait()  # Both parallel suites must be active before either finishes.
+                with lock:
+                    finished_parallel.add(name)
+            else:
+                with lock:
+                    self.assertEqual(finished_parallel, parallel_names)
+                    exclusive_calls.append(name)
+                self.assertIs(threading.current_thread(), threading.main_thread())
+            return {"name": name, "passed": name.startswith(("test_c", "test_d")), "duration_sec": 0}
+
+        with patch.object(runner, "run_one_suite", side_effect=run_suite):
+            report = runner.run_suites_parallel(suites, workers=4, timeout_sec=10)
+        self.assertEqual(exclusive_calls, ["test_a_exclusive", "test_d_exclusive"])
+        self.assertEqual(report["workers"], 2)
+        self.assertEqual(report["suites_total"], 4)
+        self.assertEqual(report["failed_suites"], ["test_a_exclusive", "test_b_parallel"])
+
+    def test_cli_reruns_only_failures_from_previous_json_report(self):
+        self.write_suite("test_passes", PASSING_SUITE)
+        self.write_suite("test_fails", "raise RuntimeError('first run failure')\n")
+        report_path = self.root / "report.json"
+        code, report = self.run_cli("--json-out", str(report_path))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["suites_total"], 2)
+        self.assertEqual(report["failed_suites"], ["test_fails"])
+        self.assertIn("first run failure", report["results"][0]["failure_tail"])
+
+        self.write_suite("test_fails", PASSING_SUITE)
+        self.write_suite("test_passes", "raise RuntimeError('must not rerun this suite')\n")
+        code, report = self.run_cli("--rerun-failed", str(report_path), "--json-out", str(report_path))
+        self.assertEqual(code, 0)
+        self.assertEqual([item["name"] for item in report["results"]], ["test_fails"])
+        code, report = self.run_cli("--rerun-failed", str(report_path))
+        self.assertEqual(code, 0)
+        self.assertEqual(report["suites_total"], 0)
+
+    def test_cli_selectors_and_full_run_fallback(self):
+        names = ["test_alpha", "test_alpha_extra", "test_beta"]
+        for name in names:
+            self.write_suite(name, PASSING_SUITE)
+
+        cases = [
+            ("--only", "test_beta,test_alpha", ["test_alpha", "test_beta"]),
+            ("--changed-files", "tests/test_alpha.py", names[:2]),
+            ("--changed-files", r"tools\alpha.py", names[:2]),
+            ("--changed-files", "tools/alpha.py,tests/test_beta.py", names),
+            ("--changed-files", "tools/alpha.py,tools/swarm_lib.py", names),
+            ("--changed-files", "tools/merge.py", names),
+            ("--changed-files", "tools/unknown.py", names),
+            ("--changed-files", "README.md", names),
+        ]
+        for flag, value, expected in cases:
+            with self.subTest(flag=flag, value=value):
+                code, report = self.run_cli(flag, value)
+                self.assertEqual(code, 0, report)
+                self.assertEqual([item["name"] for item in report["results"]], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
