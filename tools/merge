@@ -1,0 +1,10 @@
+#!/bin/sh
+# Wrapper: runs tools/merge.py with the first Python 3 on PATH, isolated (-I) and without bytecode (-B).
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+for py in python3 python; do
+    if command -v "$py" >/dev/null 2>&1; then
+        exec "$py" -I -B "$here/merge.py" "$@"
+    fi
+done
+echo "merge: Python 3 не найден в PATH" >&2
+exit 127

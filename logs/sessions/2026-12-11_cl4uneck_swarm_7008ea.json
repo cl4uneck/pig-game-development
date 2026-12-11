@@ -1,0 +1,652 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_cl4uneck_swarm_7008ea",
+  "date": "2026-12-11",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "a7dfdce53f62ce4e683c3aa5ff7c492f5ca7583f",
+  "orchestrator_model": "google/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "ЗР-08-review-base-6",
+      "title": "Повторное ревью pig-game-base#6 (ЗР-08)",
+      "summary": "Независимое ревью pig-game-base#6 (ACCEPT / RECOMMEND MERGE)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "merge.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-SUBAGENT-impl",
+      "title": "Реализация #211 (SW-MERGE-SUBAGENT)",
+      "summary": "Подготовлены proposal, subagents.md, continue-work (K1) и AGENTS.md (K3)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-SUBAGENT-review",
+      "title": "Внутреннее ревью #211 (SW-MERGE-SUBAGENT)",
+      "summary": "Кросс-вендорное ревью K1 и K3 веток #211 (K3 без P0/P1; K1 1 P1 + 1 P2)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 60,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-SUBAGENT-fix",
+      "title": "Доправка P1/P2 по #211 (K1 docs)",
+      "summary": "Добавлена привязка к K3 #214 и раздел 9/COUNTER/REJECT",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "google/gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 45,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-5-impl",
+      "title": "Реализация #149 (SW-5)",
+      "summary": "Паритет K4, серверного времени пуша и K3 в swarm_queue.py + GATE_CASES",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1800,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-5-review",
+      "title": "Внутреннее ревью #149 (SW-5)",
+      "summary": "Найдено 3 P1 и 1 P2, все закрыты в 145a0eae",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 185,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-5-fix",
+      "title": "Доправка P1/P2 по #149 (SW-5)",
+      "summary": "Закрыты 3 P1 и 1 P2 с регрессионными тестами (93/93 OK)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-WIN-TESTS-impl",
+      "title": "Починка test_guard_* на Windows (#216)",
+      "summary": "39/39 тестов (включая 43 правила Codex) за 52.82 с на Windows",
+      "status": "done",
+      "runs": [
+        {
+          "role": "debugger",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 362,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "debugger",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-WIN-TESTS-review",
+      "title": "Внутреннее ревью #216 (SI-WIN-TESTS)",
+      "summary": "APPROVED (0 P0, 0 P1)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 60,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "merge",
+      "at": "2026-12-11T20:34:37Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 19,
+      "pr": 7,
+      "task_id": "ЗР-01",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "eadfb2491212642cbfb2c987905d2af0363e76b4"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-11T20:37:33Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 69,
+      "pr": 9,
+      "task_id": "ЗР-03",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "faaddd2e7855ae7db25a8a7372fce2579d51c06b"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-11T20:41:14Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 167,
+      "pr": 14,
+      "task_id": "H-SI-02",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "f33a945ad395a4364e908a99864df882fe6312fd"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T20:43:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 149,
+      "pr": null,
+      "task_id": "SW-5",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/149-sw-5-queue-k4-push-time",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T20:45:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 211,
+      "pr": null,
+      "task_id": "SW-MERGE-SUBAGENT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/211-merge-runner-subagent",
+        "result": "won"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-11T20:49:45Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 47,
+      "pr": 6,
+      "task_id": "ЗР-08",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "7ee9efb92537d673182aede2ac9b3a8fed75ec44"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-11T20:50:12Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 47,
+      "pr": 6,
+      "task_id": "ЗР-08",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "7ee9efb92537d673182aede2ac9b3a8fed75ec44",
+        "reviewer_model": "openai/gpt-6.2-sol",
+        "reviewer_vendor": "openai"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T20:50:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 211,
+      "pr": 214,
+      "task_id": "SW-MERGE-SUBAGENT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T20:50:13Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "tool",
+        "where": "tools/merge_policy.json",
+        "what": "local_gates запускает полный unittest discover -s tests для всех PR pig-game-development (вкл. K0 logs/**); на Windows test_guard_main.py зависает и блокирует слияние 5 одобренных PR (#180,#181,#189,#192,#197)",
+        "cost_min": 5,
+        "fix": "Не гонять test_guard_* на K0 logs-only PR или починить зависание CodexRulesTest.test_rules на Windows"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T20:51:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 211,
+      "pr": null,
+      "task_id": "SW-MERGE-SUBAGENT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T20:51:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 211,
+      "pr": 215,
+      "task_id": "SW-MERGE-SUBAGENT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T20:51:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 211,
+      "pr": 215,
+      "task_id": "SW-MERGE-SUBAGENT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T21:09:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 216,
+      "pr": null,
+      "task_id": "SI-WIN-TESTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/216-win-guard-tests",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T21:26:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 149,
+      "pr": null,
+      "task_id": "SW-5",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T21:26:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 149,
+      "pr": 217,
+      "task_id": "SW-5",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T21:54:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 216,
+      "pr": null,
+      "task_id": "SI-WIN-TESTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T21:54:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 216,
+      "pr": 218,
+      "task_id": "SI-WIN-TESTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-11T22:00:39Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 19,
+      "pr": 21,
+      "task_id": "ЗР-01",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "c7bdc59ca9927422e8eed2c590ebe67665631b00"
+      }
+    }
+  ]
+}
