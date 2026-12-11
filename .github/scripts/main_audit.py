@@ -9,8 +9,13 @@ PR into main, and the merge must be provable:
 - the audit does not trust the marker alone: it rechecks on the server that any
   PR has an APPROVED review on the head sha from a participant who is not the
   PR author.
-A commit that came around tools/merge (direct push, `gh pr merge`, API merge,
-forged marker, too few approvals) opens an issue with the labels guard-change and prio:1.
+The audit opens an issue with the labels guard-change and prio:1 for: a direct push
+without a PR; a merge by a login not in humans.txt (bot, stranger, unknown); an invalid
+marker together with a merger who is not a human; a valid swarm:merge marker without an
+approval on the PR head; a force push.
+Residual risk: a merge under a human's login without the marker (button, API or a local
+`git merge` with push) is accepted as a merge by a human; only the agent hooks tell it
+apart (decision of Oleksandr 11.12.2026, retro).
 
 Merge by a human: a PR whose swarm:merge marker is missing or invalid but whose
 `merged_by` (read from repos/<repo>/pulls/<N>) is a login from docs/team/humans.txt was
@@ -166,7 +171,7 @@ def pushed_shas(event, repo):
         cmp = gh_json("compare", ["api", f"repos/{repo}/compare/{before}...{after}"]) or {}
         shas = [c["sha"] for c in cmp.get("commits") or []]
         if cmp.get("total_commits", len(shas)) > len(shas):
-            notes.append(f"в push {cmp['total_commits']} коммитов, проверены последние {len(shas)}")
+            notes.append(f"в push {cmp['total_commits']} коммитов, проверены первые {len(shas)}")
     if not shas:
         shas = [c["id"] for c in event.get("commits") or []]
         head = (event.get("head_commit") or {}).get("id")
@@ -336,7 +341,7 @@ def audit(event, repo):
         notes.append(note)
         try:
             write_human_merge_comment(pr, repo, merger)
-        except GhError as exc:
+        except (GhError, ValueError) as exc:
             note = f"{tag}: комментарий swarm:human-merge не записан: {exc}"
             print(f"main-audit: {note}", file=sys.stderr)
             notes.append(note)

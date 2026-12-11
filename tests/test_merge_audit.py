@@ -333,6 +333,22 @@ class MainAuditTest(unittest.TestCase):
         notes = json.loads(out.stdout)["notes"]
         self.assertTrue(any("не записан" in n and "HTTP 403" in n for n in notes), notes)
 
+    def test_invalid_json_on_comment_recheck_is_a_note_only(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(), [], [])  # first read (marker_problem): fine
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.tearDown()
+        self.setUp()
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        self.put("audit-comments", [[]])
+        (self.fake / "audit-comments.2.json").write_text("{not json")
+        # audit() re-puts audit-comments.json, the .2 file overrides the second read
+        out = self.audit(self.merged(), [], [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        notes = json.loads(out.stdout)["notes"]
+        self.assertTrue(any("не записан" in n for n in notes), notes)
+        self.assertEqual(self.human_comments(), [])
+
     def test_pr_commits_arriving_with_merge_commit_pass_once(self):
         merge = "4" * 40
         out = self.audit(self.merged(sha=merge), [self.marker(sha=merge)],

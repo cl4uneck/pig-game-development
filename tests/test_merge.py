@@ -574,6 +574,34 @@ class ReviewTest(MergeCase):
         self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
         self.assert_refused("review", "carol")
 
+    def test_changes_requested_without_sha_blocks_despite_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        cr = self.old_cr()
+        cr["commit"] = None
+        self.set_pr(reviews=[cr, review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_in_commented_review_does_not_add(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("dave"),
+                             review("bob", state="COMMENTED", body=self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_supersedes_from_pr_author_or_commit_author_does_not_count(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("alice", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))],
+                    commits=commits(authors=("alice", "bob")))
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_from_same_model_approval_does_not_count(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        body = "RECOMMEND MERGE\n" + marker(model=AUTHOR_MODEL, vendor=AUTHOR_VENDOR).replace(
+            " -->", " supersedes=carol -->")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=body)])
+        self.assert_refused("review", "carol")
+
     def test_supersedes_several_logins(self):
         self.pushed("2026-12-10T09:30:00Z")
         self.set_pr(reviews=[self.old_cr(), self.old_cr("dave"),
