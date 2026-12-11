@@ -91,6 +91,11 @@
       "description": "PR-предложение по протоколу совместных решений"
     },
     {
+      "name": "swarm-improve",
+      "color": "5319e7",
+      "description": "Самоулучшение роя: правка правила, тулзы или скилла по трению"
+    },
+    {
       "name": "claim:stale",
       "color": "fbca04",
       "description": "Клейм просрочен: можно перехватывать по политике"
@@ -176,9 +181,9 @@
       "description": "Целевой репозиторий: pig-game-base"
     },
     {
-      "name": "for:L",
+      "name": "for:O",
       "color": "bfd4f2",
-      "description": "Адресат: участник L"
+      "description": "Адресат: участник O"
     },
     {
       "name": "for:S",

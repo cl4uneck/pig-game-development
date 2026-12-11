@@ -529,10 +529,11 @@ class ReviewTest(MergeCase):
         (self.fake / "pr-reviews.json").unlink()
         self.assert_refused("review", "carol")
 
-    def test_k3_needs_two_approvals(self):
+    def test_k3_needs_one_approval(self):
         self.defaults(files=("AGENTS.md",))
-        self.assert_refused("review", "двух разных участников")
-        self.set_pr(reviews=[review("bob"), review("carol", model="google/g", vendor="google")])
+        self.set_pr(reviews=[])
+        self.assert_refused("review", "K3: нужно одобрений 1, есть 0")
+        self.set_pr(reviews=[review("bob")])
         self.assertEqual(self.dry().returncode, 0, self.decision)
 
     def test_k3_one_login_twice_is_one_approval(self):
@@ -542,70 +543,34 @@ class ReviewTest(MergeCase):
                                     at="2026-12-10T10:00:00Z"),
                              review("BOB", model="google/h", vendor="google",
                                     at="2026-12-10T10:30:00Z")])
-        self.assert_refused("review", "есть 1")
+        self.assertEqual(self.dry().returncode, 0, self.decision)
         self.assertEqual(len(self.decision["review"]["approvals"]), 1)
 
-    def test_k3_two_same_vendor_ok_unless_policy_requires_other_vendor(self):
+    def test_k3_same_vendor_ok_unless_policy_requires_other_vendor(self):
         self.defaults(files=("AGENTS.md",))
-        self.set_pr(reviews=[review("bob", vendor="anthropic", model="anthropic/claude-opus-5-5"),
-                             review("carol", vendor="anthropic", model="anthropic/claude-haiku-5-5")])
+        self.set_pr(reviews=[review("bob", vendor="anthropic", model="anthropic/claude-opus-5-5")])
         self.assertEqual(self.dry().returncode, 0, self.decision)
         path = self.clone / "tools/merge_policy.json"
         policy = json.loads(path.read_text())
         policy["k3"]["require_other_vendor"] = True
         path.write_text(json.dumps(policy))
-        self.assert_refused("review", "другой вендор: нет")
+        self.assert_refused("review", "нужно одобрение модели другого вендора")
 
-    def test_k3_same_model_as_author_for_either_refused(self):
+    def test_k3_same_model_as_author_refused(self):
         self.defaults(files=("AGENTS.md",))
-        self.set_pr(reviews=[review("bob", vendor="anthropic", model="claude-sonnet-5-5"),
-                             review("carol", vendor="google", model="google/g")])
+        self.set_pr(reviews=[review("bob", vendor="anthropic", model="claude-sonnet-5-5")])
         self.assert_refused("review")
 
-    def test_k3_after_72_hours_one_other_vendor_is_enough(self):
+    def test_k3_push_age_does_not_matter(self):
         self.defaults(files=("AGENTS.md",))
-        self.pushed("2026-12-06T08:00:00Z")
-        self.assertEqual(self.dry().returncode, 0, self.decision)
-        self.assertGreater(self.decision["review"]["hours_since_push"], 72)
-        self.set_pr(reviews=[review("bob", vendor="anthropic", model="anthropic/claude-opus-5-5")])
-        self.assert_refused("review")
-
-    def test_k3_relax_counts_from_last_push(self):
-        self.defaults(files=("AGENTS.md",))
-        # opened 100 hours ago, head pushed an hour ago: no relaxation
-        self.set_pr(createdAt="2026-12-06T08:00:00Z")
-        self.pushed("2026-12-10T11:00:00Z")
-        self.assert_refused("review", "двух разных участников")
-        # an old record of another head does not matter, the record of this head does
-        self.pushed("2026-12-10T11:00:00Z", extra=[{"activity_type": "push", "after": OTHER,
-                                                    "timestamp": "2026-12-01T00:00:00Z",
-                                                    "ref": "refs/heads/task/12-x"}])
-        self.assert_refused("review")
-        self.pushed("2026-12-06T08:00:00Z")
-        self.assertEqual(self.dry().returncode, 0, self.decision)
-
-    def test_k3_relax_ignores_backdated_commit_date(self):
-        """CR3 probe A: the client sets committedDate; only the server record counts."""
-        self.defaults(files=(".claude/settings.json",))
-        self.set_pr(commits=commits(when="2026-12-05T00:00:00Z"), createdAt="2026-12-10T11:00:00Z",
-                    reviews=[review("bob")])
-        self.pushed("2026-12-10T11:00:00Z")
-        self.assert_refused("review", "двух разных участников")
-        self.assertEqual(self.decision["review"]["hours_since_push"], 1.0)
-
-    def test_k3_no_activity_means_no_relaxation(self):
-        self.defaults(files=("AGENTS.md",))
-        self.set_pr(commits=commits(when="2026-12-01T00:00:00Z"), reviews=[review("bob")])
-        self.put("activity", [])
-        self.assert_refused("review", "неизвестно")
-        (self.fake / "activity.json").unlink()  # no answer at all
-        self.assert_refused("review", "неизвестно")
-
-    def test_k3_activity_of_other_branch_is_ignored(self):
-        self.defaults(files=("AGENTS.md",))
+        self.set_pr(reviews=[])
+        for when in ("2026-12-10T11:00:00Z", "2026-12-01T08:00:00Z"):
+            self.pushed(when)
+            self.assert_refused("review", "K3: нужно одобрений 1, есть 0")
         self.set_pr(reviews=[review("bob")])
-        self.pushed("2026-12-01T00:00:00Z", branch="other")
-        self.assert_refused("review", "неизвестно")
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+        self.put("activity", [])  # no push record: one approval is still enough
+        self.assertEqual(self.dry().returncode, 0, self.decision)
 
 
 class HumanGateTest(MergeCase):
@@ -1098,7 +1063,7 @@ class MergeActionTest(MergeCase):
         out = subprocess.run(
             [sys.executable, str(REPO / "tools/log_session.py"), "--root", str(root), "init",
              "--contributor", "alice", "--milestone", "swarm", "--branch", "x",
-             "--lead-model", "m"], capture_output=True, text=True, env=self.env, check=True)
+             "--orchestrator-model", "m"], capture_output=True, text=True, env=self.env, check=True)
         return Path(json.loads(out.stdout)["path"])
 
     def merge_event(self, log):
@@ -1273,21 +1238,23 @@ class BootstrapTest(MergeCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(len(self.calls("merge")), 1)
 
-    def test_bootstrap_mixed_still_needs_two_approvals(self):
+    def test_bootstrap_mixed_without_approval_refused_as_k3(self):
         self.put("pr-files", [[{"filename": f} for f in ("tools/merge.py", "tools/swarm_queue.py")]])
-        self.set_pr(reviews=[review("bob")])
+        self.set_pr(reviews=[])
         out = self.merge("--bootstrap")
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("K3", out.stderr)
 
     def test_bootstrap_keeps_review_rules(self):
-        self.set_pr(reviews=[review("bob")])
+        # одобрение моделью автора (claude-sonnet-5-5) не засчитывается и в bootstrap
+        self.set_pr(reviews=[review("bob", vendor="anthropic", model="claude-sonnet-5-5")])
         out = self.merge("--bootstrap")
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("review", out.stderr)
+        self.assertIn("модель ревьюера совпадает с автором", out.stderr)
 
     def test_bootstrap_humans_come_from_pr_head(self):
-        self.set_pr(reviews=[review("bob"), review("random", model="google/g", vendor="google")])
+        self.set_pr(reviews=[review("random", model="google/g", vendor="google")])
         out = self.merge("--bootstrap")
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("не участник", out.stderr)

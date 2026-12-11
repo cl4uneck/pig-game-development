@@ -61,7 +61,7 @@ STATUS_LABELS = ("status:ready", "status:blocked", "status:claimed", "status:in-
 TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
 MAX_TASKS_NO_LIMIT = 2
-LETTER_SHIFT = {"L": 0, "C": 1, "S": 2}
+LETTER_SHIFT = {"O": 0, "C": 1, "S": 2}
 HUMANS_PATH = Path(__file__).resolve().parent.parent / "docs" / "team" / "humans.txt"
 CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
@@ -191,7 +191,7 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
                     if who and who not in authors:
                         authors.append(who)
             row["commit_authors"] = authors
-            row["head_committed_at"] = pushed  # для послабления K3 через 72 ч после последнего push
+            row["head_committed_at"] = pushed  # время последнего push головы
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
@@ -368,7 +368,7 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
                        inherited_human: bool = False) -> dict:
     """Правила `tools/merge` на данных снимка (функции `merge.py`, без своей копии правил).
 
-    `{class, flags, problems, approved, rejected, needed, relaxed, other_vendor, needs_accepted,
+    `{class, flags, problems, approved, rejected, needed, other_vendor, needs_accepted,
     reasons, ok}`; `reasons` — тексты причин из `merge.py`."""
     pol = pol or load_policy()
     humans = load_humans() if humans is None else humans
@@ -378,7 +378,7 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     cls, flags, problems = mg.classify(list(pr.get("files") or []), labels, repo_pol, pol,
                                        load_contract_paths(), inherited_human)
     info: dict = {"class": cls, "flags": flags, "problems": problems, "approved": [], "rejected": [],
-                  "reasons": [], "needed": pol["approvals"].get(cls, 1), "relaxed": False,
+                  "reasons": [], "needed": pol["approvals"].get(cls, 1),
                   "other_vendor": False,
                   "needs_accepted": bool(flags["human"]) and "accepted" not in labels}
     meta, why = mg.pr_marker(pr.get("body"))
@@ -399,11 +399,6 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     info["reasons"] = reasons
     author_vendor = str(meta["author_vendor"]).strip().lower()
     info["other_vendor"] = any(a["vendor"] and a["vendor"] != author_vendor for a in rev["approvals"])
-    if cls == "K3":
-        hours = rev.get("hours_since_push")
-        relax = pol.get("k3", {}).get("relax_hours", 72)
-        info["relaxed"] = hours is not None and hours > relax
-        info["needed"] = 1 if info["relaxed"] else pol["approvals"].get("K3", 2)
     info["ok"] = not reasons
     return info
 
@@ -464,6 +459,19 @@ def merge_ready(pr: dict, now=None, ev: dict | None = None) -> tuple[bool, dict]
 class Queue:
     """Производные данные снимка. Не ходит в сеть."""
 
+    def limit(self, name: str, default: int | None) -> int | None:
+        """Предел из конфига: нет ключа — `default`, `null` — без предела (None)."""
+        value = self.limits[name] if name in self.limits else default
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise QueueError(f"limits.{name} в swarm_config.json: нужно целое число или null, "
+                             f"получено {value!r}")
+        return value
+
+    def reached(self, name: str, default: int | None, value: int) -> bool:
+        """`value` достиг предела `name`; у `null`-предела — никогда."""
+        cap = self.limit(name, default)
+        return cap is not None and value >= cap
+
     def __init__(self, snapshot: dict, cfg: dict) -> None:
         self.snap, self.cfg = snapshot, cfg
         self.now = lib.parse_iso(snapshot["now"])
@@ -472,6 +480,7 @@ class Queue:
         self.prs = snapshot.get("prs", [])
         self.claims = {c["issue"]: c for c in snapshot.get("claims", [])}
         self.participants = cfg.get("participants", {})
+        self.cfg = cfg
         self.meta: dict[int, dict] = {}
         self.human_meta: dict[int, dict] = {}
         self.ids: dict[int, str | None] = {}
@@ -561,9 +570,9 @@ class Queue:
     def for_letter(self, n: int) -> str | None:
         for l in self.labels(n):
             if l.startswith("for:"):
-                return l[4:]
+                return lib.normalize_letter(l[4:], self.cfg)
         v = self.meta[n].get("for") or self.human_meta[n].get("for")
-        return str(v) if v else None
+        return lib.normalize_letter(str(v), self.cfg) if v else None
 
     def unity_editor(self, n: int) -> bool:
         return "unity-editor" in self.labels(n) or bool(self.meta[n].get("unity_editor"))
@@ -781,12 +790,13 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
             if m != n and q.target_repo(m) == q.target_repo(n) and zones_overlap(zone, q.files(m)):
                 reasons.append(_reason("file_zone_conflict", m))
                 break
-    if own_claims >= q.limits.get("tasks_per_contributor", 3):
+    if q.reached("tasks_per_contributor", 3, own_claims):
         reasons.append(_reason("claim_limit"))
-    if own_prs >= q.limits.get("open_prs_per_contributor", 5):
+    if q.reached("open_prs_per_contributor", 5, own_prs):
         reasons.append(_reason("pr_limit"))
     ms = q.milestone_labels(n)
-    if ms and not set(ms) <= swarm_ms and len(swarm_ms | set(ms)) > q.limits.get("milestones_global", 3):
+    if ms and not set(ms) <= swarm_ms and (q.limit("milestones_global", 3) is not None
+                                              and len(swarm_ms | set(ms)) > q.limit("milestones_global", 3)):
         reasons.append(_reason("milestone_limit", sorted(swarm_ms)))
     if a.left_pct is not None and a.left_pct <= 50 and q.prio(n) != 1:
         reasons.append(_reason("quota_prio_only"))
@@ -819,7 +829,9 @@ def candidate_key(c: dict) -> tuple:
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
-    stop = q.limits.get("quota_stop_percent", 20)
+    # Порог остановки по лимиту подписки не калибруется: поднять можно, опустить нельзя.
+    # `null` и отсутствие ключа дают 20; значение ниже 20 тоже превращается в 20.
+    stop = max(20, q.limit("quota_stop_percent", 20) or 0)
     if a.left_pct is not None and a.left_pct <= stop:
         return EXIT_OK, {**base, "reason": "quota_stop", "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
@@ -853,7 +865,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         candidates = candidates[:max_effective]
     takeovers = []
     suppressed = None
-    if own_claims >= q.limits.get("tasks_per_contributor", 3):
+    if q.reached("tasks_per_contributor", 3, own_claims):
         suppressed = "claim_limit"
     else:
         for n, claim in sorted(q.claims.items()):
@@ -1000,7 +1012,7 @@ def render_board_block(q: Queue, handle: str | None = None) -> str:
     _, humans = cmd_humans(q, argparse.Namespace(letter=None))
     lines += ["", "### Ждёт человека"]
     groups = humans["groups"]
-    order = [l for l in ("L", "S", "C") if l in groups] + sorted(k for k in groups if k not in ("L", "S", "C"))
+    order = [l for l in ("O", "S", "C") if l in groups] + sorted(k for k in groups if k not in ("O", "S", "C"))
     if order:
         for letter in order:
             lines.append(f"- **{'любой' if letter == 'any' else letter}:**")
@@ -1200,7 +1212,7 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     def count(label: str) -> int:
         return sum(1 for n in opened if label in q.labels(n) and not q.needs_human(n))
 
-    minimum = q.limits.get("queue_min_ready", 6)
+    minimum = q.limit("queue_min_ready", 6) or 0
     return EXIT_OK, {
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
@@ -1213,11 +1225,12 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
 
 def cmd_humans(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     groups: dict[str, list[dict]] = {}
+    a_letter = lib.normalize_letter(a.letter, q.cfg)
     for n in sorted(q.issues):
         if not q.is_open(n) or not q.needs_human(n):
             continue
         target = q.for_letter(n) or "any"
-        if a.letter and target not in (a.letter, "any"):
+        if a.letter and target not in (a_letter, "any"):
             continue
         ident = q.ids.get(n)
         blocks = list(q.human_meta[n].get("blocks") or [])
@@ -1229,7 +1242,7 @@ def cmd_humans(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         groups.setdefault(target, []).append({
             **_issue_ref(q, n), "blocks": blocks, "age_days": age, "kind": q.human_meta[n].get("kind"),
             "url": q.issue_url(n)})
-    return EXIT_OK, {"ok": True, "letter": a.letter, "total": sum(len(v) for v in groups.values()),
+    return EXIT_OK, {"ok": True, "letter": a_letter, "total": sum(len(v) for v in groups.values()),
                      "groups": groups}
 
 

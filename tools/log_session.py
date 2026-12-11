@@ -27,6 +27,7 @@ SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
     "claim", "heartbeat", "release", "takeover", "reap", "checkpoint", "pr_open",
     "review", "return", "merge", "slice", "unblock", "needs_human", "proposal", "stop",
+    "friction",
 )
 STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
 
@@ -58,6 +59,43 @@ def _iso_ok(value: object) -> bool:
     return True
 
 
+FRICTION_KINDS = ("rule", "tool", "skill", "template", "doc", "env")
+
+
+def validate_friction_details(details: object) -> None:
+    """`friction`: kind/where/what are required; cost_min, fix, issue are optional.
+
+    A link event (`link: true`) binds a friction group to a task: kind, where and issue
+    are required, `what` is optional.
+    """
+    if not isinstance(details, dict):
+        raise ValueError("Swarm event 'friction': 'details' with kind, where, what is required")
+    link = details.get("link")
+    if link is not None and not isinstance(link, bool):
+        raise ValueError("Swarm event 'friction': details.link must be a boolean")
+    if details.get("kind") not in FRICTION_KINDS:
+        raise ValueError(f"Swarm event 'friction': details.kind must be one of {', '.join(FRICTION_KINDS)}, "
+                         f"got {details.get('kind')!r}")
+    required = ("where",) if link else ("where", "what")
+    for key in required:
+        val = details.get(key)
+        if not isinstance(val, str) or not val.strip():
+            raise ValueError(f"Swarm event 'friction': details.{key} must be a non-empty string")
+    what = details.get("what")
+    if what is not None and (not isinstance(what, str) or "\n" in what.strip()):
+        raise ValueError("Swarm event 'friction': details.what must be a one-line string")
+    cost = details.get("cost_min")
+    if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float))):
+        raise ValueError("Swarm event 'friction': details.cost_min must be a number")
+    if details.get("fix") is not None and not isinstance(details["fix"], str):
+        raise ValueError("Swarm event 'friction': details.fix must be a string")
+    issue = details.get("issue")
+    if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int)):
+        raise ValueError("Swarm event 'friction': details.issue must be an integer")
+    if link and issue is None:
+        raise ValueError("Swarm event 'friction': a link event (link: true) requires details.issue")
+
+
 def validate_event(event: object) -> dict:
     if not isinstance(event, dict):
         raise ValueError(f"swarm event must be an object, got {type(event).__name__}")
@@ -72,6 +110,8 @@ def validate_event(event: object) -> dict:
         val = event.get(key)
         if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
             raise ValueError(f"Swarm event {etype!r}: {key!r} must be an integer or null")
+    if etype == "friction":
+        validate_friction_details(event.get("details"))
     return event
 
 
@@ -199,10 +239,17 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
         for ev in data["swarm_events"]:
             validate_event(ev)
 
-    lead_effort = str(data.get("lead_effort", "n/a")).lower()
-    if lead_effort not in VALID_EFFORTS:
-        raise ValueError(f"Invalid lead_effort: {lead_effort!r}")
-    data["lead_effort"] = lead_effort
+    # Старые логи (до TEAM-01) хранят lead_model/lead_effort: читаем их, пишем только новые ключи.
+    if "lead_model" in data:
+        data.setdefault("orchestrator_model", data["lead_model"])
+        del data["lead_model"]
+    legacy_effort = data.pop("lead_effort", None)
+    if "orchestrator_effort" not in data and legacy_effort is not None:
+        data["orchestrator_effort"] = legacy_effort
+    orchestrator_effort = str(data.get("orchestrator_effort", "n/a")).lower()
+    if orchestrator_effort not in VALID_EFFORTS:
+        raise ValueError(f"Invalid orchestrator_effort: {orchestrator_effort!r}")
+    data["orchestrator_effort"] = orchestrator_effort
 
     for task in data.get("tasks", []):
         for run in task.get("runs", []):
@@ -264,8 +311,13 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--milestone", required=True)
     p_init.add_argument("--branch", required=True)
     p_init.add_argument("--base-sha", default="unknown")
-    p_init.add_argument("--lead-model", required=True)
-    p_init.add_argument("--lead-effort", default="high")
+    p_init.add_argument("--orchestrator-model", dest="orchestrator_model", default=None,
+                        help="Модель оркестратора (обязательно).")
+    p_init.add_argument("--orchestrator-effort", dest="orchestrator_effort", default=None,
+                        help="Effort оркестратора (по умолчанию high).")
+    # Устаревшие синонимы: открытые ветки других задач ещё зовут старые флаги.
+    p_init.add_argument("--lead-model", dest="orchestrator_model", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p_init.add_argument("--lead-effort", dest="orchestrator_effort", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     p_init.add_argument("--worktree", action="store_true", default=True)
     p_init.add_argument("--session-id", default=None)
     p_init.add_argument("--machine", default=None, help="Machine label from docs/team/machines.yaml.")
@@ -323,6 +375,10 @@ def main(argv: list[str] | None = None) -> int:
             path = session_file_path(root, sid)
             if path.exists():
                 raise ValueError(f"Session file already exists: {path}")
+            if not args.orchestrator_model:
+                raise ValueError("--orchestrator-model is required")
+            if args.orchestrator_effort is None:
+                args.orchestrator_effort = "high"
             payload = {
                 "schema_version": SCHEMA_VERSION,
                 "session_id": sid,
@@ -332,8 +388,8 @@ def main(argv: list[str] | None = None) -> int:
                 "branch": args.branch,
                 "worktree": bool(args.worktree),
                 "base_sha": args.base_sha,
-                "lead_model": args.lead_model,
-                "lead_effort": args.lead_effort,
+                "orchestrator_model": args.orchestrator_model,
+                "orchestrator_effort": args.orchestrator_effort,
                 "tasks": [],
             }
             if args.machine:
