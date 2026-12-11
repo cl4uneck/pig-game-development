@@ -935,6 +935,25 @@ class HumanGateTest(MergeCase):
     def test_accepted_is_not_needed_for_k1(self):
         self.assertEqual(self.dry().returncode, 0)
 
+    def test_shared_gate_table(self):
+        """Общая таблица K4/K3/время push (`tests/approval_cases.py`): класс и проваленные проверки те же, что у очереди."""
+        for case in approval_cases.GATE_CASES:
+            with self.subTest(case["name"]):
+                self.defaults(files=case["files"])
+                reviews = [approval_cases.to_gh(approval_cases.build(x, HEAD)) for x in case["reviews"]]
+                self.set_pr(labels=[{"name": n} for n in ["type:task", *case["labels"]]], reviews=reviews,
+                            commits=commits(authors=case["authors"]))
+                self.put("timeline", [case["events"]])
+                if case["issue_gate"]:
+                    self.put("issue-timeline-7", [[{"event": "labeled", "label": {"name": "human-gate"}}]])
+                if case["push"]:
+                    self.pushed(case["push"])
+                else:
+                    self.put("activity", [])
+                self.dry()
+                self.assertEqual(self.decision["class"], case["class"], self.decision)
+                self.assertEqual(set(self.failing()) & approval_cases.GATE_CHECKS, case["fail"], self.decision)
+
     def test_k4_by_path_without_label(self):
         path = self.clone / "tools/merge_policy.json"
         policy = json.loads(path.read_text())
