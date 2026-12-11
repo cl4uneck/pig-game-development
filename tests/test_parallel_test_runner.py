@@ -5,7 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from textwrap import dedent
 from unittest.mock import patch
@@ -27,6 +27,9 @@ class ParallelTestRunnerTests(unittest.TestCase):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.root = Path(temp_dir.name)
+        home = patch.object(Path, "home", return_value=self.root)
+        home.start()
+        self.addCleanup(home.stop)
         self.tests = self.root / "tests"
         self.tests.mkdir()
 
@@ -36,7 +39,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
         return path
 
     def run_cli(self, *args):
-        with redirect_stdout(io.StringIO()) as output:
+        with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()):
             code = runner.main(["--tests-dir", str(self.tests), *args])
         return code, json.loads(output.getvalue())
 
@@ -73,7 +76,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
 
         suites = runner.discover_python_suites(self.tests)
         for suite in suites:
-            self.assertEqual(suite["command"][:4], [sys.executable, "-B", "-m", "unittest"])
+            self.assertEqual(suite["command"][:3], [sys.executable, "-I", "-B"])
         report = runner.run_suites_parallel(suites, workers=2, timeout_sec=10)
         self.assertEqual(report["failed_suites"], ["test_fails"])
         self.assertEqual(report["suites_passed"], 1)
@@ -94,15 +97,21 @@ class ParallelTestRunnerTests(unittest.TestCase):
 
     def test_temp_cleanup_after_timeout_and_start_failure(self):
         for error, code in ((subprocess.TimeoutExpired("test", 1), 124), (OSError("launch failed"), 1)):
-            with self.subTest(error=error), patch.object(runner.subprocess, "run", side_effect=error) as run:
+            with (
+                self.subTest(error=error),
+                patch.object(runner.subprocess, "run", side_effect=error) as run,
+                patch.object(runner.shutil, "rmtree", wraps=runner.shutil.rmtree) as cleanup,
+            ):
                 report = runner.run_one_suite({"name": "test_error", "command": [sys.executable]}, 1)
                 self.assertFalse(report["passed"])
                 self.assertEqual(report["returncode"], code)
-                self.assertFalse(Path(run.call_args.kwargs["env"]["TMPDIR"]).exists())
+                temp_dir = run.call_args.kwargs["env"]["TMPDIR"]
+                cleanup.assert_called_once_with(temp_dir, ignore_errors=True)
+                self.assertFalse(Path(temp_dir).exists())
 
     def test_parallel_group_finishes_before_serial_exclusive_group(self):
         self.write_suite("test_a_exclusive", "# coding: utf-8\n\n# parallel-test: exclusive\npass\n")
-        self.write_suite("test_b_parallel", "pass\n# parallel-test: exclusive\n")
+        self.write_suite("test_parallel_runner", "pass\n# parallel-test: exclusive\n")
         config = self.root / "config.json"
         config.write_text(json.dumps({"suites": [
             {"name": "test_c_parallel", "command": ["unused"]},
@@ -110,7 +119,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
         ]}), encoding="utf-8")
         suites = runner.discover_python_suites(self.tests) + runner.load_suites_from_config(config)
 
-        parallel_names = {"test_b_parallel", "test_c_parallel"}
+        parallel_names = {"test_parallel_runner", "test_c_parallel"}
         finished_parallel = set()
         exclusive_calls = []
         barrier = threading.Barrier(2, timeout=5)
@@ -134,7 +143,60 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(exclusive_calls, ["test_a_exclusive", "test_d_exclusive"])
         self.assertEqual(report["workers"], 2)
         self.assertEqual(report["suites_total"], 4)
-        self.assertEqual(report["failed_suites"], ["test_a_exclusive", "test_b_parallel"])
+        self.assertEqual(report["failed_suites"], ["test_a_exclusive", "test_parallel_runner"])
+
+    def test_discovery_includes_unknown_files_and_nested_packages(self):
+        self.write_suite("test_unknown", PASSING_SUITE)
+        self.write_suite("testlegacy", """
+            def load_tests(loader, tests, pattern):
+                assert pattern == "test*.py"
+                return tests
+        """)
+        package = self.tests / "nested"
+        package.mkdir()
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "test_failure.py").write_text("raise RuntimeError('nested failure')\n", encoding="utf-8")
+        (self.root / "unittest.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests)
+        self.assertEqual([(s["name"], s["isolation"]) for s in suites], [
+            ("nested/", "exclusive"), ("test_unknown", "exclusive"), ("testlegacy", "exclusive"),
+        ])
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["suites_total"], 3)
+        self.assertEqual(report["failed_suites"], ["nested/"])
+        self.assertIn("nested failure", report["results"][0]["failure_tail"])
+
+    def test_existing_classification_can_opt_out_of_parallel(self):
+        path = self.write_suite("test_parallel_runner", "# parallel-test: exclusive\npass\n")
+        self.assertEqual(runner.python_suite_isolation(path), "exclusive")
+
+    def test_exclusive_lock_contention_is_a_failure(self):
+        suite = {"name": "suite", "command": [sys.executable, "-c", "pass"], "isolation": "exclusive"}
+        with runner.exclusive_lock(1):
+            report = runner.run_suites_parallel([suite], workers=1, timeout_sec=0)
+        self.assertEqual(report["failed_suites"], ["suite"])
+        self.assertEqual(report["results"][0]["returncode"], 124)
+        self.assertIn("shared exclusive-suite lock", report["results"][0]["failure_tail"])
+
+    def test_config_requires_a_suite_name(self):
+        config = self.root / "config.json"
+        config.write_text('{"suites": [{"isolation": "invalid"}]}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "requires a non-empty name"):
+            runner.load_suites_from_config(config)
+
+    def test_full_gate_rejects_filters_and_custom_suites(self):
+        for flag in ("--config", "--only", "--rerun-failed", "--changed-files"):
+            with self.subTest(flag=flag), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                self.run_cli("--full-gate", flag, "unused")
+            self.assertEqual(error.exception.code, 2)
+
+    def test_full_gate_rejects_a_missing_result(self):
+        self.write_suite("test_missing", PASSING_SUITE)
+        empty = runner.run_suites_parallel([], workers=1, timeout_sec=1)
+        with patch.object(runner, "run_suites_parallel", return_value=empty):
+            code, _ = self.run_cli("--full-gate")
+        self.assertEqual(code, 1)
 
     def test_cli_reruns_only_failures_from_previous_json_report(self):
         self.write_suite("test_passes", PASSING_SUITE)
