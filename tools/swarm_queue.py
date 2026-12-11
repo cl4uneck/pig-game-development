@@ -15,15 +15,19 @@
 Решения, которых нет в спецификации:
 - Правила одобрения и классы K0–K4 — не копия: очередь вызывает функции `tools/merge.py`
   (`classify`, `pr_marker`, `review_marker`, `evaluate_reviews`, `parse_humans`, политика
-  `tools/merge_policy.json`) на данных снимка. Одобряющий — из `docs/team/humans.txt`. В снимок входят
+  `tools/merge_policy.json`) на данных снимка. Одобряющий — из `docs/team/humans.txt` на `origin/main`
+  (рабочая копия — запасной путь, если `git show` недоступен). В снимок входят
   события меток `human-gate`/`accepted` (timeline PR и связанных issue очереди) и серверные записи push
   головы (`activity`): K4 (sticky `human-gate`, `accepted` участника ПОСЛЕ push) и CHANGES_REQUESTED на
   старой голове считаются как в `tools/merge`. Чего в снимке нет (комментарии, снятые ревью, локальный
   git), очередь не проверяет: она может показать PR, который `tools/merge` отклонит, но не скрывает PR,
   который он примет. Старый снимок без этих полей — консервативно: K4 без записи push = `accepted`
-  устарела; sticky `human-gate` только по меткам issue.
+  устарела; sticky `human-gate` только по меткам issue. Серверное время push текущего SHA —
+  единственный источник для `supersedes`: без записи этого SHA `CHANGES_REQUESTED` на старой голове
+  `supersedes` не снимает. Сбой сети или не-`list` в ответе timeline — как отсутствие данных.
 - Возврат «ждёт автора» — только `CHANGES_REQUESTED`/маркер `RETURN_FOR_REVISION` на текущей голове.
-  `CHANGES_REQUESTED` на старой голове — PR снова в `review-queue` с `re_review`.
+  `CHANGES_REQUESTED` на старой голове — PR снова в `review-queue` с `re_review`; исключение —
+  возврат, поданный ПОСЛЕ серверного времени push головы (автор после возврата ничего не пушил).
 - Сводка проверок `checks.state`: `failure` | `pending` | `success` | `none` (проверок нет).
   `none` не считается красным: решает `tools/merge --dry-run`. Черновики в очередях не участвуют.
   `merge-queue` показывает K4 без метки `accepted` в `waiting` с причиной `needs_accepted`.
@@ -66,7 +70,8 @@ TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
 MAX_TASKS_NO_LIMIT = 2
 LETTER_SHIFT = {"O": 0, "C": 1, "S": 2}
-HUMANS_PATH = Path(__file__).resolve().parent.parent / "docs" / "team" / "humans.txt"
+HUMANS_REF, HUMANS_REL = "origin/main", "docs/team/humans.txt"  # источник — как у `tools/merge`
+HUMANS_PATH = Path(__file__).resolve().parent.parent / "docs" / "team" / "humans.txt"  # запасной путь
 CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
 
@@ -175,12 +180,18 @@ def _check_runs(gh: Any, repo: str, sha: str) -> list[dict]:
 GATE_LABELS = ("human-gate", "accepted")
 
 
-def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = True) -> Any:
-    """`_get`, но при ошибке чтения None: решение принимается консервативно (см. `evaluate_approvals`)."""
+def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = True,
+             want: type | None = None) -> Any:
+    """`_get`, но при ошибке чтения None: решение принимается консервативно (см. `evaluate_approvals`).
+
+    Сетевой сбой транспорта (`GitHubError`: нет gh, rc!=0, ответ без HTTP-заголовков) — тоже None,
+    а не падение сбора снимка. С `want` ответ другого типа (например, `dict` вместо `list`) — None:
+    недостоверные данные нельзя выдавать за пустой список."""
     try:
-        return _get(gh, path, fields, paginate)
-    except QueueError:
+        data = _get(gh, path, fields, paginate)
+    except (QueueError, GitHubError):
         return None
+    return data if want is None or isinstance(data, want) else None
 
 
 def gate_events(timeline: list | None) -> list[dict]:
@@ -228,12 +239,12 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["commit_authors"] = authors
             row["head_committed_at"] = pushed  # время последнего push головы
             row["files"] = _pr_files(gh, repo, number)
-            timeline = _try_get(gh, f"repos/{repo}/issues/{number}/timeline")
+            timeline = _try_get(gh, f"repos/{repo}/issues/{number}/timeline", want=list)
             row["timeline"] = gate_events(timeline) if timeline is not None else None
             # human-gate липкий: ever на PR или на связанной issue очереди; чтение не удалось = неизвестно
             ever: bool | None = (mg.ever_labeled(timeline, "human-gate") if timeline is not None else None)
             for n in linked_issues(row["body"], repo, queue_repo):
-                tl = _try_get(gh, f"repos/{queue_repo}/issues/{n}/timeline")
+                tl = _try_get(gh, f"repos/{queue_repo}/issues/{n}/timeline", want=list)
                 if tl is None:
                     ever = ever if ever is True else None
                 elif mg.ever_labeled(tl, "human-gate"):
@@ -343,13 +354,19 @@ def load_policy() -> dict:
 
 
 def load_humans() -> frozenset:
-    """Участники из `docs/team/humans.txt` (рабочая копия; `tools/merge` читает его с `origin/main`)."""
+    """Участники из `docs/team/humans.txt` на `origin/main` (как `tools/merge.load_humans`).
+
+    Рабочая копия — только запасной путь, если `git show` недоступен (нет git/ref/файла):
+    иначе локальная правка списка участников меняла бы правила одобрения в обход main."""
     global _HUMANS
     if _HUMANS is None:
-        try:
-            _HUMANS = frozenset(mg.parse_humans(HUMANS_PATH.read_text(encoding="utf-8")))
-        except OSError:
-            _HUMANS = frozenset()
+        text = mg.show(HUMANS_REF, HUMANS_REL)
+        if text is None:
+            try:
+                text = HUMANS_PATH.read_text(encoding="utf-8")
+            except OSError:
+                text = ""
+        _HUMANS = frozenset(mg.parse_humans(text))
     return _HUMANS
 
 
@@ -404,6 +421,7 @@ def as_merge_pr(pr: dict) -> dict:
     маркеры из комментариев не видны. Очередь может показать PR, который `tools/merge` отклонит
     по этим причинам, но не скрывает PR, который он примет."""
     head = pr.get("head")
+    # только клиентские даты: они не заменяют серверное время push (его считает `push_time`)
     pushed = pr.get("head_committed_at") or pr.get("created_at")
     return {
         "reviews": [{"author": {"login": r.get("user")}, "state": r.get("state"), "body": r.get("body") or "",
@@ -485,10 +503,10 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     author = (pr.get("author") or "").lower()
     commit_authors = {a.lower() for a in pr.get("commit_authors") or [] if a}
     merge_pr = as_merge_pr(pr)
-    if "push_records" in pr:  # серверное время push, как в `tools/merge`
-        last_push = push_time(pr, exact=True)
-    else:  # старый снимок без activity: клиентские даты (советующие)
-        last_push = mg.last_push_time(merge_pr, head, [])
+    # ТОЛЬКО серверное время push текущего SHA (как `tools/merge`: `head_push`). Нет `push_records`
+    # или записи именно этого SHA (старый снимок) — `None`: клиентская дата коммита не разрешает
+    # снять чужой `CHANGES_REQUESTED` по `supersedes`, неизвестность не в пользу PR.
+    last_push = push_time(pr, exact=True)
     rev, reasons = mg.evaluate_reviews(merge_pr, head, author, commit_authors, meta, cls, pol, last_push,
                                        humans, [], at=now)
     names = {(r.get("user") or "").lower(): r.get("user") for r in pr.get("reviews") or []}
@@ -533,10 +551,22 @@ def pr_return(pr: dict) -> dict | None:
 
 
 def stale_returns(pr: dict) -> list[str]:
-    """Ревьюеры, чей `CHANGES_REQUESTED` остался на старой голове: нужна повторная проверка."""
+    """Ревьюеры, чей `CHANGES_REQUESTED` остался на старой голове: нужна повторная проверка.
+
+    Возврат, поданный ПОСЛЕ серверного времени push текущей головы, — не `re_review`: после
+    такого возврата автор ничего не пушил, замечания ещё не отвечены. Неизвестное время push
+    (нет `push_records`) свежим возвратом не считается."""
     head = pr.get("head")
-    return sorted(u for u, r in latest_reviews(pr).items()
-                  if r["state"] == "CHANGES_REQUESTED" and r.get("commit_id") != head)
+    pushed = push_time(pr, exact=True)
+    out = []
+    for user, r in latest_reviews(pr).items():
+        if r["state"] != "CHANGES_REQUESTED" or r.get("commit_id") == head:
+            continue
+        when = mg.ts(r.get("submitted_at"))
+        if pushed is not None and when is not None and when > pushed:
+            continue
+        out.append(user)
+    return sorted(out)
 
 
 def checks_state(pr: dict) -> str:
