@@ -46,13 +46,22 @@ def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-1
 
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
        session="sess-author", repo="cl4uneck/pig-game-development", draft=False, created="2026-12-09T10:00:00Z",
-       task_id=None, files=()):
+       task_id=None, files=(), accepted=None, pushed=None, gate_ever=None):
+    """`accepted=(login, время)` — событие `labeled accepted`, `pushed` — время push головы (серверное, `activity`),
+    `gate_ever` — `human-gate` когда-либо стояла (timeline). Без них снимок «старый»: без timeline и activity."""
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
-    return {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
-            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
-            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
-            "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
+    row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
+           "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
+           "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
+           "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
+    if accepted or pushed or gate_ever is not None:
+        row["timeline"] = [{"event": "labeled", "label": {"name": "accepted"}, "actor": {"login": accepted[0]},
+                            "created_at": accepted[1]}] if accepted else []
+        row["push_records"] = [{"activity_type": "push", "timestamp": pushed, "after": head,
+                                "ref": f"refs/heads/task/{n}"}] if pushed else []
+        row["human_gate_ever"] = bool(gate_ever)
+    return row
 
 
 def claim(n, holder, state="fresh", age=1.0, task_id=None, branch="task/x", checkpoint=None):
@@ -397,18 +406,20 @@ class TestPrQueues(unittest.TestCase):
             pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # K3: одного одобрения достаточно
             pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], files=["AGENTS.md"]),
             pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),           # нет accepted
+            pr(9, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"]),  # старый снимок: нет push
             pr(8, C, head=sha, reviews=[review(C, sha)]),                                  # самоодобрение
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
         self.assertEqual([p["pr"] for p in res["prs"]], [1, 5, 6])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
         # K4 без accepted не скрыт молча: в `waiting` с причиной needs_accepted
-        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"])])
+        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"]), (9, ["needs_accepted"])])
 
     def test_merge_queue_k4_with_accepted_and_inherited_human_gate(self):
         sha = "2" * 8
-        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"])
-        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5)
+        acc = dict(accepted=(L, "2026-12-10T10:00:00Z"), pushed="2026-12-10T09:00:00Z")
+        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"], **acc)
+        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5, **acc)
         inherited["body"] += "\nCloses cl4uneck/pig-game-development#5"
         s = snap([issue(5, "H1", status="status:in-review", labels=["human-gate"])], prs=[own, inherited])
         res = run(["merge-queue", "--handle", L, "--session", "x"], s)[1]

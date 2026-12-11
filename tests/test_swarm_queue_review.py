@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import swarm_lib as lib  # noqa: E402
 import swarm_queue as sq  # noqa: E402
-from approval_cases import CASES, build  # noqa: E402
+from approval_cases import CASES, GATE_CASES, build  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
 from test_swarm_queue import (C, CFG, L, NOW, S, cand, claim, codes, issue, pr, refused, review, run,  # noqa: E402
                               snap)
@@ -55,6 +55,38 @@ class TestApprovalRules(unittest.TestCase):
             with self.subTest(name):
                 p = mpr([build(x, HEAD) for x in specs], commit_authors=commit_authors)
                 self.assertEqual(approved(p), want)
+
+    def test_gate_table(self):
+        """Общая таблица K4/K3/время push с `tests/test_merge.py`: класс и проваленные проверки те же."""
+        for case in GATE_CASES:
+            with self.subTest(case["name"]):
+                p = mpr([build(x, HEAD) for x in case["reviews"]], commit_authors=case["authors"],
+                        labels=case["labels"], files=case["files"])
+                p["timeline"] = case["events"]
+                p["push_records"] = ([{"activity_type": "push", "timestamp": case["push"], "after": HEAD,
+                                       "ref": "refs/heads/task/1"}] if case["push"] else [])
+                p["human_gate_ever"] = case["issue_gate"] or any(
+                    e["event"] == "labeled" and e["label"]["name"] == "human-gate" for e in case["events"])
+                ev = sq.evaluate_approvals(p)
+                got = {name for name, bad in (("review", ev["reasons"]), ("human-gate", ev["needs_accepted"]),
+                                              ("class", ev["problems"])) if bad}
+                self.assertEqual((ev["class"], got), (case["class"], case["fail"]), ev)
+                res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))[1]
+                self.assertEqual([r["pr"] for r in res["prs"]], [] if got else [1])
+                self.assertEqual([r["pr"] for r in res["waiting"]], [1] if got == {"human-gate"} else [])
+
+    def test_old_snapshot_without_timeline_and_activity_is_conservative(self):
+        """Старый снимок: K4 без записи push — `accepted` устарела; K1 по-прежнему готов."""
+        k4 = mpr([rv()], labels=["human-gate", "accepted"])
+        ev = sq.evaluate_approvals(k4)
+        self.assertEqual((ev["class"], ev["ok"], ev["needs_accepted"]), ("K4", True, True))
+        self.assertFalse(sq.merge_ready(k4)[0])
+        self.assertTrue(sq.merge_ready(mpr([rv()]))[0])
+
+    def test_failed_timeline_read_counts_as_human_gate(self):
+        p = mpr([rv()])
+        p.update(timeline=None, human_gate_ever=None, push_records=[])
+        self.assertEqual(sq.evaluate_approvals(p)["class"], "K4")
 
     def test_no_swarm_pr_marker(self):
         p = {**mpr([rv()]), "body": "text"}

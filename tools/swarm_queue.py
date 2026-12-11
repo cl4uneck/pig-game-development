@@ -15,9 +15,13 @@
 Решения, которых нет в спецификации:
 - Правила одобрения и классы K0–K4 — не копия: очередь вызывает функции `tools/merge.py`
   (`classify`, `pr_marker`, `review_marker`, `evaluate_reviews`, `parse_humans`, политика
-  `tools/merge_policy.json`) на данных снимка. Одобряющий — из `docs/team/humans.txt`. Чего в снимке нет
-  (timeline, события меток, комментарии, локальный git), очередь не проверяет: она может показать PR,
-  который `tools/merge` отклонит, но не скрывает PR, который он примет.
+  `tools/merge_policy.json`) на данных снимка. Одобряющий — из `docs/team/humans.txt`. В снимок входят
+  события меток `human-gate`/`accepted` (timeline PR и связанных issue очереди) и серверные записи push
+  головы (`activity`): K4 (sticky `human-gate`, `accepted` участника ПОСЛЕ push) и CHANGES_REQUESTED на
+  старой голове считаются как в `tools/merge`. Чего в снимке нет (комментарии, снятые ревью, локальный
+  git), очередь не проверяет: она может показать PR, который `tools/merge` отклонит, но не скрывает PR,
+  который он примет. Старый снимок без этих полей — консервативно: K4 без записи push = `accepted`
+  устарела; sticky `human-gate` только по меткам issue.
 - Возврат «ждёт автора» — только `CHANGES_REQUESTED`/маркер `RETURN_FOR_REVISION` на текущей голове.
   `CHANGES_REQUESTED` на старой голове — PR снова в `review-queue` с `re_review`.
 - Сводка проверок `checks.state`: `failure` | `pending` | `success` | `none` (проверок нет).
@@ -168,6 +172,37 @@ def _check_runs(gh: Any, repo: str, sha: str) -> list[dict]:
     return runs
 
 
+GATE_LABELS = ("human-gate", "accepted")
+
+
+def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = True) -> Any:
+    """`_get`, но при ошибке чтения None: решение принимается консервативно (см. `evaluate_approvals`)."""
+    try:
+        return _get(gh, path, fields, paginate)
+    except QueueError:
+        return None
+
+
+def gate_events(timeline: list | None) -> list[dict]:
+    """События меток `human-gate`/`accepted` из timeline в виде, нужном правилам K4."""
+    out = []
+    for e in timeline or []:
+        name = ((e.get("label") or {}).get("name") or "") if isinstance(e, dict) else ""
+        if isinstance(e, dict) and e.get("event") in ("labeled", "unlabeled") and name.lower() in GATE_LABELS:
+            out.append({"event": e["event"], "label": {"name": name}, "actor": {"login": _login(e.get("actor"))},
+                        "created_at": e.get("created_at")})
+    return out
+
+
+def linked_issues(body: str | None, repo: str, queue_repo: str) -> list[int]:
+    """Issue очереди из `Closes` и поля `issue` маркера `swarm:pr` (как `tools/merge decide`)."""
+    out = mg.closes_refs(body, repo, queue_repo)
+    marked = (lib.parse_marker(body, "pr") or {}).get("issue")
+    if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 and marked not in out:
+        out.append(marked)
+    return out
+
+
 def collect_snapshot(gh: Any, cfg: dict) -> dict:
     """Собрать снимок GitHub. Только чтение."""
     queue_repo = cfg["queue_repo"]
@@ -193,6 +228,20 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["commit_authors"] = authors
             row["head_committed_at"] = pushed  # время последнего push головы
             row["files"] = _pr_files(gh, repo, number)
+            timeline = _try_get(gh, f"repos/{repo}/issues/{number}/timeline")
+            row["timeline"] = gate_events(timeline) if timeline is not None else None
+            # human-gate липкий: ever на PR или на связанной issue очереди; чтение не удалось = неизвестно
+            ever: bool | None = (mg.ever_labeled(timeline, "human-gate") if timeline is not None else None)
+            for n in linked_issues(row["body"], repo, queue_repo):
+                tl = _try_get(gh, f"repos/{queue_repo}/issues/{n}/timeline")
+                if tl is None:
+                    ever = ever if ever is True else None
+                elif mg.ever_labeled(tl, "human-gate"):
+                    ever = True
+            row["human_gate_ever"] = ever
+            activity = _try_get(gh, f"repos/{repo}/activity", {"ref": "refs/heads/" + str(row["branch"]), "per_page": 100}, False)
+            row["push_records"] = [{k: a.get(k) for k in ("activity_type", "timestamp", "after", "ref")}
+                                   for a in activity if isinstance(a, dict)] if isinstance(activity, list) else []
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
             row["checks"] = summarize_checks(runs, (status or {}).get("state"))
@@ -364,6 +413,46 @@ def as_merge_pr(pr: dict) -> dict:
     }
 
 
+def push_time(pr: dict, exact: bool = False):
+    """Серверное время push головы по записям `activity` снимка (логика `merge.server_push_time`).
+
+    Запись с `after` == голова (последняя), иначе последний push ветки; с `exact` — только первая.
+    None: записей нет (в том числе в старом снимке без `push_records`)."""
+    records, branch, head = pr.get("push_records"), pr.get("branch"), pr.get("head")
+    if not branch or not isinstance(records, list):
+        return None
+    ref = "refs/heads/" + branch
+    mine, anyone = [], []
+    for row in records:
+        if not isinstance(row, dict) or row.get("activity_type") not in ("push", "force_push", "branch_creation"):
+            continue
+        if row.get("ref") not in (None, ref):
+            continue
+        when = mg.ts(row.get("timestamp"))
+        if when is None:
+            continue
+        anyone.append(when)
+        if row.get("after") == head:
+            mine.append(when)
+    found = mine if exact else (mine or anyone)
+    return max(found) if found else None
+
+
+def accepted_state(pr: dict, humans, labels: set) -> tuple[bool, str]:
+    """Метка `accepted` как в `tools/merge`: последним событием `labeled`, участником, ПОСЛЕ push."""
+    marks = [e for e in pr.get("timeline") or [] if isinstance(e, dict) and e.get("event") in ("labeled", "unlabeled")
+             and (e.get("label") or {}).get("name") == "accepted"]
+    last = marks[-1] if marks else None
+    by = mg.login(last.get("actor")) if last else None
+    when = mg.ts(last.get("created_at")) if last else None
+    pushed = push_time(pr)
+    good = bool(humans and last and last.get("event") == "labeled" and "accepted" in labels
+                and by in humans and when and pushed and when > pushed)
+    why = (f"accepted: метка {'есть' if 'accepted' in labels else 'нет'}, поставил {by or '-'}, "
+           f"когда {last.get('created_at') if last else '-'}, последний push {pushed.isoformat() if pushed else 'неизвестен'}")
+    return good, why
+
+
 def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
                        inherited_human: bool = False) -> dict:
     """Правила `tools/merge` на данных снимка (функции `merge.py`, без своей копии правил).
@@ -375,12 +464,18 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     repos = pol["repos"]
     repo_pol = repos.get(pr.get("repo")) or repos[pol["default_repo"]]
     labels = set(pr.get("labels") or [])
+    # sticky human-gate: метка сейчас, когда-либо на PR/issue (`human_gate_ever`; None = чтение не удалось)
+    inherited_human = (inherited_human or ("human_gate_ever" in pr and pr["human_gate_ever"] is not False)
+                       or mg.ever_labeled(pr.get("timeline") or [], "human-gate"))
     cls, flags, problems = mg.classify(list(pr.get("files") or []), labels, repo_pol, pol,
                                        load_contract_paths(), inherited_human)
     info: dict = {"class": cls, "flags": flags, "problems": problems, "approved": [], "rejected": [],
                   "reasons": [], "needed": pol["approvals"].get(cls, 1),
                   "other_vendor": False,
-                  "needs_accepted": bool(flags["human"]) and "accepted" not in labels}
+                  "needs_accepted": False, "accepted": None}
+    if flags["human"]:
+        good, why = accepted_state(pr, humans, labels)
+        info["needs_accepted"], info["accepted"] = not good, why
     meta, why = mg.pr_marker(pr.get("body"))
     if meta is None:
         info["reasons"].append(why)
@@ -390,7 +485,10 @@ def evaluate_approvals(pr: dict, now=None, pol: dict | None = None, humans=None,
     author = (pr.get("author") or "").lower()
     commit_authors = {a.lower() for a in pr.get("commit_authors") or [] if a}
     merge_pr = as_merge_pr(pr)
-    last_push = mg.last_push_time(merge_pr, head, [])
+    if "push_records" in pr:  # серверное время push, как в `tools/merge`
+        last_push = push_time(pr, exact=True)
+    else:  # старый снимок без activity: клиентские даты (советующие)
+        last_push = mg.last_push_time(merge_pr, head, [])
     rev, reasons = mg.evaluate_reviews(merge_pr, head, author, commit_authors, meta, cls, pol, last_push,
                                        humans, [], at=now)
     names = {(r.get("user") or "").lower(): r.get("user") for r in pr.get("reviews") or []}
@@ -448,11 +546,11 @@ def checks_state(pr: dict) -> str:
 def merge_ready(pr: dict, now=None, ev: dict | None = None) -> tuple[bool, dict]:
     """Кандидат на слияние по правилам `merge.py`: (готов, оценка одобрений).
 
-    Готов = не черновик, проверки не красные и не идут, правила ревью выполнены, а для K4
-    есть метка `accepted` (кем и когда её поставили, проверяет только `tools/merge`)."""
+    Готов = не черновик, проверки не красные и не идут, правила ревью выполнены, нет проблем класса
+    (смешанный K3: `tools/merge` откажет), а для K4 есть актуальная `accepted` участника (после push)."""
     ev = ev or evaluate_approvals(pr, now)
     ok = (not pr.get("draft") and checks_state(pr) not in ("failure", "pending") and ev["ok"]
-          and not ev["needs_accepted"])
+          and not ev["problems"] and not ev["needs_accepted"])
     return ok, ev
 
 
@@ -631,7 +729,7 @@ class Queue:
     def inherited_human(self, pr: dict) -> bool:
         """K4 по метке `human-gate` на issue очереди из `Closes`."""
         queue_repo = str(self.snap.get("queue_repo", ""))
-        return any("human-gate" in self.labels(n) for n in mg.closes_refs(pr.get("body"), str(pr.get("repo", "")), queue_repo)
+        return any("human-gate" in self.labels(n) for n in linked_issues(pr.get("body"), str(pr.get("repo", "")), queue_repo)
                    if n in self.issues)
 
     def ev(self, pr: dict) -> dict:
@@ -731,7 +829,7 @@ def cmd_review_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
 def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     """`prs` — кандидаты на слияние сейчас; `waiting` — готовы по ревью, но ждут человека (`needs_accepted`).
 
-    Очередь не знает timeline, комментариев и локального git: решает `tools/merge --dry-run`."""
+    Очередь не знает комментариев и локального git: окончательно решает `tools/merge --dry-run`."""
     rows, waiting = [], []
     for pr in q.prs:
         marker = lib.parse_marker(mg.unquoted(pr.get("body")), "pr") or {}
@@ -745,7 +843,7 @@ def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         row = q.pr_row(pr)
         row["approved_by"] = ev["approved"]
         if gated:
-            row["reasons"] = [_reason("needs_accepted")]
+            row["reasons"] = [_reason("needs_accepted", ev["accepted"])]
             waiting.append(row)
         else:
             rows.append(row)
