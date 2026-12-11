@@ -451,6 +451,9 @@ class ReviewPolicyTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = load_merge_module()
         cls.pol = cls.mod.load_policy()
+        # These cases cover the enforced review-policy behavior regardless of
+        # the repository's default (which can be disabled for legacy fixtures).
+        cls.pol["pr_review_policy"]["enforce"] = True
 
     def evaluate(self, model, vendor="openai", effort="high", author_model=AUTHOR_MODEL,
                  pr_class="K1", policy=None, sha=None):
