@@ -236,6 +236,51 @@
         "link": true,
         "issue": 188
       }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T00:06:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T00:06:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 191,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "issue": 188
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T00:06:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
     }
-  ]
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 28.0,
+      "end_left_pct": 26.0
+    }
+  }
 }
