@@ -24,9 +24,9 @@ the label is on the PR or on a queue issue now or was ever put there (timeline `
 Every class also needs: open PR to main without conflicts; independent review (an APPROVED
 GitHub review on the current head by a participant of docs/team/humans.txt read from
 origin/main, who is neither the PR author nor an author of a PR commit, with the marker
-`<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> -->`
-and a reviewer model that differs from `author_model` of the `<!-- swarm:pr {...} -->`
-marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQUESTED on
+`<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> reviewer_effort=high -->`
+and a reviewer model allowed by the policy that differs from `author_model` of the
+`<!-- swarm:pr {...} -->` marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQUESTED on
 the current head or after the push of the head (also a dismissed one, unless the reviewer
 dismissed it himself); an older one only when a valid approval on the head names its
 reviewer in `supersedes=` of its own marker (K3: any CHANGES_REQUESTED blocks); the
@@ -391,6 +391,7 @@ def review_marker(body, head):
         attrs["verdict_n"] = verdict
         attrs["vendor"] = (attrs.get("reviewer_vendor") or attrs.get("vendor") or "").lower()
         attrs["model_raw"] = attrs.get("reviewer_model") or ""
+        attrs["effort"] = attrs.get("reviewer_effort") or ""
         return attrs, None
     return None, (f"маркер agent-review есть, но не на head {head[:7]}…" if seen_other
                   else f"нет маркера agent-review sha={head[:7]}…")
@@ -517,6 +518,13 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
 
     author_model, _ = norm_model(str(meta["author_model"]))
     author_vendor = str(meta["author_vendor"]).strip().lower()
+    review_policy = pol.get("pr_review_policy", {})
+    enforce_review_policy = review_policy.get("enforce", False)
+    required_effort = review_policy.get("required_effort", "high")
+    allowed_models = [
+        (name, re.compile(rf"{re.escape(norm_model(name)[0])}(?:-[0-9]+)*"))
+        for name in review_policy.get("allowed_models", [])
+    ] if enforce_review_policy else []
     approved = {}
     supers = {}  # login of an approval -> logins it supersedes (own marker only)
     for who, (state, r) in formal.items():
@@ -543,11 +551,18 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                 reject(who, "в маркере нет reviewer_model")
             else:
                 model, prefix = norm_model(attrs["model_raw"])
+                family = next((pattern for _, pattern in allowed_models if pattern.fullmatch(model)), None)
                 if prefix and attrs["vendor"] and prefix != attrs["vendor"]:
                     reject(who, f"вендор в префиксе модели ({prefix}) не совпадает с "
                                 f"заявленным ({attrs['vendor']})")
-                elif model == author_model:
+                elif model == author_model or (family and family.fullmatch(author_model)):
                     reject(who, "модель ревьюера совпадает с автором")
+                elif enforce_review_policy and family is None:
+                    allowed = ", ".join(name for name, _ in allowed_models)
+                    reject(who, f"reviewer_model={attrs['model_raw']} не разрешена (допустимы: {allowed})")
+                elif enforce_review_policy and attrs["effort"] != required_effort:
+                    actual = attrs["effort"] or "не указан"
+                    reject(who, f"reviewer_effort: {actual}; требуется {required_effort}")
                 else:
                     approved[who] = {"model": model, "vendor": prefix or attrs["vendor"]}
                     supers[who] = {x.lower() for x in

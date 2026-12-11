@@ -150,7 +150,9 @@ class MergeCase(unittest.TestCase):
         shutil.copyfile(REPO / "tools/merge.py", self.clone / "tools/merge.py")
         shutil.copyfile(REPO / "tools/lib/github.py", self.clone / "tools/lib/github.py")
         shutil.copyfile(REPO / "tools/swarm_lib.py", self.clone / "tools/swarm_lib.py")
-        policy = json.loads((REPO / "tools/merge_policy.json").read_text())
+        policy = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
+        # Legacy fixtures exercise existing merge rules independently of reviewer qualifications.
+        policy["pr_review_policy"]["enforce"] = False
         policy["repos"][DEV]["local_gates"] = []
         policy["repos"][BASE]["remote"] = str(self.origin)
         if self.POLICY_EDIT:
@@ -417,7 +419,7 @@ class GuardPathsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mod = load_merge_module()
-        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text())
+        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
 
     def test_guard_paths_match_design(self):
         for repo, table in ((DEV, self.DEV_TABLE), (BASE, self.BASE_TABLE)):
@@ -442,6 +444,84 @@ class GuardPathsTest(unittest.TestCase):
         self.assertEqual(self.mod.norm_model("gpt-5"), ("gpt-5", ""))
         self.assertEqual(self.mod.parse_attrs("sha=a verdict=RECOMMEND MERGE reviewer_model=x/y")
                          ["verdict"], "RECOMMEND MERGE")
+
+
+class ReviewPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_merge_module()
+        cls.pol = cls.mod.load_policy()
+
+    def evaluate(self, model, vendor="openai", effort="high", author_model=AUTHOR_MODEL,
+                 pr_class="K1", policy=None, sha=None):
+        body = marker(sha=sha, model=model, vendor=vendor)
+        if effort is not None:
+            body = body.replace(" -->", f" reviewer_effort={effort} -->")
+        pr = base_pr(reviews=[review("bob", body=body)])
+        meta = {"author_model": author_model, "author_vendor": author_model.split("/")[0]}
+        return self.mod.evaluate_reviews(
+            pr, HEAD, "alice", {"alice"}, meta, pr_class,
+            self.pol if policy is None else policy, None, {"alice", "bob"}, [],
+        )
+
+    def assert_rejected(self, result, message):
+        info, reasons = result
+        self.assertEqual(info["approvals"], [])
+        self.assertEqual(len(info["rejected"]), 1)
+        self.assertIn(message, info["rejected"][0]["why"])
+        self.assertTrue(reasons)
+
+    def test_review_model_astra_high_counts_in_each_class(self):
+        for pr_class in ("K0", "K1", "K2", "K3", "K4"):
+            with self.subTest(pr_class=pr_class):
+                info, reasons = self.evaluate("OpenAI/GPT-6.2-ASTRA", pr_class=pr_class)
+                self.assertEqual(info["approvals"], [
+                    {"login": "bob", "model": "gpt-6.2-astra", "vendor": "openai"},
+                ])
+                self.assertEqual(reasons, [])
+
+    def test_review_model_fable_high_accepts_version_suffix(self):
+        for model in ("claude-fable", "claude-fable-5-2"):
+            with self.subTest(model=model):
+                info, reasons = self.evaluate(model, vendor="anthropic")
+                self.assertEqual(info["approvals"], [
+                    {"login": "bob", "model": model, "vendor": "anthropic"},
+                ])
+                self.assertEqual(reasons, [])
+
+    def test_review_model_outside_allowlist_is_rejected(self):
+        for model, vendor in (("openai/gpt-6.2-sol", "openai"),
+                              ("anthropic/claude-fable-other", "anthropic")):
+            with self.subTest(model=model):
+                self.assert_rejected(self.evaluate(model, vendor=vendor), "не разрешена")
+
+    def test_review_effort_must_be_exactly_high(self):
+        for effort in ("medium", "HIGH"):
+            with self.subTest(effort=effort):
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=effort),
+                                     f"reviewer_effort: {effort}")
+
+    def test_missing_review_effort_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None), "reviewer_effort: не указан")
+
+    def test_review_model_matching_author_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", author_model="openai/gpt-6.2-astra"),
+                             "совпадает с автором")
+        self.assert_rejected(self.evaluate("claude-fable-5-2", vendor="anthropic",
+                                           author_model="anthropic/claude-fable"),
+                             "совпадает с автором")
+
+    def test_approval_with_stale_marker_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", sha=OTHER), "не на head")
+
+    def test_approval_without_policy_enforcement_keeps_legacy_rules(self):
+        legacy = {key: value for key, value in self.pol.items() if key != "pr_review_policy"}
+        disabled = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce=False))
+        for policy in (legacy, disabled):
+            info, reasons = self.evaluate("openai/gpt-5.5", effort=None, policy=policy)
+            self.assertEqual(len(info["approvals"]), 1)
+            self.assertEqual(info["rejected"], [])
+            self.assertEqual(reasons, [])
 
 
 class ReviewTest(MergeCase):
