@@ -26,8 +26,10 @@ GitHub review on the current head by a participant of docs/team/humans.txt read 
 origin/main, who is neither the PR author nor an author of a PR commit, with the marker
 `<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> -->`
 and a reviewer model that differs from `author_model` of the `<!-- swarm:pr {...} -->`
-marker); no RETURN_FOR_REVISION marker (reviews and comments) and no active
-CHANGES_REQUESTED (also a dismissed one, unless the reviewer dismissed it himself); the
+marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQUESTED on
+the current head or after the push of the head (also a dismissed one, unless the reviewer
+dismissed it himself); an older one only when a valid approval on the head names its
+reviewer in `supersedes=` of its own marker (K3: any CHANGES_REQUESTED blocks); the
 merging session differs from the session of the PR (`--session` or PIG_SESSION_ID is
 required); head checks and commit statuses green (or the local gates of the policy, run on
 the head in a temporary worktree with a clean environment, when there are no checks); main
@@ -39,7 +41,9 @@ fetch, branch main, empty `git status --porcelain`). --allow-unmerged-script (on
 origin/main has no tools/merge.py; then HEAD must be the head of the merged PR, the tree
 clean and the PR must add tools/merge.py.
 
-Method: squash (label `history-import`: merge commit), the expected head sha goes into
+Method: label `history-import`: merge commit; otherwise squash when the repository allows it
+(`allow_squash_merge`, read from `GET repos/{repo}`), merge commit when squash is forbidden,
+a refusal when both are forbidden; settings unknown: squash. The expected head sha goes into
 the merge request. After the merge: comment with `<!-- swarm:merge {...} -->`, branch
 deleted, tools/swarm_queue.py unblock --apply (when the file exists), session-log event
 `merge` via swarm_lib.emit_event (--session-log or PIG_SESSION_LOG; a failure only warns).
@@ -407,9 +411,10 @@ def dismissed_by(timeline, who, review_id):
     return False
 
 
-def server_push_time(repo, branch, head):
+def server_push_time(repo, branch, head, exact=False):
     """Server time of the last push of the head: `activity` record whose `after` is the head
-    (the latest such record), else the latest push record of the branch. None: unknown."""
+    (the latest such record), else the latest push record of the branch. With `exact` only
+    the record whose `after` is the head counts. None: unknown."""
     if not branch:
         return None
     ref = "refs/heads/" + branch
@@ -433,7 +438,7 @@ def server_push_time(repo, branch, head):
         anyone.append(when)
         if row.get("after") == head:
             mine.append(when)
-    found = mine or anyone
+    found = mine if exact else (mine or anyone)
     return max(found) if found else None
 
 
@@ -459,8 +464,10 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                      timeline, at=None):
     """Pure: the review rules for one head. `at` is the current time (default: now()).
 
-    `last_push` and `at` are not used by the rules now (K3 has no time relaxation); the
-    parameters stay for API compatibility with the callers."""
+    `last_push` is the server time of the push whose `after` is the head (None: unknown): a
+    CHANGES_REQUESTED on an older head, submitted before it, is superseded only by a valid
+    formal approval on the head whose own marker names the login in `supersedes=`
+    (comma-separated); not for K3. `at` is not used by the rules now."""
     info = {"approvals": [], "rejected": []}
     reasons = []
     rejected = info["rejected"]
@@ -495,15 +502,23 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
             r = dict(r, _dismissed=True)  # not matched to a self-dismissal: still active
         if state in ("APPROVED", "CHANGES_REQUESTED"):
             formal[who] = (state, r)
+    stale = []  # CHANGES_REQUESTED on an older head, before the push of the head
     for who, (state, r) in formal.items():
-        if state == "CHANGES_REQUESTED" and counts(who):
-            reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED"
-                           + (", снят не им самим или не сопоставлен с ревью" if r.get("_dismissed") else "")
-                           + ") и не одобрил позже")
+        if state != "CHANGES_REQUESTED" or not counts(who):
+            continue
+        oid = (r.get("commit") or {}).get("oid")
+        when = ts(r.get("submittedAt"))
+        if cls != "K3" and oid and oid != head and last_push and when and when < last_push:
+            stale.append(who)
+            continue
+        reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED"
+                       + (", снят не им самим или не сопоставлен с ревью" if r.get("_dismissed") else "")
+                       + ") и не одобрил позже")
 
     author_model, _ = norm_model(str(meta["author_model"]))
     author_vendor = str(meta["author_vendor"]).strip().lower()
     approved = {}
+    supers = {}  # login of an approval -> logins it supersedes (own marker only)
     for who, (state, r) in formal.items():
         if state != "APPROVED":
             continue
@@ -535,6 +550,13 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                     reject(who, "модель ревьюера совпадает с автором")
                 else:
                     approved[who] = {"model": model, "vendor": prefix or attrs["vendor"]}
+                    supers[who] = {x.lower() for x in
+                                   re.split(r"[,\s]+", attrs.get("supersedes") or "") if x}
+    for who in stale:
+        if not any(who.lower() in supers.get(w, set()) for w in approved):
+            reasons.append(f"{who}: CHANGES_REQUESTED на старой голове; одобряющий на текущей "
+                           f"голове не подтвердил закрытие его замечаний (supersedes={who} "
+                           "в маркере)")
     info["approvals"] = [{"login": w, "model": a["model"], "vendor": a["vendor"]}
                          for w, a in approved.items()]
     other_vendor = [w for w, a in approved.items() if a["vendor"] and a["vendor"] != author_vendor]
@@ -740,6 +762,7 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
     ref = PR_REF if opts.bootstrap else f"origin/{branch}"
     humans = load_humans(ref) if own else load_humans(f"origin/{branch}")
     last_push = server_push_time(repo, pr.get("headRefName"), head)
+    head_push = server_push_time(repo, pr.get("headRefName"), head, exact=True)
 
     if opts.bootstrap:
         _, local = git("rev-parse", "HEAD")
@@ -767,7 +790,7 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
     info = {}
     if meta is not None and head:
         info, reasons = evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol,
-                                         last_push, humans, timeline)
+                                         head_push, humans, timeline)
         checks.add("review", not reasons, "; ".join(reasons))
     if unlinked and cls != "K3":
         info["warnings"] = ["у автора коммита нет GitHub-логина: проверка авторов коммитов слабее"]
@@ -852,6 +875,18 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
         checks.add("lock", not flags["contract"] or locked,
                    "K2: замок слияния не взят, а на втором проходе нужен")
     method = "merge" if "history-import" in labels else "squash"
+    if "history-import" not in labels:
+        try:
+            settings = gh_json("repo-settings", ["api", f"repos/{repo}"])
+        except (GhError, ValueError):
+            settings = None
+        settings = settings if isinstance(settings, dict) else {}
+        if settings.get("allow_squash_merge") is False:
+            if settings.get("allow_merge_commit") is False:
+                checks.add("method", False, "в репозитории запрещены и squash, и merge-коммит "
+                                            "(allow_squash_merge и allow_merge_commit = false)")
+            else:
+                method = "merge"
     decision = {
         "pr": int(number), "repo": repo, "url": pr.get("url"), "head_sha": head, "class": cls,
         "ok": checks.all_ok(), "method": method, "session": session, "merged_by": me,

@@ -45,13 +45,16 @@ class MainAuditTest(unittest.TestCase):
     def approval(cls, login="cl4uneck", commit=None, state="APPROVED"):
         return {"user": {"login": login}, "state": state, "commit_id": commit or cls.HEAD}
 
-    def audit(self, pulls, comments, reviews=None, event_extra=None):
+    def audit(self, pulls, comments, reviews=None, event_extra=None, shas=None):
         event = {"before": "1" * 40, "after": "3" * 40, "forced": False,
                  "pusher": {"name": "alice"}, "commits": [], "head_commit": {"id": "3" * 40}}
         event.update(event_extra or {})
         (self.tmp / "event.json").write_text(json.dumps(event))
-        self.put("compare", {"total_commits": 1, "commits": [{"sha": "3" * 40}]})
+        shas = shas or ["3" * 40]
+        self.put("compare", {"total_commits": len(shas), "commits": [{"sha": x} for x in shas]})
         self.put("commit-pulls", pulls)
+        if not (self.fake / "pull.json").exists() and not (self.fake / "pull.error").exists():
+            self.put("pull", {})  # merged_by unknown: not a human merge
         self.put("audit-comments", [comments])
         self.put("audit-reviews", [[self.approval()] if reviews is None else reviews])
         return subprocess.run([sys.executable, str(self.script), str(self.tmp / "event.json")],
@@ -259,6 +262,125 @@ class MainAuditTest(unittest.TestCase):
         finally:
             sys.dont_write_bytecode = keep
             sys.path.remove(str(SCRIPT.parent))
+
+    # --- слияние человеком, коммиты PR при merge-коммите (H-SI-12) -----------------------
+    def human_marker(self, pr=1, sha=None, by="cl4uneck"):
+        body = json.dumps({"pr": pr, "sha": sha or self.SHA, "by": by})
+        return {"body": f"<!-- swarm:human-merge {body} -->", "user": {"login": "o-e-lytvynskyi"},
+                "created_at": "2026-12-10T10:00:05Z"}
+
+    def human_comments(self):
+        return self.calls("human-merge-comment")
+
+    def test_human_merge_without_marker_is_not_a_problem(self):
+        self.put("pull", {"merged_by": {"login": "CL4uneck"}})
+        out = self.audit(self.merged(), [], [])  # no marker, no approvals
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.calls("issue-create"), [])
+        self.assertIn("слияние человеком CL4uneck".lower(), out.stderr.lower())
+        self.assertIn("слияние человеком", json.loads(out.stdout)["notes"][0])
+        calls = self.human_comments()
+        self.assertEqual(len(calls), 1)
+        body = " ".join(calls[0]["args"])
+        self.assertIn("swarm:human-merge", body)
+        self.assertIn(f'"sha": "{self.SHA}"', body)
+
+    def test_human_merge_comment_is_idempotent(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(), [self.human_marker()], [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.human_comments(), [])
+        self.assertIn("слияние человеком", json.loads(out.stdout)["notes"][0])
+
+    def test_human_merge_comment_for_other_sha_is_rewritten(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(), [self.human_marker(sha="f" * 40)], [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(len(self.human_comments()), 1)
+
+    def test_merge_by_non_human_flags(self):
+        for pull in ({"merged_by": {"login": "stranger"}}, {"merged_by": None}, {},
+                     {"merged_by": {"login": "github-actions[bot]"}}):
+            with self.subTest(pull=pull):
+                self.tearDown()
+                self.setUp()
+                self.put("pull", pull)
+                out = self.audit(self.merged(), [], [])
+                self.assertEqual(out.returncode, 1, out.stderr)
+                self.assertIn("swarm:merge", self.issue_text())
+                self.assertIn("слил не участник", self.issue_text())
+                self.assertEqual(self.human_comments(), [])
+
+    def test_valid_marker_without_approval_still_flags_even_for_human(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(), [self.marker()], [])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("нет одобрения участника", self.issue_text())
+        self.assertEqual(self.calls("pull"), [])
+
+    def test_pull_read_error_is_audit_error(self):
+        (self.fake / "pull.error").write_text("HTTP 500")
+        out = self.audit(self.merged(), [], [])
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("main-audit: ошибка", out.stderr)
+
+    def test_comment_write_failure_is_a_note_only(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        (self.fake / "human-merge-comment.error").write_text("HTTP 403")
+        out = self.audit(self.merged(), [], [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(self.calls("issue-create"), [])
+        notes = json.loads(out.stdout)["notes"]
+        self.assertTrue(any("не записан" in n and "HTTP 403" in n for n in notes), notes)
+
+    def test_invalid_json_on_comment_recheck_is_a_note_only(self):
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(), [], [])  # first read (marker_problem): fine
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.tearDown()
+        self.setUp()
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        self.put("audit-comments", [[]])
+        (self.fake / "audit-comments.2.json").write_text("{not json")
+        # audit() re-puts audit-comments.json, the .2 file overrides the second read
+        out = self.audit(self.merged(), [], [])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        notes = json.loads(out.stdout)["notes"]
+        self.assertTrue(any("не записан" in n for n in notes), notes)
+        self.assertEqual(self.human_comments(), [])
+
+    def test_pr_commits_arriving_with_merge_commit_pass_once(self):
+        merge = "4" * 40
+        out = self.audit(self.merged(sha=merge), [self.marker(sha=merge)],
+                         shas=["1" * 39 + "a", "2" * 40, merge])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(len(self.calls("audit-reviews")), 1)
+        notes = json.loads(out.stdout)["notes"]
+        self.assertEqual(sum("коммит PR #1" in n for n in notes), 2, notes)
+
+    def test_human_merged_pr_with_own_commits_comments_once(self):
+        merge = "4" * 40
+        self.put("pull", {"merged_by": {"login": "cl4uneck"}})
+        out = self.audit(self.merged(sha=merge), [], [], shas=["2" * 40, merge])
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(len(self.human_comments()), 1)
+        self.assertEqual(len(self.calls("pull")), 1)
+
+    def test_commit_of_pr_without_its_merge_commit_in_push_flags(self):
+        out = self.audit(self.merged(sha="4" * 40), [self.marker(sha="4" * 40)],
+                         shas=["2" * 40])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("не является merge-коммитом", self.issue_text())
+
+    def test_direct_push_without_pr_flags(self):
+        out = self.audit([], [], shas=["2" * 40, "3" * 40])
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("не является merge-коммитом", self.issue_text())
+
+    def test_force_push_flags_even_with_valid_merge(self):
+        out = self.audit(self.merged(), [self.marker()], event_extra={"forced": True})
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("force push", self.issue_text())
 
     def test_script_has_no_tools_lib_import(self):
         body = SCRIPT.read_text(encoding="utf-8").split('"""', 2)[2]
