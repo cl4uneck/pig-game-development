@@ -14,7 +14,6 @@ from pathlib import Path
 import re
 
 REVIEW_TASKS = {'compact_review', 'final_review'}
-ROUTINE_POOLS = {'pi_packet', 'qoder_cli', 'kiro_cli'}
 PROVIDER_POOLS = {
     'pi_packet': 'pi_packet',
     'acpregistry_qoder_cli': 'qoder_cli',
@@ -30,35 +29,104 @@ def timestamp(value):
     return parsed.astimezone(timezone.utc)
 
 
+# Policy bounds are code, never profile metadata. Dates are exclusive UTC bounds.
+POOL_EXPIRY = {'pi_packet': '2026-12-16T00:00:00Z',
+               'qoder_cli': '2026-12-20T00:00:00Z',
+               'kiro_cli': '2027-01-01T00:00:00Z'}
+QUOTA_MAX_AGE = 900
+PACKET_MODEL = 'packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017'
+CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-sol'}
+AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-2-astra', 'claude-sonnet-5-5',
+    'claude-opus-5-5', 'claude-fable', 'gemini-4-neon', 'gemini-4-hydrogen',
+    'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner', 'efficient', 'fast'}
+
+
 def model_identity(value):
-    # Strip provider prefixes only; normalize version punctuation (5.5 / 5-5).
-    return re.sub(r'(?<=\d)\.(?=\d)', '-', value.strip().rsplit('/', 1)[-1].lower())
+    value = value.strip().casefold()
+    # Display names, IDs, provider prefixes and trailing effort labels share identity.
+    value = re.sub(r'[\s(/:_-]*(?:(?:reasoning[ _-]*)?effort[\s:=_-]*)?'
+                   r'(?:low|medium|high|xhigh|max|ultra)[)\s]*$', '', value)
+    value = value.rsplit('/', 1)[-1]
+    value = re.sub(r'^(?:openai|codex|anthropic|kiro|google)[ :_-]+', '', value)
+    value = re.sub(r'[^a-z0-9]+', '-', value).strip('-')
+    if value == 'deepseek-ai-deepseek-v4-1-flash-1017':
+        value = 'deepseek-v4-1-flash'
+    return value if value in AUTHOR_MODELS else None
 
 
 def known_pool(candidate):
-    if candidate['model'].startswith('packet-token-factory/'):
+    model = candidate['model']
+    provider = candidate['providerInstanceId'].casefold()
+    detected = PROVIDER_POOLS.get(provider)
+    if model.startswith('packet-token-factory/'):
         return 'pi_packet'
-    return PROVIDER_POOLS.get(candidate['providerInstanceId'].casefold(), candidate['pool'])
+    if detected:
+        return detected
+    # Aliased provider IDs still obey the model/driver policy.
+    if candidate['driverKind'] == 'codex':
+        return 'codex'
+    if model in ('efficient', 'fast'):
+        return 'qoder_cli'
+    if model_identity(model) == 'claude-sonnet-5-5':
+        return 'kiro_cli'
+    return None
+
+
+def admission(c, task, pool):
+    model, options = c['model'], c['options']
+    identity = model_identity(model)
+    if pool == 'codex':
+        if identity not in CODEX_MODELS or c['driverKind'] != 'codex':
+            return 'model_not_admitted'
+        if set(options) != {'reasoningEffort', 'serviceTier'}:
+            return 'invalid_codex_options'
+        effort = options['reasoningEffort']
+        if effort not in ('low', 'medium', 'high') or options['serviceTier'] != 'default':
+            return 'invalid_codex_options'
+        if identity == 'gpt-6-luna' and (task != 'standalone_runner' or effort not in ('low', 'medium')):
+            return 'luna_routine_only'
+        if task == 'final_review' and (identity != 'gpt-6-2-sol' or effort != 'high'):
+            return 'final_review_requires_heavy_high'
+    elif pool == 'pi_packet':
+        if c['driverKind'] != 'pi' or model != PACKET_MODEL:
+            return 'model_not_admitted'
+        if task in REVIEW_TASKS:
+            return 'packet_routine_only'
+        # Never claim high if the capability schema cannot express it.
+        if options != {'reasoningEffort': 'high'}:
+            return 'deepseek_requires_high'
+    elif pool == 'qoder_cli':
+        if c['driverKind'] != 'acpRegistry' or model not in ('efficient', 'fast'):
+            return 'model_not_admitted'
+        if task in REVIEW_TASKS or options != {'mode': 'auto'}:
+            return 'qoder_requires_routine_auto'
+    elif pool == 'kiro_cli':
+        if c['driverKind'] != 'acpRegistry' or identity != 'claude-sonnet-5-5':
+            return 'model_not_admitted'
+        if task != 'compact_review' or options != {'mode': 'semantic_reviewer', 'effortLevel': 'medium'}:
+            return 'kiro_requires_compact_semantic_review'
+    else:
+        return 'model_not_admitted'
+    return None
 
 
 def rejection(c, caps, quota, now, task, scope, codex_only, author):
     pool_kind = known_pool(c)
+    reason = admission(c, task, pool_kind)
+    if reason:
+        return reason
     if codex_only and c['driverKind'] != 'codex':
         return 'codex_only'
     scopes = c['input_scopes']
     if (not isinstance(scopes, list) or scope not in scopes
             or (pool_kind == 'pi_packet' and scope == 'private')):
         return 'input_scope'
-    if pool_kind == 'kiro_cli' and task != 'compact_review':
-        return 'kiro_compact_review_only'
-    if task == 'final_review' and (pool_kind in ROUTINE_POOLS
-                                   or model_identity(c['model']) == 'gpt-6-luna'
-                                   or c.get('review_level') != 'heavy'):
-        return 'final_review_requires_heavy_model'
     if author and model_identity(c['model']) == model_identity(author):
         return 'author_model'
     if c.get('expires_at') and now >= timestamp(c['expires_at']):
         return 'profile_expired'
+    if pool_kind in POOL_EXPIRY and now >= timestamp(POOL_EXPIRY[pool_kind]):
+        return 'policy_expired'
     pool = quota.get('pools', {}).get(pool_kind, {})
     if pool.get('status') not in (['OK', 'WARN'] if c.get('allow_warn') else ['OK']):
         return 'quota_status'
@@ -75,9 +143,14 @@ def rejection(c, caps, quota, now, task, scope, codex_only, author):
         return 'quota_expired'
     if pool.get('trial_end') is not None and now >= timestamp(pool['trial_end'] + 'T00:00:00Z'):
         return 'quota_trial_expired'
-    if c.get('fresh_quota_seconds') is not None:
+    max_age = c.get('fresh_quota_seconds')
+    if pool_kind in POOL_EXPIRY:
+        max_age = min(QUOTA_MAX_AGE, max_age) if max_age is not None else QUOTA_MAX_AGE
+    if max_age is not None:
+        if isinstance(max_age, bool) or not math.isfinite(max_age) or max_age < 0:
+            return 'invalid_quota_freshness'
         age = (now - timestamp(quota['checked_at'])).total_seconds()
-        if age < 0 or age > c['fresh_quota_seconds']:
+        if age < 0 or age > max_age:
             return 'quota_stale'
     p = next((p for p in caps['providers']
               if p['providerInstanceId'] == c['providerInstanceId']), None)
@@ -114,8 +187,11 @@ def select(profile, caps, quota, task, *, now=None, input_scope='private',
         if input_scope not in ('public', 'sanitized', 'private'):
             return refuse('invalid_input_scope')
         names = list(profile['routes'][task])
-        if task in REVIEW_TASKS and not (author_model or '').strip():
-            return refuse('review_requires_author_model')
+        if task in REVIEW_TASKS:
+            if not (author_model or '').strip():
+                return refuse('review_requires_author_model')
+            if model_identity(author_model) is None:
+                return refuse('unknown_author_model')
         if prefer:
             if prefer not in names:
                 return refuse('preference_not_in_route')
@@ -131,9 +207,7 @@ def select(profile, caps, quota, task, *, now=None, input_scope='private',
             if reason:
                 skipped.append({'candidate': name, 'reason': reason})
                 continue
-            requirements = list(c.get('requirements', []))
-            if known_pool(c) == 'kiro_cli':
-                requirements = list(dict.fromkeys([*requirements, *KIRO_REQUIREMENTS]))
+            requirements = list(KIRO_REQUIREMENTS) if known_pool(c) == 'kiro_cli' else []
             return {'ok': True, 'candidate': name, 'target': {
                 k: c[k] for k in ('providerInstanceId', 'driverKind', 'model', 'options')},
                 'requirements': requirements, 'skipped': skipped}

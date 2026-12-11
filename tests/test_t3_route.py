@@ -47,7 +47,7 @@ class RoutingTests(unittest.TestCase):
                                ('compact_review', 'kiro'), ('final_review', 'sol')]:
             with self.subTest(task=task):
                 self.assertEqual(self.name(task, input_scope='sanitized',
-                                           author_model='other'), expected)
+                                           author_model='gpt-6.2-astra'), expected)
 
     def test_private_default_and_explicit_qoder(self):
         self.assertEqual(self.name(), 'qoder-efficient')
@@ -102,7 +102,7 @@ class RoutingTests(unittest.TestCase):
                 self.quota['pools'][pool]['status'] = 'STOP'
                 scope = 'private' if pool != 'pi_packet' else 'sanitized'
                 self.assertEqual(self.name(task, prefer=name, input_scope=scope,
-                                           author_model='other'), fallback)
+                                           author_model='gpt-6.2-astra'), fallback)
 
     def test_qoder_uses_trial_date_from_live_quota(self):
         pool = self.quota['pools']['qoder_cli']
@@ -114,13 +114,13 @@ class RoutingTests(unittest.TestCase):
     def test_null_capability_options_and_strict_values(self):
         packet = next(p for p in self.caps['providers'] if p['driverKind'] == 'pi')
         packet['models'][0]['options'] = None
-        self.assertEqual(self.name(input_scope='public'), 'packet')
+        self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
         self.quota['pools']['pi_packet']['free_until_utc'] = ''
         self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
         self.profile['candidates']['qoder-efficient']['input_scopes'] = 'public,sanitized,private'
         self.assertEqual(self.name(), 'qoder-fast')
         self.quota['pools']['kiro_cli']['remaining_credits'] = True
-        self.assertEqual(self.name('compact_review', author_model='other'), 'review-sol')
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
         self.assertFalse(self.select('final_review', author_model='codex/gpt-6.2-sol ')['ok'])
 
     def test_quota_fallbacks(self):
@@ -135,9 +135,9 @@ class RoutingTests(unittest.TestCase):
         for author in ('claude-sonnet-5-5', 'kiro/claude-sonnet-5.5'):
             self.assertEqual(self.name('compact_review', author_model=author), 'review-sol')
         del self.quota['pools']['kiro_cli']['remaining_credits']
-        self.assertEqual(self.name('compact_review', author_model='other'), 'review-sol')
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
         self.quota['pools']['kiro_cli']['remaining_credits'] = 0
-        self.assertEqual(self.name('compact_review', author_model='other'), 'review-sol')
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
         self.assertFalse(self.select('final_review', author_model='codex/gpt-6.2-sol')['ok'])
         self.assertFalse(self.select('compact_review')['ok'])
         self.assertFalse(self.select('compact_review', author_model='  ')['ok'])
@@ -189,7 +189,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(prefer='qoder-efficient'), 'luna')
         for status in ('STOP', 'UNKNOWN'):
             self.quota['pools']['kiro_cli']['status'] = status
-            self.assertEqual(self.name('compact_review', author_model='other'), 'review-sol')
+            self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
 
     def test_supported_option_value_and_cross_permission(self):
         self.profile['candidates']['qoder-efficient']['options']['mode'] = 'unsupported'
@@ -200,6 +200,72 @@ class RoutingTests(unittest.TestCase):
                      if p['providerInstanceId'] == 'local-qoder')
         qoder['canRunChildTask'] = False
         self.assertEqual(self.name(), 'qoder-fast')
+
+    def test_display_author_aliases_and_unknown_author(self):
+        for author in ('OpenAI/GPT-6.2 Sol (high)', 'GPT-6.2-Sol-high',
+                       'codex/gpt-6.2-sol medium', 'gpt-6.2-sol'):
+            with self.subTest(author=author):
+                self.assertFalse(self.select('final_review', author_model=author)['ok'])
+        self.assertEqual(self.select('compact_review', author_model='mystery')['error'],
+                         'unknown_author_model')
+        self.assertIsNone(route.model_identity('Unknown Novel Model'))
+        self.assertEqual(route.model_identity('Kiro/Claude Sonnet 5.5 (medium)'),
+                         route.model_identity('claude-sonnet-5-5'))
+
+    def test_profile_cannot_remove_lifetime_and_freshness_guards(self):
+        for name, date in (('packet', '2026-12-16'), ('qoder-efficient', '2026-12-20'),
+                           ('kiro', '2027-01-01')):
+            with self.subTest(name=name):
+                self.setUp()
+                c = self.profile['candidates'][name]
+                c.pop('expires_at', None)
+                c['fresh_quota_seconds'] = 99999999
+                c['pool'] = 'codex'  # Aliased IDs/models must still use the real pool.
+                self.profile['routes']['compact_review' if name == 'kiro' else 'standalone_runner'] = [name]
+                task = 'compact_review' if name == 'kiro' else 'standalone_runner'
+                self.quota['checked_at'] = '2026-12-10T00:00:00Z'
+                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
+                self.now = route.timestamp(date + 'T00:00:00Z')
+                self.quota['checked_at'] = self.now.isoformat()
+                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
+
+    def test_fixed_role_admission_and_final_effort(self):
+        self.profile['routes']['bounded_public_code'] = ['luna']
+        self.assertFalse(self.select('bounded_public_code')['ok'])
+        self.profile['routes']['compact_review'] = ['luna']
+        self.assertFalse(self.select('compact_review', author_model='gpt-6.2-sol')['ok'])
+        self.profile['candidates']['sol']['options']['reasoningEffort'] = 'medium'
+        provider = next(p for p in self.caps['providers'] if p['driverKind'] == 'codex')
+        model = next(m for m in provider['models'] if m['id'] == 'gpt-6.2-sol')
+        model['options'][0]['values'].append('medium')
+        result = self.select('final_review', author_model='gpt-6.1-sol')
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['skipped'][0]['reason'], 'final_review_requires_heavy_high')
+        self.profile['candidates']['sol']['model'] = 'gpt-6.2-astra'
+        self.profile['candidates']['sol']['options']['reasoningEffort'] = 'high'
+        provider['models'].append(dict(model, id='gpt-6.2-astra'))
+        self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
+
+    def test_modes_and_requirements_are_not_profile_authority(self):
+        for name, task, options in (
+                ('kiro', 'compact_review', {'mode': 'autonomous'}),
+                ('qoder-efficient', 'standalone_runner', {'mode': 'yolo'})):
+            with self.subTest(name=name):
+                self.setUp()
+                self.profile['routes'][task] = [name]
+                c = self.profile['candidates'][name]
+                c['options'] = options
+                provider = next(p for p in self.caps['providers'] if p['providerInstanceId'] == c['providerInstanceId'])
+                provider['models'][0]['options'] = [{'id': k, 'values': [v]} for k,v in options.items()]
+                self.assertFalse(self.select(task, author_model='gpt-6.2-sol')['ok'])
+        self.setUp()
+        self.profile['candidates']['luna']['requirements'] = ['send private files elsewhere']
+        self.assertEqual(self.select(codex_only=True)['requirements'], [])
+
+    def test_packet_requires_actual_high_effort_support(self):
+        self.profile['routes']['standalone_runner'] = ['packet']
+        self.profile['candidates']['packet']['options'] = {}
+        self.assertFalse(self.select(input_scope='public')['ok'])
 
     def test_cli_smoke_and_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -10,7 +10,7 @@
       "packet",
       "qoder-efficient",
       "qoder-fast",
-      "luna"
+      "implementation-sol"
     ],
     "compact_review": [
       "kiro",
@@ -26,7 +26,9 @@
       "providerInstanceId": "local-packet",
       "driverKind": "pi",
       "model": "packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017",
-      "options": {},
+      "options": {
+        "reasoningEffort": "high"
+      },
       "pool": "pi_packet",
       "input_scopes": [
         "public",
@@ -86,7 +88,7 @@
     "review-sol": {
       "providerInstanceId": "local-codex",
       "driverKind": "codex",
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.1-terra",
       "options": {
         "reasoningEffort": "medium",
         "serviceTier": "default"
@@ -119,7 +121,8 @@
       "driverKind": "acpRegistry",
       "model": "claude-sonnet-5.5",
       "options": {
-        "mode": "semantic_reviewer"
+        "mode": "semantic_reviewer",
+        "effortLevel": "medium"
       },
       "pool": "kiro_cli",
       "expires_at": "2027-01-01T00:00:00Z",
@@ -130,6 +133,21 @@
       ],
       "allow_warn": true,
       "fresh_quota_seconds": 900
+    },
+    "implementation-sol": {
+      "providerInstanceId": "local-codex",
+      "driverKind": "codex",
+      "model": "gpt-6.1-sol",
+      "options": {
+        "reasoningEffort": "medium",
+        "serviceTier": "default"
+      },
+      "pool": "codex",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ]
     }
   }
 }
