@@ -12,7 +12,9 @@ from test_guard_main import git_env, guard_bash, make_repo  # noqa: E402
 
 class TrustedToolDirectoryTest(unittest.TestCase):
     def setUp(self):
-        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        tmp_obj = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_obj.cleanup)
+        tmp = tmp_obj.name
         self.env = git_env(tmp)
         self.repo = make_repo(tmp, "repo", "task/test", env=self.env)
         self.write(".gitignore", "__pycache__/\n*.pyc\nignored/\n")
