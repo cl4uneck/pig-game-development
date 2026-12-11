@@ -1,0 +1,1514 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_o-e-lytvynskyi_swarm_d1a8c2",
+  "date": "2026-12-11",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "logs/retro",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-fable-5-2",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: правила слияния и гейты (tools/merge, политика)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 370,
+          "tokens": {
+            "input": 53,
+            "cached_input": 4032644,
+            "output": 40307,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 9.071991
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: правила в текстах для агентов (AGENTS.md, скилл, шаблоны)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 317,
+          "tokens": {
+            "input": 41,
+            "cached_input": 2521886,
+            "output": 34907,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 6.400854
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: матрица ревьюеров и вердиктов",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "default",
+          "active_time_sec": 105,
+          "tokens": {
+            "input": 25,
+            "cached_input": 714602,
+            "output": 13856,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.422221
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: пакет предложений «минимальный»",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 297,
+          "tokens": {
+            "input": 47,
+            "cached_input": 3351259,
+            "output": 32794,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 7.486439
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: пакет предложений «пропускная способность»",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 456,
+          "tokens": {
+            "input": 51,
+            "cached_input": 3799713,
+            "output": 51011,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 9.525395
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: пакет предложений «калибровка»",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 381,
+          "tokens": {
+            "input": 57,
+            "cached_input": 4202064,
+            "output": 42088,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 9.459696
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: сведение трёх пакетов",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 472,
+          "tokens": {
+            "input": 63,
+            "cached_input": 4561927,
+            "output": 53225,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 10.834765
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: проверка фактов пакета",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 474,
+          "tokens": {
+            "input": 75,
+            "cached_input": 5122091,
+            "output": 51291,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 11.529962
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: проверка безопасности пакета",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 360,
+          "tokens": {
+            "input": 29,
+            "cached_input": 1535923,
+            "output": 35521,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 4.967959
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: проверка исполнимости пакета",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 606,
+          "tokens": {
+            "input": 121,
+            "cached_input": 7479551,
+            "output": 41788,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 14.353426
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Ретро: финальный пакет предложений",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 464,
+          "tokens": {
+            "input": 53,
+            "cached_input": 3270306,
+            "output": 55127,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 9.039984
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-09",
+      "title": "Правки AGENTS.md, скилла и шаблонов (SI-09, SI-10)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 549,
+          "tokens": {
+            "input": 69,
+            "cached_input": 3840375,
+            "output": 32732,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 8.215462
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Запись ретро, дизайн роя, дополнение ADR-016",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 374,
+          "tokens": {
+            "input": 55,
+            "cached_input": 3019857,
+            "output": 47626,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 8.101736
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-09",
+      "title": "Проверка веток dev (SI-09, SI-10) до PR",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 457,
+          "tokens": {
+            "input": 55,
+            "cached_input": 3125991,
+            "output": 35225,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 7.330862
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Проверка ветки базы до PR",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 311,
+          "tokens": {
+            "input": 65,
+            "cached_input": 3572768,
+            "output": 34877,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 7.974927
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-10",
+      "title": "Правки по замечаниям проверки в трёх ветках",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 429,
+          "tokens": {
+            "input": 51,
+            "cached_input": 2224627,
+            "output": 16006,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 4.53739
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/merge --dry-run",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-09",
+      "title": "Внутреннее ревью AGENTS.md другой моделью",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "high",
+          "active_time_sec": 282,
+          "tokens": {
+            "input": 23,
+            "cached_input": 890718,
+            "output": 17639,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.5318
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-10",
+      "title": "Внутреннее ревью скилла и шаблонов другой моделью",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "high",
+          "active_time_sec": 231,
+          "tokens": {
+            "input": 27,
+            "cached_input": 1045228,
+            "output": 20114,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.615278
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Внутреннее ревью записи ретро и дизайна другой моделью",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "high",
+          "active_time_sec": 208,
+          "tokens": {
+            "input": 37,
+            "cached_input": 1808704,
+            "output": 26784,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.944371
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-10",
+      "title": "Правки по внутреннему ревью в трёх ветках (SI-09, SI-10, SI-11)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "default",
+          "active_time_sec": 488,
+          "tokens": {
+            "input": 53,
+            "cached_input": 2577906,
+            "output": 20717,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 5.420634
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-11",
+      "title": "Проверка закрытия замечаний по дельте (SI-09, SI-10, SI-11)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "high",
+          "active_time_sec": 54,
+          "tokens": {
+            "input": 19,
+            "cached_input": 659188,
+            "output": 7044,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": 0.303416
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:04:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": null,
+      "task_id": "SI-09",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SI-09",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:05:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": null,
+      "task_id": "SI-10",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SI-10",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:05:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 202,
+      "pr": null,
+      "task_id": "SI-11",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SI-11",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:05:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": null,
+      "task_id": "H-SI-12",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "H-SI-12",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:05:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 4,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 3,
+        "blocked": 0,
+        "human": 1,
+        "errors": 0
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:06:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 0,
+        "updated": 4,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 3,
+        "blocked": 0,
+        "human": 1,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T11:06:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": null,
+      "task_id": "SI-09",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/200-retro-review-bar-agents",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T11:06:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": null,
+      "task_id": "SI-10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/201-retro-review-bar-texts",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T11:07:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 202,
+      "pr": null,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/202-retro-swarm-strictness",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T11:07:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 202,
+      "pr": null,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T11:10:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 0,
+        "updated": 1,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 0,
+        "blocked": 0,
+        "human": 1,
+        "errors": 0
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T11:26:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": null,
+      "task_id": "SI-09",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T11:26:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": null,
+      "task_id": "SI-10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T11:26:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 202,
+      "pr": null,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T11:27:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": null,
+      "task_id": "SI-09",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T11:27:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": null,
+      "task_id": "SI-10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T11:28:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 202,
+      "pr": null,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T11:28:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": 204,
+      "task_id": "SI-09",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T11:28:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": 205,
+      "task_id": "SI-10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T11:28:01Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 202,
+      "pr": 18,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T11:28:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 200,
+      "pr": 204,
+      "task_id": "SI-09",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "topic": "планка возврата ревью, повторное ревью по дельте, вердикты proposal на GitHub (AGENTS.md)"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T11:28:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 201,
+      "pr": 205,
+      "task_id": "SI-10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "topic": "скилл continue-work и шаблон ревью под новую планку возврата"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T11:28:19Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 202,
+      "pr": 18,
+      "task_id": "SI-11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "topic": "запись ретро 11.12.2026, дизайн роя, дополнение ADR-016"
+      }
+    },
+    {
+      "type": "needs_human",
+      "at": "2026-12-11T11:28:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": null,
+      "task_id": "H-SI-12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "for": "O",
+        "why": "tools/merge.py под хуком охраны: правка только в сессии с PIG_GUARD_MAINTENANCE=1"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T11:28:19Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "env",
+        "where": "gh api branches/rename",
+        "what": "переименование ветки открытого PR под task/<N>-<slug> закрывает PR: три PR пришлось открыть заново (#198, #199, base#17 → #204, #205, base#18)",
+        "cost_min": 15,
+        "fix": "в скилле continue-work записать: ветку открытого PR не переименовывать; задачу под уже открытый PR клеймить с его текущей веткой"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T11:29:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 164,
+      "pr": null,
+      "task_id": "SW-RETRO",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T11:29:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 164,
+      "pr": null,
+      "task_id": "SW-RETRO",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "ready"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 64.0,
+      "end_left_pct": 49.0
+    }
+  }
+}
