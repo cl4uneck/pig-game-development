@@ -320,6 +320,27 @@ class LogAutomergeTest(MergeCase):
                 self.assert_refused("log-secrets", "найден секрет", session="S-author")
                 self.assertNotIn(token, json.dumps(self.decision))
 
+    def test_log_automerge_json_secrets(self):
+        cases = [
+            {"password": "example"}, {"secret": "example"}, {"api_key": "example"},
+            {"token": "example"}, {"access_token": "example"},
+            {"note": "AKIA1234567890ABCDEF"}, {"note": "xoxb-example-token"},
+            {"note": "eyJabcdefghijk.abcdefghijk.abcdefghijk"},
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.publish_log(json.dumps({"contributor": "alice", **case}))
+                self.assert_refused("log-secrets", session="S-author")
+
+    def test_log_automerge_tokens_metadata_is_not_secret(self):
+        content = {"contributor": "alice", "milestone": "swarm", "tasks": [],
+                   "tokens": {"input": 100, "cached_input": 0, "output": 50,
+                              "accuracy": "exact"},
+                   "password": "", "secret": None, "token": 0}
+        self.publish_log(json.dumps(content))
+        out = self.dry(session="S-author")
+        self.assertEqual(out.returncode, 0, out.stdout)
+
     def test_log_automerge_refuses_invalid_json_and_contributor(self):
         for content in ('{"contributor":', '{"contributor": "bob"}'):
             with self.subTest(content=content):

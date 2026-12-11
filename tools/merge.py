@@ -109,7 +109,14 @@ SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPR
 LOG_SECRET_RE = re.compile(
     r"(?<!\w)(?:gho_|ghp_|github_pat_|sk-|AIza)[A-Za-z0-9_-]+"
     r"|\bBearer\s+|\bAuthorization\s*:"
-    r"|\b(?:password|secret)\s*=|\.ulf\b", re.IGNORECASE)
+    r"|\bAKIA[0-9A-Z]{16}\b|\bxox[bpars]-[A-Za-z0-9-]+"
+    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|(?<![\w-])['\"]?(?:password|secret|token|api[_-]?key|access[_-]?token)"
+    r"['\"]?\s*[:=]\s*(?:\"[^\"]*[^\"\s][^\"]*\"|'[^']*[^'\s][^']*'|"
+    r"(?!null\b|true\b|false\b|[\d.+-])[^\s,}\]'\"]+)"
+    r"|\.ulf\b", re.IGNORECASE)
+LOG_SECRET_KEY_RE = re.compile(r"(?:password|secret|token|api[_-]?key|access[_-]?token)\Z",
+                               re.IGNORECASE)
 EMAIL_LOCAL_CHARS = r"[\w.!#$%&'*+/=?^`{|}~-]"
 LOG_EMAIL_RE = re.compile(rf"(?<!{EMAIL_LOCAL_CHARS}){EMAIL_LOCAL_CHARS}+@([\w-]+(?:\.[\w-]+)+)")
 
@@ -733,6 +740,10 @@ def check_session_logs(files, head, author, checks):
         while pending:
             value = pending.pop()
             if isinstance(value, dict):
+                if any(LOG_SECRET_KEY_RE.fullmatch(key) and isinstance(item, str) and item.strip()
+                       for key, item in value.items()):
+                    checks.add("log-secrets", False, f"в {path} найден секрет или личные данные")
+                    return
                 pending.extend(value)
                 pending.extend(value.values())
             elif isinstance(value, list):
