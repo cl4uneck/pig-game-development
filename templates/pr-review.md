@@ -1,12 +1,14 @@
 # Ревью Pull Request (`pr-reviewer`)
 
+Требования к модели и полю `reviewer_effort` действуют после слияния парного K3 PR из ветки `task/212-pr-review-models-k3`.
+
 - **PR / ветка / SHA:** `#<N>` / `<branch>` @ `<full-sha>`
 - **Задача (issue) / майлстоун / автор PR:** `cl4uneck/pig-game-development#<N>` (`<ID роадмапы>`) / `M#` / `<handle>`
-- **Модель и `effort` ревьюера:** `<provider/model>` (`high`) *(Heavy-модель; ультра — только K2/K3 и шлюзы майлстоунов)*
+- **Модель и `effort` ревьюера:** `<provider/model>` (явный `effort: high`). Для классов K0–K4 укажи фактически использованную GPT-6.2 Astra или Claude Fable. Модель должна отличаться от модели автора PR.
 - **Участник-ревьюер / вендор:** `<handle>` / `<anthropic|openai|google|…>` *(не автор PR)*
 - **Вердикт:** `RETURN FOR REVISION` *(GitHub-ревью `REQUEST_CHANGES`; только случаи (1)–(6) из [AGENTS.md](../AGENTS.md) раздел 8, п. 4, со сценарием отказа)* | `RECOMMEND MERGE` *(GitHub-ревью `APPROVE`; условия слияния проверяет `tools/merge`)*; остальное — замечанием `P2` при `RECOMMEND MERGE` (раздел 3а). PR с меткой `proposal` — `ACCEPT` / `COUNTER` / `REJECT` по `AGENTS.md` раздел 9, п. 6
 - **Строка маркера** *(копируется в текст GitHub-ревью; на другом SHA не засчитывается)*:
-  `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> -->`
+  `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> reviewer_effort=high -->`
   Второй вердикт — `RETURN_FOR_REVISION`. В тексте для людей вердикты пишутся `RECOMMEND MERGE` / `RETURN FOR REVISION`.
   Необязательный ключ `supersedes=<логин>` (через пробел перед `-->`) — только при одобрении поверх чужого возврата. `tools/merge` учитывает его (с 11.12.2026) только для возврата на старой голове, поданного до пуша текущей головы, и не для K3; несколько логинов — одним полем `supersedes=login1,login2`. Возврат на текущей голове и любой возврат на K3 снимает только сам вернувший: агент — своим новым одобрением, человек — ещё и кнопкой Dismiss (агенту снимать ревью запрещено).
 
