@@ -3,7 +3,7 @@ name: checks
 # Independent suites run as independent jobs, without fail-fast (AGENTS.md §4.2):
 # a red Python suite must not hide the dotnet result and vice versa — before this
 # split both ran as sequential steps of one job, so `dotnet test` was skipped
-# whenever the Python gate failed (review note on dev#361). Job names keep the 
+# whenever the Python gate failed (review note on dev#361). Job names keep the
 # `checks` prefix so the run and its checks stay recognisable.
 
 on:
