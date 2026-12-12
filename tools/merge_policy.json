@@ -7,6 +7,12 @@
   "lock": {"repo": "cl4uneck/pig-game-development", "branch": "claim/merge-lock"},
   "merge_lock_ttl_minutes": 45,
   "approvals": {"K0": 1, "K1": 1, "K2": 1, "K3": 1, "K4": 1},
+  "log_automerge": {
+    "enabled": true,
+    "path_pattern": "^logs/sessions/[0-9]{4}-[0-9]{2}-[0-9]{2}_(?P<handle>[A-Za-z0-9-]+)_[A-Za-z0-9][A-Za-z0-9._-]*_[A-Za-z0-9][A-Za-z0-9._-]*\\.json$",
+    "allow_same_session": true,
+    "approvals": 0
+  },
   "k3": {"require_other_vendor": false},
   "required_checks": [],
   "contracts_file": "tools/contracts.json",
@@ -31,6 +37,7 @@
         ".github/**",
         "tools/merge*",
         "tools/merge_policy.json",
+        "tools/parallel_test_runner.py",
         "tools/lib/**",
         "tools/install-agent-guards*",
         "tools/contracts.json",
@@ -40,7 +47,8 @@
         "**/CODEOWNERS"
       ],
       "k0_paths": ["logs/**", "README.md"],
-      "local_gates": [["python3", "-m", "unittest", "discover", "-s", "tests"]]
+      "local_gates": [["python3", "-B", "tools/parallel_test_runner.py", "--full-gate", "--tests-dir", "tests", "--workers", "4", "--timeout", "1200"]],
+      "_local_gates_note": "Полный прогон без фильтров. Перед активацией принять и слить K1 PR #232. tools/merge запускает runner из origin/main, тесты — на точном SHA головы PR."
     },
     "cl4uneck/pig-game-base": {
       "kind": "base",

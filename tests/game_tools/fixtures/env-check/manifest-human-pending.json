@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "python",
+      "expected": "3.0",
+      "match": "min",
+      "required_for": ["all"],
+      "detect": { "cmd": ["{python}", "--version"], "regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+    }
+  ],
+  "human_steps": {
+    "unity": {
+      "detect": ["{python}", "-c", "import json; print(json.dumps({'data': {'auth': {'data': {'loggedIn': False}}, 'license': {'success': False, 'data': {'active': False}}, 'terms': {'data': {'items': []}}}}))"]
+    }
+  }
+}
