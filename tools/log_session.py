@@ -21,7 +21,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-VALID_EFFORTS = {"low", "medium", "high", "default", "none", "n/a"}
+VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"}
+BANNED_SUBAGENT_EFFORTS = {"persistent"}
 SCHEMA_VERSION = 2
 SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
@@ -150,6 +151,11 @@ def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str |
     return None
 
 
+def is_banned_subagent_effort(effort: str, role: str = "") -> str | None:
+    lowered = effort.lower()
+    return lowered if role != "orchestrator" and lowered in BANNED_SUBAGENT_EFFORTS else None
+
+
 def estimate_cost_usd(
     model: str,
     tokens_in: int | None,
@@ -161,16 +167,12 @@ def estimate_cost_usd(
         return None
     lowered = model.lower()
     matched = None
+    longest = 0
     for canonical, spec in pricing.get("models", {}).items():
-        if canonical.lower() in lowered:
-            matched = spec
-            break
-        for alias in spec.get("aliases", []):
-            if alias.lower() in lowered:
+        for pattern in (canonical, *spec.get("aliases", [])):
+            if len(pattern) > longest and pattern.lower() in lowered:
                 matched = spec
-                break
-        if matched:
-            break
+                longest = len(pattern)
     if not matched:
         return None
     uncached_in = max(0, (tokens_in or 0) - (tokens_cached or 0))
@@ -259,6 +261,8 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
             if effort not in VALID_EFFORTS:
                 raise ValueError(f"Invalid run effort {effort!r} for role {role!r}")
             run["effort"] = effort
+            if is_banned_subagent_effort(effort, role=role):
+                raise ValueError(f"Forbidden effort {effort!r} cannot be used for subagent {role!r}")
             banned = is_banned_subagent_model(model, pricing, role=role)
             if banned:
                 raise ValueError(
