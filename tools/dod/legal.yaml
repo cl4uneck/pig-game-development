@@ -5,11 +5,12 @@
   "title": "Лицензии, происхождение, раскрытие ИИ",
   "dod_owner": "O",
   "applies_to": [
-    "provenance.jsonl",
+    "assets/provenance.jsonl",
     "CREDITS.md",
     "THIRD_PARTY_NOTICES*",
     "docs/legal/**",
-    "Packages/manifest.json"
+    "game/Packages/manifest.json",
+    "assets/licenses/**"
   ],
   "sources": [
     "readiness-review.md 6а «Юридическое и лицензии»",
@@ -69,7 +70,6 @@
       "O подписал раскрытие ИИ",
       "O подписал приватность и согласия (до M3)",
       "Юридические тексты en/ru не переписаны агентом"
-    ],
-    "label": "accepted"
+    ]
   }
 }

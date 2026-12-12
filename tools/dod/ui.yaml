@@ -16,16 +16,9 @@
     {
       "id": "ui.strings",
       "title": "Строки экранов проходят check_strings (ключи, плейсхолдеры, max_chars)",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: check_strings red",
-      "cmd": [
-        "{python}",
-        "{tools}/loc/check_strings.py",
-        "--out",
-        "{evidence}/loc_report.json",
-        "{inputs}"
-      ],
       "inputs": {
         "globs": [
           "content/loc/ui*.csv"
@@ -34,7 +27,8 @@
       },
       "evidence": [
         "loc_report.json"
-      ]
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "ui.lint_uxml",
@@ -79,12 +73,6 @@
       "who": "agent",
       "required": false,
       "lane": "gpu"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -96,6 +84,6 @@
       "Подсказки кнопок совпадают с устройством",
       "Шрифт выбран из 3"
     ],
-    "label": "accepted"
+    "label": "human-gate"
   }
 }

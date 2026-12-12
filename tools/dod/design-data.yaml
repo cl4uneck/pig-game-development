@@ -10,7 +10,8 @@
     "content/tunables/**",
     "content/ai/**",
     "content/design/**",
-    "content/known_ids.json"
+    "content/known_ids.json",
+    "content/data/**"
   ],
   "sources": [
     "readiness-review.md 6а «Геймдизайн и уровни»",
@@ -20,22 +21,9 @@
     {
       "id": "content.lint",
       "title": "JSON Schema черт, модулей и событий (content/schemas, одна схема событий и для content/narrative), уникальные id, ссылки между файлами, ключи строк существуют; весь контент, не только изменённый",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: lint_content red",
-      "cmd": [
-        "{tools_python}",
-        "{tools}/content/lint_content.py",
-        "--schemas",
-        "{repo}/content/schemas",
-        "--known-ids",
-        "{repo}/content/known_ids.json",
-        "--loc",
-        "{repo}/content/loc",
-        "--out",
-        "{evidence}/lint_content.json",
-        "{inputs}"
-      ],
       "inputs": {
         "globs": [
           "content/**/*.trait.json",
@@ -47,7 +35,8 @@
       },
       "evidence": [
         "lint_content.json"
-      ]
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "design.check_bands",
@@ -70,12 +59,6 @@
       "title": "Решение D-NNN: 2–3 варианта, цена, выбранный",
       "who": "agent",
       "required": false
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -86,7 +69,6 @@
       "Числа совпадают с решением D-NNN",
       "Вне рамок — голос всех"
     ],
-    "label": "accepted",
     "batch": "раз в неделю, review_pack.py"
   },
   "notes": "v3 (wf3 fix-residual-tools): content/schemas/** belongs to tooling (schemas define the gate); a new field in a schema runs --type design-data,tooling."

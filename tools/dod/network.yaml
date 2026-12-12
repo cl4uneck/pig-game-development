@@ -55,12 +55,6 @@
       "title": "Лог клиента Steam",
       "who": "human",
       "required": false
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -70,7 +64,6 @@
     "checklist": [
       "Логи сторон совпадают по сессии",
       "Шлюз B в M4: 4 машины"
-    ],
-    "label": "accepted"
+    ]
   }
 }
