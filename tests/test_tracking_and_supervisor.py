@@ -442,17 +442,61 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("н/д", text)  # у задачи без стоимости в журнале не $0.00
         self.assertIn(summary["snapshot_date"], text)
 
+        # P1: неизвестная стоимость не выглядит как $0.00
+        self._write_session("c", "carol", [
+            {"task_id": "C-1", "status": "done", "runs": [self._run(None, acc="n/a"), self._run(None, acc="n/a")]},
+        ])
+        self._write_session("d", "dave", [
+            {"task_id": "D-1", "status": "done", "runs": [self._run(1.5), self._run(None, acc="n/a")]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        carol_row = next(l for l in text.splitlines() if l.startswith("| `carol`"))
+        self.assertIn("| н/д |", carol_row)
+        self.assertNotIn("$0.00", carol_row)
+        self.assertIn("`carol`: 2m / н/д", text)
+        dave_row = next(l for l in text.splitlines() if l.startswith("| `dave`"))
+        self.assertIn("$1.50+ (1/2)", dave_row)
+        self.assertIn("/ $1.50+ (1/2)", text)
+
+    def test_stats_average_time_counts_only_measured(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(1.0, sec=600)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(1.0, sec=0)]},
+            {"task_id": "T-3", "status": "cancelled", "runs": [self._run(1.0, sec=60)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["task_stats"]["completed_timed"], 1)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("`10m` по 1 записям с измеренным временем из 2", text)
+        self.assertIn("уникальных `task_id`", text)
+        self.assertIn("отдельным id считаются отдельно", text)
+
+    def test_stats_journal_shows_status(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "cancelled", "runs": [self._run(1.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| Статус |", text)
+        self.assertIn("| `cancelled` |", text)
+
     def test_stats_limits_text_follows_config(self) -> None:
-        self.assertIn("сняты", supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None}))
-        self.assertIn("calibration.md", supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None}))
-        capped = supervisor_sync.limits_text({"milestones_global": 2, "tasks_per_contributor": 4})
+        both_null = supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None})
+        self.assertIn("без предела (снят)", both_null)
+        self.assertIn("calibration.md", both_null)
+        self.assertIn("субагенты на сессию: нет данных", both_null)  # ключа нет -> не «без предела»
+        capped = supervisor_sync.limits_text({"milestones_global": 2, "tasks_per_contributor": 4, "subagents_per_session": 6})
         self.assertIn("до 2 майлстоунов", capped)
         self.assertIn("до 4 тасков", capped)
+        self.assertIn("до 6 субагентов на сессию", capped)
+        self.assertNotIn("сняты", capped)
         (self.tmp / "tools" / "swarm_config.json").write_text(
-            json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None}}), encoding="utf-8")
+            json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None, "subagents_per_session": 6}}), encoding="utf-8")
         summary, _ = supervisor_sync.aggregate(self.tmp)
         text = supervisor_sync.render_stats_markdown(summary)
         self.assertIn("до 5 майлстоунов", text)
+        self.assertIn("до 6 субагентов на сессию", text)
         self.assertNotIn("до 3 майлстоунов, до 3 тасков", text)
 
 

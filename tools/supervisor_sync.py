@@ -56,21 +56,29 @@ def _int_or_none(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+LIMIT_LABELS = (
+    ("milestones_global", "майлстоунов", "майлстоуны"),
+    ("tasks_per_contributor", "тасков на участника", "таски на участника"),
+    ("subagents_per_session", "субагентов на сессию", "субагенты на сессию"),
+    ("open_prs_per_contributor", "открытых PR на участника", "открытые PR на участника"),
+)
+
+
 def limits_text(limits: dict) -> str:
-    """Текст о лимите параллельности строится из swarm_config.json, а не хранится константой."""
-    ms = _int_or_none(limits.get("milestones_global"))
-    tasks = _int_or_none(limits.get("tasks_per_contributor"))
-    prs = _int_or_none(limits.get("open_prs_per_contributor"))
+    """Текст о пределах строится из swarm_config.json: число, `null` (снят) или нет ключа (нет данных)."""
     if not limits:
         return "лимиты параллельности: нет данных в `tools/swarm_config.json`"
     parts = []
-    parts.append(f"до {ms} майлстоунов" if ms is not None else "майлстоуны без предела")
-    parts.append(f"до {tasks} тасков на участника" if tasks is not None else "таски без предела")
-    parts.append(f"до {prs} открытых PR на участника" if prs is not None else "открытые PR без предела")
-    text = ", ".join(parts)
-    if ms is None and tasks is None:
-        return f"лимиты параллельности сняты: {text}; см. `{CALIBRATION_DOC}`"
-    return f"лимиты параллельности по `tools/swarm_config.json`: {text}; см. `{CALIBRATION_DOC}`"
+    for key, capped, free in LIMIT_LABELS:
+        if key not in limits:
+            parts.append(f"{free}: нет данных")
+        elif limits[key] is None:
+            parts.append(f"{free}: без предела (снят)")
+        elif _int_or_none(limits[key]) is not None:
+            parts.append(f"до {limits[key]} {capped}")
+        else:
+            parts.append(f"{free}: нет данных")
+    return f"лимиты параллельности по `tools/swarm_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -96,6 +104,14 @@ def format_int(value: int) -> str:
 
 def format_usd(value: float) -> str:
     return f"${value:.2f}"
+
+
+def format_profile_cost(p: dict) -> str:
+    total, known = p.get("runs_total", 0), p.get("runs_cost_known", 0)
+    if total and not known:
+        return "н/д"
+    usd = format_usd(p["estimated_api_cost_usd"])
+    return f"{usd}+ ({known}/{total})" if known < total else usd
 
 
 def format_cost_cell(row: dict) -> str:
@@ -175,6 +191,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     status_counts: Counter[str] = Counter()
     cost_stats = {"runs_total": 0, "runs_exact": 0, "runs_estimated": 0, "runs_unknown": 0}
     completed_time_sec = 0
+    completed_timed = 0
     full_cost_tasks = 0
     full_cost_total = 0.0
 
@@ -269,6 +286,8 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
 
             if is_completed:
                 completed_time_sec += task_sec
+                if task_sec > 0:
+                    completed_timed += 1
                 if task_runs > 0 and task_known == task_runs:
                     full_cost_tasks += 1
                     full_cost_total += task_cost
@@ -357,6 +376,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
             "unique_completed": len(all_unique),
             "statuses": dict(status_counts.most_common()),
             "completed_time_sec": completed_time_sec,
+            "completed_timed": completed_timed,
         },
         "cost_stats": {
             **cost_stats,
@@ -385,7 +405,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     lines.append("## 1. Профили контрибьюторов")
     lines.append("")
     lines.append(
-        "| Контрибьютор | Записей задач / завершено / уникальных | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |"
+        "| Контрибьютор | Записей задач / завершено / уникальных `task_id` | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |"
     )
     lines.append("| :--- | :---: | :--- | :---: | :---: | :--- | :---: | :--- |")
 
@@ -402,7 +422,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
             share = f"{(p['active_time_sec'] / total_time * 100):.0f}%" if total_time > 0 else "0%"
             top = f"`{p['top_model']}` (`{p['top_effort']}`)" if p["top_model"] else "—"
             lines.append(
-                f"| `{h}` | {p.get('tasks_attempted', 0)} / {p['tasks_completed']} / {p.get('tasks_unique_completed', 0)} | {ms} | {format_duration(p['active_time_sec'])} | {share} | {top} | {format_usd(p['estimated_api_cost_usd'])} | [{h}.json](logs/contributors/{h}.json) |"
+                f"| `{h}` | {p.get('tasks_attempted', 0)} / {p['tasks_completed']} / {p.get('tasks_unique_completed', 0)} | {ms} | {format_duration(p['active_time_sec'])} | {share} | {top} | {format_profile_cost(p)} | [{h}.json](logs/contributors/{h}.json) |"
             )
 
     lines.append("")
@@ -429,17 +449,17 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     lines.append("## 3. Журнал задач и запусков")
     lines.append("")
     lines.append(
-        "| Дата | Майлстоун | Задача | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |"
+        "| Дата | Майлстоун | Задача | Статус | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |"
     )
-    lines.append("| :--- | :---: | :--- | :--- | :--- | :---: | :--- | :---: |")
+    lines.append("| :--- | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :---: |")
 
     if not task_rows:
-        lines.append("| — | M0 | *(Задачи появятся после первых сессий M0)* | — | — | — | — | — |")
+        lines.append("| — | M0 | *(Задачи появятся после первых сессий M0)* | — | — | — | — | — | — |")
     else:
         for row in task_rows[:max_tasks]:
             task_label = f"`{row['task_id']}` {row['title']}"
             lines.append(
-                f"| {row['date']} | {row['milestone']} | {task_label} | `{row['contributor']}` | {row['models']} | {format_duration(row['active_sec'])} | {row['used']} | {format_cost_cell(row)} |"
+                f"| {row['date']} | {row['milestone']} | {task_label} | `{row['status']}` | `{row['contributor']}` | {row['models']} | {format_duration(row['active_sec'])} | {row['used']} | {format_cost_cell(row)} |"
             )
 
     swarm = summary.get("swarm") or swarm_stats.compute_metrics([])
@@ -462,8 +482,9 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     lines.append("## Общая сводка проекта")
     lines.append("")
 
+    timed_n = ts.get("completed_timed", 0)
     avg_time = (
-        format_duration(round(ts["completed_time_sec"] / total_tasks)) if total_tasks > 0 else "—"
+        format_duration(round(ts["completed_time_sec"] / timed_n)) if timed_n > 0 else "н/д"
     )
     full_n = cs["full_cost_tasks"]
     avg_cost = format_usd(cs["full_cost_total_usd"] / full_n) if full_n > 0 else "н/д"
@@ -489,7 +510,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
 
     contrib_summary = (
         "; ".join(
-            f"`{p['handle']}`: {format_duration(p['active_time_sec'])} / {format_usd(p['estimated_api_cost_usd'])}"
+            f"`{p['handle']}`: {format_duration(p['active_time_sec'])} / {format_profile_cost(p)}"
             for p in sorted_profs
         )
         or "—"
@@ -516,14 +537,15 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     status_text = ", ".join(f"{st} {n}" for st, n in ts["statuses"].items()) or "—"
     lines.append(f"- **Снимок на:** `{snapshot}` *(цифры ниже считаются по `logs/sessions/*.json` на эту дату)*")
     lines.append(
-        f"- **Сессий / записей задач (попыток) / завершённых записей / уникальных завершённых задач:** "
+        f"- **Сессий / записей задач (попыток) / завершённых записей / уникальных `task_id` завершённых:** "
         f"`{summary['total_sessions']}` / `{ts['attempted']}` / `{ts['completed_records']}` / `{ts['unique_completed']}` "
-        f"*(завершённая запись: статус `done`, `completed` или `complete`; уникальная задача: по `task_id`, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: {status_text})*"
+        f"*(завершённая запись: статус `done`, `completed` или `complete`; уникальный `task_id`: ревью и доработки с отдельным id считаются отдельно, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: {status_text})*"
     )
     lines.append(f"- **Активных майлстоунов:** {ms_text} *({limits_text(summary.get('limits') or {})})*")
     lines.append(
         f"- **Суммарное активное время работы агентов:** `{format_duration(total_time)}` "
-        f"*(среднее на завершённую запись: `{avg_time}`)*"
+        f"*(среднее на завершённую запись: `{avg_time}`"
+        f"{f' по {timed_n} записям с измеренным временем из {total_tasks}' if timed_n > 0 else ', время не измерено'})*"
     )
     lines.append(
         f"- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `{format_usd(total_cost)}` "
