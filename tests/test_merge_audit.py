@@ -1,4 +1,5 @@
 """Tests for .github/scripts/main_audit.py (marker swarm:merge) and the workflow."""
+import hashlib
 import json
 import os
 import shutil
@@ -66,6 +67,187 @@ class MainAuditTest(unittest.TestCase):
 
     def issue_text(self):
         return " ".join(self.calls("issue-create")[0]["args"])
+
+    def git(self, *args, stdin=None):
+        out = subprocess.run(["git", "-C", str(self.history), *args], check=True,
+                             input=stdin.encode() if stdin is not None else None, capture_output=True)
+        return out.stdout.decode("utf-8").strip()
+
+    def commit(self, message):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--allow-empty", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def checkpoint_history(self):
+        self.history = self.tmp / "history"
+        self.history.mkdir()
+        self.git("init", "--quiet", "-b", "main")
+        self.git("config", "user.name", "Audit Test")
+        self.git("config", "user.email", "audit@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        team = self.history / "docs/team"
+        team.mkdir(parents=True)
+        shutil.copy(REPO / "docs/team/humans.txt", team)
+        self.floor = self.commit("before checkpoint protocol")
+        workflow = self.history / ".github/workflows/main-audit.yml"
+        workflow.parent.mkdir(parents=True)
+        shutil.copy(REPO / ".github/workflows/main-audit.yml", workflow)
+        self.first = self.commit("install checkpoint protocol")
+        self.output = self.tmp / "github-output"
+        self.env.update(PIG_AUDIT_HISTORY=str(self.history), GITHUB_OUTPUT=str(self.output))
+
+    def run_record(self, number, sha, conclusion="success", attempt=1):
+        return {"id": 100 + number, "run_number": number, "run_attempt": attempt,
+                "event": "push", "head_branch": "main", "head_sha": sha,
+                "display_title": f"main-audit checkpoint-v1 {sha}",
+                "status": "completed", "conclusion": conclusion}
+
+    def job_record(self, sha, conclusion="success", completed=True):
+        return {"jobs": [{"name": "audit", "head_sha": sha, "status": "completed",
+                          "conclusion": conclusion, "steps": [{"name": "Record completed audit",
+                          "conclusion": "success" if completed else "skipped"}]}]}
+
+    def audit_range(self, number, before, after, **event):
+        self.output.write_text("")
+        self.env["GITHUB_RUN_NUMBER"] = str(number)
+        # Use a valid merge as the default for the latest commit. Earlier commits
+        # can use ordered GH_FAKE_DIR fixtures with distinct PRs or no PR at all.
+        return self.audit(self.merged(sha=after), [self.marker(sha=after)],
+                          event_extra={"before": before, "after": after,
+                                       "head_commit": {"id": after}, **event})
+
+    def test_three_pushes_audit_cancelled_middle_push_and_open_issue(self):
+        self.checkpoint_history()
+        self.put("audit-runs", {"workflow_runs": []})
+        first = self.audit_range(1, self.floor, self.first)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+
+        # The cancelled push attempts to exempt the last PR from review. The
+        # checkpoint's policy still applies to both commits in the third audit.
+        (self.history / "docs/team/audit-exceptions.txt").write_text("o/r#1\n")
+        middle = self.commit("direct push, run cancelled")
+        third = self.commit("third push")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(2, middle, "cancelled"),
+                                                 self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        self.put("commit-pulls.2", [])
+
+        out = self.audit_range(3, middle, third)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        report = json.loads(out.stdout)
+        self.assertEqual(report["checked"], [middle, third])
+        self.assertNotIn("ИСКЛЮЧЕНИЕ", " ".join(report["notes"]))
+        self.assertIn(middle, self.issue_text())
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+        self.assertEqual(len(self.calls("audit-jobs")), 1)
+        self.assertEqual(self.calls("compare"), [])
+
+    def test_reported_violation_is_a_checkpoint_even_after_cancelled_rerun(self):
+        self.checkpoint_history()
+        bad = self.commit("push that opened an issue")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        self.put("commit-pulls.1", [])
+        out = self.audit_range(2, self.first, bad)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+
+        head = self.commit("next push")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(2, bad, "cancelled", attempt=2)]})
+        self.put("audit-attempt", self.run_record(2, bad, "failure"))
+        self.put("audit-jobs", self.job_record(bad, "failure"))
+        out = self.audit_range(3, bad, head)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [head])
+        self.assertEqual(len(self.calls("issue-create")), 1)
+        self.assertTrue(self.calls("audit-jobs")[-1]["args"][1].endswith("/102/attempts/1/jobs?per_page=100"))
+
+    def test_exit_two_does_not_publish_or_advance_checkpoint(self):
+        self.checkpoint_history()
+        second = self.commit("push whose audit failed")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        (self.fake / "commit-pulls.1.error").write_text("HTTP 500")
+        out = self.audit_range(2, self.first, second)
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertEqual(self.output.read_text(), "")
+
+        third = self.commit("push after the failed audit")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(2, second, "failure"),
+                                                 self.run_record(1, self.first)]})
+        self.put("audit-jobs.2", self.job_record(second, "failure", completed=False))
+        self.put("commit-pulls.2", [])
+        out = self.audit_range(3, second, third)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [second, third])
+        self.assertIn(second, self.issue_text())
+
+    def test_missing_checkpoint_on_rollout_includes_cancelled_install_push(self):
+        self.checkpoint_history()
+        head = self.commit("push after cancelled installation")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first, "cancelled")]})
+        self.put("commit-pulls.1", [])
+        out = self.audit_range(2, self.first, head)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [self.first, head])
+        self.assertIn("нет завершённого аудита", self.issue_text())
+
+    def test_first_push_to_main_audits_from_root(self):
+        self.checkpoint_history()
+        self.put("audit-runs", {"workflow_runs": []})
+        self.put("commit-pulls.1", [])
+        out = self.audit_range(1, "0" * 40, self.first, created=True)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [self.floor, self.first])
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+
+    def test_force_push_audits_diverged_history(self):
+        self.checkpoint_history()
+        self.git("checkout", "--detach", self.floor)
+        head = self.commit("rewritten main")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        out = self.audit_range(2, self.first, head, forced=True)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [head])
+        self.assertIn("вне истории", self.issue_text())
+        self.assertIn("force push", self.issue_text())
+
+    def test_missing_checkpoint_commit_audits_available_history(self):
+        self.checkpoint_history()
+        missing = "f" * 40
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, missing)]})
+        self.put("audit-jobs", self.job_record(missing))
+        self.put("commit-pulls.1", [])
+        out = self.audit_range(2, self.floor, self.first)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [self.floor, self.first])
+        self.assertIn(f"отметка аудита {missing} недоступна", self.issue_text())
+
+    def test_paginates_runs_and_checks_more_than_250_commits(self):
+        self.checkpoint_history()
+        commits = [f"commit refs/heads/main\nmark :{n}\ncommitter Audit <audit@example.invalid> "
+                   f"1 +0000\ndata 4\ntest\nfrom {self.first if n == 1 else f':{n - 1}'}\n\n"
+                   for n in range(1, 252)]
+        self.git("fast-import", "--quiet", stdin="".join(commits))
+        head = self.git("rev-parse", "HEAD")
+        cancelled = [self.run_record(n, head, "cancelled") for n in range(101, 1, -1)]
+        self.put("audit-runs.1", {"workflow_runs": cancelled})
+        self.put("audit-runs.2", {"workflow_runs": [self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        out = self.audit_range(102, self.first, head)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        checked = json.loads(out.stdout)["checked"]
+        self.assertEqual(len(checked), 251)
+        self.assertEqual(checked[-1], head)
+        self.assertEqual(len(self.calls("commit-pulls")), 251)
+        self.assertEqual(len(self.calls("audit-runs")), 2)
+
+    def test_workflow_pins_the_auditor_git_blob(self):
+        workflow = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
+        script = SCRIPT.read_bytes().replace(b"\r\n", b"\n")
+        self.assertIn(f'AUDIT_SCRIPT_SHA256: "{hashlib.sha256(script).hexdigest()}"', workflow)
 
     def test_clean_push(self):
         out = self.audit(self.merged(), [self.marker()])

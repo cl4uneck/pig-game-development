@@ -1,4 +1,6 @@
 name: main-audit
+# Keep this run-name prefix as the Git history boundary for the checkpoint protocol.
+run-name: main-audit checkpoint-v1 ${{ github.sha }}
 
 # Every commit on main must come from a merged PR that has a comment with the
 # `swarm:merge` marker written by tools/merge (ADR-007, layer 4), and the audit
@@ -7,17 +9,15 @@ name: main-audit
 # guard-change, prio:1. A merge by a participant from humans.txt without the marker is
 # accepted as a merge by a human (button), and so are the own commits of a PR that arrive
 # with its merge commit. This does not prevent a bad push, it finds it within a
-# minute. One short job per push.
+# minute. A pending run can be cancelled; the next run covers the gap.
 # It finds a merge that went AROUND tools/merge; it does NOT prove that every
 # rule of tools/merge was kept. If the job fails on an API error (main goes red), rerun
 # it: `gh run rerun <run id>` (allowed); do not open a fix-main PR for it.
-# The audit scripts and docs/team/humans.txt are checked out from the commit
-# before the push, so a push cannot rewrite its own audit. When that commit has
-# no .github/scripts/main_audit.py (the very first push that adds the audit) or
-# is unreachable (force push), the scripts of the pushed commit are used and the
-# log says so: the first push must not turn main red.
-# docs/team/audit-exceptions.txt (one-off exempt PRs) travels the same way: from the
-# trusted commit, in the first-push fallback from the pushed one.
+# The audited range and trusted policy come from Git history. Prefer the last
+# completed checkpoint for docs/team, then the pre-push commit. The bootstrap
+# fallback for a first push can use the policy in the pushed commit.
+# The workflow pins the auditor it invokes, including when a rollout or force
+# push requires taking the executable from the pushed tree.
 # GitHub runs this workflow file itself from the pushed commit. There is NO
 # server-side protection of it: no branch protection and no CODEOWNERS effect
 # in a private repository on this plan. A push that deletes or edits the
@@ -29,6 +29,7 @@ on:
     branches: [main]
 
 permissions:
+  actions: read
   contents: read
   issues: write
   pull-requests: read
@@ -43,14 +44,25 @@ jobs:
     timeout-minutes: 10
     env:
       GIT_LFS_SKIP_SMUDGE: "1"
+      # SHA-256 of the LF Git blob. Update when main_audit.py changes.
+      AUDIT_SCRIPT_SHA256: "0f6bebf83da5ff29510691cb6a9c1736350d4ba5e054fdb6fcec25dd884e6b3b"
     steps:
       - id: trusted
+        if: github.event.before != '0000000000000000000000000000000000000000'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         continue-on-error: true
         with:
-          # The trusted state is the one before the push; the first push to
-          # main (before = zeros) has nothing older to trust.
-          ref: ${{ github.event.before != '0000000000000000000000000000000000000000' && github.event.before || github.sha }}
+          ref: ${{ github.event.before }}
+          lfs: false
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            docs/team
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: pushed
+          fetch-depth: 0
           lfs: false
           persist-credentials: false
           sparse-checkout: |
@@ -58,32 +70,40 @@ jobs:
             docs/team
           sparse-checkout-cone-mode: false
       - id: probe
-        name: Trusted scripts present?
+        name: Find the pinned auditor
         run: |
-          if [ "${{ steps.trusted.outcome }}" = "success" ] && [ -f .github/scripts/main_audit.py ] && [ -f docs/team/humans.txt ]; then
+          if [ "${{ steps.trusted.outcome }}" = "success" ] && [ -f .github/scripts/main_audit.py ] &&
+             echo "$AUDIT_SCRIPT_SHA256  .github/scripts/main_audit.py" | sha256sum --check --status; then
             echo "present=true" >> "$GITHUB_OUTPUT"
-            echo "аудит идёт скриптами доверенного коммита ${{ github.event.before }}"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::в доверенном коммите before (${{ github.event.before }}) нет .github/scripts/main_audit.py или docs/team/humans.txt (первый push аудита) либо он недоступен (force push): аудит идёт скриптами из запушенного коммита ${{ github.sha }}"
+            echo "::warning::закреплённая версия аудита недоступна в before; проверяем скрипт из запушенного дерева"
           fi
-      # Fallback: the scripts of the pushed commit, in their own directory.
       - if: steps.probe.outputs.present != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: pushed
-          lfs: false
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts
-            docs/team
-          sparse-checkout-cone-mode: false
+        name: Verify the pinned auditor from the pushed tree
+        run: echo "$AUDIT_SCRIPT_SHA256  pushed/.github/scripts/main_audit.py" | sha256sum --check
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Audit pushed commits
+      - id: verdict
+        name: Audit all commits since the checkpoint
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           AUDIT_DIR: ${{ steps.probe.outputs.present == 'true' && '.' || 'pushed' }}
-        run: python3 "$AUDIT_DIR/.github/scripts/main_audit.py" "$GITHUB_EVENT_PATH"
+          PIG_AUDIT_HISTORY: pushed
+          PIG_AUDIT_TRUSTED_DIR: ${{ steps.trusted.outcome == 'success' && '.' || '' }}
+        run: |
+          code=0
+          python3 "$AUDIT_DIR/.github/scripts/main_audit.py" "$GITHUB_EVENT_PATH" || code=$?
+          if [ "$code" -eq 1 ]; then
+            echo "violation=true" >> "$GITHUB_OUTPUT"
+          else
+            exit "$code"
+          fi
+      - name: Record completed audit
+        if: steps.verdict.outputs.completed == 'true'
+        run: echo "Аудит завершён для $GITHUB_SHA"
+      - name: Fail on audit violations
+        if: steps.verdict.outputs.violation == 'true'
+        run: exit 1

@@ -43,8 +43,8 @@ audit of the same push.
   starts with `#` at the line start or after whitespace) lists PRs of this repository
   that were merged by hand as a one-time exception (see docs/team/audit-exceptions.txt);
   the audit accepts the commit of such a PR and says so in the output. The file is
-  read from the same tree as humans.txt (ROOT): the trusted commit before the push,
-  or, in the first-push fallback only, the pushed commit (see
+  read from the same tree as humans.txt: the previous audit checkpoint, the trusted
+  commit before the push, or, in the first-push fallback only, the pushed commit (see
   .github/workflows/main-audit.yml). A broken line is an audit error (exit 2), a
   missing file is an empty list.
 
@@ -75,6 +75,9 @@ EXCEPTION_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)(?:\s+#.*
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
 HUMAN_MARKER_RE = re.compile(r"<!--\s*swarm:human-merge\s+(\{.*?\})\s*-->", re.DOTALL)
 ZERO = "0" * 40
+SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
+CHECKPOINT_RUN = "main-audit checkpoint-v1"
+CHECKPOINT_STEP = "Record completed audit"
 
 
 class GhError(RuntimeError):
@@ -115,16 +118,16 @@ def gh_json(key, args):
     return json.loads(text) if text.strip() else None
 
 
-def participants():
+def participants(path=HUMANS, text=None):
     """Logins from docs/team/humans.txt (lower case). The file comes from the trusted commit."""
     try:
-        lines = HUMANS.read_text(encoding="utf-8").splitlines()
+        lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines()
     except OSError as exc:
-        raise GhError(f"не прочитать {HUMANS}: {exc}") from exc
+        raise GhError(f"не прочитать {path}: {exc}") from exc
     logins = {ln.strip().lstrip("@").lower() for ln in lines if ln.strip()
               and not ln.lstrip().startswith("#")}
     if not logins:
-        raise GhError(f"{HUMANS} пуст: участников нет")
+        raise GhError(f"{path} пуст: участников нет")
     return logins
 
 
@@ -144,14 +147,14 @@ def parse_exceptions(text, repo):
     return numbers
 
 
-def exceptions(repo):
+def exceptions(repo, path=EXCEPTIONS):
     """PR numbers exempt from the audit in this repository. A missing file is an empty list."""
     try:
-        text = EXCEPTIONS.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return set()
     except OSError as exc:
-        raise GhError(f"не прочитать {EXCEPTIONS}: {exc}") from exc
+        raise GhError(f"не прочитать {path}: {exc}") from exc
     return parse_exceptions(text, repo)
 
 
@@ -160,6 +163,114 @@ def parse_time(value):
         return datetime.fromisoformat((value or "").replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+def checkpoint_attempt(run, repo):
+    """A rerun can obscure a completed verdict in an earlier attempt."""
+    endpoint = f"repos/{repo}/actions/runs/{run['id']}/attempts"
+    sha = run["head_sha"]
+    for attempt in range(run["run_attempt"], 0, -1):
+        state = (run if attempt == run["run_attempt"] else
+                 gh_json("audit-attempt", ["api", f"{endpoint}/{attempt}"]))
+        if state["status"] != "completed" or state["conclusion"] not in {"success", "failure"}:
+            continue
+        jobs = gh_json("audit-jobs", ["api", f"{endpoint}/{attempt}/jobs?per_page=100"])
+        for job in jobs["jobs"]:
+            if (job["name"] == "audit" and job["head_sha"] == sha
+                    and job["status"] == "completed" and job["conclusion"] == state["conclusion"]):
+                if any(step["name"] == CHECKPOINT_STEP and step["conclusion"] == "success"
+                       for step in job["steps"]):
+                    return True
+    return False
+
+
+def last_checkpoint(repo):
+    """Find the latest earlier push with an explicit, completed audit verdict."""
+    current = int(os.environ["GITHUB_RUN_NUMBER"])
+    workflow = f"repos/{repo}/actions/workflows/main-audit.yml/runs"
+    # No API search filters: filtered run listings are capped at 1,000 results.
+    # The API lists newest runs first. Read pages lazily until a verdict is found.
+    page = 1
+    while True:
+        data = gh_json("audit-runs", ["api", f"{workflow}?per_page=100&page={page}"])
+        for run in data["workflow_runs"]:
+            if (run["run_number"] < current and run["event"] == "push"
+                    and run["head_branch"] == "main"
+                    and run["display_title"] == f"{CHECKPOINT_RUN} {run['head_sha']}"
+                    and run["head_sha"] != ZERO and checkpoint_attempt(run, repo)):
+                return run["head_sha"]
+        if len(data["workflow_runs"]) < 100:
+            return None
+        page += 1
+
+
+def git(history, *args, missing=None):
+    out = subprocess.run(["git", "-C", history, *args], capture_output=True,
+                         text=True, encoding="utf-8")
+    if out.returncode == missing:
+        return None
+    if out.returncode:
+        raise GhError(f"git {' '.join(args)}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def has_commit(history, sha):
+    return bool(sha and sha != ZERO and
+                git(history, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", missing=1))
+
+
+def checkpoint_range(event, repo, history):
+    """Use local reachability for the whole range, including side branches of merges."""
+    before, after = event["before"], event["after"]
+    checkpoint = last_checkpoint(repo)
+    if any(not SHA_RE.fullmatch(sha) for sha in (before, after, checkpoint or ZERO)):
+        raise GhError("некорректный SHA push или отметки аудита")
+    if git(history, "rev-parse", "--is-shallow-repository").strip() != "false":
+        raise GhError("для аудита нужна полная история Git")
+
+    base, problems, notes = checkpoint, [], []
+    if checkpoint is None and before != ZERO and after != ZERO and not event.get("forced"):
+        # The parent of the protocol's introduction is the migration boundary.
+        # It stays fixed if the first checkpoint-capable pushes are cancelled.
+        introduced = git(history, "log", "--first-parent", "--diff-merges=first-parent", "-1", "--format=%P",
+                         "-S", f"run-name: {CHECKPOINT_RUN}", after,
+                         "--", ".github/workflows/main-audit.yml").split()
+        base = introduced[0] if introduced else None
+        notes.append(f"нет завершённого аудита с отметкой; начало диапазона: {base or 'корень истории'}")
+
+    if base and not has_commit(history, base):
+        problems.append(f"отметка аудита {base} недоступна; проверяется вся доступная история main")
+        base = None
+    if base and after != ZERO and git(history, "merge-base", "--is-ancestor", base, after,
+                                      missing=1) is None:
+        problems.append(f"отметка аудита {base} вне истории {after}; проверяются новые коммиты main")
+
+    shas = []
+    if after != ZERO:
+        bounds = [after, f"^{base}"] if base else [after]
+        shas = git(history, "rev-list", "--topo-order", "--reverse", *bounds).split()
+    return shas, problems, notes, base, checkpoint
+
+
+def checkpoint_policy(event, repo, history, checkpoint, initial_install):
+    """Use one trusted tree for both policy files across the whole range."""
+    before = event["before"]
+    for sha in (checkpoint, before):
+        if has_commit(history, sha) and git(history, "ls-tree", sha, "--", "docs/team/humans.txt"):
+            humans = git(history, "show", f"{sha}:docs/team/humans.txt")
+            # ls-tree distinguishes an absent optional file from a failed read.
+            entry = git(history, "ls-tree", sha, "--", "docs/team/audit-exceptions.txt")
+            exempt = git(history, "show", f"{sha}:docs/team/audit-exceptions.txt") if entry else ""
+            return participants(text=humans), parse_exceptions(exempt, repo)
+    trusted_dir = os.environ.get("PIG_AUDIT_TRUSTED_DIR")
+    if trusted_dir and (Path(trusted_dir) / "docs/team/humans.txt").is_file():
+        root = Path(trusted_dir) / "docs/team"
+        return participants(root / "humans.txt"), exceptions(repo, root / "audit-exceptions.txt")
+    if before == ZERO or (initial_install and not git(
+            history, "ls-tree", before, "--", ".github/scripts/main_audit.py")):
+        root = Path(history) / "docs/team"
+        return participants(root / "humans.txt"), exceptions(repo, root / "audit-exceptions.txt")
+    raise GhError(f"нет доверенного дерева правил аудита для {before}")
 
 
 def pushed_shas(event, repo):
@@ -298,12 +409,22 @@ def audit(event, repo):
         problems.append("ветка main удалена")
     if event.get("forced"):
         problems.append(f"force push в main: {event.get('before')} -> {event.get('after')}")
-    humans = participants()
-    exempt = exceptions(repo)
-    shas, notes = pushed_shas(event, repo)
+    history = os.environ.get("PIG_AUDIT_HISTORY")
+    if history:
+        shas, range_problems, notes, base, checkpoint = checkpoint_range(event, repo, history)
+        problems.extend(range_problems)
+        humans, exempt = checkpoint_policy(event, repo, history, checkpoint,
+                                           initial_install=checkpoint is None and base == event["before"])
+        if base != event["before"]:
+            notes.append(f"диапазон аудита: {base or 'корень истории'}..{event['after']}")
+    else:
+        humans = participants()
+        exempt = exceptions(repo)
+        shas, notes = pushed_shas(event, repo)
+    range_shas = set(shas)
     checked = set()
     for sha in shas:
-        pr = merged_pr_of(sha, repo, set(shas))
+        pr = merged_pr_of(sha, repo, range_shas)
         if pr is None:
             problems.append(f"коммит {sha} не является merge-коммитом слитого PR в main")
             continue
@@ -378,11 +499,14 @@ def main(argv):
         problems, shas, notes = audit(event, repo)
         print(json.dumps({"checked": shas, "problems": problems, "notes": notes},
                          ensure_ascii=False, indent=2))
-        if not problems:
-            return 0
-        stage = "создание issue"
-        open_issue(event, problems, notes)
-        return 1
+        if problems:
+            stage = "создание issue"
+            open_issue(event, problems, notes)
+        if os.environ.get("PIG_AUDIT_HISTORY") and event["after"] != ZERO:
+            stage = "запись отметки аудита"
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                output.write("completed=true\n")
+        return int(bool(problems))
     except Exception as exc:  # noqa: BLE001 - any failure must be loud and non-zero
         print(f"main-audit: ошибка на шаге «{stage}»: {type(exc).__name__}: {exc}. "
               "Аудит не завершён, main остаётся без проверки: разберитесь вручную.",
