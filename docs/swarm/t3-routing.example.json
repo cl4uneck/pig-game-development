@@ -34,7 +34,7 @@
         "public",
         "sanitized"
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2026-12-15T22:00:00Z",
       "allow_warn": true,
       "fresh_quota_seconds": 900
     },

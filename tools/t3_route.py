@@ -30,7 +30,7 @@ def timestamp(value):
 
 
 # Policy bounds are code, never profile metadata. Dates are exclusive UTC bounds.
-POOL_EXPIRY = {'pi_packet': '2026-12-16T00:00:00Z',
+POOL_EXPIRY = {'pi_packet': '2026-12-15T22:00:00Z',
                'qoder_cli': '2026-12-20T00:00:00Z',
                'kiro_cli': '2027-01-01T00:00:00Z'}
 QUOTA_MAX_AGE = 900
@@ -38,7 +38,7 @@ PACKET_MODEL = 'packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017'
 CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-sol'}
 AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-2-astra', 'claude-sonnet-5-5',
     'claude-opus-5-5', 'claude-fable', 'gemini-4-neon', 'gemini-4-hydrogen',
-    'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner', 'efficient', 'fast'}
+    'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner'}
 
 
 def model_identity(value):
@@ -110,7 +110,7 @@ def admission(c, task, pool):
     return None
 
 
-def rejection(c, caps, quota, now, task, scope, codex_only, author):
+def rejection(c, caps, quota, now, task, scope, codex_only, author, expected_seconds):
     pool_kind = known_pool(c)
     reason = admission(c, task, pool_kind)
     if reason:
@@ -121,13 +121,26 @@ def rejection(c, caps, quota, now, task, scope, codex_only, author):
     if (not isinstance(scopes, list) or scope not in scopes
             or (pool_kind == 'pi_packet' and scope == 'private')):
         return 'input_scope'
-    if author and model_identity(c['model']) == model_identity(author):
+    if author and model_identity(c['model']) == author:
         return 'author_model'
-    if c.get('expires_at') and now >= timestamp(c['expires_at']):
-        return 'profile_expired'
-    if pool_kind in POOL_EXPIRY and now >= timestamp(POOL_EXPIRY[pool_kind]):
-        return 'policy_expired'
     pool = quota.get('pools', {}).get(pool_kind, {})
+    expiry_bounds = [
+        ('policy', POOL_EXPIRY.get(pool_kind)),
+        ('profile', c.get('expires_at')),
+        ('quota', pool.get('free_until_utc')),
+    ]
+    if pool.get('trial_end') is not None:
+        expiry_bounds.append(('quota_trial', pool['trial_end'] + 'T00:00:00Z'))
+    for source, expiry in expiry_bounds:
+        if expiry is None:
+            continue
+        remaining = (timestamp(expiry) - now).total_seconds()
+        if remaining <= 0:
+            return source + '_expired'
+        if expected_seconds is None:
+            return 'runtime_estimate_required'
+        if remaining <= expected_seconds:
+            return source + '_would_reach_expiry'
     if pool.get('status') not in (['OK', 'WARN'] if c.get('allow_warn') else ['OK']):
         return 'quota_status'
     if (pool_kind == 'kiro_cli' or c.get('require_positive_credits')) and 'remaining_credits' not in pool:
@@ -139,18 +152,15 @@ def rejection(c, caps, quota, now, task, scope, codex_only, author):
         credits = float(raw_credits)
         if not math.isfinite(credits) or credits <= 0:
             return 'quota_exhausted'
-    if pool.get('free_until_utc') is not None and now >= timestamp(pool['free_until_utc']):
-        return 'quota_expired'
-    if pool.get('trial_end') is not None and now >= timestamp(pool['trial_end'] + 'T00:00:00Z'):
-        return 'quota_trial_expired'
-    max_age = c.get('fresh_quota_seconds')
-    if pool_kind in POOL_EXPIRY:
-        max_age = min(QUOTA_MAX_AGE, max_age) if max_age is not None else QUOTA_MAX_AGE
-    if max_age is not None:
-        if isinstance(max_age, bool) or not math.isfinite(max_age) or max_age < 0:
-            return 'invalid_quota_freshness'
-        age = (now - timestamp(quota['checked_at'])).total_seconds()
-        if age < 0 or age > max_age:
+    max_age = c.get('fresh_quota_seconds', QUOTA_MAX_AGE)
+    if type(max_age) not in (int, float) or not math.isfinite(max_age) or max_age < 0:
+        return 'invalid_quota_freshness'
+    timestamps = [quota['checked_at']]
+    if 'checked_at' in pool:
+        timestamps.append(pool['checked_at'])
+    for checked_at in timestamps:
+        age = (now - timestamp(checked_at)).total_seconds()
+        if age < 0 or age > min(QUOTA_MAX_AGE, max_age):
             return 'quota_stale'
     p = next((p for p in caps['providers']
               if p['providerInstanceId'] == c['providerInstanceId']), None)
@@ -177,7 +187,7 @@ def rejection(c, caps, quota, now, task, scope, codex_only, author):
 
 
 def select(profile, caps, quota, task, *, now=None, input_scope='private',
-           prefer=None, codex_only=False, author_model=None):
+           prefer=None, codex_only=False, author_model=None, expected_seconds=None):
     now = now or datetime.now(timezone.utc)
     skipped = []
 
@@ -186,12 +196,18 @@ def select(profile, caps, quota, task, *, now=None, input_scope='private',
     try:
         if input_scope not in ('public', 'sanitized', 'private'):
             return refuse('invalid_input_scope')
+        if expected_seconds is not None and (type(expected_seconds) is not int or expected_seconds < 1):
+            return refuse('invalid_expected_seconds')
         names = list(profile['routes'][task])
+        author = None
         if task in REVIEW_TASKS:
             if not (author_model or '').strip():
                 return refuse('review_requires_author_model')
-            if model_identity(author_model) is None:
-                return refuse('unknown_author_model')
+            author = model_identity(author_model)
+            if author is None:
+                return {**refuse('unknown_author_model'),
+                        'detail': 'Pass the actual model ID used by the author. '
+                                  'Qoder mode labels such as efficient and fast do not identify a model.'}
         if prefer:
             if prefer not in names:
                 return refuse('preference_not_in_route')
@@ -201,7 +217,7 @@ def select(profile, caps, quota, task, *, now=None, input_scope='private',
             try:
                 c = profile['candidates'][name]
                 reason = rejection(c, caps, quota, now, task, input_scope, codex_only,
-                                   author_model if task in REVIEW_TASKS else None)
+                                   author, expected_seconds)
             except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 reason = 'invalid_candidate_or_snapshot'
             if reason:
@@ -224,6 +240,8 @@ def main(argv=None):
     parser.add_argument('--codex-only', action='store_true')
     parser.add_argument('--input-scope', choices=['public', 'sanitized', 'private'], default='private')
     parser.add_argument('--author-model')
+    parser.add_argument('--expected-seconds', type=int,
+                        help='conservative runtime estimate required for candidates with an expiry')
     parser.add_argument('--now', help='timezone-aware ISO timestamp for reproducible checks')
     args = parser.parse_args(argv)
     try:
@@ -233,6 +251,7 @@ def main(argv=None):
         inputs[1] = inputs[1].get('structuredContent', inputs[1])
         result = select(*inputs, args.task, prefer=args.prefer, codex_only=args.codex_only,
                         input_scope=args.input_scope, author_model=args.author_model,
+                        expected_seconds=args.expected_seconds,
                         now=timestamp(args.now) if args.now else None)
     except (OSError, ValueError, TypeError, AttributeError) as error:
         result = {'ok': False, 'error': 'invalid_input', 'detail': type(error).__name__, 'skipped': []}

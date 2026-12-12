@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('t3_route', ROOT / 'tools/t3_route.py')
@@ -34,9 +34,9 @@ class RoutingTests(unittest.TestCase):
             p['models'].append({'id': c['model'], 'options': [
                 {'id': k, 'values': [v]} for k, v in c['options'].items()]})
 
-    def select(self, task='standalone_runner', **kw):
+    def select(self, task='standalone_runner', *, expected_seconds=1, **kw):
         return route.select(self.profile, self.caps, self.quota, task,
-                            now=self.now, **kw)
+                            now=self.now, expected_seconds=expected_seconds, **kw)
 
     def name(self, task='standalone_runner', **kw):
         return self.select(task, **kw)['candidate']
@@ -55,7 +55,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(input_scope='public', codex_only=True), 'luna')
 
     def test_expiry_cannot_be_overridden(self):
-        self.now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+        self.now = datetime(2026, 12, 15, 22, tzinfo=timezone.utc)
         self.quota['checked_at'] = self.now.isoformat()
         self.assertEqual(self.name(input_scope='public', prefer='packet'), 'qoder-efficient')
         self.quota['pools']['qoder_cli']['free_until_utc'] = self.now.isoformat()
@@ -66,7 +66,7 @@ class RoutingTests(unittest.TestCase):
         self.quota['checked_at'] = self.now.isoformat()
         self.quota['pools']['pi_packet']['status'] = 'WARN'
         self.assertEqual(self.name(input_scope='sanitized'), 'packet')
-        self.now = datetime(2026, 12, 16, tzinfo=timezone.utc)
+        self.now = datetime(2026, 12, 15, 22, tzinfo=timezone.utc)
         self.quota['checked_at'] = self.now.isoformat()
         self.assertEqual(self.name(input_scope='sanitized'), 'qoder-efficient')
 
@@ -163,7 +163,7 @@ class RoutingTests(unittest.TestCase):
     def test_stale_future_and_malformed_dates(self):
         for stamp in ('2026-12-10T00:00:00Z', '2026-12-12T00:00:00Z', '2026-12-11'):
             self.quota['checked_at'] = stamp
-            self.assertEqual(self.name(input_scope='public'), 'luna')
+            self.assertFalse(self.select(input_scope='public')['ok'])
         self.profile['candidates']['packet']['expires_at'] = '2026-12-16'
         self.quota['checked_at'] = self.now.isoformat()
         self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
@@ -213,8 +213,8 @@ class RoutingTests(unittest.TestCase):
                          route.model_identity('claude-sonnet-5-5'))
 
     def test_profile_cannot_remove_lifetime_and_freshness_guards(self):
-        for name, date in (('packet', '2026-12-16'), ('qoder-efficient', '2026-12-20'),
-                           ('kiro', '2027-01-01')):
+        for name, date in (('packet', '2026-12-15T22:00:00Z'),
+                           ('qoder-efficient', '2026-12-20T00:00:00Z'), ('kiro', '2027-01-01T00:00:00Z')):
             with self.subTest(name=name):
                 self.setUp()
                 c = self.profile['candidates'][name]
@@ -225,7 +225,7 @@ class RoutingTests(unittest.TestCase):
                 task = 'compact_review' if name == 'kiro' else 'standalone_runner'
                 self.quota['checked_at'] = '2026-12-10T00:00:00Z'
                 self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
-                self.now = route.timestamp(date + 'T00:00:00Z')
+                self.now = route.timestamp(date)
                 self.quota['checked_at'] = self.now.isoformat()
                 self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
 
@@ -275,6 +275,75 @@ class RoutingTests(unittest.TestCase):
         self.profile['candidates']['packet']['options'] = {}
         self.assertFalse(self.select(input_scope='public')['ok'])
 
+    def test_packet_kyiv_cutoff_without_profile_or_quota_expiry(self):
+        packet = self.profile['candidates']['packet']
+        self.assertEqual(packet.pop('expires_at'), '2026-12-15T22:00:00Z')
+        self.profile['routes']['standalone_runner'] = ['packet']
+        for moment, expected_seconds, reason in (
+                ('2026-12-16T00:00:00+02:00', 1, 'policy_expired'),
+                ('2026-12-15T21:59:58Z', 2, 'policy_would_reach_expiry'),
+                ('2026-12-15T21:59:58Z', 3, 'policy_would_reach_expiry'),
+                ('2026-12-15T21:59:58Z', 1, None)):
+            with self.subTest(moment=moment, expected_seconds=expected_seconds):
+                self.now = route.timestamp(moment)
+                self.quota['checked_at'] = moment
+                result = self.select(input_scope='public', expected_seconds=expected_seconds)
+                if reason:
+                    self.assertEqual(result['skipped'][0]['reason'], reason)
+                else:
+                    self.assertEqual(result['candidate'], 'packet')
+
+    def test_expiring_candidates_require_runtime_and_use_tighter_bounds(self):
+        result = self.select(input_scope='public', expected_seconds=None)
+        self.assertEqual(result['candidate'], 'luna')
+        self.assertTrue(all(item['reason'] == 'runtime_estimate_required'
+                            for item in result['skipped']))
+        soon = (self.now + timedelta(seconds=30)).isoformat()
+        self.profile['candidates']['packet']['expires_at'] = soon
+        self.quota['pools']['qoder_cli']['free_until_utc'] = soon
+        result = self.select(input_scope='public', expected_seconds=60)
+        self.assertEqual(result['candidate'], 'luna')
+        self.assertEqual([item['reason'] for item in result['skipped']],
+                         ['profile_would_reach_expiry', 'quota_would_reach_expiry',
+                          'quota_would_reach_expiry'])
+        self.profile['routes']['compact_review'] = ['kiro', 'review-sol']
+        self.quota['pools']['kiro_cli']['trial_end'] = '2026-12-12'
+        result = self.select('compact_review', author_model='gpt-6.2-sol',
+                             expected_seconds=86400)
+        self.assertEqual(result['candidate'], 'review-sol')
+        self.assertEqual(result['skipped'][0]['reason'], 'quota_trial_would_reach_expiry')
+
+    def test_codex_quota_timestamp_is_mandatory_even_for_final_review(self):
+        self.profile['candidates']['sol']['fresh_quota_seconds'] = 99999
+        for stamp in (None, '', '2026-12-11',
+                      (self.now - timedelta(seconds=901)).isoformat(),
+                      (self.now + timedelta(seconds=1)).isoformat()):
+            with self.subTest(stamp=stamp):
+                self.quota.pop('checked_at', None)
+                if stamp is not None:
+                    self.quota['checked_at'] = stamp
+                self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
+        self.quota['checked_at'] = (self.now - timedelta(seconds=900)).isoformat()
+        self.assertEqual(self.name('final_review', author_model='gpt-6.1-sol'), 'sol')
+        self.profile['candidates']['sol']['fresh_quota_seconds'] = 899
+        self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
+        self.quota['checked_at'] = self.now.isoformat()
+        self.quota['pools']['codex']['checked_at'] = (self.now - timedelta(seconds=901)).isoformat()
+        self.profile['candidates']['sol'].pop('fresh_quota_seconds')
+        self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
+
+    def test_qoder_mode_cannot_identify_author(self):
+        for label in ('efficient', 'Qoder/fast (high)'):
+            with self.subTest(label=label):
+                self.assertIsNone(route.model_identity(label))
+                for task in ('compact_review', 'final_review'):
+                    result = self.select(task, author_model=label)
+                    self.assertEqual(result['error'], 'unknown_author_model')
+                    self.assertIn('actual model ID', result['detail'])
+        self.assertEqual(self.name('compact_review', author_model='Qoder/Claude Sonnet 5.5'),
+                         'review-sol')
+        self.assertFalse(self.select('final_review', author_model='Qoder/GPT-6.2 Sol')['ok'])
+
     def test_cli_smoke_and_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
@@ -283,7 +352,8 @@ class RoutingTests(unittest.TestCase):
                 path.write_text(json.dumps(value))
                 paths.extend(['--' + name, str(path)])
             cmd = [sys.executable, str(ROOT / 'tools/t3_route.py'), *paths,
-                   '--task', 'standalone_runner', '--now', self.now.isoformat()]
+                   '--task', 'standalone_runner', '--expected-seconds', '60',
+                   '--now', self.now.isoformat()]
             run = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(json.loads(run.stdout)['candidate'], 'qoder-efficient')
