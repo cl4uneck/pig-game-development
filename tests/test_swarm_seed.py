@@ -152,6 +152,33 @@ class TestPure(unittest.TestCase):
         out = ss.replace_section(body, "Зависимости", "- A0 (#3)")
         self.assertEqual(out, "<!-- m -->\n\n## Зависимости\n- A0 (#3)\n\n## Зона файлов\n- `a`\n")
 
+    def test_glob_within_unit(self):
+        self.assertTrue(ss.glob_within("sim/core/Foo.cs", "sim/**"))
+        self.assertTrue(ss.glob_within("docs/team/x.md", "docs/**"))
+        self.assertTrue(ss.glob_within("docs/team/x.md", "docs/team/"))
+        self.assertFalse(ss.glob_within("sim/a.cs", "sim/*.cs"))
+        self.assertTrue(ss.glob_within("sim/**", "**"))
+        self.assertFalse(ss.glob_within("sim/**", "sim/core/**"))
+        self.assertFalse(ss.glob_within("tools/seeded.py", "sim/**"))
+        self.assertFalse(ss.glob_within("tools/**", "tools/seeded.py"))
+        self.assertTrue(ss.glob_within("ext:unity/Assets/a", "ext:unity/Assets/a"))
+        self.assertFalse(ss.glob_within("ext:unity/Assets/a", "ext:unity/**"))
+
+    def test_zone_verdict_unit(self):
+        self.assertIsNone(ss.zone_verdict(["sim/**"], ["sim/core/Foo.cs"]))
+        self.assertEqual(ss.zone_verdict(["sim/**"], ["sim/**"]), "zone_same")
+        self.assertEqual(ss.zone_verdict(["a/x", "b/y"], ["a/x"]), None)
+        self.assertEqual(ss.zone_verdict(["sim/**"], ["tools/x.py"]), "zone_wide")
+        self.assertEqual(ss.zone_verdict(["sim/**"], []), "zone_empty")
+        self.assertEqual(ss.zone_verdict([], ["sim/x"]), "zone_wide")
+        self.assertEqual(ss.zone_verdict(["sim/*"], ["sim/**"]), "zone_same")
+
+    def test_strict_zone_requires_a_path_outside_the_entire_new_zone(self):
+        self.assertEqual(ss.zone_verdict(["sim/a?"], ["sim/ab"]), "zone_wide")
+        self.assertEqual(ss.zone_verdict(["tools/**"], ["tools/*"]), "zone_same")
+        self.assertEqual(ss.zone_verdict(["sim/**", "sim/[ab]*"], ["sim/*"]), "zone_same")
+        self.assertIsNone(ss.zone_verdict(["sim/a*"], ["sim/ab"]))
+
 
 class TestValidate(SeedTestCase):
     def validate(self, objs, *extra):
@@ -525,6 +552,319 @@ class TestApply(SeedTestCase):
         code, res = ss.run(["--seed", str(self.seed_file())], self.gh)
         self.assertEqual(code, 0)
         self.assertEqual(res["mode"], "plan")
+
+
+class TestActiveZones(SeedTestCase):
+    """Зона задачи в claimed/in-review может только сужаться, и только без новых конфликтов."""
+
+    def set_status(self, n, status):
+        labels = [l for l in self.gh.issues[n]["labels"] if not l.startswith("status:")]
+        self.gh.issues[n]["labels"] = labels + [status]
+
+    def test_active_zone_refuses_literal_expansion_and_equivalent_glob(self):
+        seed = [obj("A0", files=["sim/a?"]), obj("A1", files=["tools/**"])]
+        self.run_cmd("apply", seed)
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        before = copy.deepcopy(self.gh.issues)
+        proposed = [obj("A0", files=["sim/ab"]), obj("A1", files=["tools/*"])]
+        code, res = self.run_cmd("apply", proposed, "--narrow-active", "A0,A1")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertEqual(self.gh.issues, before)
+
+    def test_duplicate_task_id_keeps_active_zone_of_second_issue(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["docs/**"])])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        duplicate = ss.normalize([obj("A1", files=["sim/core/**"])])[0]
+        self.gh.add_issue(99, ss.render_title(duplicate), ss.render_body(duplicate, {}, "https://x/"),
+                          labels=["status:in-review"])
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, [obj("A0", files=["sim/core/Foo.cs"])], "--narrow-active", "A0")
+                self.assertEqual((code, res["zone_updated"]), (0, []))
+                self.assertIn("активной задачей #99", res["skipped"][0]["reason"])
+
+    def test_apply_builds_patch_from_fresh_body_with_checked_criterion(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: issue.update(
+            body=issue["body"].replace("- [ ] критерий A0", "- [x] критерий A0")))
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/**"])], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertIn("- [x] критерий A0", issue["body"])
+
+    def test_rate_limit_retry_revalidates_current_zone(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        actual = issue["body"].replace("sim/**", "sim/core/**").replace("- [ ]", "- [x]")
+        real_api = self.gh.api
+        attempts = []
+
+        def limited(method, path, fields=None, paginate=False):
+            if method == "PATCH" and path.endswith(f"/issues/{n}"):
+                attempts.append(fields)
+                if len(attempts) == 1:
+                    issue["body"] = actual
+                    return 429, {"message": "rate limit"}, {"retry-after": "0"}
+            return real_api(method, path, fields, paginate)
+
+        with mock.patch.object(self.gh, "api", limited):
+            code, res = self.run_cmd("apply", [obj("A0", files=["sim/ui/**"])], "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"], res["retries"]), (0, [], 1))
+        self.assertIn("не уже текущей", res["skipped"][0]["reason"])
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(issue["body"], actual)
+
+    def test_apply_rechecks_conflict_and_issue_state(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/core/**"])])
+        n, issue = self.by_id("A0")
+        other, _ = self.by_id("A1")
+        self.set_status(n, "status:claimed")
+        seed = [obj("A0", files=["sim/core/Foo.cs"])]
+        before = issue["body"]
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: self.set_status(other, "status:claimed"))
+        code, res = self.run_cmd("apply", seed, "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertIn(f"активной задачей #{other}", res["skipped"][0]["reason"])
+        self.set_status(other, "status:ready")
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: self.close(n))
+        code, res = self.run_cmd("apply", seed, "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertEqual(issue["body"], before)
+
+    def test_ready_issue_claimed_after_snapshot_keeps_holder_progress(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        actual = issue["body"].replace("- [ ]", "- [x]")
+
+        def take_claim(gh):
+            self.set_status(n, "status:claimed")
+            issue["body"] = actual
+
+        self.gh.hook("GET", r"/git/matching-refs/", take_claim)
+        code, res = self.run_cmd("apply", [obj("A0", goal="новая цель")])
+        self.assertEqual((code, res["updated"]), (0, []))
+        self.assertEqual(issue["body"], actual)
+
+    def test_zone_update_changes_only_real_markers_and_path_list(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        body = issue["body"]
+        old_seed = body.strip().splitlines()[-1]
+        example = f"```md\n{old_seed}\n```"
+        body = (" " + body).replace("- `sim/**`\n", "- `sim/**`\n\nПояснение держателя.\n")
+        body = body.replace("- [ ] критерий A0", f"- [x] критерий A0\n\n{example}")
+        issue["body"] = body.replace("\n", "\r\n")
+        proposed = ss.normalize([obj("A0", files=["sim/core/Foo.cs"])])[0]
+        expected = body.replace(ss.task_marker(ss.normalize([obj("A0")])[0]), ss.task_marker(proposed), 1)
+        expected = expected.replace("- `sim/**`", "- `sim/core/Foo.cs`", 1)
+        expected = expected[:expected.rindex(old_seed)] + lib.render_marker(
+            "seed", {"hash": ss.object_hash(proposed)}) + "\n"
+        code, res = self.run_cmd("apply", [proposed], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertEqual(issue["body"], expected.replace("\n", "\r\n"))
+        self.assertEqual(lib.parse_task_meta(issue["body"])["files"], proposed["files"])
+
+    def test_zone_update_does_not_report_success_for_unchanged_marker_in_response(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        real_api = self.gh.api
+
+        def ignore_patch(method, path, fields=None, paginate=False):
+            if method == "PATCH" and path.endswith(f"/issues/{n}"):
+                return 200, copy.deepcopy(issue), {}
+            return real_api(method, path, fields, paginate)
+
+        with mock.patch.object(self.gh, "api", ignore_patch):
+            code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/**"])], "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (2, []))
+        self.assertEqual(lib.parse_task_meta(issue["body"])["files"], ["sim/**"])
+
+    def test_target_repo_uses_label_when_task_marker_omits_repo(self):
+        seed = [obj("A0", repo="base"), obj("A1", files=["sim/core/**"])]
+        self.run_cmd("apply", seed)
+        n, issue = self.by_id("A0")
+        other, _ = self.by_id("A1")
+        self.set_status(n, "status:claimed")
+        self.set_status(other, "status:claimed")
+        issue["body"] = issue["body"].replace('"repo":"base",', "", 1)
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, [obj("A0", repo="base", files=["sim/core/Foo.cs"])], "--narrow-active", "A0")
+                self.assertEqual(code, 0, res)
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+
+    def test_batch_narrows_both_zones_after_first_update_releases_overlap(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/core/**"])])
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        proposed = [obj("A0", files=["sim/ui/**"]), obj("A1", files=["sim/core/Foo.cs"])]
+        code, res = self.run_cmd("apply", proposed, "--narrow-active", "A0,A1")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0", "A1"])
+        for task in proposed:
+            _, issue = self.by_id(task["id"])
+            self.assertEqual(lib.parse_task_meta(issue["body"])["files"], task["files"])
+
+    def test_claimed_zone_is_narrowed_and_hash_kept(self):
+        self.run_cmd("apply", [obj("A0", files=["sim/**"])])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/Foo.cs"])], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertEqual(res["skipped"], [])
+        body = self.gh.issues[n]["body"]
+        self.assertEqual(lib.parse_task_meta(body)["files"], ["sim/core/Foo.cs"])
+        self.assertIn("## Зона файлов\n- `sim/core/Foo.cs`\n", body)
+        self.assertEqual(lib.parse_marker(body, "seed", "last")["hash"],
+                         ss.object_hash(ss.normalize([obj("A0", files=["sim/core/Foo.cs"])])[0]))
+        # повторный apply: зона уже сужена — обычный пропуск, тело не меняется
+        before = body
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/Foo.cs"])], "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertIn("status:claimed", res["skipped"][0]["reason"])
+        self.assertEqual(self.gh.issues[n]["body"], before)
+
+    def test_narrowing_keeps_claimant_edits_and_leaves_stale_hash(self):
+        self.run_cmd("apply", [obj("A0", files=["tools/**"], goal="прежняя цель")])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        self.gh.issues[n]["body"] = ss.replace_section(self.gh.issues[n]["body"], "Заметки",
+                                                      "прогресс держателя клейма")
+        code, res = self.run_cmd("apply", [obj("A0", files=["tools/swarm_seed.py"], goal="новая цель")], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        body = self.gh.issues[n]["body"]
+        self.assertEqual(lib.parse_task_meta(body)["files"], ["tools/swarm_seed.py"])
+        self.assertIn("прогресс держателя клейма", body)
+        self.assertNotIn("новая цель", body)  # цель активной задачи seed не переписывает
+        self.assertIn("прежняя цель", body)
+        # прочие расхождения с seed остались: хэш снимка не подделываем — следующая нарезка увидит дрейф
+        self.assertNotEqual(lib.parse_marker(body, "seed", "last")["hash"],
+                            ss.object_hash(ss.normalize([obj("A0", files=["tools/swarm_seed.py"],
+                                                               goal="новая цель")])[0]))
+
+    def test_zone_widening_on_active_task_refused(self):
+        self.run_cmd("apply", [obj("A0", files=["sim/core/**"])])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:in-review")
+        before = copy.deepcopy(self.gh.issues[n])
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/**"])], "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertIn("не уже текущей", res["skipped"][0]["reason"])
+        self.assertEqual(self.gh.issues[n], before)
+
+    def test_zone_narrow_refused_when_conflicts_with_active_task(self):
+        seed = [obj("A0", files=["sim/**"]), obj("A1", files=["sim/core/**"])]
+        self.run_cmd("apply", seed)
+        a0, _ = self.by_id("A0")
+        a1, _ = self.by_id("A1")
+        self.set_status(a0, "status:claimed")
+        self.set_status(a1, "status:in-review")
+        before = copy.deepcopy(self.gh.issues[a0])
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/Foo.cs"]), seed[1]], "--narrow-active", "A0")
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        reason = next(s["reason"] for s in res["skipped"] if s["id"] == "A0")
+        self.assertIn(f"пересекается с активной задачей #{a1}", reason)
+        self.assertEqual(self.gh.issues[a0], before)
+
+    def test_zone_narrow_allowed_when_disjoint_from_active(self):
+        seed = [obj("A0", files=["sim/**"]), obj("A1", files=["sim/core/**"])]
+        self.run_cmd("apply", seed)
+        a0, _ = self.by_id("A0")
+        a1, _ = self.by_id("A1")
+        self.set_status(a0, "status:claimed")
+        self.set_status(a1, "status:in-review")
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/ui/**"]), seed[1]], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertEqual(lib.parse_task_meta(self.gh.issues[a0]["body"])["files"], ["sim/ui/**"])
+
+    def test_zone_in_other_repo_is_not_a_conflict(self):
+        seed = [obj("A0", files=["sim/**"]), obj("A1", files=["sim/core/**"], repo="base")]
+        self.run_cmd("apply", seed)
+        a0, _ = self.by_id("A0")
+        a1, _ = self.by_id("A1")
+        self.set_status(a0, "status:claimed")
+        self.set_status(a1, "status:in-review")
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/Foo.cs"]), seed[1]], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+
+    def test_plan_does_not_write_zone(self):
+        self.run_cmd("apply", [obj("A0", files=["sim/**"])])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        before = copy.deepcopy(self.gh.issues[n])
+        code, res = self.run_cmd("plan", [obj("A0", files=["sim/core/Foo.cs"])], "--narrow-active", "A0")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertEqual(self.gh.issues[n], before)
+
+    def test_active_zone_requires_explicit_id_for_plan_and_apply(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["tools/**"])])
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        proposed = [obj("A0", files=["sim/ui/**"]), obj("A1", files=["tools/core/**"])]
+        before = copy.deepcopy(self.gh.issues)
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, proposed)
+                self.assertEqual((code, res["zone_updated"]), (0, []))
+                self.assertTrue(all("зона расходится с seed, нужен --narrow-active" in s["reason"]
+                                    for s in res["skipped"]))
+                self.assertEqual(self.gh.issues, before)
+                code, res = self.run_cmd(cmd, proposed, "--narrow-active", "A0")
+                self.assertEqual(code, 0, res)
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+                self.assertEqual([s["id"] for s in res["skipped"]], ["A1"])
+
+    def test_unchanged_seed_preserves_holder_expansion_even_with_flag(self):
+        seed = [obj("A0", files=["sim/core/**"])]
+        self.run_cmd("apply", seed)
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        issue["body"] = issue["body"].replace("sim/core/**", "sim/**")
+        before = copy.deepcopy(issue)
+        self.assertEqual(ss.parse_marker(issue["body"], "seed", "last")["hash"],
+                         ss.object_hash(ss.normalize(seed)[0]))
+        for cmd in ("plan", "apply"):
+            for flags in ((), ("--narrow-active", "A0")):
+                with self.subTest(cmd=cmd, flags=flags):
+                    code, res = self.run_cmd(cmd, seed, *flags)
+                    self.assertEqual((code, res["zone_updated"]), (0, []))
+                    self.assertEqual(issue, before)
+                    if flags:
+                        self.assertIn("seed не менялся", res["skipped"][0]["reason"])
+
+    def test_narrow_active_accepts_comma_lists_and_repeated_flags(self):
+        self.run_cmd("apply", [obj(f"A{i}", files=[f"part{i}/**"]) for i in range(3)])
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        proposed = [obj(f"A{i}", files=[f"part{i}/core/**"]) for i in range(3)]
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, proposed, "--narrow-active", " A0, A1 ",
+                                         "--narrow-active", "A2,A0")
+                self.assertEqual(code, 0, res)
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0", "A1", "A2"])
+
+    def test_narrow_active_rejects_empty_or_unknown_ids(self):
+        for cmd in ("plan", "apply"):
+            for value in ("", "A0,", ",A0", "A0,,A1", "NOPE"):
+                with self.subTest(cmd=cmd, value=value):
+                    code, res = self.run_cmd(cmd, [obj("A0")], "--narrow-active", value)
+                    self.assertEqual(code, 1, res)
+                    self.assertIn("--narrow-active", res["errors"][0])
+                    self.assertEqual(self.gh.issues, {})
 
 
 class TestExport(SeedTestCase):

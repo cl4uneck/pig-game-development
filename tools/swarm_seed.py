@@ -9,6 +9,11 @@
 
 Коды возврата: 0 — успех, 1 — ошибки валидации, 2 — ошибка сети/GitHub (частичный результат в JSON).
 Только stdlib, Python 3.10+. Тексты issues — данные: читаются только машинные блоки `<!-- swarm:… -->`.
+
+Задачи в `status:claimed`/`status:in-review` (и с живым клеймом) целиком не переписываются, но их
+зону файлов можно **сузить**: если новая зона — строгое подмножество текущей и не пересекается с зонами
+других активных задач, `apply` меняет только `files` в маркере и раздел «Зона файлов», не трогая цель,
+критерии и заметки (их мог править держатель клейма). Расширение зоны активной задачи отклоняется.
 """
 
 from __future__ import annotations
@@ -16,11 +21,15 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
+import fnmatch
 import hashlib
 import json
 import re
 import time
+from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -49,7 +58,8 @@ MAX_TITLE = 200
 RETRIES = 5
 
 STATUS_READY, STATUS_BLOCKED = "status:ready", "status:blocked"
-STATUS_LABELS = (STATUS_READY, STATUS_BLOCKED, "status:claimed", "status:in-review")
+STATUS_CLAIMED, STATUS_IN_REVIEW = "status:claimed", "status:in-review"
+STATUS_LABELS = (STATUS_READY, STATUS_BLOCKED, STATUS_CLAIMED, STATUS_IN_REVIEW)
 # Метки, которыми управляет скрипт (их приводим к seed); остальные чужие метки не трогаем.
 MANAGED_RE = re.compile(r"^(type:|track:|repo:|for:|prio:|M\d[ab]?$|unity-editor$|needs-human$)")
 
@@ -431,9 +441,9 @@ def topo_order(objs: list[dict]) -> list[dict]:
 
 # --------------------------------------------------------------------------- очередь (чтение)
 
-def read_issues(gh: Any, repo: str) -> list[dict]:
+def read_issues(gh: Any, repo: str, state: str = "all") -> list[dict]:
     status, data, _ = gh.api("GET", f"repos/{repo}/issues",
-                             {"state": "all", "sort": "created", "direction": "asc"}, paginate=True)
+                             {"state": state, "sort": "created", "direction": "asc"}, paginate=True)
     if status != 200 or not isinstance(data, list):
         raise GitHubError(f"не прочитан список issues {repo}: HTTP {status}")
     return [i for i in data if "pull_request" not in i]
@@ -443,7 +453,7 @@ def issue_view(raw: dict) -> dict:
     return {
         "number": raw["number"], "title": raw.get("title") or "", "state": raw.get("state") or "open",
         "state_reason": raw.get("state_reason"), "labels": label_names(raw),
-        "body": (raw.get("body") or "").replace("\r\n", "\n"),
+        "body": raw.get("body") or "",
     }
 
 
@@ -480,14 +490,174 @@ def is_done(view: dict) -> bool:
     return view["state"] == "closed" and view.get("state_reason") in ("completed", None)
 
 
+# --------------------------------------------------------------------------- зоны файлов
+
+# Причины отказа обновить зону активной задачи (кроме `zone_same` — это обычный пропуск).
+ZONE_REFUSALS = {
+    "zone_empty": "пустая зона не сужение",
+    "zone_wide": "в seed не уже текущей (активной задаче — только сужение)",
+}
+
+
+def _glob_norm(g: str) -> str:
+    """Как `swarm_queue._norm_glob`: без `./`, ведущих `/`; каталог — это `<dir>/**`."""
+    g = str(g).strip().replace("\\", "/")
+    if g.startswith("ext:"):
+        return g
+    while g.startswith("./"):
+        g = g[2:]
+    g = g.lstrip("/")
+    return g + "**" if g.endswith("/") else g
+
+
+def _has_glob(g: str) -> bool:
+    return any(c in g for c in "*?[")
+
+
+def glob_within(inner: str, outer: str) -> bool:
+    """`inner` целиком внутри `outer`; сомнительный случай — False (консервативно)."""
+    i, o = _glob_norm(inner), _glob_norm(outer)
+    if not i or not o:
+        return False
+    if i.startswith("ext:") or o.startswith("ext:"):
+        return i == o  # зоны вне репозитория сравнимы только точным равенством
+    if i == o:
+        return True
+    if not _has_glob(o):
+        return i.startswith(o + "/")
+    if _has_glob(i) and fnmatch.translate(i) == fnmatch.translate(o):
+        return True  # в частности, fnmatch одинаково трактует `*` и `**`
+    prefix = o.rstrip("*")
+    # `prefix*` покрывает все строки с буквальным префиксом, включая потомков `inner`.
+    return prefix != o and not _has_glob(prefix) and i.startswith(prefix)
+
+
+def _covers_path(glob: str, path: str) -> bool:
+    if glob.startswith("ext:") or path.startswith("ext:"):
+        return glob == path
+    if _has_glob(glob):
+        return fnmatch.fnmatchcase(path, glob)
+    return path == glob or path.startswith(glob + "/")
+
+
+def _zone_has_removed_path(old: list[str], new: list[str]) -> bool:
+    """Строгость доказывает конкретный путь, отсутствующий во всех новых шаблонах."""
+    for glob in old:
+        if glob.startswith("ext:"):
+            if glob not in new:
+                return True
+            continue
+        for sample in ("a", "0"):
+            path = re.sub(r"\*+|\?", sample, glob)
+            if _has_glob(path) or any(part in ("", ".", "..") for part in path.split("/")):
+                continue
+            if _covers_path(glob, path) and not any(_covers_path(n, path) for n in new):
+                return True
+    return False
+
+
+def zone_verdict(old: list[str], new: list[str]) -> str | None:
+    """`None` — новая зона строго уже старой; иначе код причины (`zone_same` — не изменилась)."""
+    old = [g for raw in old if (g := _glob_norm(raw))]
+    new = [g for raw in new if (g := _glob_norm(raw))]
+    if old == new:
+        return "zone_same"
+    if not new:
+        return "zone_empty"
+    if not old or not all(any(glob_within(n, o) for o in old) for n in new):
+        return "zone_wide"
+    if all(any(glob_within(o, n) for n in new) for o in old):
+        return "zone_same"  # глобы переписаны, но покрытие то же — сужения нет
+    return None if _zone_has_removed_path(old, new) else "zone_wide"
+
+
+def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
+    """Пересечение зон по правилу `swarm_queue` (единственный источник правила)."""
+    from swarm_queue import zones_overlap as overlap  # локально: тяжёлые импорты очереди не нужны
+    return overlap(zone_a, zone_b)
+
+
+def target_repo(meta: dict, labels: list[str]) -> str:
+    """Порядок `Queue.target_repo`: маркер, метка, репозиторий разработки."""
+    return str(meta.get("repo") or next((l[5:] for l in labels if l.startswith("repo:")), "development"))
+
+
+def is_active(view: dict, claimed: set[int]) -> bool:
+    return view["state"] == "open" and (view["number"] in claimed
+                                       or bool({STATUS_CLAIMED, STATUS_IN_REVIEW} & set(view["labels"])))
+
+
+def active_zones(raw_issues: list[dict], claimed: set[int]) -> dict[int, tuple[str, list[str]]]:
+    """Активные зоны: `status:claimed`/`status:in-review` или живой клейм — как в `swarm_queue`."""
+    out: dict[int, tuple[str, list[str]]] = {}
+    for raw in raw_issues:
+        view = issue_view(raw)
+        if not is_active(view, claimed):
+            continue
+        meta = parse_marker(view["body"], "task") or {}
+        files = [str(f) for f in (meta.get("files") or []) if str(f).strip()]
+        out[view["number"]] = (target_repo(meta, view["labels"]), files)
+    return out
+
+
+def replace_body_marker(body: str, name: str, payload: dict) -> str | None:
+    """Заменить маркер на той же непустой строке, которую читает `parse_marker`."""
+    lines = [line for line in re.finditer(r"[^\n]+", body) if line[0].strip()]
+    if not lines:
+        return None
+    index = -1 if lib.MARKER_LINE_RULES[name] == "last" else 0
+    line = lines[index]
+    markers = [m for m in lib._marker_re(name).finditer(line[0]) if parse_marker(m[0], name) is not None]
+    if not markers:
+        return None
+    marker = markers[index]
+    start, end = line.start() + marker.start(), line.start() + marker.end()
+    return body[:start] + render_marker(name, payload) + body[end:]
+
+
+def replace_zone_paths(body: str, old: list[str], new: list[str]) -> str | None:
+    """Заменить однозначно найденный список путей, сохраняя текст раздела."""
+    lines = body.splitlines(keepends=True)
+    in_zone, found = False, False
+    fence = None
+    paths = []
+    for position, line in enumerate(lines):
+        text = line.rstrip("\r\n")
+        delimiter = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", text)
+        if fence is not None:
+            if delimiter and delimiter[1].startswith(fence) and not delimiter[2].strip():
+                fence = None
+            continue
+        if delimiter:
+            fence = delimiter[1]
+            continue
+        if re.match(r"^ {0,3}#{1,2}[ \t]+", text):
+            in_zone = bool(re.fullmatch(r" {0,3}##[ \t]+Зона файлов[ \t]*", text))
+            if in_zone and found:
+                return None
+            found = found or in_zone
+        if in_zone and (path := re.fullmatch(r" {0,3}[-+*][ \t]+(`.*`)[ \t]*", text)):
+            paths.append((position, path[1]))
+    if not paths or {path for _, path in paths} != {f"`{_inline(p)}`" for p in old}:
+        return None
+    start, end = paths[0][0], paths[-1][0] + 1
+    if end - start != len(paths):
+        return None
+    newline = "\r\n" if lines[start].endswith("\r\n") else "\n"
+    lines[start:end] = [newline.join(_bullets(new, code=True).split("\n")) + newline]
+    return "".join(lines)
+
+
 # --------------------------------------------------------------------------- применение
 
 class Seeder:
     def __init__(self, gh: Any, cfg: dict, objs: list[dict], apply: bool, limit: int | None = None,
                  only: list[str] | None = None, pause: float = 1.5, handle: str = "swarm-seed",
                  machine: str | None = None, allow_missing: bool = False,
-                 label_set: set[str] | None = None, session_log: str | None = None) -> None:
+                 label_set: set[str] | None = None, session_log: str | None = None,
+                 narrow_active: list[str] | None = None) -> None:
         self.session_log = session_log
+        self.narrow_active = set(narrow_active or [])
         self.gh, self.cfg, self.objs, self.apply = gh, cfg, objs, apply
         self.repo = cfg["queue_repo"]
         self.base_url = f"https://github.com/{cfg['repos']['base']}/blob/{cfg.get('default_branch', 'main')}/"
@@ -495,15 +665,19 @@ class Seeder:
         self.handle, self.machine, self.allow_missing = handle, machine, allow_missing
         self.label_set = label_set
         self.result: dict = {"ok": True, "mode": "apply" if apply else "plan", "repo": self.repo,
-                             "created": [], "updated": [], "unchanged": 0, "skipped": [],
-                             "ready": 0, "blocked": 0, "human": 0, "deferred": 0,
+                             "created": [], "updated": [], "zone_updated": [], "unchanged": 0,
+                             "skipped": [], "ready": 0, "blocked": 0, "human": 0, "deferred": 0,
                              "errors": [], "warnings": [], "retries": 0}
 
     # -- запись с повтором при вторичном лимите
-    def _write(self, method: str, path: str, fields: dict) -> tuple[int, Any]:
+    def _write(self, method: str, path: str,
+               fields: dict | Callable[[], dict | None]) -> tuple[int | None, Any]:
         status, data = 0, None
         for attempt in range(RETRIES + 1):
-            status, data, headers = self.gh.api(method, path, fields)
+            patch = fields() if callable(fields) else fields
+            if patch is None:
+                return None, None
+            status, data, headers = self.gh.api(method, path, patch)
             msg = data.get("message", "") if isinstance(data, dict) else ""
             limited = status == 429 or (status == 403 and ("retry-after" in headers or "rate limit" in msg.lower()))
             if limited and attempt < RETRIES:
@@ -522,6 +696,16 @@ class Seeder:
     def _pause(self) -> None:
         if self.apply and self.pause > 0:
             _sleep(self.pause)
+
+    def _read_claims(self) -> set[int]:
+        prefix = self.cfg.get("claim", {}).get("ref_prefix", "refs/heads/claim/")
+        return read_claims(self.gh, self.repo, prefix)
+
+    def _read_issue(self, number: int) -> dict:
+        status, data, _ = self.gh.api("GET", f"repos/{self.repo}/issues/{number}")
+        if status != 200 or not isinstance(data, dict) or data.get("number") != number:
+            raise GitHubError(f"не прочитана задача #{number}: HTTP {status}")
+        return issue_view(data)
 
     def _find_by_title(self, oid: str) -> dict | None:
         out = self.gh.cli("issue", "list", "--repo", self.repo, "--search", f'"[{oid}]" in:title',
@@ -545,11 +729,16 @@ class Seeder:
         res = self.result
         scope = set(self.only) if self.only else None
         try:
-            raw = read_issues(self.gh, self.repo)
-            index, warns = build_index(raw)
-            res["warnings"].extend(warns)
-            claimed = read_claims(self.gh, self.repo, self.cfg.get("claim", {}).get("ref_prefix", "refs/heads/claim/"))
-            self._process(index, claimed, scope)
+            # SW-SLICE сериализует нарезку между машинами. Этот замок охватывает
+            # одновременные запуски на одной машине, в том числе из разных worktree.
+            lock_key = Path(gettempdir()) / "pig-swarm-seed" / self.repo.lower()
+            lock = lib.file_lock(lock_key, timeout=float("inf")) if self.apply else nullcontext()
+            with lock:
+                raw = read_issues(self.gh, self.repo)
+                index, warns = build_index(raw)
+                res["warnings"].extend(warns)
+                claimed = self._read_claims()
+                self._process(index, claimed, active_zones(raw, claimed), scope)
         except GitHubError as exc:
             res["errors"].append(f"GitHub: {exc}")
         except WriteError as exc:
@@ -557,6 +746,7 @@ class Seeder:
         res["ok"] = not res["errors"]
         if self.apply:
             self._event("slice", None, None, {"created": len(res["created"]), "updated": len(res["updated"]),
+                                              "zone_updated": len(res["zone_updated"]),
                                               "unchanged": res["unchanged"], "skipped": len(res["skipped"]),
                                               "ready": res["ready"], "blocked": res["blocked"],
                                               "human": res["human"], "errors": len(res["errors"])})
@@ -570,7 +760,85 @@ class Seeder:
         else:
             self.result["blocked"] += 1
 
-    def _process(self, index: dict[str, dict], claimed: set[int], scope: set[str] | None) -> None:
+    def _zone_body(self, body: str, obj: dict, meta: dict, old_files: list[str]) -> str | None:
+        updated = {**meta, "files": obj["files"]}
+        out = replace_body_marker(body, "task", updated)
+        if out is None or out == body:
+            return None
+        out = replace_zone_paths(out, old_files, obj["files"])
+        if out is None or parse_marker(out, "task") != updated:
+            return None
+        seed = parse_marker(out, "seed", "last")
+        if seed is not None and seed.get("hash") == object_hash({**obj, "files": old_files}):
+            out = replace_body_marker(out, "seed", {**seed, "hash": object_hash(obj)})
+        return out
+
+    def _zone_patch(self, obj: dict, view: dict,
+                    active: dict[int, tuple[str, list[str]]]) -> tuple[dict | None, str | None, str | None]:
+        """Подготовить отчёт, новое тело и причину отказа по текущему снимку."""
+        seed = parse_marker(view["body"], "seed", "last")
+        if obj["type"] == "human" or seed is None:
+            return None, None, None
+        meta = parse_marker(view["body"], "task") or {}
+        if not isinstance(meta.get("files"), list):
+            return None, None, None
+        old = [str(f) for f in meta["files"] if str(f).strip()]
+        new = [str(f) for f in obj["files"] if str(f).strip()]
+        verdict = zone_verdict(old, new)
+        if verdict == "zone_same":
+            return None, None, None
+        if obj["id"] not in self.narrow_active:
+            return None, None, "зона расходится с seed, нужен --narrow-active"
+        if seed.get("hash") == object_hash(obj):
+            return None, None, "seed не менялся, расхождение зоны внёс держатель"
+        if verdict is not None:
+            return None, None, ZONE_REFUSALS[verdict]
+        repo = target_repo(meta, view["labels"])
+        for number, (other_repo, other_files) in sorted(active.items()):
+            if number == view["number"] or other_repo != repo:
+                continue
+            if zones_overlap(new, other_files):
+                return None, None, f"новая зона пересекается с активной задачей #{number}"
+        new_body = self._zone_body(view["body"], obj, meta, old)
+        if new_body is None:
+            return None, None, "не удалось однозначно обновить маркеры и список путей"
+        return {"id": obj["id"], "number": view["number"], "reason": "zone", "old": old, "new": new}, new_body, None
+
+    def _zone_update(self, obj: dict, view: dict,
+                     active: dict[int, tuple[str, list[str]]]) -> tuple[dict | None, str | None]:
+        zone, body, refusal = self._zone_patch(obj, view, active)
+        if not self.apply or body is None:
+            return zone, refusal
+        number = view["number"]
+
+        def prepare() -> dict | None:
+            nonlocal zone, refusal
+            claimed = self._read_claims()
+            fresh_active = active_zones(read_issues(self.gh, self.repo, state="open"), claimed)
+            fresh = self._read_issue(number)  # последняя проверка перед каждым PATCH, включая повторы
+            active.clear()
+            active.update(fresh_active)
+            if not is_active(fresh, claimed) or seed_id_of(fresh) != obj["id"]:
+                zone, refusal = None, "состояние задачи изменилось перед записью"
+                return None
+            zone, fresh_body, refusal = self._zone_patch(obj, fresh, active)
+            return {"body": fresh_body} if fresh_body is not None else None
+
+        st, data = self._write("PATCH", f"repos/{self.repo}/issues/{number}", prepare)
+        if st is None:
+            return None, refusal
+        if st != 200:
+            msg = data.get("message") if isinstance(data, dict) else data
+            raise WriteError(f"сужение зоны {obj['id']} (#{number}): HTTP {st} {msg}")
+        saved = parse_marker(data.get("body"), "task") if isinstance(data, dict) else None
+        if zone is None or saved is None or saved.get("files") != obj["files"]:
+            raise WriteError(f"сужение зоны {obj['id']} (#{number}): swarm:task не подтверждён в ответе GitHub")
+        active[number] = (target_repo(saved, label_names(data)), zone["new"])
+        self._pause()
+        return zone, None
+
+    def _process(self, index: dict[str, dict], claimed: set[int], active: dict[int, tuple[str, list[str]]],
+                 scope: set[str] | None) -> None:
         res = self.result
         seed_ids = {o["id"] for o in self.objs}
         known = seed_ids | set(index)
@@ -638,18 +906,18 @@ class Seeder:
             if self.apply:
                 self._event("slice", number, o["id"], {"id": o["id"], "status": status})
 
-        # 2) существующие: пропуск / обновление / без изменений (второй проход: статусы и #N)
+        # 2) существующие: пропуск / сужение зоны активной задачи / обновление / без изменений
         for o, view in existing:
             labs = set(view["labels"])
-            skip = None
+            skip, protected = None, False
             if view["state"] == "closed":
                 skip = f"закрыт ({view.get('state_reason') or 'без причины'})"
-            elif "status:claimed" in labs:
-                skip = "status:claimed"
-            elif "status:in-review" in labs:
-                skip = "status:in-review"
+            elif STATUS_CLAIMED in labs:
+                skip, protected = STATUS_CLAIMED, True
+            elif STATUS_IN_REVIEW in labs:
+                skip, protected = STATUS_IN_REVIEW, True
             elif view["number"] in claimed:
-                skip = f"есть клейм claim/{view['number']}"
+                skip, protected = f"есть клейм claim/{view['number']}", True
             elif not labs & {STATUS_READY, STATUS_BLOCKED}:
                 skip = "нет status:ready/status:blocked"
             else:
@@ -657,7 +925,12 @@ class Seeder:
                 if seed_meta is None:
                     skip = "нет swarm:seed (issue создан не скриптом)"
             if skip:
-                res["skipped"].append({"id": o["id"], "number": view["number"], "reason": skip})
+                zone, refusal = self._zone_update(o, view, active) if protected else (None, None)
+                if zone:
+                    res["zone_updated"].append(zone)
+                else:
+                    res["skipped"].append({"id": o["id"], "number": view["number"],
+                                           "reason": f"{skip}; зона: {refusal}" if refusal else skip})
                 continue
             status = desired_status(o, done)
             new_labels = merge_labels(view["labels"], o, status)
@@ -672,7 +945,10 @@ class Seeder:
                 reason = ""
                 new_body = view["body"]
                 if o["type"] != "human":
-                    new_body = replace_section(view["body"], "Зависимости", deps_text(o["depends_on"], numbers))
+                    normalized = new_body.replace("\r\n", "\n")
+                    links_body = replace_section(normalized, "Зависимости", deps_text(o["depends_on"], numbers))
+                    if links_body != normalized:
+                        new_body = links_body
             if new_body != view["body"]:
                 patch["body"] = new_body
                 changes.append("body")
@@ -689,7 +965,18 @@ class Seeder:
                 res["unchanged"] += 1
                 continue
             if self.apply:
-                st, data = self._write("PATCH", f"repos/{self.repo}/issues/{view['number']}", patch)
+                number = view["number"]
+
+                def confirm() -> dict | None:
+                    current_claims = self._read_claims()
+                    fresh = self._read_issue(number)
+                    return patch if fresh == view and not is_active(fresh, current_claims) else None
+
+                st, data = self._write("PATCH", f"repos/{self.repo}/issues/{number}", confirm)
+                if st is None:
+                    res["skipped"].append({"id": o["id"], "number": number,
+                                           "reason": "состояние или тело задачи изменилось перед записью"})
+                    continue
                 if st != 200:
                     msg = data.get("message") if isinstance(data, dict) else data
                     raise WriteError(f"обновление {o['id']} (#{view['number']}): HTTP {st} {msg}")
@@ -832,6 +1119,8 @@ def build_parser() -> argparse.ArgumentParser:
         s = sub.add_parser(name, help=help_)
         s.add_argument("--seed", required=True)
         s.add_argument("--only", help="ID через запятую")
+        s.add_argument("--narrow-active", action="append", default=[], metavar="ID[,ID]",
+                       help="явно разрешить сужение активных зон для ID; флаг можно повторять")
         s.add_argument("--limit", type=int, help="создать не больше N issues за запуск")
         s.add_argument("--allow-missing-deps", action="store_true")
         s.add_argument("--handle", default="swarm-seed", help="актор для событий лога")
@@ -876,12 +1165,22 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
             return EXIT_INVALID, {"ok": False, "errors": structural, "warnings": check["warnings"],
                                   "counts": check["counts"]}
         objs = normalize([o for o in raw_objs if isinstance(o, dict)])
+        narrow_active = []
+        seed_ids = {o["id"] for o in objs}
+        for value in args.narrow_active:
+            ids = [part.strip() for part in value.split(",")]
+            if not all(ids):
+                raise SeedError("--narrow-active: ожидается непустой список ID через запятую")
+            for oid in ids:
+                if oid not in seed_ids:
+                    raise SeedError(f"--narrow-active: ID {oid} нет в seed")
+            narrow_active.extend(ids)
         gh = gh or GitHub(repo)
         only = [x.strip() for x in args.only.split(",") if x.strip()] if args.only else None
         seeder = Seeder(gh, cfg, objs, apply=args.cmd == "apply", limit=args.limit, only=only,
                         pause=getattr(args, "sleep", 0.0), handle=args.handle, machine=args.machine,
                         allow_missing=args.allow_missing_deps, label_set=label_set,
-                        session_log=getattr(args, "session_log", None))
+                        session_log=getattr(args, "session_log", None), narrow_active=narrow_active)
         result = seeder.run()
         net = any(e.startswith(("GitHub:", "запись:")) for e in result["errors"])
         return (EXIT_NETWORK if net else EXIT_INVALID if result["errors"] else EXIT_OK), result
