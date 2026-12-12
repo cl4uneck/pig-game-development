@@ -1,4 +1,5 @@
 """Regression tests for the directory check in the guard's tool trust decision."""
+import json
 import subprocess
 import sys
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_guard_main import git_env, guard_bash, make_repo  # noqa: E402
+from test_guard_main import GUARD, git_env, guard_bash, make_repo  # noqa: E402
 
 
 class TrustedToolDirectoryTest(unittest.TestCase):
@@ -54,6 +55,32 @@ class TrustedToolDirectoryTest(unittest.TestCase):
                     self.assertFalse(self.trusted())
                 finally:
                     entry.unlink()
+
+    def test_hook_scans_tracked_script_when_neighbor_revokes_trust(self):
+        # A harmless string triggers the content scanner; the script is never run.
+        self.git("rm", "tools/helpers.py")
+        self.write("tools/report.py", "example = 'gh pr merge'\n")
+        self.git("add", "tools/report.py")
+        self.git("commit", "-qm", "Add content scanner fixture")
+        payload = json.dumps({
+            "tool_name": "Bash", "cwd": str(self.repo),
+            "tool_input": {"command": "python3 tools/report.py"},
+        })
+
+        def run_hook():
+            return subprocess.run(
+                [sys.executable, str(GUARD)], input=payload, cwd=self.repo,
+                env=dict(self.env, PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8"),
+                capture_output=True, encoding="utf-8", check=False,
+            )
+
+        clean = run_hook()
+        self.assertEqual((clean.returncode, clean.stderr), (0, ""))
+        self.write("tools/local.py", "# Untracked neighboring module\n")
+        untrusted = run_hook()
+        self.assertEqual(untrusted.returncode, 2, untrusted.stderr)
+        self.assertIn("скрипт tools/report.py (python3) содержит запрещённую команду",
+                      untrusted.stderr)
 
     def test_ignored_source_revokes_trust(self):
         self.write("tools/ignored/local.py")
