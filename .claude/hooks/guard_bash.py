@@ -958,8 +958,8 @@ def interpreter_script(args):
 def is_trusted_tool(cwd, script):
     """A tracked, unchanged-against-HEAD script of tools/ or .agents/skills/*/scripts/.
 
-    The repository is the one around cwd. A modified or untracked copy (an agent
-    may have rewritten it) is scanned like any other script.
+    Python can import from the script's directory before searching the standard
+    library, so changes to importable files there also revoke trust.
     """
     top = run_git(cwd, "rev-parse", "--show-toplevel")
     if not top:
@@ -971,16 +971,35 @@ def is_trusted_tool(cwd, script):
     rel = os.path.relpath(full, top).replace(os.sep, "/")
     if not TRUSTED_DIRS.match(rel):
         return False
+    git = ["git", "-C", top, "--literal-pathspecs"]
     try:
-        tracked = subprocess.run(["git", "-C", top, "ls-files", "--error-unmatch", "--", rel],
+        tracked = subprocess.run(git + ["ls-files", "--error-unmatch", "--", rel],
                                  capture_output=True, text=True, timeout=3)
         if tracked.returncode != 0:
             return False
-        clean = subprocess.run(["git", "-C", top, "diff", "--quiet", "HEAD", "--", rel],
+        clean = subprocess.run(git + ["diff", "--quiet", "HEAD", "--", rel],
                                capture_output=True, text=True, timeout=3)
+        if clean.returncode != 0:
+            return False
+        # -uall expands untracked directories. Ignored files can be imported too.
+        script_dir = rel.rsplit("/", 1)[0]
+        status = subprocess.run(
+            git + ["status", "--porcelain=v1", "-z", "-uall", "--ignored=traditional",
+                   "--no-renames", "--", script_dir],
+            capture_output=True, timeout=3,
+        )
     except (OSError, subprocess.SubprocessError):
         return False
-    return clean.returncode == 0
+    if status.returncode != 0:
+        return False
+    import_suffixes = (b".py", b".pyw", b".pyc", b".pth", b".so", b".pyd")
+    for entry in status.stdout.split(b"\0"):
+        name = entry[3:].rstrip(b"/")
+        # A directory here is a nested repository or a symlink: git does not list its files.
+        if name and (name.lower().endswith(import_suffixes)
+                     or os.path.isdir(os.path.join(os.fsencode(top), name))):
+            return False
+    return True
 
 
 def scan_script(prog, script, cwd, text):
@@ -989,8 +1008,15 @@ def scan_script(prog, script, cwd, text):
         return []
     body = read_text_file(cwd, script)
     if body is not None and SCRIPT_DANGER.search(body):
-        return [f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
-                "метки accepted или обхода охраны"]
+        reason = (f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
+                  "метки accepted или обхода охраны")
+        if re.search(r"(^|/)(tools|scripts)/", script.replace("\\", "/")):
+            reason += (" (штатная тулза теряет доверие, если рядом лежат неотслеживаемые, "
+                       "изменённые или игнорируемые модули, в т. ч. __pycache__ после тестов: "
+                       "проверь `git status --ignored -uall -- <каталог скрипта>`, удали лишнее, "
+                       "например `find tools .agents -name __pycache__ -prune -exec rm -rf {} +`, "
+                       "и повтори)")
+        return [reason]
     if body is None and read_script(cwd, script) is None and SCRIPT_DANGER.search(text):
         return [f"{prog} {script}: файл не прочитать, а в команде есть запрещённый шаблон"]
     return []
