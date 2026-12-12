@@ -49,7 +49,8 @@ def git_env(tmp):
     env.update({"GIT_CONFIG_GLOBAL": str(cfg), "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                 "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-                "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"})
+                "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONIOENCODING": "utf-8"})
     for key in ("PIG_SESSION_ID", "PIG_ALLOW_MAIN_PUSH", "PIG_SESSION_LOG"):
         env.pop(key, None)
     return env
@@ -240,6 +241,152 @@ class MergeCase(unittest.TestCase):
         self.assertIn(name, self.failing(), self.decision)
         if text:
             self.assertIn(text, self.failing()[name])
+
+
+class LogAutomergeTest(MergeCase):
+    LOG = "logs/sessions/2026-12-10_Alice_swarm_123abc.json"
+    CLEAN_LOG = '{"contributor": "ALICE", "milestone": "swarm", "tasks": []}'
+
+    @staticmethod
+    def POLICY_EDIT(policy):
+        policy["repos"][DEV]["local_gates"] = [["python3", "-c", "raise SystemExit(91)"]]
+
+    def add_script(self):
+        super().add_script()
+        for name in ("supervisor_sync.py", "contributor.py", "log_session.py", "swarm_stats.py"):
+            shutil.copyfile(REPO / "tools" / name, self.clone / "tools" / name)
+
+    def publish(self, changes, rows, **pr):
+        global HEAD
+        self.git("switch", "--detach", "main")
+        for name, content in changes.items():
+            path = self.clone / name
+            if content is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+        self.commit_all("session log PR")
+        HEAD = self.git("rev-parse", "HEAD")
+        self.git("push", "-q", "-f", "origin", f"{HEAD}:refs/pull/12/head")
+        self.git("switch", "main")
+        self.defaults(pr=base_pr(changedFiles=len(rows), **{"reviews": [], **pr}))
+        self.put("pr-files", [rows])
+
+    def publish_log(self, content=None, path=None, **pr):
+        path = path or self.LOG
+        self.publish({path: self.CLEAN_LOG if content is None else content},
+                     [{"filename": path, "status": "added"}], **pr)
+
+    def test_log_automerge_new_own_log_without_review_in_same_session(self):
+        self.publish_log()
+        out = self.dry(session="S-author")
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertTrue(self.decision["ok"])
+        self.assertEqual(self.decision["class"], "K0-log")
+        self.assertEqual(self.decision["review"]["approvals"], [])
+        names = {check["name"] for check in self.decision["checks"] if check["result"] == "ok"}
+        self.assertTrue({"log-schema", "log-secrets"} <= names)
+        self.assertNotIn("local-gates", names)
+        self.assertEqual(self.merge(session="S-author").returncode, 0)
+        self.assertEqual(len(self.calls("merge")), 1)
+
+    def test_log_automerge_modified_removed_and_missing_status_need_review(self):
+        self.advance_main({self.LOG: self.CLEAN_LOG})
+        for actual, advertised, content in (("modified", "modified", "{}"),
+                                             ("removed", "removed", None),
+                                             ("modified", "added", "{}")):
+            with self.subTest(actual=actual, advertised=advertised):
+                self.publish({self.LOG: content}, [{"filename": self.LOG, "status": advertised}])
+                self.assert_refused("review", "нужно одобрений")
+                self.assertEqual(self.decision["class"], "K0")
+        new = self.LOG.replace("123abc", "456def")
+        self.publish({new: self.CLEAN_LOG}, [{"filename": new}])
+        self.assert_refused("review", "нужно одобрений")
+
+    def test_log_automerge_other_file_needs_review_even_if_api_omits_it(self):
+        log = {"filename": self.LOG, "status": "added"}
+        for advertised in (True, False):
+            with self.subTest(advertised=advertised):
+                rows = [log, {"filename": "docs/a.md", "status": "added"}] if advertised else [log]
+                self.publish({self.LOG: self.CLEAN_LOG, "docs/a.md": "# Doc"}, rows)
+                self.assert_refused("review", "нужно одобрений")
+                self.assertEqual(self.decision["class"], "K1")
+
+    def test_log_automerge_refuses_secrets_without_reporting_contents(self):
+        for token in (r"gho_\u0061bc", r"\u0073k-example", "private@example.net",
+                      "C:/Unity/Personal.ulf", "Authorization: Basic example"):
+            with self.subTest(token=token):
+                self.publish_log('{"contributor":"alice","note":"' + token + '"}')
+                self.assert_refused("log-secrets", "найден секрет", session="S-author")
+                self.assertNotIn(token, json.dumps(self.decision))
+
+    def test_log_automerge_json_secrets(self):
+        cases = [
+            {"password": "example"}, {"secret": "example"}, {"api_key": "example"},
+            {"token": "example"}, {"access_token": "example"},
+            {"note": "AKIA1234567890ABCDEF"}, {"note": "xoxb-example-token"},
+            {"note": "eyJabcdefghijk.abcdefghijk.abcdefghijk"},
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.publish_log(json.dumps({"contributor": "alice", **case}))
+                self.assert_refused("log-secrets", session="S-author")
+
+    def test_log_automerge_tokens_metadata_is_not_secret(self):
+        content = {"contributor": "alice", "milestone": "swarm", "tasks": [],
+                   "tokens": {"input": 100, "cached_input": 0, "output": 50,
+                              "accuracy": "exact"},
+                   "password": "", "secret": None, "token": 0}
+        self.publish_log(json.dumps(content))
+        out = self.dry(session="S-author")
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_log_automerge_refuses_invalid_json_and_contributor(self):
+        for content in ('{"contributor":', '{"contributor": "bob"}'):
+            with self.subTest(content=content):
+                self.publish_log(content)
+                self.assert_refused("log-schema", session="S-author")
+
+    def test_log_automerge_foreign_filename_needs_review(self):
+        self.publish_log(path=self.LOG.replace("_Alice_", "_Bob_"))
+        self.assert_refused("review", "нужно одобрений")
+
+    def test_log_automerge_supervisor_refuses_policy_violation(self):
+        self.publish_log(json.dumps({"contributor": "alice", "tasks": [
+            {"runs": [{"role": "worker", "model": "example/astra"}]}
+        ]}))
+        self.assert_refused("log-schema", "supervisor_sync.py --dry-run -> 2")
+
+    def test_log_automerge_supervisor_checks_report_even_on_exit_zero(self):
+        self.advance_main({"tools/supervisor_sync.py":
+                           "print('{\"policy_violations\": [\"violation\"]}')\n"})
+        self.publish_log()
+        self.assert_refused("log-schema", "policy_violations")
+
+    def test_log_automerge_switches_to_ordinary_review_on_veto(self):
+        self.publish_log()
+        for response in (
+            {"reviews": [review("bob", state="CHANGES_REQUESTED", commit=OTHER)]},
+            {"reviews": [], "comments": [comment("bob", marker(verdict="RETURN_FOR_REVISION"))]},
+            {"reviews": [], "comments": [
+                comment("bob", marker(verdict="RETURN_FOR_REVISION")),
+                comment("bob", marker(sha=OTHER), at="2026-12-10T11:30:00Z"),
+            ]},
+        ):
+            with self.subTest(response=response):
+                self.set_pr(**response)
+                self.assert_refused("review", session="S-author")
+                self.assertEqual(self.decision["class"], "K0")
+
+    def test_log_automerge_rechecks_veto_before_merge(self):
+        self.publish_log()
+        later = base_pr(reviews=[review("bob", state="CHANGES_REQUESTED")])
+        (self.fake / "pr-view.2.json").write_text(json.dumps(later), encoding="utf-8")
+        out = self.merge(session="S-author")
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("CHANGES_REQUESTED", out.stderr)
+        self.assertEqual(self.calls("merge"), [])
 
 
 class ClassTest(MergeCase):
@@ -789,6 +936,25 @@ class HumanGateTest(MergeCase):
 
     def test_accepted_is_not_needed_for_k1(self):
         self.assertEqual(self.dry().returncode, 0)
+
+    def test_shared_gate_table(self):
+        """Общая таблица K4/K3/время push (`tests/approval_cases.py`): класс и проваленные проверки те же, что у очереди."""
+        for case in approval_cases.GATE_CASES:
+            with self.subTest(case["name"]):
+                self.defaults(files=case["files"])
+                reviews = [approval_cases.to_gh(approval_cases.build(x, HEAD)) for x in case["reviews"]]
+                self.set_pr(labels=[{"name": n} for n in ["type:task", *case["labels"]]], reviews=reviews,
+                            commits=commits(authors=case["authors"]))
+                self.put("timeline", [case["events"]])
+                if case["issue_gate"]:
+                    self.put("issue-timeline-7", [[{"event": "labeled", "label": {"name": "human-gate"}}]])
+                if case["push"]:
+                    self.pushed(case["push"])
+                else:
+                    self.put("activity", [])
+                self.dry()
+                self.assertEqual(self.decision["class"], case["class"], self.decision)
+                self.assertEqual(set(self.failing()) & approval_cases.GATE_CHECKS, case["fail"], self.decision)
 
     def test_k4_by_path_without_label(self):
         path = self.clone / "tools/merge_policy.json"

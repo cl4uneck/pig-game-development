@@ -21,7 +21,7 @@ SKILL = ROOT / ".agents" / "skills" / "continue-work" / "SKILL.md"
 SCRIPT_RE = re.compile(r"^(?:tools/[\w.-]+|\.agents/skills/[\w-]+/scripts/[\w.-]+)$")
 SPAN_RE = re.compile(r"`([^`\n]+)`")
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]*>")
-NUMERIC = re.compile(r"^(N|PR|P|START_PCT|U|номер.*|текущий|текущий.*|issue|число)$", re.IGNORECASE)
+NUMERIC = re.compile(r"^(N|PR|P|SESSION_PCT|WEEKLY_PCT|START_PCT|U|номер.*|текущий|текущий.*|issue|число)$", re.IGNORECASE)
 LOG_FLAG_SUBCOMMANDS = {"swarm_claim.py": {"claim", "heartbeat", "release", "takeover", "reap"},
                         "swarm_seed.py": {"apply"}, "swarm_queue.py": {"unblock"}, "merge.py": None}
 
