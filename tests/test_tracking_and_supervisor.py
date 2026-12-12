@@ -24,6 +24,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         (self.tmp / "tools").mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools" / "pricing.json", self.tmp / "tools" / "pricing.json")
         shutil.copytree(ROOT / "templates", self.tmp / "templates")
+        if (ROOT / "tools" / "swarm_config.json").is_file():
+            shutil.copy2(ROOT / "tools" / "swarm_config.json", self.tmp / "tools" / "swarm_config.json")
         if (ROOT / ".github").is_dir():
             shutil.copytree(ROOT / ".github", self.tmp / ".github")
         if (ROOT / "docs").is_dir():  # цели ссылок из library.md/AGENTS.md (docs/swarm/calibration.md)
@@ -254,8 +256,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc_sync, 0)
 
         readme = (self.tmp / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| `cl4uneck` | 1 | M0 | 10m | 67% | `codex/gpt-6.1-terra` (`medium`) |", readme)
-        self.assertIn("| `teammate2` | 1 | M1 | 5m | 33% | `deepseek/deepseek-v4.1-reasoner` (`high`) |", readme)
+        self.assertIn("| `cl4uneck` | 1 / 1 / 1 | M0 | 10m | 67% | `codex/gpt-6.1-terra` (`medium`) |", readme)
+        self.assertIn("| `teammate2` | 1 / 1 / 1 | M1 | 5m | 33% | `deepseek/deepseek-v4.1-reasoner` (`high`) |", readme)
         self.assertIn("| `skill` | `my-personal-skill` | `external` | 1 | 1 |", readme)
         self.assertIn("| `skill` | `task-delegation` | `home` | 2 | 2 |", readme)
         self.assertIn("| `tool` | `custom-helper.sh` | `external` | 1 | 1 |", readme)
@@ -385,6 +387,73 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         (self.tmp / "AGENTS.md").write_text("[broken](nope.md)\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--check-links"]), 2)
+
+    # --- честная сводка: попытки / завершённые / уникальные, стоимость, лимиты ---
+
+    def _write_session(self, name: str, handle: str, tasks: list[dict]) -> None:
+        d = self.tmp / "logs" / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.json").write_text(
+            json.dumps({"session_id": name, "date": "2026-12-12", "contributor": handle, "milestone": "M0", "tasks": tasks}),
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _run(cost=None, acc="exact", sec=60) -> dict:
+        run = {"role": "tooling", "model": "anthropic/claude-sonnet-5-5", "effort": "medium", "active_time_sec": sec,
+               "tokens": {"accuracy": acc}}
+        if cost is not None:
+            run["estimated_api_cost_usd"] = cost
+        return run
+
+    def test_stats_cancelled_not_completed_and_unique_by_task_id(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(1.0)]},
+            {"task_id": "T-2", "status": "cancelled", "runs": [self._run(1.0)]},
+            {"task_id": "T-3", "status": "In-Review", "runs": [self._run(1.0)]},
+        ])
+        self._write_session("b", "bob", [
+            {"task_id": "t-1", "status": "completed", "runs": [self._run(1.0)]},
+            {"task_id": "T-1", "status": "complete", "runs": [self._run(1.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        ts = summary["task_stats"]
+        self.assertEqual(ts["attempted"], 5)
+        self.assertEqual(ts["completed_records"], 3)
+        self.assertEqual(ts["unique_completed"], 1)  # T-1 в двух сессиях и у двух участников
+        self.assertEqual(summary["profiles"]["alice"]["tasks_completed"], 1)
+        self.assertEqual(summary["profiles"]["alice"]["tasks_attempted"], 3)
+        self.assertEqual(summary["profiles"]["bob"]["tasks_unique_completed"], 1)
+        self.assertEqual(ts["statuses"]["in_review"], 1)
+
+    def test_stats_unknown_cost_does_not_lower_average(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(2.0)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(None, acc="n/a")]},
+            {"task_id": "T-3", "status": "done", "runs": [self._run(4.0, acc="estimated")]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        cs = summary["cost_stats"]
+        self.assertEqual((cs["runs_total"], cs["runs_exact"], cs["runs_estimated"], cs["runs_unknown"]), (3, 1, 1, 1))
+        self.assertEqual(cs["full_cost_tasks"], 2)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("`$3.00`", text)  # (2+4)/2, а не 6/3
+        self.assertIn("`2` из `3` запусков", text)
+        self.assertIn("н/д", text)  # у задачи без стоимости в журнале не $0.00
+        self.assertIn(summary["snapshot_date"], text)
+
+    def test_stats_limits_text_follows_config(self) -> None:
+        self.assertIn("сняты", supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None}))
+        self.assertIn("calibration.md", supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None}))
+        capped = supervisor_sync.limits_text({"milestones_global": 2, "tasks_per_contributor": 4})
+        self.assertIn("до 2 майлстоунов", capped)
+        self.assertIn("до 4 тасков", capped)
+        (self.tmp / "tools" / "swarm_config.json").write_text(
+            json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None}}), encoding="utf-8")
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("до 5 майлстоунов", text)
+        self.assertNotIn("до 3 майлстоунов, до 3 тасков", text)
 
 
 if __name__ == "__main__":
