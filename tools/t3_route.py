@@ -241,7 +241,10 @@ def main(argv=None):
     parser.add_argument('--input-scope', choices=['public', 'sanitized', 'private'], default='private')
     parser.add_argument('--author-model')
     parser.add_argument('--expected-seconds', type=int,
-                        help='conservative runtime estimate required for candidates with an expiry')
+                        help=('upper bound in seconds from selector invocation to delegate completion, '
+                              'including remaining checks, dispatch, startup wait and execution; '
+                              'recalculate and rerun after delays; skip expiry-bound candidates '
+                              'if the upper bound is unknown'))
     parser.add_argument('--now', help='timezone-aware ISO timestamp for reproducible checks')
     args = parser.parse_args(argv)
     try:

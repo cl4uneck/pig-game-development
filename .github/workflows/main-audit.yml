@@ -4,7 +4,9 @@ name: main-audit
 # `swarm:merge` marker written by tools/merge (ADR-007, layer 4), and the audit
 # rechecks on the server that the PR has an APPROVED review on its head from a
 # participant other than the author. Anything else opens an issue labelled
-# guard-change, prio:1. This does not prevent a bad push, it finds it within a
+# guard-change, prio:1. A merge by a participant from humans.txt without the marker is
+# accepted as a merge by a human (button), and so are the own commits of a PR that arrive
+# with its merge commit. This does not prevent a bad push, it finds it within a
 # minute. One short job per push.
 # It finds a merge that went AROUND tools/merge; it does NOT prove that every
 # rule of tools/merge was kept. If the job fails on an API error (main goes red), rerun

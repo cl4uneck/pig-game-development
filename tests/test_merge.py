@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -48,7 +49,8 @@ def git_env(tmp):
     env.update({"GIT_CONFIG_GLOBAL": str(cfg), "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid",
                 "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-                "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"})
+                "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONIOENCODING": "utf-8"})
     for key in ("PIG_SESSION_ID", "PIG_ALLOW_MAIN_PUSH", "PIG_SESSION_LOG"):
         env.pop(key, None)
     return env
@@ -150,7 +152,9 @@ class MergeCase(unittest.TestCase):
         shutil.copyfile(REPO / "tools/merge.py", self.clone / "tools/merge.py")
         shutil.copyfile(REPO / "tools/lib/github.py", self.clone / "tools/lib/github.py")
         shutil.copyfile(REPO / "tools/swarm_lib.py", self.clone / "tools/swarm_lib.py")
-        policy = json.loads((REPO / "tools/merge_policy.json").read_text())
+        policy = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
+        # Legacy fixtures exercise existing merge rules independently of reviewer qualifications.
+        policy["pr_review_policy"]["enforce"] = False
         policy["repos"][DEV]["local_gates"] = []
         policy["repos"][BASE]["remote"] = str(self.origin)
         if self.POLICY_EDIT:
@@ -241,6 +245,152 @@ class MergeCase(unittest.TestCase):
             self.assertIn(text, self.failing()[name])
 
 
+class LogAutomergeTest(MergeCase):
+    LOG = "logs/sessions/2026-12-10_Alice_swarm_123abc.json"
+    CLEAN_LOG = '{"contributor": "ALICE", "milestone": "swarm", "tasks": []}'
+
+    @staticmethod
+    def POLICY_EDIT(policy):
+        policy["repos"][DEV]["local_gates"] = [["python3", "-c", "raise SystemExit(91)"]]
+
+    def add_script(self):
+        super().add_script()
+        for name in ("supervisor_sync.py", "contributor.py", "log_session.py", "swarm_stats.py"):
+            shutil.copyfile(REPO / "tools" / name, self.clone / "tools" / name)
+
+    def publish(self, changes, rows, **pr):
+        global HEAD
+        self.git("switch", "--detach", "main")
+        for name, content in changes.items():
+            path = self.clone / name
+            if content is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+        self.commit_all("session log PR")
+        HEAD = self.git("rev-parse", "HEAD")
+        self.git("push", "-q", "-f", "origin", f"{HEAD}:refs/pull/12/head")
+        self.git("switch", "main")
+        self.defaults(pr=base_pr(changedFiles=len(rows), **{"reviews": [], **pr}))
+        self.put("pr-files", [rows])
+
+    def publish_log(self, content=None, path=None, **pr):
+        path = path or self.LOG
+        self.publish({path: self.CLEAN_LOG if content is None else content},
+                     [{"filename": path, "status": "added"}], **pr)
+
+    def test_log_automerge_new_own_log_without_review_in_same_session(self):
+        self.publish_log()
+        out = self.dry(session="S-author")
+        self.assertEqual(out.returncode, 0, out.stdout)
+        self.assertTrue(self.decision["ok"])
+        self.assertEqual(self.decision["class"], "K0-log")
+        self.assertEqual(self.decision["review"]["approvals"], [])
+        names = {check["name"] for check in self.decision["checks"] if check["result"] == "ok"}
+        self.assertTrue({"log-schema", "log-secrets"} <= names)
+        self.assertNotIn("local-gates", names)
+        self.assertEqual(self.merge(session="S-author").returncode, 0)
+        self.assertEqual(len(self.calls("merge")), 1)
+
+    def test_log_automerge_modified_removed_and_missing_status_need_review(self):
+        self.advance_main({self.LOG: self.CLEAN_LOG})
+        for actual, advertised, content in (("modified", "modified", "{}"),
+                                             ("removed", "removed", None),
+                                             ("modified", "added", "{}")):
+            with self.subTest(actual=actual, advertised=advertised):
+                self.publish({self.LOG: content}, [{"filename": self.LOG, "status": advertised}])
+                self.assert_refused("review", "нужно одобрений")
+                self.assertEqual(self.decision["class"], "K0")
+        new = self.LOG.replace("123abc", "456def")
+        self.publish({new: self.CLEAN_LOG}, [{"filename": new}])
+        self.assert_refused("review", "нужно одобрений")
+
+    def test_log_automerge_other_file_needs_review_even_if_api_omits_it(self):
+        log = {"filename": self.LOG, "status": "added"}
+        for advertised in (True, False):
+            with self.subTest(advertised=advertised):
+                rows = [log, {"filename": "docs/a.md", "status": "added"}] if advertised else [log]
+                self.publish({self.LOG: self.CLEAN_LOG, "docs/a.md": "# Doc"}, rows)
+                self.assert_refused("review", "нужно одобрений")
+                self.assertEqual(self.decision["class"], "K1")
+
+    def test_log_automerge_refuses_secrets_without_reporting_contents(self):
+        for token in (r"gho_\u0061bc", r"\u0073k-example", "private@example.net",
+                      "C:/Unity/Personal.ulf", "Authorization: Basic example"):
+            with self.subTest(token=token):
+                self.publish_log('{"contributor":"alice","note":"' + token + '"}')
+                self.assert_refused("log-secrets", "найден секрет", session="S-author")
+                self.assertNotIn(token, json.dumps(self.decision))
+
+    def test_log_automerge_json_secrets(self):
+        cases = [
+            {"password": "example"}, {"secret": "example"}, {"api_key": "example"},
+            {"token": "example"}, {"access_token": "example"},
+            {"note": "AKIA1234567890ABCDEF"}, {"note": "xoxb-example-token"},
+            {"note": "eyJabcdefghijk.abcdefghijk.abcdefghijk"},
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                self.publish_log(json.dumps({"contributor": "alice", **case}))
+                self.assert_refused("log-secrets", session="S-author")
+
+    def test_log_automerge_tokens_metadata_is_not_secret(self):
+        content = {"contributor": "alice", "milestone": "swarm", "tasks": [],
+                   "tokens": {"input": 100, "cached_input": 0, "output": 50,
+                              "accuracy": "exact"},
+                   "password": "", "secret": None, "token": 0}
+        self.publish_log(json.dumps(content))
+        out = self.dry(session="S-author")
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_log_automerge_refuses_invalid_json_and_contributor(self):
+        for content in ('{"contributor":', '{"contributor": "bob"}'):
+            with self.subTest(content=content):
+                self.publish_log(content)
+                self.assert_refused("log-schema", session="S-author")
+
+    def test_log_automerge_foreign_filename_needs_review(self):
+        self.publish_log(path=self.LOG.replace("_Alice_", "_Bob_"))
+        self.assert_refused("review", "нужно одобрений")
+
+    def test_log_automerge_supervisor_refuses_policy_violation(self):
+        self.publish_log(json.dumps({"contributor": "alice", "tasks": [
+            {"runs": [{"role": "worker", "model": "example/astra"}]}
+        ]}))
+        self.assert_refused("log-schema", "supervisor_sync.py --dry-run -> 2")
+
+    def test_log_automerge_supervisor_checks_report_even_on_exit_zero(self):
+        self.advance_main({"tools/supervisor_sync.py":
+                           "print('{\"policy_violations\": [\"violation\"]}')\n"})
+        self.publish_log()
+        self.assert_refused("log-schema", "policy_violations")
+
+    def test_log_automerge_switches_to_ordinary_review_on_veto(self):
+        self.publish_log()
+        for response in (
+            {"reviews": [review("bob", state="CHANGES_REQUESTED", commit=OTHER)]},
+            {"reviews": [], "comments": [comment("bob", marker(verdict="RETURN_FOR_REVISION"))]},
+            {"reviews": [], "comments": [
+                comment("bob", marker(verdict="RETURN_FOR_REVISION")),
+                comment("bob", marker(sha=OTHER), at="2026-12-10T11:30:00Z"),
+            ]},
+        ):
+            with self.subTest(response=response):
+                self.set_pr(**response)
+                self.assert_refused("review", session="S-author")
+                self.assertEqual(self.decision["class"], "K0")
+
+    def test_log_automerge_rechecks_veto_before_merge(self):
+        self.publish_log()
+        later = base_pr(reviews=[review("bob", state="CHANGES_REQUESTED")])
+        (self.fake / "pr-view.2.json").write_text(json.dumps(later), encoding="utf-8")
+        out = self.merge(session="S-author")
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("CHANGES_REQUESTED", out.stderr)
+        self.assertEqual(self.calls("merge"), [])
+
+
 class ClassTest(MergeCase):
     def test_k1_ok(self):
         out = self.dry()
@@ -303,10 +453,56 @@ class ClassTest(MergeCase):
         self.assertEqual(self.calls("merge")[0]["args"][5], "merge_method=merge")
 
 
+class MergeMethodTest(MergeCase):
+    def settings(self, **flags):
+        self.put("repo-settings", flags)
+
+    def merge_args(self):
+        out = self.merge()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return self.calls("merge")[0]["args"]
+
+    def test_squash_allowed(self):
+        self.settings(allow_squash_merge=True, allow_merge_commit=True)
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+        self.assertEqual(self.merge_args()[5], "merge_method=squash")
+
+    def test_squash_forbidden_uses_merge_commit(self):
+        self.settings(allow_squash_merge=False, allow_merge_commit=True)
+        self.dry()
+        self.assertEqual(self.decision["method"], "merge")
+        self.assertEqual(self.merge_args()[5], "merge_method=merge")
+
+    def test_history_import_keeps_merge(self):
+        self.settings(allow_squash_merge=True)
+        self.set_pr(labels=[{"name": "history-import"}])
+        self.dry()
+        self.assertEqual(self.decision["method"], "merge")
+
+    def test_both_methods_forbidden_refuses_before_merge(self):
+        self.settings(allow_squash_merge=False, allow_merge_commit=False)
+        self.assert_refused("method", "запрещены")
+        out = self.merge()
+        self.assertEqual(out.returncode, 1)
+        self.assertEqual(self.calls("merge"), [])
+
+    def test_unknown_settings_use_squash(self):
+        self.dry()  # no canned repo-settings: the call fails
+        self.assertEqual(self.decision["method"], "squash")
+        self.settings(allow_merge_commit=True)  # the field is missing
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+        self.put("repo-settings", None)
+        self.dry()
+        self.assertEqual(self.decision["method"], "squash")
+
+
 class PathTest(MergeCase):
     def test_case_variant_of_guard_path_is_k3(self):
         for path in (".Claude/settings.json", "Tools/lib/GitHub.py", ".GITHOOKS/pre-push",
-                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json"):
+                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json",
+                     "Tools/Parallel_Test_Runner.py"):
             with self.subTest(path=path):
                 self.defaults(files=(path,))
                 self.dry()
@@ -372,7 +568,7 @@ class GuardPathsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mod = load_merge_module()
-        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text())
+        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
 
     def test_guard_paths_match_design(self):
         for repo, table in ((DEV, self.DEV_TABLE), (BASE, self.BASE_TABLE)):
@@ -397,6 +593,157 @@ class GuardPathsTest(unittest.TestCase):
         self.assertEqual(self.mod.norm_model("gpt-5"), ("gpt-5", ""))
         self.assertEqual(self.mod.parse_attrs("sha=a verdict=RECOMMEND MERGE reviewer_model=x/y")
                          ["verdict"], "RECOMMEND MERGE")
+
+
+class ReviewPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_merge_module()
+        cls.pol = cls.mod.load_policy()
+        # These cases cover the enforced review-policy behavior regardless of
+        # the repository's default (which can be disabled for legacy fixtures).
+        cls.pol["pr_review_policy"]["enforce"] = True
+
+    def evaluate(self, model, vendor="openai", effort="high", author_model=AUTHOR_MODEL,
+                 pr_class="K2", policy=None, sha=None, labels=(), task_id="A1",
+                 fallback=None, reason="", pushed_at=None, submitted_at=NOW,
+                 opened_at=OPENED, milestone_gate=False):
+        body = marker(sha=sha, model=model, vendor=vendor)
+        if effort is not None:
+            body = body.replace(" -->", f" reviewer_effort={effort} -->")
+        if fallback is not None:
+            body = body.replace(" -->", f" fallback={fallback} -->")
+        pr = base_pr(reviews=[review("bob", body=f"{reason}\n{body}", at=submitted_at)],
+                     labels=[{"name": label} for label in labels], createdAt=opened_at)
+        meta = {"author_model": author_model, "author_vendor": author_model.split("/")[0],
+                "task_id": task_id}
+        return self.mod.evaluate_reviews(
+            pr, HEAD, "alice", {"alice"}, meta, pr_class,
+            self.pol if policy is None else policy, self.mod.ts(pushed_at), {"alice", "bob"}, [],
+            milestone_gate=milestone_gate,
+        )
+
+    def assert_approved(self, result):
+        info, reasons = result
+        self.assertEqual(len(info["approvals"]), 1)
+        self.assertEqual(info["rejected"], [])
+        self.assertEqual(reasons, [])
+
+    def assert_rejected(self, result, message):
+        info, reasons = result
+        self.assertEqual(info["approvals"], [])
+        self.assertEqual(len(info["rejected"]), 1)
+        self.assertIn(message, info["rejected"][0]["why"])
+        self.assertTrue(reasons)
+
+    def test_ultra_and_high_required_for_k2_k3_and_milestone_gates(self):
+        for scope in ({"pr_class": "K2"}, {"pr_class": "K3"},
+                      {"pr_class": "K1", "labels": ("milestone-gate",)},
+                      {"pr_class": "K0", "task_id": "M2-gate"},
+                      {"pr_class": "K4", "milestone_gate": True}):
+            with self.subTest(scope=scope):
+                self.assert_approved(self.evaluate("OpenAI/GPT-6.2-ASTRA", **scope))
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", **scope), "не разрешена")
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None, **scope),
+                                     "reviewer_effort: не указан")
+
+    def test_ordinary_k0_k1_and_k4_keep_legacy_merge_checks(self):
+        for pr_class, effort in (("K0", "medium"), ("K1", "high"), ("K4", None)):
+            with self.subTest(pr_class=pr_class):
+                self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class=pr_class, effort=effort))
+
+    def test_review_model_neon_high_counts(self):
+        self.assert_approved(self.evaluate("google/gemini-4-neon", vendor="google"))
+        self.assert_rejected(self.evaluate("google/gemini-4-neon", vendor="google", effort="medium"),
+                             "reviewer_effort: medium")
+
+    def test_review_model_fable_high_accepts_version_suffix(self):
+        for model in ("claude-fable", "claude-fable-5-2"):
+            with self.subTest(model=model):
+                info, reasons = self.evaluate(model, vendor="anthropic")
+                self.assertEqual(info["approvals"], [
+                    {"login": "bob", "model": model, "vendor": "anthropic"},
+                ])
+                self.assertEqual(reasons, [])
+
+    def test_review_model_outside_allowlist_is_rejected(self):
+        for model, vendor in (("openai/gpt-6.2-sol", "openai"),
+                              ("anthropic/claude-fable-other", "anthropic")):
+            with self.subTest(model=model):
+                self.assert_rejected(self.evaluate(model, vendor=vendor), "не разрешена")
+
+    def test_review_effort_must_be_exactly_high(self):
+        for effort in ("medium", "HIGH"):
+            with self.subTest(effort=effort):
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=effort),
+                                     f"reviewer_effort: {effort}")
+
+    def test_missing_review_effort_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None), "reviewer_effort: не указан")
+
+    def test_review_model_matching_author_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", author_model="openai/gpt-6.2-astra"),
+                             "совпадает с автором")
+        self.assert_rejected(self.evaluate("claude-fable-5-2", vendor="anthropic",
+                                           author_model="anthropic/claude-fable"),
+                             "совпадает с автором")
+
+    def test_approval_with_stale_marker_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", sha=OTHER), "не на head")
+
+    def test_heavy_fallback_counts_at_24_hours_after_head_push(self):
+        kwargs = {"pr_class": "K3", "fallback": "no-ultra", "pushed_at": "2026-12-10T09:00:00Z"}
+        self.assert_approved(self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T09:00:00Z", **kwargs))
+        self.assert_rejected(
+            self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T08:59:59Z", **kwargs),
+            "нужны 24 ч")
+
+    def test_fallback_wait_starts_at_opening_if_head_was_pushed_earlier(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra",
+                                           pushed_at="2026-12-09T08:00:00Z"),
+                             "нужны 24 ч")
+
+    def test_quota_does_not_bypass_wait_or_missing_timestamps(self):
+        reason = "Окно ультра: Weekly · Fable — 20%"
+        for pushed, opened, submitted in ((None, OPENED, NOW),
+                                          ("2026-12-10T09:00:00Z", None, NOW),
+                                          ("2026-12-10T09:00:00Z", OPENED, "2026-12-11T08:59:59Z"),
+                                          ("2026-12-10T09:00:00Z", OPENED, None)):
+            with self.subTest(pushed=pushed, opened=opened, submitted=submitted):
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                                   pushed_at=pushed, opened_at=opened, submitted_at=submitted),
+                                     "нужны 24 ч")
+        self.assert_approved(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                           pushed_at="2026-12-10T09:00:00Z",
+                                           submitted_at="2026-12-11T09:00:00Z"))
+
+    def test_fallback_requires_marker_heavy_high_and_independence(self):
+        reason = "Окно ультра: Weekly · Fable — 0%"
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", reason=reason), "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="other", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.1-terra", fallback="no-ultra", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                           effort="medium"), "reviewer_effort: medium")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol-1", fallback="no-ultra", reason=reason,
+                                           author_model="openai/gpt-6.2-sol"), "совпадает с автором")
+
+    def test_transition_preserves_legacy_approval_on_current_head(self):
+        policy = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce_from=NOW))
+        self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy,
+                                           effort=None, submitted_at="2026-12-10T11:59:59Z"))
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy, effort=None),
+                             "не разрешена")
+
+    def test_approval_without_policy_enforcement_keeps_legacy_rules(self):
+        legacy = {key: value for key, value in self.pol.items() if key != "pr_review_policy"}
+        disabled = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce=False))
+        for policy in (legacy, disabled):
+            info, reasons = self.evaluate("openai/gpt-5.5", effort=None, policy=policy)
+            self.assertEqual(len(info["approvals"]), 1)
+            self.assertEqual(info["rejected"], [])
+            self.assertEqual(reasons, [])
 
 
 class ReviewTest(MergeCase):
@@ -468,6 +815,103 @@ class ReviewTest(MergeCase):
         self.set_pr(reviews=[review("bob", state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"),
                              review("bob", at="2026-12-10T10:00:00Z")])
         self.assertEqual(self.dry().returncode, 0)
+
+    def supersede(self, *logins):
+        return "RECOMMEND MERGE\n" + marker().replace(
+            " -->", f" supersedes={','.join(logins)} -->")
+
+    def old_cr(self, who="carol", at="2026-12-10T09:00:00Z"):
+        return review(who, state="CHANGES_REQUESTED", commit=OTHER, at=at)
+
+    def test_supersedes_closes_old_changes_requested(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+        # login comparison ignores case
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("CAROL"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+
+    def test_old_changes_requested_without_supersedes_blocks(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob")])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_changes_requested_after_head_push_blocks(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(at="2026-12-10T09:45:00Z"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_unknown_head_push_time_blocks_old_changes_requested(self):
+        self.put("activity", [])
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_does_not_help_on_k3(self):
+        self.defaults(files=("tools/merge.py",))
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_changes_requested_on_head_blocks_despite_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[review("carol", state="CHANGES_REQUESTED", at="2026-12-10T09:00:00Z"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_in_comment_does_not_add(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob")],
+                    comments=[comment("bob", self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_later_comment_does_not_cancel_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))],
+                    comments=[comment("bob", "RECOMMEND MERGE\n" + marker())])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+
+    def test_push_of_another_head_is_not_head_push(self):
+        self.pushed("2026-12-10T09:30:00Z", head=OTHER)
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_changes_requested_without_sha_blocks_despite_supersedes(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        cr = self.old_cr()
+        cr["commit"] = None
+        self.set_pr(reviews=[cr, review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_in_commented_review_does_not_add(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("dave"),
+                             review("bob", state="COMMENTED", body=self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=carol")
+
+    def test_supersedes_from_pr_author_or_commit_author_does_not_count(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), review("alice", body=self.supersede("carol"))])
+        self.assert_refused("review", "carol")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=self.supersede("carol"))],
+                    commits=commits(authors=("alice", "bob")))
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_from_same_model_approval_does_not_count(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        body = "RECOMMEND MERGE\n" + marker(model=AUTHOR_MODEL, vendor=AUTHOR_VENDOR).replace(
+            " -->", " supersedes=carol -->")
+        self.set_pr(reviews=[self.old_cr(), review("bob", body=body)])
+        self.assert_refused("review", "carol")
+
+    def test_supersedes_several_logins(self):
+        self.pushed("2026-12-10T09:30:00Z")
+        self.set_pr(reviews=[self.old_cr(), self.old_cr("dave"),
+                             review("bob", body=self.supersede("carol", "dave"))])
+        self.assertEqual(self.dry().returncode, 0, self.decision)
+        self.set_pr(reviews=[self.old_cr(), self.old_cr("dave"),
+                             review("bob", body=self.supersede("carol"))])
+        self.assert_refused("review", "supersedes=dave")
 
     def test_return_for_revision_comment_blocks(self):
         ret = "ВЕРНУТЬ\n" + marker(verdict="RETURN_FOR_REVISION")
@@ -646,6 +1090,25 @@ class HumanGateTest(MergeCase):
     def test_accepted_is_not_needed_for_k1(self):
         self.assertEqual(self.dry().returncode, 0)
 
+    def test_shared_gate_table(self):
+        """Общая таблица K4/K3/время push (`tests/approval_cases.py`): класс и проваленные проверки те же, что у очереди."""
+        for case in approval_cases.GATE_CASES:
+            with self.subTest(case["name"]):
+                self.defaults(files=case["files"])
+                reviews = [approval_cases.to_gh(approval_cases.build(x, HEAD)) for x in case["reviews"]]
+                self.set_pr(labels=[{"name": n} for n in ["type:task", *case["labels"]]], reviews=reviews,
+                            commits=commits(authors=case["authors"]))
+                self.put("timeline", [case["events"]])
+                if case["issue_gate"]:
+                    self.put("issue-timeline-7", [[{"event": "labeled", "label": {"name": "human-gate"}}]])
+                if case["push"]:
+                    self.pushed(case["push"])
+                else:
+                    self.put("activity", [])
+                self.dry()
+                self.assertEqual(self.decision["class"], case["class"], self.decision)
+                self.assertEqual(set(self.failing()) & approval_cases.GATE_CHECKS, case["fail"], self.decision)
+
     def test_k4_by_path_without_label(self):
         path = self.clone / "tools/merge_policy.json"
         policy = json.loads(path.read_text())
@@ -781,6 +1244,36 @@ class GatesTest(MergeCase):
         self.assertEqual(self.dry().returncode, 0, self.decision)
         self.set_gates([["python3", "-c", "import sys; sys.exit(3)"]])
         self.assert_refused("local-gates", "-> 3")
+
+    def test_parallel_gate_uses_main_runner_on_exact_pr_sha(self):
+        merge = load_merge_module()
+        runner_path = self.clone / merge.PARALLEL_RUNNER
+        self.advance_main({merge.PARALLEL_RUNNER: (
+            "import subprocess\n"
+            "import sys\n"
+            "print(subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())\n"
+            "print('trusted runner')\n"
+            "assert sys.flags.isolated\n"
+            "sys.exit(17)\n"
+        )})
+        runner_path.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.git("add", merge.PARALLEL_RUNNER)
+        head = self.git("commit-tree", self.git("write-tree"), "-p", "HEAD", "-m", "pr runner")
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], head)
+        self.assertFalse(ok)
+        self.assertIn("-> 17", reason)
+        self.assertIn("trusted runner", reason)
+        self.assertIn(head, reason)
+
+    def test_parallel_gate_refuses_missing_main_runner(self):
+        merge = load_merge_module()
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], HEAD)
+        self.assertFalse(ok)
+        self.assertIn("origin/main", reason)
 
     def test_gates_run_even_with_green_check_runs(self):
         """CR3 probe B: a green check run or status does not cancel a failing local gate."""
