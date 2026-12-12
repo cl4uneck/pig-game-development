@@ -20,6 +20,7 @@ import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
+import math
 import os
 import time
 from datetime import datetime
@@ -36,29 +37,46 @@ def load(path):
         return None
 
 
-def iso_to_unix(ts):
+def valid_pct(value):
+    """A percentage: a real number (not bool), finite, within 0..100. Checked before any conversion."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
     try:
-        return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
-    except (AttributeError, ValueError):
-        return None
+        return 0 <= value <= 100 and math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
-def t3_windows(provider, now, max_age):
-    """Windows from the T3 Code provider cache, or ({}, None) when missing or stale."""
-    limits = (load(T3_CACHE.format(provider)) or {}).get("usageLimits") or {}
-    checked = iso_to_unix(limits.get("checkedAt"))
-    if checked is None or now - checked > max_age:
-        return {}, None
+def window_map(raw, now):
+    """Valid windows keyed by id; broken percentages are dropped, already reset windows skipped."""
     windows = {}
-    for w in limits.get("windows") or []:
-        used = w.get("usedPercent")
-        if not isinstance(used, (int, float)):
+    for w in raw if isinstance(raw, list) else []:
+        if not isinstance(w, dict) or not valid_pct(w.get("usedPercent")):
             continue
         resets = iso_to_unix(w.get("resetsAt"))
         if resets is not None and resets <= now:
             continue  # window already refilled; the cached percentage is outdated
-        windows[w.get("id") or w.get("label")] = {"remaining_pct": round(100 - used, 1), "resets_at": resets}
-    return windows, now - checked
+        windows[str(w.get("id") or w.get("label"))] = {"remaining_pct": round(100 - w["usedPercent"], 1), "resets_at": resets}
+    return windows
+
+
+def iso_to_unix(ts):
+    try:
+        return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def t3_windows(provider, now, max_age):
+    """Valid windows from the T3 Code provider cache, or ({}, None) when missing, stale or all broken."""
+    data = load(T3_CACHE.format(provider))
+    limits = data.get("usageLimits") if isinstance(data, dict) else None
+    limits = limits if isinstance(limits, dict) else {}
+    checked = iso_to_unix(limits.get("checkedAt"))
+    if checked is None or now - checked > max_age:
+        return {}, None
+    windows = window_map(limits.get("windows"), now)
+    return (windows, now - checked) if windows else ({}, None)
 
 
 def api_windows(provider, now, max_age):
@@ -74,25 +92,16 @@ def api_windows(provider, now, max_age):
     finally:
         sys.path.pop(0)
     from pathlib import Path
-    from datetime import timezone
     try:
-        stamp = datetime.fromtimestamp(now, timezone.utc)
-        limits = t3_limits.api_usage_limits(Path(os.path.dirname(T3_CACHE.format(provider))), stamp, 300)
+        limits = t3_limits.api_usage_limits(Path(os.path.dirname(T3_CACHE.format(provider))), 300)
     except Exception:  # a broken fallback must not stop the research run
         return {}, None
-    checked = iso_to_unix((limits or {}).get("checkedAt"))
+    limits = limits if isinstance(limits, dict) else {}
+    checked = iso_to_unix(limits.get("checkedAt"))
     if checked is None or now - checked > max_age:
         return {}, None
-    windows = {}
-    for w in limits.get("windows") or []:
-        used = w.get("usedPercent")
-        if not isinstance(used, (int, float)):
-            continue
-        resets = iso_to_unix(w.get("resetsAt"))
-        if resets is not None and resets <= now:
-            continue
-        windows[w.get("id") or w.get("label")] = {"remaining_pct": round(100 - used, 1), "resets_at": resets}
-    return windows, now - checked
+    windows = window_map(limits.get("windows"), now)
+    return (windows, now - checked) if windows else ({}, None)
 
 
 def main():
@@ -110,6 +119,7 @@ def main():
     threshold = a.threshold if a.threshold is not None else float(policy.get("stop_at_remaining_pct", 20))
     out = {"threshold_remaining_pct": threshold, "checked_at": now, "windows": {}, "source": None}
 
+    # No valid T3 window (missing, stale, or every percentage broken) means: ask the API next.
     windows, age = t3_windows(a.t3_provider, now, a.max_age)
     if windows:
         out["windows"], out["source"], out["age_s"] = windows, "t3-cache", age
@@ -121,7 +131,7 @@ def main():
     snap = None if out["windows"] else load(SNAP)
     if snap and now - int(snap.get("captured_at", 0)) <= a.max_age:
         for key, w in (snap.get("rate_limits") or {}).items():
-            if not isinstance(w, dict) or not isinstance(w.get("used_percentage"), (int, float)):
+            if not isinstance(w, dict) or not valid_pct(w.get("used_percentage")):
                 continue
             if w.get("resets_at") and int(w["resets_at"]) <= now:
                 continue
@@ -132,7 +142,7 @@ def main():
 
     if not out["windows"]:
         man = load(os.path.join(a.run, "limits-manual.json"))
-        if man and now - int(man.get("at", 0)) <= a.manual_max_age:
+        if man and valid_pct(man.get("remaining_pct")) and now - int(man.get("at", 0)) <= a.manual_max_age:
             out["windows"][man.get("window", "five_hour")] = {"remaining_pct": float(man["remaining_pct"])}
             out["source"] = "user"
             out["age_s"] = now - int(man["at"])

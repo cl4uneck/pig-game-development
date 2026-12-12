@@ -1,7 +1,9 @@
 """tools/t3_limits.py: разбор ответа /api/oauth/usage и выбор источника (без сети и без Keychain)."""
 
+import contextlib
 import http.client
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -113,8 +115,11 @@ class Fallback(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.env = mock.patch.dict(os.environ, {"PIG_CLAUDE_USAGE_CACHE": str(self.dir / "api.json")})
         self.env.start()
+        self.clock = mock.patch.object(t3, "utcnow", return_value=NOW)
+        self.clock.start()
 
     def tearDown(self):
+        self.clock.stop()
         self.env.stop()
         self.tmp.cleanup()
 
@@ -204,7 +209,7 @@ class Fallback(unittest.TestCase):
             return None
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
-            t3.api_usage_limits(self.dir, NOW, 300)
+            t3.api_usage_limits(self.dir, 300)
         self.assertIn("lastAttemptAt", seen["cache"])
         self.assertFalse((self.dir / "api.json.lock").exists())  # lock released
 
@@ -220,7 +225,7 @@ class Fallback(unittest.TestCase):
 
         def worker():
             barrier.wait()
-            t3.api_usage_limits(self.dir, NOW, 300)
+            t3.api_usage_limits(self.dir, 300)
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
             threads = [threading.Thread(target=worker) for _ in range(2)]
@@ -233,7 +238,7 @@ class Fallback(unittest.TestCase):
     def test_lock_held_means_no_request(self):
         (self.dir / "api.json.lock").write_text("")
         with mock.patch.object(t3, "fetch_usage") as fetch:
-            self.assertIsNone(t3.api_usage_limits(self.dir, NOW, 300))
+            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
         fetch.assert_not_called()
 
     def test_stale_lock_is_taken_over(self):
@@ -243,7 +248,7 @@ class Fallback(unittest.TestCase):
         os.utime(lock, (old, old))
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
-            self.assertIsNotNone(t3.api_usage_limits(self.dir, NOW, 300))
+            self.assertIsNotNone(t3.api_usage_limits(self.dir, 300))
         fetch.assert_called_once()
 
     def test_nan_in_api_answer_gives_unknown(self):
@@ -475,6 +480,245 @@ class TestT3Limits(unittest.TestCase):
                 self.assertEqual(result["lowest_remaining_pct"], 6)
                 self.assertEqual(result["threshold_remaining_pct"], float(args[1]) if args else None)
                 self.assertNotIn("stop_reasons", result)
+
+
+BAD_PERCENTS = (10**400, float("nan"), float("inf"), True, -1, 101, "5", None)
+
+
+class ReviewTwo(unittest.TestCase):
+    """Регрессии по второму ревью PR #187: интервал API, данные кэша, heavy-research."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.api = self.dir / "api.json"
+        patches = (mock.patch.dict(os.environ, {"PIG_CLAUDE_USAGE_CACHE": str(self.api)}),
+                   mock.patch.object(t3, "utcnow", return_value=NOW))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_main(self, *args, answer=API_ANSWER):
+        out = io.StringIO()
+        argv = ["t3_limits.py", "--cache-dir", str(self.dir), "--json", *args]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=answer) as fetch:
+            code = t3.main()
+        return code, json.loads(out.getvalue()), fetch
+
+    # P1-1: интервал запросов к API
+
+    def test_failed_attempt_write_means_no_request(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        with mock.patch.object(t3.os, "replace", side_effect=OSError("read-only")), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok") as tok, \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
+        fetch.assert_not_called()
+        tok.assert_not_called()
+        self.assertFalse(self.api.exists())
+        self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith(".claude-usage-")], [])
+
+    def test_failed_attempt_write_cli_gives_unknown(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        with mock.patch.object(t3.os, "replace", side_effect=OSError("read-only")):
+            code, result, fetch = self.run_main("--provider", "claudeAgent", "--session-threshold", "20")
+        fetch.assert_not_called()
+        self.assertEqual((code, result["decision"]), (20, "unknown"))
+
+    def test_attempt_stamp_from_the_future_is_fresh(self):
+        self.api.write_text(json.dumps({"windows": [], "lastAttemptAt": iso(NOW + timedelta(seconds=5))}))
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok") as tok, \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
+        fetch.assert_not_called()
+        tok.assert_not_called()
+
+    def test_two_processes_with_skewed_clocks_make_one_request(self):
+        # The second process read its clock earlier than the first one wrote lastAttemptAt.
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            t3.api_usage_limits(self.dir, 300)
+            with mock.patch.object(t3, "utcnow", return_value=NOW - timedelta(seconds=3)):
+                t3.api_usage_limits(self.dir, 300)
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_clock_is_read_under_the_lock(self):
+        events = []
+        real_lock = t3._try_lock
+
+        def lock(path):
+            events.append("lock")
+            return real_lock(path)
+
+        def clock():
+            events.append("now")
+            return NOW
+        with mock.patch.object(t3, "_try_lock", side_effect=lock), mock.patch.object(t3, "utcnow", side_effect=clock), \
+                mock.patch.object(t3, "read_oauth_token", return_value=None):
+            t3.api_usage_limits(self.dir, 300)
+        self.assertEqual(events, ["lock", "now"])
+
+    def test_min_interval_below_300_is_rejected(self):
+        for value in ("0", "299", "-1", "x"):
+            with self.subTest(value=value):
+                err = io.StringIO()
+                with mock.patch.object(sys, "argv", ["t3_limits.py", "--api-min-interval", value]), \
+                        contextlib.redirect_stderr(err), mock.patch.object(t3, "fetch_usage") as fetch:
+                    with self.assertRaises(SystemExit) as stop:
+                        t3.main()
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn("--api-min-interval", err.getvalue())
+                fetch.assert_not_called()
+        result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--api-min-interval", "0", "--api", "never"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+
+    def test_library_call_cannot_lower_the_interval(self):
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            t3.api_usage_limits(self.dir, 0)
+            with mock.patch.object(t3, "utcnow", return_value=NOW + timedelta(seconds=60)):
+                t3.api_usage_limits(self.dir, 0)
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_always_mode_keeps_interval_in_cli(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=1))
+        _, _, fetch = self.run_main("--api", "always")
+        self.assertEqual(fetch.call_count, 1)
+        _, result, fetch = self.run_main("--api", "always")
+        fetch.assert_not_called()
+        self.assertEqual(result["providers"][0]["source"], "anthropic-api")  # served from the local cache
+
+    # P1-2: невалидные данные кэша не роняют CLI
+
+    def test_garbage_checked_at_with_valid_api(self):
+        write_t3_cache(self.dir, NOW)
+        cache = json.loads((self.dir / "claudeAgent.json").read_text())
+        for value in ("garbage", 5, ["x"], {"a": 1}):
+            with self.subTest(checked_at=value):
+                cache["usageLimits"]["checkedAt"] = value
+                (self.dir / "claudeAgent.json").write_text(json.dumps(cache))
+                self.api.unlink(missing_ok=True)
+                code, result, fetch = self.run_main("--provider", "claudeAgent")
+                fetch.assert_called_once()
+                self.assertEqual(code, 0)
+                self.assertEqual(result["providers"][0]["source"], "anthropic-api")
+
+    def test_newer_never_raises(self):
+        for a, b in (("garbage", iso(NOW)), (iso(NOW), "garbage"), (None, None), (5, iso(NOW))):
+            self.assertFalse(t3.newer(a, b))
+        self.assertTrue(t3.newer(iso(NOW), iso(NOW - timedelta(seconds=1))))
+
+    def test_invalid_used_percent_is_dropped_everywhere(self):
+        for bad in BAD_PERCENTS:
+            with self.subTest(bad=repr(bad)[:20]):
+                self.assertFalse(t3.valid_pct(bad))
+                raw = [{"id": "five_hour", "kind": "session", "usedPercent": bad},
+                       {"id": "seven_day", "kind": "weekly", "usedPercent": 40}]
+                self.assertEqual([w["id"] for w in t3.normalize_windows(raw, NOW)], ["seven_day"])
+                self.api.write_text(json.dumps({"checkedAt": iso(NOW), "windows": raw}))
+                self.assertEqual([w["id"] for w in t3.load_api_cache(self.api)["windows"]], ["seven_day"])
+                data = {"limits": [{"kind": "session", "percent": bad}, {"kind": "weekly_all", "percent": 40}]}
+                self.assertEqual([w["id"] for w in t3.parse_usage(data)], ["seven_day"])
+
+    def test_huge_or_nan_percent_in_t3_cache_cli(self):
+        for bad in (10**400, float("nan"), True, -1, 101, "5"):
+            with self.subTest(bad=repr(bad)[:20]):
+                (self.dir / "claudeAgent.json").write_text(json.dumps({"usageLimits": {
+                    "checkedAt": iso(datetime.now(timezone.utc)),
+                    "windows": [{"id": "five_hour", "kind": "session", "usedPercent": bad}]}}))
+                result = subprocess.run(
+                    [sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir), "--json",
+                     "--api", "never", "--session-threshold", "20"],
+                    capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(result.returncode, 20)
+                self.assertEqual(json.loads(result.stdout)["providers"][0]["windows"], [])
+
+    def test_broken_cache_fields_do_not_crash_table(self):
+        (self.dir / "claudeAgent.json").write_text(json.dumps({
+            "instanceId": ["x"], "displayName": 5, "auth": "plan", "usageLimits": {
+                "checkedAt": iso(datetime.now(timezone.utc)), "unavailable": "down",
+                "windows": [{"id": {"a": 1}, "label": ["l"], "kind": 3, "usedPercent": 10, "resetsAt": 7}]}}))
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir),
+                                 "--api", "never", "--threshold", "5"],
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.returncode, 0)
+
+    def test_api_windows_use_split_thresholds(self):
+        write_t3_cache(self.dir, NOW - timedelta(minutes=45))
+        answer = {"limits": [{"kind": "session", "percent": 50},
+                             {"kind": "weekly_all", "percent": 96},
+                             {"kind": "weekly_scoped", "percent": 99, "scope": {"model": {"display_name": "Opus"}}}]}
+        code, result, _ = self.run_main("--provider", "claudeAgent", "--session-threshold", "20",
+                                        "--weekly-threshold", "5", "--model", "claude-sonnet", answer=answer)
+        self.assertEqual(code, 10)
+        self.assertEqual(result["decision"], "stop")
+        self.assertEqual([r["id"] for r in result["stop_reasons"]], ["seven_day"])  # opus window not applicable
+        self.assertEqual(result["lowest_session_remaining_pct"], 50)
+        self.assertEqual(result["lowest_weekly_remaining_pct"], 4)
+        self.assertEqual(result["providers"][0]["source"], "anthropic-api")
+
+
+class HeavyResearchInvalidT3(unittest.TestCase):
+    """P1-3: невалидное окно T3 не даёт heavy-research пройти порог."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "hr_limits_p13", ROOT / ".agents" / "skills" / "heavy-research" / "scripts" / "limits.py")
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.mod.T3_CACHE = str(self.dir / "{}.json")
+        self.mod.SNAP = str(self.dir / "no-statusline.json")
+
+    def write(self, used):
+        (self.dir / "claudeAgent.json").write_text(json.dumps({"usageLimits": {
+            "checkedAt": iso(datetime.now(timezone.utc)),
+            "windows": [{"id": "five_hour", "usedPercent": used}]}}))
+
+    def run_main(self, api=({}, None)):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["limits.py", "--run", str(self.dir)]), \
+                mock.patch.object(self.mod, "api_windows", return_value=api) as api_call, \
+                contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as stop:
+                self.mod.main()
+        return stop.exception.code, json.loads(out.getvalue()), api_call
+
+    def test_nan_window_is_not_continue(self):
+        for bad in (float("nan"), 10**400, True, -1, 101, "5", None):
+            with self.subTest(bad=repr(bad)[:20]):
+                self.write(bad)
+                code, result, api_call = self.run_main()
+                api_call.assert_called_once()  # no valid T3 window: the API is asked next
+                self.assertEqual(code, 20)
+                self.assertEqual(result["decision"], "unknown")
+
+    def test_nan_window_falls_back_to_api(self):
+        self.write(float("nan"))
+        code, result, _ = self.run_main(api=({"five_hour": {"remaining_pct": 15, "resets_at": None}}, 30))
+        self.assertEqual((code, result["decision"], result["source"]), (10, "stop", "anthropic-api"))
+
+    def test_valid_window_still_used(self):
+        self.write(70)
+        code, result, api_call = self.run_main()
+        api_call.assert_not_called()
+        self.assertEqual((code, result["decision"], result["source"]), (0, "continue", "t3-cache"))
+
+    def test_invalid_statusline_and_manual_values_are_ignored(self):
+        now = int(time.time())
+        Path(self.mod.SNAP).write_text(json.dumps({"captured_at": now, "rate_limits": {
+            "five_hour": {"used_percentage": float("nan")}}}))
+        (self.dir / "limits-manual.json").write_text(json.dumps({"remaining_pct": float("nan"), "at": now}))
+        code, result, _ = self.run_main()
+        self.assertEqual((code, result["decision"]), (20, "unknown"))
 
 
 if __name__ == "__main__":
