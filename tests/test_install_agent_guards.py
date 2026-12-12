@@ -181,6 +181,39 @@ class InstallAgentGuardsTest(unittest.TestCase):
         repos = json.loads(out.stdout)["repos"]
         self.assertFalse(repos[1]["hooks_path"]["ok"])
 
+    def test_retired_merge_deny_is_removed_without_global_flag(self):
+        # an older --global-claude install put the ban on gh pr merge into the user settings
+        retired = ["Bash(gh pr merge*)", "Bash(gh -R * pr merge*)", "Bash(gh --repo * pr merge*)",
+                   "Bash(gh pr -R * merge*)", "Bash(gh pr --repo * merge*)"]
+        (self.claude / "settings.json").write_text(json.dumps({
+            "theme": "dark",
+            "permissions": {"deny": ["Bash(rm -rf *)", *retired, "Bash(git push --force*)"]}}))
+        check = self.run_tool("--check")
+        self.assertEqual(check.returncode, 1, check.stdout)
+        claude = json.loads(check.stdout)["repos"][0]["claude_deny"]
+        self.assertEqual(claude["retired"], retired)
+        self.assertFalse(claude["ok"])
+
+        out = self.run_tool()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("устаревшие правила deny", out.stdout)
+        data = self.claude_settings()
+        self.assertEqual(data["theme"], "dark")
+        self.assertEqual(data["permissions"]["deny"], ["Bash(rm -rf *)", "Bash(git push --force*)"])
+        self.assertEqual(len(list(self.claude.glob("settings.json.bak-*"))), 1)
+        self.assertEqual(self.run_tool("--check").returncode, 0)
+
+    def test_outdated_codex_rules_are_replaced(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        rules = self.tmp / "codex/rules/pig-guards.rules"
+        rules.write_text('prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden")\n')
+        check = self.run_tool("--check")
+        self.assertEqual(check.returncode, 1)
+        self.assertFalse(json.loads(check.stdout)["repos"][0]["codex_rules"]["ok"])
+        self.assertEqual(self.run_tool().returncode, 0)
+        self.assertEqual(rules.read_bytes(), (REPO / ".codex/rules/guards.rules").read_bytes())
+        self.assertEqual(self.run_tool("--check").returncode, 0)
+
     def test_broken_user_settings_are_not_clobbered(self):
         (self.claude / "settings.json").write_text("{ not json")
         self.assertEqual(self.run_tool().returncode, 0)  # not read without --global-claude
