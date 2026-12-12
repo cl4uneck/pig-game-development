@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -109,13 +110,13 @@ class ParallelTestRunnerTests(unittest.TestCase):
             with (
                 self.subTest(error=error),
                 patch.object(runner.subprocess, "run", side_effect=error) as run,
-                patch.object(runner.shutil, "rmtree", wraps=runner.shutil.rmtree) as cleanup,
+                patch.object(runner, "_rmtree_force", wraps=runner._rmtree_force) as cleanup,
             ):
                 report = runner.run_one_suite({"name": "test_error", "command": [sys.executable]}, 1)
                 self.assertFalse(report["passed"])
                 self.assertEqual(report["returncode"], code)
                 temp_dir = run.call_args.kwargs["env"]["TMPDIR"]
-                cleanup.assert_called_once_with(temp_dir, ignore_errors=True)
+                cleanup.assert_called_once_with(temp_dir)
                 self.assertFalse(Path(temp_dir).exists())
 
     def test_parallel_group_finishes_before_serial_exclusive_group(self):
@@ -175,6 +176,38 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(report["suites_total"], 3)
         self.assertEqual(report["failed_suites"], ["nested/"])
         self.assertIn("nested failure", report["results"][0]["failure_tail"])
+
+    def test_discovery_parallel_safe_package(self):
+        safe_pkg = self.tests / "game_tools"
+        safe_pkg.mkdir()
+        (safe_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (safe_pkg / "test_pass.py").write_text(dedent("""\
+            import unittest
+            class T(unittest.TestCase):
+                def test_ok(self): pass
+        """), encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests)
+        self.assertEqual(suites[0]["name"], "game_tools/")
+        self.assertEqual(suites[0]["isolation"], "parallel")
+
+    def test_discovery_parallel_safe_package_exclusive_marker(self):
+        pkg = self.tests / "game_tools"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("# parallel-test: exclusive\n", encoding="utf-8")
+        (pkg / "test_pass.py").write_text("pass\n", encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests)
+        self.assertEqual(suites[0]["isolation"], "exclusive")
+
+    def test_rmtree_force_removes_readonly_files(self):
+        tmp = Path(tempfile.mkdtemp(dir=str(self.root)))
+        sub = tmp / "nested_dir"
+        sub.mkdir()
+        readonly_file = sub / "locked.txt"
+        readonly_file.write_text("content", encoding="utf-8")
+        readonly_file.chmod(0o444)
+        sub.chmod(0o555)
+        runner._rmtree_force(str(tmp))
+        self.assertFalse(tmp.exists())
 
     def test_existing_classification_can_opt_out_of_parallel(self):
         path = self.write_suite("test_parallel_runner", "# parallel-test: exclusive\npass\n")

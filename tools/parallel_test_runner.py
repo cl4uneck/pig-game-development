@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -54,6 +55,7 @@ sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 
 # Classification only. Discovery always supplies the complete list of suites.
 PARALLEL_SAFE = frozenset({
+    "game_tools",
     "test_continue_work_commands", "test_continue_work_scripts", "test_docs_commands",
     "test_guard_copies", "test_guard_cr3", "test_guard_main", "test_guard_review_fixes",
     "test_install_agent_guards", "test_kb_lookup", "test_machine_inventory",
@@ -63,6 +65,25 @@ PARALLEL_SAFE = frozenset({
     "test_swarm_stats", "test_team_compat", "test_tracking_and_supervisor",
     "test_unity_and_logs", "test_worktree_guard",
 })
+
+
+def _rmtree_force(path: str) -> None:
+    """Remove a directory tree, clearing read-only bits on failure."""
+    def _handler(func, filepath, *_a):
+        parent = os.path.dirname(filepath)
+        try:
+            os.chmod(parent, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        except OSError:
+            pass
+        try:
+            os.chmod(filepath, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+        func(filepath)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_handler)
+    else:
+        shutil.rmtree(path, onerror=_handler)
 
 
 def python_suite_isolation(path: Path) -> str:
@@ -89,9 +110,23 @@ def discover_python_suites(test_dir: Path) -> list[dict]:
         return suites
     for path in sorted(test_dir.iterdir()):
         if path.is_dir() and (path / "__init__.py").is_file():
-            # Keep package load_tests and recursive discovery in the same process.
             name = f"{path.name}/"
-            isolation = "exclusive"
+            if path.name not in PARALLEL_SAFE:
+                isolation = "exclusive"
+            else:
+                init_py = path / "__init__.py"
+                isolation = "parallel"
+                try:
+                    with init_py.open("rb") as f:
+                        for line in f:
+                            line = line.removeprefix(codecs.BOM_UTF8).strip()
+                            if line == b"# parallel-test: exclusive":
+                                isolation = "exclusive"
+                                break
+                            if line and not line.startswith(b"#"):
+                                break
+                except OSError:
+                    pass
         elif (path.is_file() and re.match(r"[_a-z]\w*\.py$", path.name, re.IGNORECASE)
               and fnmatch.fnmatch(path.name, TEST_PATTERN)):
             name = path.stem
@@ -216,7 +251,7 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
                 timeout=timeout_sec,
             )
         finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            _rmtree_force(temp_dir)
         returncode = proc.returncode
         output = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         tail = "\n".join(output.strip().splitlines()[-20:]) if returncode != 0 else ""
@@ -327,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(report, indent=2, ensure_ascii=True))
     if sorted(item["name"] for item in report["results"]) != sorted(suite["name"] for suite in suites):
         print("Missing or unexpected suite results", file=sys.stderr)
         return 1
