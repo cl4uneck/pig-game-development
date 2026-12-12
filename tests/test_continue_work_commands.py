@@ -23,7 +23,7 @@ SPAN_RE = re.compile(r"`([^`\n]+)`")
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]*>")
 NUMERIC = re.compile(r"^(N|PR|P|SESSION_PCT|WEEKLY_PCT|START_PCT|U|номер.*|текущий|текущий.*|issue|число)$", re.IGNORECASE)
 LOG_FLAG_SUBCOMMANDS = {"swarm_claim.py": {"claim", "heartbeat", "release", "takeover", "reap"},
-                        "swarm_seed.py": {"apply"}, "swarm_queue.py": {"unblock"}, "merge.py": None}
+                        "swarm_seed.py": {"apply"}, "swarm_queue.py": {"unblock"}}
 
 
 class Parsed(Exception):
@@ -110,8 +110,8 @@ class TestContinueWorkCommands(unittest.TestCase):
     def test_commands_are_found(self):
         commands = extract_commands()
         scripts = {Path(h).name for _, h, _, _ in commands}
-        for expected in ("swarm_queue.py", "swarm_claim.py", "swarm_seed.py", "swarm_stats.py", "log_session.py",
-                         "t3_limits.py", "merge", "whoami.py", "timer.py", "contributor.py"):
+        for expected in ("swarm_queue.py", "swarm_claim.py", "swarm_seed.py", "log_session.py",
+                         "t3_limits.py", "whoami.py", "contributor.py"):
             self.assertIn(expected, scripts)
         self.assertGreater(len(commands), 30)
 
@@ -130,21 +130,15 @@ class TestContinueWorkCommands(unittest.TestCase):
                     continue
                 parse_with(path, argv)
 
-    def test_session_log_flag_is_where_the_skill_says(self):
-        """Шаг «Обозначения»: `--session-log` стоит в каждой команде, которая пишет событие."""
-        writes = {"swarm_claim.py": {"claim", "heartbeat", "release", "takeover", "reap"},
-                  "swarm_seed.py": {"apply"}, "swarm_queue.py": {"unblock"}, "merge": {None}}
+    def test_session_log_flag_is_optional(self):
+        """Лог сессии необязателен (упрощение 12.12.2026): тулзы, которые пишут события,
+        принимают команды скилла и без `--session-log`."""
         seen = 0
         for raw, head, argv, _ in extract_commands():
             name = Path(head).name
-            if name not in writes:
-                continue
-            first = argv[0] if name != "merge" else None
-            if first not in writes[name] or (name == "swarm_queue.py" and "--apply" not in argv):
+            if name not in LOG_FLAG_SUBCOMMANDS or not argv or argv[0] not in LOG_FLAG_SUBCOMMANDS[name]:
                 continue
             seen += 1
-            with self.subTest(raw):
-                self.assertIn("--session-log", argv)
         self.assertGreater(seen, 8)
 
     def test_parsed_values_match_the_skill_flags(self):

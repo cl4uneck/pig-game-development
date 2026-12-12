@@ -1,6 +1,6 @@
 ---
 name: parallel-qa-run
-description: Параллельный запуск независимых тест-сьютов для локальной QA и диагностика падений. Обязательные проверки слияния выполняет tools/merge.
+description: Параллельный запуск независимых тест-сьютов для локальной QA и диагностика падений. Перед PR с кодом автор прогоняет полный набор (`--full-gate`).
 ---
 
 # Skill: `parallel-qa-run`
@@ -34,13 +34,13 @@ python3.12 -B tools/parallel_test_runner.py --full-gate --tests-dir tests --work
 py -3.12 -B tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4 --timeout 1200 --json-out "$env:TEMP/pig-test-report.json"
 ```
 
-`--full-gate` требует явного `--tests-dir` и отклоняет фильтры и `--config`. Гейт требует успешного результата для каждого обнаруженного сьюта. Во время слияния `tools/merge` загружает runner и правила из проверенного `origin/main` и выполняет тесты на точном SHA головы PR.
+`--full-gate` требует явного `--tests-dir` и отклоняет фильтры и `--config`. Гейт требует успешного результата для каждого обнаруженного сьюта. Перед открытием PR с кодом, тулзами или тестами автор прогоняет полный набор с `--full-gate` (`AGENTS.md` §8 п. 2).
 
 Для локальной диагностики запускай с одним из фильтров.
 
 ```sh
 python3.12 -B tools/parallel_test_runner.py --rerun-failed /tmp/pig-test-report.json
-python3.12 -B tools/parallel_test_runner.py --only 'test_merge,test_swarm_queue'
+python3.12 -B tools/parallel_test_runner.py --only 'test_swarm_rules,test_swarm_queue'
 python3.12 -B tools/parallel_test_runner.py --changed-files 'tests/test_swarm_queue.py,tools/swarm_claim.py'
 ```
 
@@ -48,7 +48,7 @@ python3.12 -B tools/parallel_test_runner.py --changed-files 'tests/test_swarm_qu
 
 - `--rerun-failed` читает имена из `failed_suites`. Пустой список даёт успешный отчёт с нулём сьютов. Сохрани этот прогон в отдельный файл, если требуется сохранить доказательство полного прогона.
 - `--only` принимает точные имена сьютов через запятую. Имена пакетов в отчёте заканчиваются на `/`.
-- `--changed-files` выбирает сьюты по путям через запятую относительно корня репозитория. Для `tests/test_X.py` и `tools/X.py` выбираются сьюты, в имени которых после `test_` встречается `X`. Фильтр не видит импортёров модуля. Изменение `tools/swarm_lib.py`, `tools/merge.py` или пути без соответствия включает полный прогон. При сомнении запускай все сьюты.
+- `--changed-files` выбирает сьюты по путям через запятую относительно корня репозитория. Для `tests/test_X.py` и `tools/X.py` выбираются сьюты, в имени которых после `test_` встречается `X`. Фильтр не видит импортёров модуля. Изменение `tools/swarm_lib.py`, `tools/swarm_rules.py` или пути без соответствия включает полный прогон. При сомнении запускай все сьюты.
 - `--config` задаёт пользовательские сьюты JSON-списком или объектом с ключом `suites`. Для каждого сьюта укажи `name` и `command`, при необходимости `cwd` и `isolation`. По умолчанию пользовательский сьют запускается параллельно.
 - `--workers` ограничивает число параллельных сьютов. По умолчанию используется до 4, в пределах числа доступных CPU. `--timeout` задаёт тайм-аут одного сьюта в секундах, по умолчанию 300. Этот же лимит применяется отдельно к ожиданию эксклюзивной блокировки.
 

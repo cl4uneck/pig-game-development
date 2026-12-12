@@ -251,7 +251,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
             ("--changed-files", r"tools\alpha.py", names[:2]),
             ("--changed-files", "tools/alpha.py,tests/test_beta.py", names),
             ("--changed-files", "tools/alpha.py,tools/swarm_lib.py", names),
-            ("--changed-files", "tools/merge.py", names),
+            ("--changed-files", "tools/swarm_rules.py", names),
             ("--changed-files", "tools/unknown.py", names),
             ("--changed-files", "README.md", names),
         ]

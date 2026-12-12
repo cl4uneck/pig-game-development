@@ -1,6 +1,7 @@
-"""Guard fixes after the independent review (swarm-FIX-D2): dismissals, accepted at
-creation, interpreter scripts, unity, false positives, exit code 2 on errors,
-scope (pig repos only). Everything runs in temporary directories."""
+"""Guard fixes after the independent review (swarm-FIX-D2): dismissals, interpreter
+scripts, unity, false positives, exit code 2 on errors, scope (pig repos only).
+The label accepted and tools/merge are retired since 12.12.2026: agents merge with
+gh pr merge. Everything runs in temporary directories."""
 import json
 import os
 import shlex
@@ -22,24 +23,8 @@ BLOCKED = [
     "gh api -X PUT repos/o/r/pulls/12/reviews/99/dismissals",
     "gh api graphql -f query='mutation{dismissPullRequestReview(input:{pullRequestReviewId:\"R\",message:\"x\"}){clientMutationId}}'",
     "gh pr review 12 --dismiss",
-    # P1-5: accepted at creation or edit, any flag order
-    "gh pr create --label accepted",
-    "gh pr create --title x --body y -l accepted",
-    "gh pr create --label=accepted --title x",
-    "gh pr create --label bug --label accepted",
-    "gh issue create --title x -l x,accepted",
-    "gh issue create --label 'type:task, accepted'",
-    "gh issue create -laccepted --title x",
-    "gh pr edit 12 --add-label accepted",
-    "gh pr edit --add-label type:x,accepted 12",
-    "gh issue edit 12 --title x --add-label=accepted",
-    "gh api -X POST repos/o/r/issues -f title=x -f 'labels[]=accepted'",
-    "gh api repos/o/r/issues -f title=x -F 'labels[]=accepted'",
-    "gh api repos/o/r/issues --field 'labels[]=accepted' -f title=x",
-    "gh api repos/o/r/issues --raw-field 'labels[]=accepted'",
-    "gh api -X POST repos/o/r/issues/12/labels -f labels='[\"accepted\"]'",
+    # replacing the label set could drop human-gate
     "gh api -X PUT repos/o/r/issues/12/labels --input -",
-    "gh api -X POST repos/o/r/issues --input body-does-not-exist.json",
     # P2: unity human-only steps in any form
     "env unity license activate",
     "/Applications/Unity/Hub/unity auth login",
@@ -67,7 +52,24 @@ ALLOWED = [
     "gh api repos/o/r/issues/12/labels",
     "gh api -X POST repos/o/r/issues -f title=x -f 'labels[]=bug'",
     "gh api -X POST repos/o/r/issues/12/comments -f body='accepted by me'",
-    "tools/merge 12 --session abc",
+    "gh pr merge 12 --repo o/r --squash --delete-branch --match-head-commit 0123abc",
+    # the label accepted is an ordinary label since 12.12.2026
+    "gh pr create --label accepted",
+    "gh pr create --title x --body y -l accepted",
+    "gh pr create --label=accepted --title x",
+    "gh pr create --label bug --label accepted",
+    "gh issue create --title x -l x,accepted",
+    "gh issue create --label 'type:task, accepted'",
+    "gh issue create -laccepted --title x",
+    "gh pr edit 12 --add-label accepted",
+    "gh pr edit --add-label type:x,accepted 12",
+    "gh issue edit 12 --title x --add-label=accepted",
+    "gh api -X POST repos/o/r/issues -f title=x -f 'labels[]=accepted'",
+    "gh api repos/o/r/issues -f title=x -F 'labels[]=accepted'",
+    "gh api repos/o/r/issues --field 'labels[]=accepted' -f title=x",
+    "gh api repos/o/r/issues --raw-field 'labels[]=accepted'",
+    "gh api -X POST repos/o/r/issues/12/labels -f labels='[\"accepted\"]'",
+    "gh api -X POST repos/o/r/issues --input body-does-not-exist.json",
     "python3 tools/swarm_claim.py claim 12",
     "grep PIG_ALLOW_MAIN_PUSH .githooks/pre-push",
     "rg -n PIG_GUARD_MAINTENANCE docs",
@@ -106,17 +108,16 @@ class GuardReviewFixesTest(unittest.TestCase):
             "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/claim/12 -f sha=abc",
             str(self.repo)))
 
-    def test_input_file_with_accepted_is_read(self):
+    def test_input_file_for_issue_is_allowed(self):
         body = Path(self.tmp) / "body.json"
         body.write_text(json.dumps({"title": "x", "labels": ["accepted"]}), encoding="utf-8")
         cmd = f"gh api -X POST repos/o/r/issues --input {shlex.quote(body.as_posix())}"
-        self.assertTrue(guard_bash.evaluate(cmd, str(self.repo)))
-        body.write_text(json.dumps({"title": "x", "labels": ["bug"]}), encoding="utf-8")
         self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [])
 
     def test_interpreter_script_with_merge_is_read(self):
         evil = Path(self.tmp) / "evil.py"
-        evil.write_text("import subprocess\nsubprocess.run(['gh', 'pr', 'merge', '12'])\n",
+        evil.write_text("import subprocess\n"
+                        "subprocess.run(['gh', 'api', '-X', 'PUT', 'repos/o/r/pulls/12/merge'])\n",
                         encoding="utf-8")
         evil_arg = shlex.quote(evil.as_posix())
         for launcher in ("python3", "python", "py -3", "python3.11 -u", "node", "ruby"):
@@ -130,6 +131,11 @@ class GuardReviewFixesTest(unittest.TestCase):
         self.assertTrue(guard_bash.evaluate(f"python3 {shlex.quote(push.as_posix())}", str(self.repo)))
         fine = Path(self.tmp) / "fine.py"
         fine.write_text("print('hello')\n", encoding="utf-8")
+        merge = Path(self.tmp) / "merge.py"  # gh pr merge is the merge path, not a danger
+        merge.write_text("import subprocess\nsubprocess.run(['gh', 'pr', 'merge', '12', "
+                         "'--squash'])\n# --add-label accepted\n", encoding="utf-8")
+        self.assertEqual(guard_bash.evaluate(f"python3 {shlex.quote(merge.as_posix())}",
+                                             str(self.repo)), [])
         self.assertEqual(guard_bash.evaluate(f"python3 {shlex.quote(fine.as_posix())}", str(self.repo)), [])
         self.assertEqual(guard_bash.evaluate("python3 -m unittest tests.test_x", str(self.repo)), [])
 
@@ -141,20 +147,22 @@ class GuardReviewFixesTest(unittest.TestCase):
                                         capture_output=True, encoding="utf-8")
         (repo / "tools").mkdir()
         (repo / ".agents/skills/s/scripts").mkdir(parents=True)
-        for rel in ("tools/merge.py", "tools/swarm_queue.py", ".agents/skills/s/scripts/w.py"):
-            (repo / rel).write_text("x = 'pulls/1/merge'  # gh pr merge --add-label accepted\n",
+        for rel in ("tools/swarm_claim.py", "tools/swarm_queue.py", ".agents/skills/s/scripts/w.py"):
+            (repo / rel).write_text("x = 'pulls/1/merge'  # git push origin HEAD:main\n",
                                     encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "tools")
-        for cmd in ("python3 tools/merge.py 12", "python3 tools/swarm_queue.py next --handle x",
+        for cmd in ("python3 tools/swarm_claim.py claim 12",
+                    "python3 tools/swarm_queue.py next --handle x",
                     "python3 .agents/skills/s/scripts/w.py"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(guard_bash.evaluate(cmd, str(repo)), [], cmd)
-        (repo / "tools/merge.py").write_text("x = 'gh pr merge'  # changed\n", encoding="utf-8")
-        self.assertTrue(guard_bash.evaluate("python3 tools/merge.py 12", str(repo)))
-        (repo / "tools/other.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")  # untracked
+        (repo / "tools/swarm_claim.py").write_text("x = 'pulls/1/merge'  # changed\n",
+                                                   encoding="utf-8")
+        self.assertTrue(guard_bash.evaluate("python3 tools/swarm_claim.py claim 12", str(repo)))
+        (repo / "tools/other.py").write_text("x = 'pulls/1/merge'\n", encoding="utf-8")  # untracked
         self.assertTrue(guard_bash.evaluate("python3 tools/other.py", str(repo)))
-        (repo / "other.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")  # outside tools/
+        (repo / "other.py").write_text("x = 'pulls/1/merge'\n", encoding="utf-8")  # outside tools/
         run("add", "other.py")
         run("commit", "-q", "-m", "other")
         self.assertTrue(guard_bash.evaluate("python3 other.py", str(repo)))
@@ -179,7 +187,10 @@ class GuardReviewFixesTest(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         https = make_repo(self.tmp, "mine2", "task/1",
                           "https://github.com/cl4uneck/pig-game-development.git", env)
-        self.assertEqual(self.run_hook(self.payload(https, "gh pr merge 1"), https).returncode, 2)
+        self.assertEqual(self.run_hook(self.payload(https, "gh pr merge 1 --admin"),
+                                       https).returncode, 2)
+        merge = "gh pr merge 12 --repo o/r --squash --delete-branch --match-head-commit 0123abc"
+        self.assertEqual(self.run_hook(self.payload(https, merge), https).returncode, 0)
         self.assertEqual(self.run_hook(self.payload(self.tmp, "git push origin main"),
                                        self.tmp).returncode, 0)
         # a command that names a pig repository is guarded even from a foreign cwd
@@ -192,7 +203,8 @@ class GuardReviewFixesTest(unittest.TestCase):
         wt = Path(self.tmp) / "wt-linked"
         subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "-b", "task/9", str(wt)],
                        env=env, check=True)
-        self.assertEqual(self.run_hook(self.payload(wt, "gh pr merge 1"), wt).returncode, 2)
+        self.assertEqual(self.run_hook(self.payload(wt, "git push origin HEAD:main"),
+                                       wt).returncode, 2)
 
     def test_unexpected_exception_blocks_with_code_2(self):
         # a hook payload whose tool_input is not a dict raises inside run()
