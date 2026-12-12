@@ -1,0 +1,5 @@
+{"items": [
+ {"id": "Б99", "source": "red", "owner": "O", "what": "Пункт без карточки", "cards": []},
+ {"id": "Б98", "source": "red", "owner": "S", "what": "Карточка не существует", "cards": ["NR-99"]},
+ {"id": "6a-red", "source": "red", "owner": "S", "kind": "discipline", "what": "Дисциплина, о которой карточка не говорит", "cards": ["X-04"], "keywords": ["звук", "музык"]}
+]}
