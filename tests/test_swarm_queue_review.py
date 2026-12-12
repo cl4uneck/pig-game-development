@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -14,7 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import swarm_lib as lib  # noqa: E402
 import swarm_queue as sq  # noqa: E402
-from approval_cases import CASES, build  # noqa: E402
+from approval_cases import CASES, GATE_CASES, build  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
 from test_swarm_queue import (C, CFG, L, NOW, S, cand, claim, codes, issue, pr, refused, review, run,  # noqa: E402
                               snap)
@@ -55,6 +56,53 @@ class TestApprovalRules(unittest.TestCase):
             with self.subTest(name):
                 p = mpr([build(x, HEAD) for x in specs], commit_authors=commit_authors)
                 self.assertEqual(approved(p), want)
+
+    def test_gate_table(self):
+        """Общая таблица K4/K3/время push с `tests/test_merge.py`: класс и проваленные проверки те же."""
+        for case in GATE_CASES:
+            with self.subTest(case["name"]):
+                p = mpr([build(x, HEAD) for x in case["reviews"]],
+                        commit_authors=[a for a in case["authors"] if a],
+                        commit_authors_unlinked=any(not a for a in case["authors"]),
+                        labels=case["labels"], files=case["files"])
+                p["timeline"] = case["events"]
+                p["push_records"] = ([{"activity_type": "push", "timestamp": case["push"], "after": HEAD,
+                                       "ref": "refs/heads/task/1"}] if case["push"] else [])
+                p["human_gate_ever"] = case["issue_gate"] or any(
+                    e["event"] == "labeled" and e["label"]["name"] == "human-gate" for e in case["events"])
+                ev = sq.evaluate_approvals(p)
+                got = {name for name, bad in (("review", ev["reasons"]), ("human-gate", ev["needs_accepted"]),
+                                              ("class", ev["problems"]),
+                                              ("commit-authors", ev["commit_authors_problem"])) if bad}
+                self.assertEqual((ev["class"], got), (case["class"], case["fail"]), ev)
+                res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))[1]
+                self.assertEqual([r["pr"] for r in res["prs"]], [] if got else [1])
+                self.assertEqual([r["pr"] for r in res["waiting"]], [1] if got == {"human-gate"} else [])
+
+    def test_old_snapshot_without_timeline_and_activity_is_conservative(self):
+        """У связанной задачи могли снять `human-gate` до сбора старого снимка."""
+        p = mpr([rv()])
+        for key in ("timeline", "push_records", "human_gate_ever"):
+            del p[key]
+        snapshot = snap(issues=[issue(7, "A1")], prs=[p])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            path.write_text(json.dumps(snapshot), encoding="utf-8")
+            code, res = sq.run(["merge-queue", "--handle", L, "--session", "x", "--snapshot", str(path)], cfg=CFG)
+        self.assertEqual((code, res["prs"], res["waiting"]), (0, [], []))
+        self.assertIn("пересоберите снимок", res["note"])
+
+    def test_old_k3_snapshot_without_author_coverage_is_conservative(self):
+        p = mpr([rv()], files=["AGENTS.md"])
+        del p["commit_authors_unlinked"]
+        code, res = run(["merge-queue", "--handle", L, "--session", "x"], snap(prs=[p]))
+        self.assertEqual((code, res["prs"]), (0, []))
+
+    def test_failed_timeline_read_counts_as_human_gate(self):
+        p = mpr([rv()])
+        p.update(timeline=None, human_gate_ever=None, push_records=[])
+        self.assertEqual(sq.evaluate_approvals(p)["class"], "K4")
+        self.assertFalse(sq.merge_ready(p)[0])
 
     def test_no_swarm_pr_marker(self):
         p = {**mpr([rv()]), "body": "text"}
@@ -136,11 +184,6 @@ class TestApprovalRules(unittest.TestCase):
         self.assertEqual(sq.load_policy(), sq.mg.load_policy())
         for name in ("FALLBACK_POLICY", "guard_files", "parse_review_markers", "pr_class"):
             self.assertFalse(hasattr(sq, name), name)
-
-    def test_humans_file_is_the_source_of_participants(self):
-        self.assertEqual(sq.mg.parse_humans(sq.HUMANS_PATH.read_text(encoding="utf-8")),
-                         {"o-e-lytvynskyi", "cl4uneck", "serafym-lab"})
-
 
 class TestReturns(unittest.TestCase):
     def test_changes_requested_on_old_head_goes_back_to_review_queue(self):
@@ -361,6 +404,173 @@ class TestP2(unittest.TestCase):
                                              "conclusion": "success"} for i in range(n)]}, {}
         runs = sq._check_runs(Fake(), "o/r", "sha")
         self.assertEqual((len(runs), pages), (120, [1, 2]))
+
+
+PUSH = "2026-12-10T09:30:00Z"       # серверное время push головы HEAD
+BEFORE_PUSH = "2026-12-10T09:15:00Z"
+AFTER_PUSH = "2026-12-10T09:45:00Z"
+
+
+class CrOnlyGitHub:
+    """Транспорт, падающий `GitHubError` (нет HTTP-заголовков) или отдающий ответ заданного типа."""
+
+    def __init__(self, path_part, data=None, error=True):
+        self.path_part, self.data, self.error = path_part, data, error
+
+    def now(self):
+        return lib.utc_now()
+
+    def api(self, method, path, fields=None, paginate=False):
+        if self.path_part in path:
+            if self.error:
+                raise sq.GitHubError("gh api GET " + path + ": rc=1: сеть недоступна")
+            return 200, self.data, {}
+        return 404, None, {}
+
+
+class TestTransportRobustness(unittest.TestCase):
+    """P1 #1: сетевой `GitHubError` и не-`list` в ответе timeline не роняют снимок и не дают «безопасно»."""
+
+    def test_try_get_swallows_github_error(self):
+        self.assertIsNone(sq._try_get(CrOnlyGitHub("timeline"), "repos/o/r/issues/1/timeline"))
+
+    def test_try_get_none_when_response_is_not_a_list(self):
+        # `dict` вместо списка — недостоверные данные, а не «timeline пуст»
+        self.assertIsNone(sq._try_get(CrOnlyGitHub("timeline", {"message": "ok"}, error=False),
+                                      "repos/o/r/issues/1/timeline", want=list))
+        self.assertEqual(sq._try_get(CrOnlyGitHub("timeline", [], error=False),
+                                     "repos/o/r/issues/1/timeline", want=list), [])
+
+    def test_failed_read_of_removed_human_gate_is_not_safe(self):
+        """PR с искажённым ответом timeline остаётся K4: снятая `human-gate` не считается безопасной."""
+        class Fake:
+            def now(self):
+                return lib.utc_now()
+
+            def api(self, method, path, fields=None, paginate=False):
+                if path.endswith("/timeline"):
+                    raise sq.GitHubError("gh api GET " + path + ": rc=1: сеть недоступна")
+                raise sq.QueueError("нет данных")
+        # сетевой сбой чтения PR-timeline -> timeline None -> human-gate когда-либо неизвестна -> K4
+        self.assertIsNone(sq._try_get(Fake(), "repos/o/r/issues/1/timeline", want=list))
+        p = mpr([rv()])
+        p.update(timeline=None, human_gate_ever=None, push_records=[])
+        self.assertEqual(sq.evaluate_approvals(p)["class"], "K4")
+
+
+class TestServerPushTime(unittest.TestCase):
+    """P1 #2: клиентская дата коммита не заменяет серверное время push в `supersedes`."""
+
+    def _pr(self, push_records=None, **kw):
+        p = mpr([rv("bob", sha=OTHER, state="CHANGES_REQUESTED", at=BEFORE_PUSH),
+                 rv("carol", model="google/gemini-3", vendor="google", at="2026-12-10T10:00:00Z",
+                    body="RECOMMEND MERGE\n<!-- agent-review sha=%s verdict=RECOMMEND_MERGE "
+                         "reviewer_model=google/gemini-3 reviewer_vendor=google supersedes=bob -->" % HEAD)], **kw)
+        p["head_committed_at"] = PUSH  # клиентская дата коммита — вводит в заблуждение, если ей верить
+        p["push_records"] = push_records if push_records is not None else []
+        p["branch"] = "task/1"
+        p["created_at"] = "2026-12-09T08:00:00Z"
+        return p
+
+    def test_no_push_records_does_not_supersede_by_client_date(self):
+        """Без `push_records` старый `CHANGES_REQUESTED` не снимается `supersedes` по дате коммита."""
+        p = self._pr()
+        self.assertIsNone(sq.push_time(p, exact=True))
+        ev = sq.evaluate_approvals(p)
+        self.assertFalse(ev["ok"])
+        self.assertTrue(any("bob" in r and "CHANGES_REQUESTED" in r for r in ev["reasons"]), ev["reasons"])
+        del p["push_records"]
+        self.assertIsNone(sq.push_time(p, exact=True))
+        self.assertFalse(sq.evaluate_approvals(p)["ok"])
+
+    def test_push_of_another_sha_does_not_count(self):
+        """Запись `activity` чужого SHA: время push текущей головы неизвестно — `supersedes` не снимает."""
+        p = self._pr([{"activity_type": "push", "timestamp": PUSH, "after": OTHER,
+                       "ref": "refs/heads/task/1"}])
+        self.assertIsNone(sq.push_time(p, exact=True))
+        self.assertFalse(sq.evaluate_approvals(p)["ok"])
+
+    def test_server_push_of_head_does_supersede(self):
+        """Серверное время push текущей головы есть: возврат до push снимается `supersedes`."""
+        p = self._pr([{"activity_type": "push", "timestamp": PUSH, "after": HEAD,
+                       "ref": "refs/heads/task/1"}])
+        self.assertEqual(sq.push_time(p, exact=True), lib.parse_iso(PUSH))
+        self.assertEqual(sq.evaluate_approvals(p)["reasons"], [])
+
+
+class TestHumansFromOriginMain(unittest.TestCase):
+    """P1 #3: `humans.txt` читается с `origin/main`; рабочая копия — только запасной путь."""
+
+    def setUp(self):
+        self._saved = sq._HUMANS
+
+    def tearDown(self):
+        sq._HUMANS = self._saved
+
+    def test_origin_main_wins_over_worktree_copy(self):
+        sq._HUMANS = None
+        real_show = sq.mg.show
+        seen = []
+
+        def fake_show(ref, rel):
+            seen.append((ref, rel))
+            return "alice\n# комментарий\n\n@Bob\n"
+
+        sq.mg.show = fake_show
+        try:
+            with patch.object(Path, "read_text", side_effect=AssertionError("worktree read")):
+                humans = sq.load_humans()
+        finally:
+            sq.mg.show = real_show
+        self.assertEqual(humans, {"alice", "bob"})
+        self.assertEqual(seen, [("origin/main", "docs/team/humans.txt")])
+
+    def test_worktree_copy_is_fallback_only(self):
+        sq._HUMANS = None
+        real_show = sq.mg.show
+        sq.mg.show = lambda ref, rel: None  # git show недоступен
+        try:
+            humans = sq.load_humans()
+        finally:
+            sq.mg.show = real_show
+        self.assertEqual(humans, sq.mg.parse_humans(sq.HUMANS_PATH.read_text(encoding="utf-8")))
+
+    def test_tests_can_still_replace_cache(self):
+        self.assertTrue(hasattr(sq, "_HUMANS"))
+
+
+class TestReReviewAfterPush(unittest.TestCase):
+    """P2: `CHANGES_REQUESTED` на старой голове, поданный ПОСЛЕ пуша, — не `re_review`."""
+
+    def _p(self, submitted):
+        p = mpr([rv("bob", sha=OTHER, state="CHANGES_REQUESTED", verdict="RETURN_FOR_REVISION", at=submitted)])
+        p["branch"] = "task/1"
+        p["push_records"] = [{"activity_type": "push", "timestamp": PUSH, "after": HEAD,
+                              "ref": "refs/heads/task/1"}]
+        return p
+
+    def test_return_before_push_is_re_review(self):
+        p = self._p(BEFORE_PUSH)
+        self.assertEqual(sq.stale_returns(p), ["bob"])
+        res = run(["review-queue", "--handle", "bob"], snap(prs=[p]))[1]
+        self.assertEqual(res["prs"][0]["pr"], 1)
+        self.assertTrue(res["prs"][0]["re_review"])
+        self.assertEqual(res["prs"][0]["re_review_by"], ["bob"])
+
+    def test_return_after_push_is_not_re_review(self):
+        """Автор после возврата ничего не пушил: замечания ещё не отвечены, `re_review` не ставится."""
+        p = self._p(AFTER_PUSH)
+        self.assertEqual(sq.stale_returns(p), [])
+        code, res = run(["review-queue", "--handle", "bob"], snap(prs=[p]))
+        self.assertEqual(code, 0)
+        self.assertEqual(res["count"], 1)
+        self.assertFalse(res["prs"][0]["re_review"])
+        self.assertEqual(res["prs"][0]["re_review_by"], [])
+
+    def test_unknown_push_time_keeps_re_review(self):
+        p = self._p(AFTER_PUSH)
+        p["push_records"] = []
+        self.assertEqual(sq.stale_returns(p), ["bob"])
 
 
 if __name__ == "__main__":
