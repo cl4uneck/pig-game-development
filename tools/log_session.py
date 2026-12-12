@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -299,6 +300,61 @@ def session_file_path(root: Path, session_id: str) -> Path:
     return root / "logs" / "sessions" / f"{safe}.json"
 
 
+WORKTREES_ENV = "PIG_WORKTREES_DIR"
+
+
+def _git(root: Path, *cmd: str) -> str:
+    try:
+        res = subprocess.run(["git", "-C", str(root), *cmd], capture_output=True, text=True)
+    except OSError as exc:
+        raise ValueError(f"git is unavailable: {exc}") from exc
+    if res.returncode != 0:
+        raise ValueError(f"git {' '.join(cmd)} failed: {(res.stderr or res.stdout).strip()}")
+    return res.stdout.strip()
+
+
+def _is_git_checkout(root: Path) -> bool:
+    try:
+        res = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True)
+    except OSError:
+        return False
+    return res.returncode == 0 and Path(res.stdout.strip()).resolve() == root.resolve()
+
+
+def resolve_log_root(root: Path, session_id: str, worktrees_dir: str | None = None) -> Path:
+    """Where `init` puts the log: a dedicated worktree `dev-logs-<S>` on branch `logs/<S>`.
+
+    Outside git, or when already inside a checkout of `logs/<S>`, the log stays in `root`,
+    so the main checkout is never dirtied by an untracked log.
+    """
+    if not _is_git_checkout(root):
+        return root
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", session_id).strip("-")
+    branch = f"logs/{safe}"
+    if _git(root, "rev-parse", "--abbrev-ref", "HEAD") == branch:
+        return root
+    base = Path(worktrees_dir or os.environ.get(WORKTREES_ENV) or
+                Path.home() / "work" / "project-pig" / "worktrees").expanduser().resolve()
+    wt = base / f"dev-logs-{safe}"
+    if wt.exists():
+        if _git(wt, "rev-parse", "--abbrev-ref", "HEAD") != branch:
+            raise ValueError(f"{wt} exists but is not a checkout of branch {branch}")
+        return wt
+    try:
+        _git(root, "fetch", "origin", "main")
+        start = "origin/main"
+    except ValueError:
+        start = "main"  # no remote: fall back to local main
+    base.mkdir(parents=True, exist_ok=True)
+    exists = subprocess.run(["git", "-C", str(root), "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"]).returncode == 0
+    if exists:
+        _git(root, "worktree", "add", str(wt), branch)
+    else:
+        _git(root, "worktree", "add", "-b", branch, str(wt), start)
+    return wt
+
+
 def split_csv(value: str | None) -> list[str]:
     if not value:
         return []
@@ -325,6 +381,10 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--worktree", action="store_true", default=True)
     p_init.add_argument("--session-id", default=None)
     p_init.add_argument("--machine", default=None, help="Machine label from docs/team/machines.yaml.")
+    p_init.add_argument("--out", default=None,
+                        help="Явный путь к файлу лога (без worktree logs/<S>; прежнее поведение).")
+    p_init.add_argument("--worktrees-dir", default=None,
+                        help=f"Каталог worktree (иначе ${WORKTREES_ENV} или ~/work/project-pig/worktrees).")
     p_init.add_argument("--vendor", default=None, help="Agent vendor (anthropic, openai, ...).")
 
     p_ev = sub.add_parser("add-event", help="Append a swarm event to an existing session file.")
@@ -376,11 +436,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "init":
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             sid = args.session_id or f"{today}_{args.contributor}_{args.milestone}_{uuid.uuid4().hex[:6]}"
-            path = session_file_path(root, sid)
-            if path.exists():
-                raise ValueError(f"Session file already exists: {path}")
             if not args.orchestrator_model:
                 raise ValueError("--orchestrator-model is required")
+            if args.out:
+                path = Path(args.out).expanduser().resolve()
+            else:
+                path = session_file_path(resolve_log_root(root, sid, args.worktrees_dir), sid).resolve()
+            if path.exists():
+                raise ValueError(f"Session file already exists: {path}")
             if args.orchestrator_effort is None:
                 args.orchestrator_effort = "high"
             payload = {

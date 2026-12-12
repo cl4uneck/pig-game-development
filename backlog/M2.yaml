@@ -1,0 +1,1194 @@
+# Зависимости вне M2 сверяются со снимком очереди в pig-game-base.
+milestone: M2
+external_dependencies: ["1.6a.3", "A5", "A6a", "A7", "A8", "C1", "C2", "C3", "H-D3", "M1b-gate", "ЗР-01", "ЗР-02", "ЗР-03", "ЗР-04", "ЗР-05", "ЗР-08", "ЗР-09", "ЗР-10", "ЗР-11", "ЗР-12", "ЗР-13", "ЗР-14", "ЗР-15", "ЗР-16", "ЗР-17", "ЗР-18", "ЗР-19", "ЗР-20", "ЗР-21", "ЗР-23", "ЗР-25"]
+tasks:
+  - id: "B0"
+    title: "К-контент v1: реестр тегов ADR-004, breeds.json (2.0a.1)"
+    roadmap_rows: ["2.0a"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01"]
+    files: ["content/schemas/**", "content/data/**", "sim/Sim.Core.Tests/ContentTests.cs"]
+    goal: "Реестр 6 тегов проходов ADR-004 (РА-2), breeds.json на нём; правило id ^[a-z]+(\\.[a-z0-9_]+)+$. gore_level в К-контенте v1 нет."
+    acceptance:
+      - "Красный: тег вне реестра → зелёный"
+      - "contentVersion меняется только при изменении контента"
+    evidence:
+      - "tools/check --only dotnet-test"
+    notes: "Покрывает задачу роадмапы 2.0a.1. Контрактный PR (по одному). Схему утверждает O. depends: РА-2 принят."
+    milestone: "M2"
+
+  - id: "B1"
+    title: "Sim.Runner, бенчмарк, К-отчёт v1 (2.0, 2.0a.2)"
+    roadmap_rows: ["2.0a", "2.0"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "L"
+    depends_on: ["ЗР-01", "B0"]
+    files: ["sim/Sim.Runner/**", "content/schemas/report.schema.json", "sim/Sim.sln", "tools/recount/**"]
+    goal: "Консольный раннер --seeds a..b --jobs N --repeat K --report <абс. путь>; бенчмарк 100 свиней, boids, пространственный хэш; JSON-схема отчёта (блоки «Прогон» и «Сеть», ADR-008) и аргументы Test API (--port <n|0>, --lobby-key)."
+    acceptance:
+      - "Отчёт проходит схему"
+      - "tools/recount/ независимо пересчитывает p95 и ticks/s"
+      - "Ориентир ≥ 20× реального времени"
+      - "Замер T0 записан в ADR-003; p95 и ticks/s пересчитаны независимым скриптом."
+    evidence:
+      - "вывод dotnet run … --bench"
+      - "пересчёт"
+    notes: "Покрывает задачу роадмапы 2.0 и 2.0a.2. Пересчёт — агент другого вендора. Контрактный PR схемы по одному. Если >700 строк — разбить на B1.1 (раннер+бенч), B1.2 (схема), B1.3 (recount). Решение П8 принято."
+    milestone: "M2"
+
+  - id: "B2a"
+    title: "К-снимок v1: интерфейс и контрактные тесты (2.0a.3)"
+    roadmap_rows: ["2.0a"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B0"]
+    files: ["sim/Sim.Core/Snapshot/I*.cs", "sim/Sim.Core/IController.cs", "sim/Sim.Core.Tests/Contracts/**"]
+    goal: "ISimSnapshot, хэш мира на контрольных тиках, поток событий, смена контроллера; поддержка режима по умолчанию ADR-002 п.6 (тик подтверждения ввода, перемотка своей свиньи без побочных эффектов)."
+    acceptance:
+      - "Контрактные тесты описаны и красные на заглушке-нарушителе: поле свиньи вне хэша; перемотка меняет общий поток случайных чисел"
+    evidence:
+      - "красный прогон контрактных тестов"
+    notes: "Покрывает задачу роадмапы 2.0a.3 (интерфейс и контрактный тест). PR contract-change; утверждает O. П3, П4 приняты."
+    milestone: "M2"
+
+  - id: "B2b"
+    title: "Реализация К-снимка в Sim.Core"
+    roadmap_rows: ["2.0a"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B2a"]
+    files: ["sim/Sim.Core/Snapshot/*.cs"]
+    goal: "Реализация К-снимка."
+    acceptance:
+      - "Те же контрактные тесты зелёные"
+      - "Круг снимок → сериализация → применение даёт тот же хэш"
+      - "Изменение любого поля любой свиньи меняет хэш"
+    evidence:
+      - "прогон контрактных тестов"
+    notes: "Покрывает задачу роадмапы 2.0a.3 (реализация в Sim.Core)."
+    milestone: "M2"
+
+  - id: "B3"
+    title: "К-уровень v1: LayoutDescriptor и модуль JSON (2.0a.4)"
+    roadmap_rows: ["2.0a"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/level-module.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B0"]
+    files: ["content/schemas/layout.schema.json", "content/schemas/module.schema.json", "content/data/modules/**"]
+    goal: "Схема LayoutDescriptor (runSeed, contentVersion, stageId, слоты, условия) и модуль JSON (стыки, граф проходов, теги, ключевые точки); 3 серых модуля."
+    acceptance:
+      - "Красный: модуль с тегом вне реестра или с висячим стыком → зелёный"
+    evidence:
+      - "схемы в dotnet-test"
+    notes: "Покрывает задачу роадмапы 2.0a.4. Контрактный PR; формат утверждает O. П6 принят."
+    milestone: "M2"
+
+  - id: "C5"
+    title: "Свести и проверить C5: сетевая петля NGO/UTP (2.1 петля)"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "netcode-programmer"
+    size: "S"
+    depends_on: ["ЗР-01", "C5.1", "C5.2", "C5.3"]
+    files: ["game/Assets/Net/**", "game/Assets/Tests/PlayMode/Net/**"]
+    goal: "Зонтик 2.1 (петля)."
+    acceptance:
+      - "G1–G3 на P2 с 2 свиньями-заглушками"
+      - "0 исключений и 0 записей error"
+      - "Отчёт по К-отчёту"
+    evidence:
+      - "unity command test run --mode playmode …"
+    notes: "П4 принят. Приёмка зонтика: подзадачи закрыты, критерии зонтика проверены вместе; собственной реализации нет."
+    milestone: "M2"
+
+  - id: "C5.1"
+    title: "Хост и клиент NGO в одном процессе (T1), UTP напрямую, слот controllerPeerId"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "C1", "A6a", "1.6a.3", "C3"]
+    files: ["game/Assets/Net/**"]
+    goal: "Хост и клиент NGO, транспорт UTP напрямую (РА-8), слот controllerPeerId."
+    acceptance:
+      - "Два экземпляра на localhost соединяются"
+    evidence:
+      - "лог теста"
+    notes: "Покрывает задачу роадмапы 2.1.1."
+    milestone: "M2"
+
+  - id: "C5.2"
+    title: "Ввод с номером тика и репликация по К-снимку (на FakeSimSnapshot)"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "C5.1", "B2a"]
+    files: ["game/Assets/Net/**"]
+    goal: "Ввод с номером тика, репликация по К-снимку (заглушка FakeSimSnapshot до B2b)."
+    acceptance:
+      - "Хэш хоста и клиента совпадает на 2 свиньях"
+    evidence:
+      - "лог теста"
+    milestone: "M2"
+
+  - id: "C5.3"
+    title: "Профили P0–P3, A/B предсказание vs авторитет, --port/--lobby-key, G1–G3"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "C5.2", "B1"]
+    files: ["game/Assets/Net/**", "game/Assets/Tests/PlayMode/Net/**"]
+    goal: "Профили P0–P3 через SetDebugSimulatorParameters; A/B предсказание или авторитет владельца; аргументы --port и --lobby-key в Test API игры."
+    acceptance:
+      - "G1–G3 на P2 с 2 свиньями-заглушками"
+      - "0 исключений и 0 записей error"
+      - "Отчёт по К-отчёту"
+    evidence:
+      - "unity command test run … playmode"
+      - "status --detail failures"
+    notes: "Внешний таймаут < 600 с. Ранний срез критерия 2.4 после B3 (3.1)."
+    milestone: "M2"
+
+  - id: "2.1.2"
+    title: "Сеть: 30 NPC-свиней, свиньи игроков, боты, голосование"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "netcode-programmer"
+    size: "L"
+    depends_on: ["ЗР-01", "C5", "B5", "C6"]
+    files: ["game/**", "sim/**"]
+    goal: "30 NPC, свиньи игроков, боты и голосование (правила РА-9)."
+    acceptance:
+      - "G1–G3 по ADR-002"
+      - "0 исключений и 0 записей error"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+      - "production/roadmap/meeting-2026-12-09/README.md#ра-9-кооп-212a"
+    notes: "Идёт после петли C5 (хост/клиент, репликация по К-снимку) и стада B5."
+    milestone: "M2"
+
+  - id: "2.1.3"
+    title: "Сеть: подключение за сиблинга, выход гостя в NPC, профили P0–P3"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "2.1.2"]
+    files: ["game/**", "sim/**"]
+    goal: "Подключение за сиблинга (выбор 20 с), выход гостя — свинья становится NPC; профили P0–P3."
+    acceptance:
+      - "Смена контроллера идёт одним путём IController (meeting README.md:237)"
+      - "G1–G3 по ADR-002"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Профили P0–P3 уже реализует C5.3: здесь остаётся подключение за сиблинга и выход гостя в NPC."
+    milestone: "M2"
+
+  - id: "2.1.4"
+    title: "Сеть: A/B предсказание против авторитета владельца, 30 Гц, накладные расходы коопа"
+    roadmap_rows: ["2.1"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "2.1.3"]
+    files: ["game/**", "docs/team/**"]
+    goal: "Сравнить предсказание и авторитет владельца; оценить достаточность 30 Гц; доля задач/кода под сеть против порога 50% из Р20."
+    acceptance:
+      - "G1–G3 и A/B по определениям ADR-002"
+      - "Видео на машине с GPU"
+      - "Зафиксирован вывод о 30 Гц для вида от первого лица; доли сетевых задач и кода сравнены с порогом 50% из Р20."
+      - "В логе шлюза A 0 исключений и 0 записей error."
+    evidence:
+      - "видео, вывод по накладным расходам"
+    notes: "Steam-уровень 2.1 отложен (РА-8, ЗР-04). Базовое A/B предсказание-против-авторитета делает C5.3: здесь замеры при 30 Гц и накладные расходы коопа."
+    milestone: "M2"
+
+  - id: "C6"
+    title: "Сквозной скелет (2.1a)"
+    roadmap_rows: ["2.1a"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/network.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "netcode-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B1", "B2b", "C5", "A6a"]
+    files: ["game/Assets/Probes/skeleton/**", "tests/e2e/skeleton.*", "tools/e2e/skeleton"]
+    goal: "Sim.Core тикает в Unity, 2 свиньи по петле, state() хоста и клиента дают один хэш, отчёт проходит схему, пересчёт сходится."
+    acceptance:
+      - "Зелёный на интегрированном SHA main"
+      - "Повторяется при каждом изменении контракта (п.6)"
+    evidence:
+      - "tools/e2e/skeleton"
+      - "отчёты хоста и клиента"
+    notes: "Покрывает задачу роадмапы 2.1a."
+    milestone: "M2"
+
+  - id: "B4"
+    title: "Свести и проверить B4: генератор, валидатор L1, Test API T0 (шлюз 2.2)"
+    roadmap_rows: ["2.2"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "S"
+    depends_on: ["ЗР-01", "B1", "B2b", "B3", "ЗР-08", "B4.1", "B4.2", "B4.3", "B4.4"]
+    files: ["sim/Sim.Core/**"]
+    goal: "Зонтик 2.2."
+    acceptance:
+      - "Шлюз 2.2: 1 000 сидов ≤ 60 с, 10 повторов — один хэш, тест чувствительности, цена двух моделей сиблингов"
+    evidence:
+      - "Sim.Runner --seeds 1..1000 --jobs 8"
+      - "production/roadmap/meeting-2026-12-09/README.md#ра-9-кооп-212a"
+    notes: "РА-9 принят (правила в данных). До ЗР-08 crowd не стоит на обязательных маршрутах. Приёмка зонтика: подзадачи закрыты, критерии зонтика проверены вместе; собственной реализации нет."
+    milestone: "M2"
+
+  - id: "B4.1"
+    title: "Скелет и 10 модулей"
+    roadmap_rows: ["2.2"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/level-module.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "game-designer"
+    size: "M"
+    depends_on: ["ЗР-01", "B3"]
+    files: ["content/data/modules/**"]
+    goal: "Скелет уровня и 10 серых модулей с графами проходов."
+    acceptance:
+      - "Модули проходят схемы B3"
+    evidence:
+      - "dotnet-test"
+    notes: "Покрывает задачу роадмапы 2.2.1."
+    milestone: "M2"
+
+  - id: "B4.2"
+    title: "Генератор и заглушка IWorldQuery на сетке"
+    roadmap_rows: ["2.2"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/level-module.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B4.1", "B1", "B2b"]
+    files: ["sim/Sim.Core/LevelGen/**", "sim/Sim.Core/Grid*.cs"]
+    goal: "Генератор раскладок, GridWorldQuery."
+    acceptance:
+      - "1 000 сидов ≤ 60 с"
+      - "Один хэш на 10 повторах"
+    evidence:
+      - "Sim.Runner --seeds 1..1000 --jobs 8"
+    notes: "Покрывает задачу роадмапы 2.2.2 (генератор) и 2.2.3 (заглушка IWorldQuery)."
+    milestone: "M2"
+
+  - id: "B4.3"
+    title: "Валидатор L1"
+    roadmap_rows: ["2.2"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/level-module.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B4.2"]
+    files: ["sim/Sim.Core/Validator/**"]
+    goal: "Валидатор уровня L1 с условными рёбрами по правилам РА-9."
+    acceptance:
+      - "Тест чувствительности"
+    evidence:
+      - "отчёт валидатора"
+    notes: "Покрывает задачу роадмапы 2.2.2 (валидатор L1). Правила РА-9 и стартовые числа лежат в данных (tunables, vote.events)."
+    milestone: "M2"
+
+  - id: "B4.4"
+    title: "Test API T0, боты, перемотка 15 минут, замер двух моделей сиблингов"
+    roadmap_rows: ["2.2"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B4.2"]
+    files: ["sim/Sim.Core/Bots/**", "sim/Sim.Runner/**"]
+    goal: "Test API T0 (seed/load/state/step/input/bot/validate), боты, перемотка 15 минут, замер двух моделей сиблингов."
+    acceptance:
+      - "Критерии шлюза 2.2"
+      - "Цена двух моделей"
+    evidence:
+      - "отчёты Sim.Runner"
+    notes: "Покрывает задачу роадмапы 2.2.3 (Test API, перемотка) и 2.2.4 (сиблинги)."
+    milestone: "M2"
+
+  - id: "B5"
+    title: "Свести и проверить B5: стадо T0 (2.3)"
+    roadmap_rows: ["2.3"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "S"
+    depends_on: ["ЗР-01", "B4", "A6a", "B5.1", "B5.2"]
+    files: ["sim/Sim.Core/Herd/**"]
+    goal: "Зонтик 2.3."
+    acceptance:
+      - "Sim.Core p95 ≤ 1 мс на Mac"
+      - "Ни одна свинья не застревает > 10 с"
+      - "Sim.Core p95 ≤ 2 мс на эталонном ПК до выхода из M3; при отсутствии ПК ≤ 1 мс на Mac."
+    evidence:
+      - "Sim.Runner --bench --pigs 100"
+    notes: "Сводный замер после закрытия подзадач; эталонный ПК берётся из описи 0.7."
+    milestone: "M2"
+
+  - id: "B5.1"
+    title: "Boids, иерархия, групповые пути"
+    roadmap_rows: ["2.3"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B4.2"]
+    files: ["sim/Sim.Core/Herd/**"]
+    goal: "Стадо: boids, иерархия, групповые пути."
+    acceptance:
+      - "Ни одна свинья не застревает дольше 10 с"
+    evidence:
+      - "лог прогона"
+    notes: "Покрывает задачу роадмапы 2.3.1 (boids, иерархия, пути)."
+    milestone: "M2"
+
+  - id: "B5.2"
+    title: "LOD ИИ и эксклюзивный замер p95"
+    roadmap_rows: ["2.3"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "B5.1", "A6a"]
+    files: ["sim/Sim.Core/Herd/**"]
+    goal: "LOD ИИ; замер Sim.Runner --bench --pigs 100 эксклюзивно через --exclusive."
+    acceptance:
+      - "Sim.Core p95 ≤ 1 мс на Mac"
+    evidence:
+      - "сырые выборки"
+      - "пересчёт"
+    notes: "Покрывает задачу роадмапы 2.3.1 (LOD ИИ, замер p95)."
+    milestone: "M2"
+
+  - id: "2.3.2"
+    title: "Серые свиньи с анимацией в Unity"
+    roadmap_rows: ["2.3"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 1
+    unity_editor: true
+    dod: "tools/dod/code.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "tech-artist"
+    size: "M"
+    depends_on: ["ЗР-01", "B5", "C2"]
+    files: ["game/Assets/Probes/**"]
+    goal: "Серые свиньи с анимацией в Unity (C)."
+    acceptance:
+      - "Кадр p95 ≤ 16,7 мс; проверка на эталонном ПК до выхода из M3"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "B6"
+    title: "Контрактный набор IWorldQuery (2.4)"
+    roadmap_rows: ["2.4"]
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 2
+    unity_editor: false
+    dod: "tools/dod/level-module.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "qa-tester"
+    size: "M"
+    depends_on: ["ЗР-01", "B4"]
+    files: ["sim/Sim.Core.Tests/Contracts/**"]
+    goal: "Один набор тестов на GridWorldQuery (dotnet), позже на UnityWorldQuery (EditMode в C)."
+    acceptance:
+      - "Набор зелёный на сетке; те же тесты выполняются в Unity в задаче 2.4."
+    evidence:
+      - "dotnet test"
+    notes: "Часть 2.4; полный 2.4 (валидатор L2 и сеть) после 2.1."
+    milestone: "M2"
+
+  - id: "2.4"
+    title: "Валидатор уровня 2 и сеть: навигационная сетка, видимость, передача раскладки"
+    roadmap_rows: ["2.4"]
+    type: "task"
+    status: "blocked"
+    owner: "O"
+    for: null
+    priority: 2
+    unity_editor: true
+    dod: "tools/dod/level-module.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "L"
+    depends_on: ["ЗР-01", "B4.2", "B4.3", "2.1.2", "B6", "2.1.4"]
+    files: ["game/**", "sim/**"]
+    goal: "Раскладки в движке, навигационная сетка на класс размера, видимость, передача раскладки по сети; сборка сетки под -nographics разрешена."
+    acceptance:
+      - "Уровни 1 и 2 сходятся на ≥ 99% из 200 сидов"
+      - "Хэш размещения у хоста и гостя совпадает 20 из 20"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Контрактный набор IWorldQuery B6 должен пройти на сетке и в Unity EditMode."
+    milestone: "M2"
+
+  - id: "D1"
+    title: "Blender: 6 предметов и болванка свиньи (2.5)"
+    roadmap_rows: ["2.5"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/asset-3d.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "tech-artist"
+    size: "L"
+    depends_on: ["ЗР-01", "ЗР-25", "A7"]
+    files: ["assets/source/**", "tools/assets/data/**", "assets/provenance.jsonl"]
+    goal: "bpy-скрипты для 6 предметов и болванки свиньи, палитра, 4 снимка и облёт из Blender."
+    acceptance:
+      - "build_models.py --changed и glTF-Validator зелёные"
+      - "glTF-Validator без ошибок, ≤ 2000 треугольников на предмет, ΔE ≤ 3 от палитры, полный реестр."
+    evidence:
+      - "JSON валидатора"
+      - "снимки"
+    notes: "Покрывает задачу роадмапы 2.5 (Blender-часть). Резерв. Приёмка S после kill-теста (РА-4) — не блокирует. Импорт в Unity после C1."
+    milestone: "M2"
+
+  - id: "2.5+"
+    title: "Свой HLSL-шейдер палитры (URP, DOTS instancing, SRP Batcher)"
+    roadmap_rows: ["2.5"]
+    type: "task"
+    status: "deferred"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: true
+    dod: "tools/dod/vfx-lighting.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "tech-artist"
+    size: "M"
+    depends_on: ["ЗР-01", "D1"]
+    files: ["game/Assets/Shaders/**"]
+    goal: "Резерв дорожки D (Б10)."
+    acceptance:
+      - "Красный и зелёный прогон"
+      - "Шейдер воспроизводит утверждённую палитру в URP; замерены DOTS instancing и SRP Batcher."
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Дополнительная проба Б10 дорожки D после kill-теста (РА-4, РА-10)."
+    milestone: "M2"
+
+  - id: "D2"
+    title: "Меш и риг свиньи, 8 клипов (2.6)"
+    roadmap_rows: ["2.6"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/animation.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "tech-artist"
+    size: "L"
+    depends_on: ["ЗР-01", "D1"]
+    files: ["assets/source/pig/**"]
+    goal: "Меш и риг свиньи, 8 клипов, проверка скольжения стоп в Blender (меш ≤ 5 тыс. треугольников, риг ≤ 35 костей — роадмапа 2.6)."
+    acceptance:
+      - "Критерии 2.6 на стороне Blender"
+      - "Меш ≤ 5000 треугольников, риг ≤ 35 костей, 8 замкнутых клипов, скольжение стоп < 2 см."
+    evidence:
+      - "anim_check"
+      - "видео клипов"
+    notes: "Покрывает задачу роадмапы части 2.6 (Blender-часть; остаток 2.6 — отдельная задача). Болванку можно раньше. Приёмка S после kill-теста."
+    milestone: "M2"
+
+  - id: "2.6"
+    title: "Свинья в Unity: IK ног, вид от первого лица (остаток 2.6 после D2)"
+    roadmap_rows: ["2.6"]
+    type: "task"
+    status: "deferred"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: true
+    dod: "tools/dod/animation.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "tech-artist"
+    size: "L"
+    depends_on: ["ЗР-01", "D2"]
+    files: ["assets/**", "game/Assets/**"]
+    goal: "Проверить IK ног и вид от первого лица после Blender-пробы D2."
+    acceptance:
+      - "Скольжение стопы < 2 см"
+      - "Проникновение < 1 см"
+      - "Петли замкнуты"
+      - "4 свиньи < 0,5 мс"
+      - "Видео клипов или выбран запасной путь"
+      - "IK работает на ровной поверхности и на склоне 20°; вид от первого лица показывает пятак."
+      - "После трёх итераций без приёмки выбирается проверенная CC0-модель или стилизация без IK."
+    evidence:
+      - "видео клипов"
+    notes: "Blender-часть 2.6 (меш, риг, 8 клипов) — D2."
+    milestone: "M2"
+
+  - id: "2.7"
+    title: "Ролики смерти: 3 причины через DeathClipSpec на одном уровне"
+    roadmap_rows: ["2.7"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: true
+    dod: "tools/dod/animation.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "tech-artist"
+    size: "L"
+    depends_on: ["ЗР-01", "B2b", "ЗР-16"]
+    files: ["game/**", "content/**"]
+    goal: "Электропастух, давка, драка; один уровень (РА-5); тон — ЗР-16."
+    acceptance:
+      - "Ролик проигрывается детерминированно, ragdoll без NaN, переход к сиблингу виден в отчёте"
+      - "Видео на машине с GPU"
+      - "Длина 2–4 с, ролик можно пропустить"
+    evidence:
+      - "видео"
+    notes: "Приёмка тона S — стиль, после kill-теста."
+    milestone: "M2"
+
+  - id: "D3"
+    title: "FLUX schnell → SF3D → перекраска, 2 органических предмета (2.8)"
+    roadmap_rows: ["2.8"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/asset-3d.json"
+    track: "D"
+    repo: "development"
+    source: "production/roadmap/parallel-plan.md"
+    role: "tech-artist"
+    size: "L"
+    depends_on: ["ЗР-01", "H-D3"]
+    files: ["assets/source/ai3d/**"]
+    goal: "FLUX schnell → SF3D на CPU → перекраска в палитру, 2 органических предмета."
+    acceptance:
+      - "Два органических предмета проходят проверки D1; время на предмет записано."
+      - "Пик памяти ≤ 16 ГБ, иначе спайк откладывается."
+      - "Лицензии rembg, модели удаления фона и SF3D проверены; карточка SPAR3D приложена."
+    evidence:
+      - "лог пиковой памяти"
+    notes: "Покрывает задачу роадмапы 2.8."
+    milestone: "M2"
+
+  - id: "2.9"
+    title: "Рейтинг и площадки: Steam, YouTube, TikTok"
+    roadmap_rows: ["2.9"]
+    type: "task"
+    status: "ready"
+    owner: "O"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/legal.json"
+    track: null
+    repo: "base"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "researcher"
+    size: "M"
+    depends_on: []
+    files: ["decisions/**"]
+    goal: "Исследовать фильтры зрелого контента Steam и правила YouTube и TikTok для изображения насилия над животными в играх."
+    acceptance:
+      - "Отчёт с первоисточниками и предложение ответов анкеты"
+    evidence:
+      - "отчёт"
+    notes: "Ввод ответов в Steamworks делает O после возврата к Steam по ЗР-04."
+    milestone: "M2"
+
+  - id: "2.10"
+    title: "Замеры среды: линии агентов на машину, рост LFS"
+    roadmap_rows: ["2.10"]
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 2
+    unity_editor: true
+    dod: "tools/dod/perf.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "build-runner"
+    size: "M"
+    depends_on: ["ЗР-01", "1.6a.3", "A6a"]
+    files: ["docs/team/**", "tools/**"]
+    goal: "Сколько агентов и слотов Unity держит машина без свопа; прогноз роста LFS."
+    acceptance:
+      - "Прогноз LFS до M4 меньше 6 ГиБ или записанное решение"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Лимит слотов по решению 10.12.2026: лицензии не ограничивают, считаем только память и своп (в РА-3 стояло «2 слота, потолок 3»). Замеры эксклюзивные."
+    milestone: "M2"
+
+  - id: "2.11"
+    title: "Steamworks после возврата к Steam"
+    roadmap_rows: ["2.11"]
+    type: "human"
+    status: "deferred"
+    owner: "O"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/legal.json"
+    track: "meta"
+    repo: "base"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "legal-owner"
+    size: null
+    depends_on: ["ЗР-04"]
+    files: []
+    goal: "После возврата к Steam подтвердить подпись 0.4b, пройти регистрацию, проверку документов и онбординг."
+    acceptance:
+      - "Статус подписания 0.4b, регистрации и онбординга записан."
+    evidence:
+      - "Запись статуса без документов аккаунта."
+    human_kind: "payment"
+    human_reason: "Регистрацию и оплату выполняет юридический владелец аккаунта."
+    tried: "Роадмапа фиксирует перенос Steam по РА-8 и ЗР-04."
+    notes: "Возврат и срок определяются в ЗР-04; до этого шага работа отложена."
+    milestone: "M2"
+
+  - id: "2.12"
+    title: "Спецификация kill-теста: сборка из РА-9, РА-11 и ЗР-08…ЗР-17"
+    roadmap_rows: ["2.12"]
+    type: "decision"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/design-data.json"
+    track: null
+    repo: "base"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "game-designer"
+    size: "L"
+    depends_on: ["ЗР-08", "ЗР-09", "ЗР-10", "ЗР-11", "ЗР-12", "ЗР-13", "ЗР-14", "ЗР-15", "ЗР-16", "ЗР-17", "ЗР-21"]
+    files: ["decisions/**", "design/**"]
+    goal: "Агент собирает спецификацию по шаблону ЗР-21; 2.12a решён (РА-9)."
+    acceptance:
+      - "Спецификация собрана по шаблону ЗР-21, все ЗР-08…ЗР-17 закрыты, принята ревью агента другого участника; S оспаривает по Р34; пороги — ЗР-17"
+    evidence:
+      - "спецификация и сверка с протоколом РА-9"
+    notes: "Приёмка (РА-14): ревью агента другого участника; по решению 10.12.2026 это не стиль и не плейтест, метка accepted не нужна."
+    milestone: "M2"
+
+  - id: "2.13"
+    title: "Гейт «ошибки мимо проверок»"
+    roadmap_rows: ["2.13"]
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/tooling.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "qa-tester"
+    size: "S"
+    depends_on: ["ЗР-01", "A5", "A8"]
+    files: ["tools/**", "docs/team/**"]
+    goal: "Доля дефектов, найденных человеком или ботом после зелёного гейта, по меткам issue."
+    acceptance:
+      - "Значение за M2 записано и сравнено с порогом ADR-001; превышение запускает пересмотр"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "2.15"
+    title: "Модель цикла на Python с политиками игроков"
+    roadmap_rows: ["2.15"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 2
+    unity_editor: false
+    dod: "tools/dod/design-data.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "game-designer"
+    size: "M"
+    depends_on: ["ЗР-01", "ЗР-10", "ЗР-11", "ЗР-12", "ЗР-17"]
+    files: ["tools/**", "tests/**"]
+    goal: "Числовая модель цикла (вес, 180 дней, тревога, шум) — Б9."
+    acceptance:
+      - "1000 сидов ≤ 60 с"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "2.16"
+    title: "PerfProbe в плеере, perf.json, compare.py (облегчённый)"
+    roadmap_rows: ["2.16"]
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 2
+    unity_editor: true
+    dod: "tools/dod/perf.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "C6"]
+    files: ["game/**", "tools/**"]
+    goal: "Облегчённый PerfProbe под критерий 6 M3 (ADR-011)."
+    acceptance:
+      - "Повтор p95 < 5%"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "2.17"
+    title: "Журнал сессии, PII-скан, приватность (экспорт для M3)"
+    roadmap_rows: ["2.17"]
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: true
+    dod: "tools/dod/tooling.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "ЗР-05"]
+    files: ["game/**", "tools/**"]
+    goal: "В M2 — экспорт журнала для протокола M3; полный объём после kill-теста."
+    acceptance:
+      - "Экспорт журнала сессии доступен для протокола M3 и проходит проверку на PII."
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Полная диагностика с гейтом 3/3 сбоев на Windows — после kill-теста; юридические тексты подписывает O."
+    milestone: "M2"
+
+  - id: "2.18"
+    title: "Звук: банк-заглушка (M2) и банки после kill-теста"
+    roadmap_rows: ["2.18"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/audio.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "audio-designer"
+    size: "M"
+    depends_on: ["ЗР-01", "C6"]
+    files: ["game/Assets/Audio/**", "assets/**"]
+    goal: "В M2 только банк-заглушка, шины без AudioMixer."
+    acceptance:
+      - "Банк-заглушка воспроизводит события проб M3; отчёт покрывает события этого банка."
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "Два банка, шины без AudioMixer и гейт всего каталога events_missing=0 — после kill-теста."
+    milestone: "M2"
+
+  - id: "2.19"
+    title: "UI Toolkit и шрифты: экраны M3"
+    roadmap_rows: ["2.19"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 2
+    unity_editor: true
+    dod: "tools/dod/ui.json"
+    track: "C"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "ui-ux-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "C6"]
+    files: ["game/Assets/UI/**"]
+    goal: "UI Toolkit, геймпад, раскладка; в M2 — экраны M3 (Б8, ADR-013)."
+    acceptance:
+      - "0 выходов текста и элементов за границы экранов M3 на контрольных размерах и при управлении геймпадом."
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "2.19+"
+    title: "Способ показа глифов управления"
+    roadmap_rows: ["2.19"]
+    type: "task"
+    status: "deferred"
+    owner: "S"
+    for: null
+    priority: 3
+    unity_editor: true
+    dod: "tools/dod/ui.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "ui-ux-programmer"
+    size: "S"
+    depends_on: ["ЗР-01", "2.19"]
+    files: ["game/Assets/UI/**"]
+    goal: "Выбрать способ показа глифов (Б23); через API Steam — только после возврата к Steam."
+    acceptance:
+      - "Скриншот на каждое устройство"
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    notes: "За рамками экранов M3 и отложено после kill-теста. Скриншоты на Deck и PS-геймпаде — физический шаг C."
+    milestone: "M2"
+
+  - id: "2.20"
+    title: "Тексты и катсцена: CSV, импортёр, гейт строк, 1 катсцена"
+    roadmap_rows: ["2.20"]
+    type: "task"
+    status: "blocked"
+    owner: "S"
+    for: null
+    priority: 2
+    unity_editor: false
+    dod: "tools/dod/text-loc.json"
+    track: "B"
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "ui-ux-programmer"
+    size: "M"
+    depends_on: ["ЗР-01", "2.7"]
+    files: ["content/loc/**", "tools/**"]
+    goal: "CSV строк, импортёр, гейт «0 зашитых строк», катсцена через плеер 2.7 (критерий 7 M3)."
+    acceptance:
+      - "Катсцена воспроизводится через плеер 2.7; гейт строк ловит 5 из 5 подложенных дефектов."
+    evidence:
+      - "сырой вывод проверок (stderr, коды возврата, JSON-отчёты), SHA и флаг чистого дерева"
+    milestone: "M2"
+
+  - id: "M2-gate"
+    title: "Шлюз M2: технические пробы"
+    roadmap_rows: []
+    type: "task"
+    status: "blocked"
+    owner: "C"
+    for: null
+    priority: 1
+    unity_editor: false
+    dod: "tools/dod/tooling.json"
+    track: null
+    repo: "base"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "qa-tester"
+    size: "M"
+    depends_on: ["M1b-gate", "B0", "B1", "B2a", "B2b", "B3", "B4", "B4.1", "B4.2", "B4.3", "B4.4", "B5", "B5.1", "B5.2", "B6", "C5", "C5.1", "C5.2", "C5.3", "C6", "ЗР-02", "ЗР-03", "ЗР-08", "ЗР-09", "ЗР-10", "ЗР-11", "ЗР-12", "ЗР-14", "ЗР-15", "ЗР-13", "ЗР-16", "ЗР-17", "ЗР-18", "ЗР-19", "ЗР-20", "ЗР-23", "ЗР-25", "2.3.2", "2.1.2", "2.1.3", "2.1.4", "2.4", "2.10", "2.12", "2.13", "2.15", "2.16", "2.17", "2.18", "2.19", "2.20"]
+    files: ["production/roadmap/**", "decisions/**"]
+    goal: "Закрыть майлстоун M2 по критериям выхода."
+    acceptance:
+      - "Язык ядра решён (C#; замер 2.0 записан)"
+      - "Стек сети прошёл шлюз A или заменён на запасной (FishNet)"
+      - "Пороги ADR-002, 004, 006 и 008 уточнены замерами"
+      - "Спецификация kill-теста готова"
+    evidence:
+      - "ссылки на закрытые задачи майлстоуна"
+    notes: "Дорожка D (стиль и свинья) в выход M2 не входит: перенесена после kill-теста (П14, РА-4)."
+    milestone: "M2"
+
+  - id: "2.14"
+    title: "Персонажи-люди (NPC): конвейер после kill-критерия M3"
+    roadmap_rows: ["2.14"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "L"
+    depends_on: []
+    files: []
+    goal: "M2-производство после kill-критерия M3: дешёвый спайк и полный конвейер персонажей-людей до M4, проба качества людей до бюджета арта."
+    acceptance:
+      - "Полный конвейер людей готов и проба качества принята до бюджета арта M4"
+    evidence:
+      - "сырой вывод проверок, SHA и флаг чистого дерева"
+    notes: "Отложено по РА-15/ЗР-26: в M3 работник — серая капсула; строка добавлена в роадмапу после слияния #366."
+    milestone: "M2"
+
+  - id: "2.21"
+    title: "Калибровка визуального QA по вердиктам людей"
+    roadmap_rows: ["2.21"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/design-data.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "qa-tester"
+    size: "M"
+    depends_on: []
+    files: []
+    goal: "M2-производство (фактически M4): порог «ВЛМ >= 80%» проверен на корпусе реальных вердиктов людей; гейт human-gate."
+    acceptance:
+      - "Порог замерен на корпусе вердиктов и записан"
+    evidence:
+      - "отчёт замеров порога на корпусе вердиктов"
+    notes: "Отложено по РА-15/ЗР-26: до замеров остаётся предложением."
+    milestone: "M2"
+
+  - id: "2.22"
+    title: "5 модулей по брифу: приёмка по правилу делегации человеческих гейтов"
+    roadmap_rows: ["2.22"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/tooling.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: []
+    files: []
+    goal: "M2-производство: 5 модулей по брифу; приёмка по правилу делегации человеческих гейтов (РА-15, п. 2) вместо приёмки всех модулей у S."
+    acceptance:
+      - "5 модулей приняты, калибровка делегирования записана"
+    evidence:
+      - "запись калибровки делегирования приёмки"
+    notes: "Отложено по РА-15/ЗР-26 в M2-производство."
+    milestone: "M2"

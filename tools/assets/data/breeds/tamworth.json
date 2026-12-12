@@ -1,0 +1,46 @@
+{
+ "id": "breed.tamworth",
+ "name_ru": "Тэмворт",
+ "source": "concepts/live-weight/research/03_six_breeds_dossier_and_art_brief.md §4",
+ "note": "Ginger, long lean athletic body, long legs, long straight snout, large erect ears. Game weight is a market band, not the 227-272 kg adult.",
+ "adult": {
+  "weight_kg": 120,
+  "length_m": 1.7
+ },
+ "piglet": {
+  "weight_kg": 12
+ },
+ "body": {
+  "height_ratio": 0.5,
+  "leg_ratio": 0.5,
+  "width_ratio": 0.312,
+  "belly_sag": 0.05,
+  "back_sway": 0.0,
+  "rump_round": 0.4
+ },
+ "head": {
+  "head_ratio": 0.31,
+  "snout_ratio": 0.52,
+  "snout_up": 0.0,
+  "dish": 0.0,
+  "jowl": 0.15
+ },
+ "ears": {
+  "type": "erect",
+  "size": 0.5
+ },
+ "tail": {
+  "curl": 0.6
+ },
+ "colors": {
+  "skin": "pig_ginger",
+  "snout": "pig_snout",
+  "hoof": "steel_dark",
+  "eye": "pig_black",
+  "ear_inner": "pig_snout",
+  "legs_lower": null,
+  "snout_band": null,
+  "tail_tip": null,
+  "belly": null
+ }
+}

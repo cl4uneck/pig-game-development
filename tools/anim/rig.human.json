@@ -1,0 +1,51 @@
+{
+  "schema": "rig.v1",
+  "id": "human.worker.blocky",
+  "species": "human",
+  "note": "Draft blocky worker for the toolkit-anim prototype (greybox level, M3). Blender coords: metres, Z up, forward -Y, left +X. humanoid_map names the Unity HumanBodyBones slot for each bone; it is NOT verified in Unity (no Unity run in this pass).",
+  "limits": {"bones_min": 15, "bones_max": 35, "tris_max": 2000, "max_influences": 4},
+  "humanoid_map": {"Hips": "hips", "Spine": "spine", "Chest": "chest", "Neck": "neck", "Head": "head",
+                   "LeftShoulder": "shoulder.L", "LeftUpperArm": "upper_arm.L", "LeftLowerArm": "forearm.L", "LeftHand": "hand.L",
+                   "RightShoulder": "shoulder.R", "RightUpperArm": "upper_arm.R", "RightLowerArm": "forearm.R", "RightHand": "hand.R",
+                   "LeftUpperLeg": "thigh.L", "LeftLowerLeg": "shin.L", "LeftFoot": "foot.L",
+                   "RightUpperLeg": "thigh.R", "RightLowerLeg": "shin.R", "RightFoot": "foot.R"},
+  "bones": [
+    {"name": "root", "parent": null, "head": [0, 0, 0], "tail": [0, -0.2, 0], "deform": false},
+    {"name": "hips", "parent": "root", "head": [0, 0, 0.95], "tail": [0, 0, 1.05]},
+    {"name": "spine", "parent": "hips", "head": [0, 0, 1.05], "tail": [0, 0, 1.25], "connect": true},
+    {"name": "chest", "parent": "spine", "head": [0, 0, 1.25], "tail": [0, 0, 1.45], "connect": true},
+    {"name": "neck", "parent": "chest", "head": [0, 0, 1.45], "tail": [0, 0, 1.55], "connect": true},
+    {"name": "head", "parent": "neck", "head": [0, 0, 1.55], "tail": [0, 0, 1.78], "connect": true},
+    {"name": "shoulder.L", "parent": "chest", "head": [0.03, 0, 1.42], "tail": [0.18, 0, 1.42]},
+    {"name": "upper_arm.L", "parent": "shoulder.L", "head": [0.18, 0, 1.42], "tail": [0.20, 0.02, 1.14], "connect": true},
+    {"name": "forearm.L", "parent": "upper_arm.L", "head": [0.20, 0.02, 1.14], "tail": [0.21, -0.03, 0.89], "connect": true},
+    {"name": "hand.L", "parent": "forearm.L", "head": [0.21, -0.03, 0.89], "tail": [0.21, -0.04, 0.79], "connect": true},
+    {"name": "thigh.L", "parent": "hips", "head": [0.10, 0, 0.95], "tail": [0.10, -0.05, 0.52]},
+    {"name": "shin.L", "parent": "thigh.L", "head": [0.10, -0.05, 0.52], "tail": [0.10, 0.0, 0.09], "connect": true},
+    {"name": "foot.L", "parent": "shin.L", "head": [0.10, 0.0, 0.09], "tail": [0.10, -0.14, 0.04], "connect": true},
+    {"name": "hand_socket.R", "parent": "hand.R", "head": [-0.21, -0.05, 0.76], "tail": [-0.21, -0.10, 0.76], "deform": false, "socket": true}
+  ],
+  "legs": [
+    {"id": "L", "lower": "shin.L", "foot": "foot.L", "sole": [0.10, -0.04, 0.0]},
+    {"id": "R", "lower": "shin.R", "foot": "foot.R", "sole": [-0.10, -0.04, 0.0]}
+  ],
+  "mesh": {
+    "remesh": false,
+    "palette": {"shirt": [0.33, 0.43, 0.52], "pants": [0.24, 0.29, 0.21], "skin": [0.85, 0.67, 0.55], "boots": [0.15, 0.12, 0.10], "hair": [0.30, 0.20, 0.12]},
+    "parts": [
+      {"type": "box", "center": [0, 0, 1.335], "size": [0.37, 0.22, 0.25], "color": "shirt", "bind": "chest"},
+      {"type": "box", "center": [0, 0, 1.13], "size": [0.33, 0.20, 0.17], "color": "shirt", "bind": "spine"},
+      {"type": "box", "center": [0, 0, 0.98], "size": [0.34, 0.20, 0.15], "color": "pants", "bind": "hips"},
+      {"type": "bonebox", "bone": "neck", "w": 0.09, "d": 0.09, "color": "skin", "bind": "neck"},
+      {"type": "box", "center": [0, -0.01, 1.66], "size": [0.20, 0.22, 0.24], "color": "skin", "bind": "head"},
+      {"type": "box", "center": [0, 0.01, 1.79], "size": [0.21, 0.23, 0.04], "color": "hair", "bind": "head"},
+      {"type": "box", "center": [0, -0.135, 1.64], "size": [0.04, 0.05, 0.05], "color": "skin", "bind": "head"},
+      {"type": "bonebox", "bone": "upper_arm.L", "w": 0.10, "d": 0.10, "extend": 0.03, "color": "shirt", "mirror": true, "bind": "upper_arm.L"},
+      {"type": "bonebox", "bone": "forearm.L", "w": 0.085, "d": 0.085, "color": "shirt", "mirror": true, "bind": "forearm.L"},
+      {"type": "bonebox", "bone": "hand.L", "w": 0.06, "d": 0.09, "color": "skin", "mirror": true, "bind": "hand.L"},
+      {"type": "bonebox", "bone": "thigh.L", "w": 0.14, "d": 0.15, "extend": 0.02, "color": "pants", "mirror": true, "bind": "thigh.L"},
+      {"type": "bonebox", "bone": "shin.L", "w": 0.11, "d": 0.12, "color": "pants", "mirror": true, "bind": "shin.L"},
+      {"type": "box", "center": [0.10, -0.04, 0.045], "size": [0.11, 0.26, 0.09], "color": "boots", "mirror": true, "bind": "foot.L"}
+    ]
+  }
+}

@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import platform
 import re
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
@@ -40,6 +43,65 @@ def git(repo: Path, *args: str, input: bytes | None = None, check: bool = True) 
     if check and proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace').strip()}")
     return proc.stdout
+
+
+def git_report_metadata(repo: Path) -> dict:
+    def optional_git(*args: str) -> str | None:
+        try:
+            return git(repo, *args).decode("utf-8", errors="replace").strip() or None
+        except (OSError, RuntimeError):
+            return None
+
+    head = optional_git("rev-parse", "--verify", "HEAD")
+    tree = optional_git("rev-parse", "--verify", f"{head}^{{tree}}") if head else None
+    branch = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
+    merge_base = None
+    if head:
+        merge_base = optional_git("merge-base", head, "refs/remotes/origin/main")
+        if merge_base is None:
+            merge_base = optional_git("merge-base", head, "refs/heads/main")
+
+    try:
+        dirty = bool(git(repo, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none"))
+    except (OSError, RuntimeError):
+        dirty = True  # If status is unavailable, the report cannot attest to a clean tree.
+
+    return {"repo": {"head": head, "tree": tree}, "dirty": dirty, "branch": branch, "merge_base": merge_base}
+
+
+def machine_label() -> str:
+    # Same marker location as the machine-inventory skill.
+    if os.name == "nt":
+        state_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        state_dir = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    marker = state_dir / "pig-game" / "machine-inventory.json"
+    try:
+        label = json.loads(marker.read_text(encoding="utf-8")).get("label")
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+    except (OSError, ValueError, AttributeError):
+        pass
+    return socket.gethostname()
+
+
+def report_tool_versions(repo: Path) -> dict[str, str | None]:
+    def version(*command: str) -> str | None:
+        try:
+            proc = subprocess.run(command, cwd=repo, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, errors="replace", timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        lines = proc.stdout.strip().splitlines()
+        return lines[0] if proc.returncode == 0 and lines else None
+
+    dotnet = find_dotnet()
+    return {
+        "python": platform.python_version(),
+        "git": version("git", "--version"),
+        "git-lfs": version("git", "lfs", "version"),
+        "dotnet": version(dotnet, "--version") if dotnet else None,
+    }
 
 
 def split_z(data: bytes) -> list[str]:

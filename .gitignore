@@ -67,3 +67,8 @@ desktop.ini
 .vs/
 *.swp
 *~
+
+# Autonomy toolkit local artifacts (ZR-01.5)
+.evidence/
+tools/.venv
+tools/node_modules

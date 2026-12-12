@@ -72,6 +72,10 @@ public sealed class ContentValidator
         return string.Join("/", parts);
     }
 
+    /// <summary>
+    /// Reads unquoted, comma-delimited fields with one record per line and the same column count as the header.
+    /// The header starts with key, and blank lines after it are ignored. Quoted and multiline fields are invalid.
+    /// </summary>
     public static IEnumerable<string> ReadLocKeys(string csvPath)
     {
         var lines = File.ReadAllLines(csvPath);
@@ -79,7 +83,28 @@ public sealed class ContentValidator
         {
             throw new InvalidDataException(csvPath + ": first line must be the header starting with 'key,'");
         }
-        return lines.Skip(1).Where(l => l.Length > 0).Select(l => l.Split(',')[0]);
+        int columnCount = lines[0].Split(',').Length;
+        var keys = new List<string>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (line.Length == 0) continue;
+            if (line.Contains('"'))
+            {
+                throw new InvalidDataException(
+                    $"{csvPath}:{i + 1}: quoted fields and multiline records are not supported");
+            }
+
+            if (i == 0) continue;
+            var fields = line.Split(',');
+            if (fields.Length != columnCount)
+            {
+                throw new InvalidDataException(
+                    $"{csvPath}:{i + 1}: expected {columnCount} comma-delimited fields, found {fields.Length}");
+            }
+            keys.Add(fields[0]);
+        }
+        return keys;
     }
 
     public IReadOnlyList<DataFile> Data => _data;

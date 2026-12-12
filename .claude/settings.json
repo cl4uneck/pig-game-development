@@ -101,6 +101,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ -e \"$CLAUDE_PROJECT_DIR/.task.json\" ] || [ -e \"$CLAUDE_PROJECT_DIR/.evidence\" ] || exit 0; for py in python3 python \"py -3\"; do if $py -c \"import sys; sys.exit(sys.version_info < (3, 8))\" </dev/null >/dev/null 2>&1; then exec $py \"${CLAUDE_PROJECT_DIR}/tools/harness/stop_gate.py\" --vendor claude --accept-incomplete --require-task-json; fi; done; echo \"stop_gate: Python 3 not found\" >&2; exit 2'",
+            "timeout": 120
+          }
+        ]
+      }
     ]
   }
 }
