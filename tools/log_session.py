@@ -335,7 +335,7 @@ def resolve_log_root(root: Path, session_id: str, worktrees_dir: str | None = No
     if _git(root, "rev-parse", "--abbrev-ref", "HEAD") == branch:
         return root
     base = Path(worktrees_dir or os.environ.get(WORKTREES_ENV) or
-                Path.home() / "work" / "project-pig" / "worktrees").expanduser()
+                Path.home() / "work" / "project-pig" / "worktrees").expanduser().resolve()
     wt = base / f"dev-logs-{safe}"
     if wt.exists():
         if _git(wt, "rev-parse", "--abbrev-ref", "HEAD") != branch:

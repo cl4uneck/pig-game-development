@@ -79,6 +79,36 @@ class TestInitWorktree(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("error", err)
 
+    def _check_relative(self, use_env):
+        import os
+        cwd = os.getcwd()
+        old = os.environ.get(log_session.WORKTREES_ENV)
+        os.chdir(self.tmp)
+        try:
+            if use_env:
+                os.environ[log_session.WORKTREES_ENV] = "wts"
+                rc, out, _ = self.run_init()
+            else:
+                rc, out, _ = self.run_init("--worktrees-dir", "wts")
+        finally:
+            os.chdir(cwd)
+            if old is None:
+                os.environ.pop(log_session.WORKTREES_ENV, None)
+            else:
+                os.environ[log_session.WORKTREES_ENV] = old
+        self.assertEqual(rc, 0)
+        path = Path(json.loads(out)["path"]).resolve()
+        self.assertTrue(path.is_file())
+        listed = [Path(l.split(" ", 1)[1]).resolve() for l in
+                  git(self.clone, "worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")]
+        self.assertTrue(any(w in path.parents for w in listed if w != self.clone.resolve()), (path, listed))
+
+    def test_relative_worktrees_dir_option(self):
+        self._check_relative(False)
+
+    def test_relative_worktrees_dir_env(self):
+        self._check_relative(True)
+
 
 if __name__ == "__main__":
     unittest.main()
