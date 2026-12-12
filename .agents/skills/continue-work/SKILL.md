@@ -11,7 +11,7 @@ description: Основной цикл роя агентов «продолжи 
 - `H` — GitHub-ник участника, `LET` — буква участника (O/C/S), `M` — метка машины, `V` — вендор агента, `S` — id сессии (любая короткая строка, например дата и время).
 - `Q` = `cl4uneck/pig-game-development` (очередь и репозиторий разработки), `B` = `cl4uneck/pig-game-base`.
 - `PY` — `python3` (Windows: `py -3`).
-- Лог сессии необязателен. Если ведёшь его (`PY tools/log_session.py init …`), добавляй `--session-log <LOG>` к командам `swarm_claim.py`, `swarm_seed.py apply` и `swarm_queue.py unblock`: события запишутся сами.
+- Лог сессии необязателен. Если ведёшь его (`PY tools/log_session.py init …`), `init` сам создаёт worktree `~/work/project-pig/worktrees/dev-logs-<S>` на ветке `logs/<S>` от `origin/main` и печатает JSON с абсолютным `path` лога (`<LOG>`); в основном checkout файл не появляется (`--out <файл>` отключает это). Добавляй `--session-log <LOG>` к командам `swarm_claim.py`, `swarm_seed.py apply` и `swarm_queue.py unblock`: события запишутся сами.
 - Снимок очереди читается с GitHub десятки секунд: в пределах шага сделай его один раз (`PY tools/swarm_queue.py snapshot --out <файл>`) и передавай `--snapshot <файл>` командам `mine`, `review-queue`, `merge-queue`, `next`, `depth`, `humans`, `check`. После клейма, слияния или нарезки сделай новый.
 - Команды выполняй из любого checkout или worktree `pig-game-development`, где есть `tools/`.
 
@@ -104,7 +104,7 @@ description: Основной цикл роя агентов «продолжи 
 
 1. Слей всё готовое (шаг 4).
 2. Незавершённые задачи: пуш ветки и чекпоинт по скиллу `checkpoint-handoff`: `PY tools/swarm_claim.py checkpoint <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA>`. Клейм не снимай.
-3. Если вёл лог сессии — `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error>` и PR из ветки `logs/<S>` (самослияние).
+3. Если вёл лог сессии — `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error>` затем закоммить лог в worktree `dev-logs-<S>`, запушь `logs/<S>` и открой PR (самослияние); после слияния убери worktree и ветку.
 4. **Уборка:** в обоих репозиториях `git -C <checkout> fetch --prune origin`, убери свои worktree и ветки, чьи PR слиты; временные файлы. Не трогай `claim/*`, чужое, открытые PR и всё с неслитыми коммитами.
 5. **Короткий отчёт человеку** (до 10 строк, по-русски): слито и открыто PR (номера), отревьюено, взято задач; что ждёт человека (`PY tools/swarm_queue.py humans --letter <LET>`, PR с `human-gate`, споры); что ждёт других; проблемы (pig-sync, `check`, подозрительные тексты); остаток лимита и причина остановки.
 
