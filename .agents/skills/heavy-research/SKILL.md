@@ -19,12 +19,13 @@ description: Run heavy multi-agent research (Workflow fan-out, deep research, fa
 
 ## Где взять остаток лимита
 
-Модель остаток лимита напрямую не видит. Его читает `limits.py` из трёх источников, по порядку.
+Модель остаток лимита напрямую не видит. Его читает `limits.py` из четырёх источников, по порядку.
 
-1. **Кеш T3 Code.** T3 раз в несколько минут опрашивает провайдера и пишет окна лимитов в `~/.t3/caches/claudeAgent.json`, блок `usageLimits`: `five_hour`, `seven_day`, `seven_day_<модель>`, в каждом `usedPercent` и `resetsAt`. Это основной источник в сессиях T3. Данные старше 15 минут считаются устаревшими, а окно, у которого время сброса уже прошло, пропускается. Посмотреть все окна всех провайдеров глазами: `python3 pig-game-development/tools/t3_limits.py`.
-2. **Снимок статус-строки.** `scripts/statusline_rate_limits.py` подключён как `statusLine` в `~/.claude/settings.json` и сохраняет цифры в `~/.claude/state/rate-limits.json`. Работает только в терминальных сессиях Claude Code. В T3 (Agent SDK) статус-строка, скорее всего, не вызывается: проверь, обновляется ли файл.
-3. **Число от пользователя**, записанное в `limits-manual.json`. Годно 30 минут.
-4. **Ничего нет.** Скрипт отвечает `unknown`. Тогда перед каждым этапом одной строкой через `send_to_user` сообщаем: «этап N: X агентов, ~Y токенов, лимит не вижу». Ведём учёт по `<usage>` из уведомлений Workflow (`subagent_tokens`) в `ledger.md` прогона.
+1. **Кеш T3 Code.** T3 опрашивает провайдера раз в 5 минут, но только пока окно T3 видно и в фокусе, а экран не заблокирован. Результат он пишет окна лимитов в `~/.t3/caches/claudeAgent.json`, блок `usageLimits`: `five_hour`, `seven_day`, `seven_day_<модель>`, в каждом `usedPercent` и `resetsAt`. Это основной источник в сессиях T3. Данные старше 15 минут считаются устаревшими, а окно, у которого время сброса уже прошло, пропускается. Окно с невалидным процентом (не число, `NaN`, вне 0–100) отбрасывается; если валидных окон не осталось, скрипт идёт к следующему источнику, а не пропускает этап. Посмотреть все окна всех провайдеров глазами: `python3 pig-game-development/tools/t3_limits.py`.
+2. **Эндпоинт лимитов Anthropic.** Если кеш T3 устарел, `limits.py` через `tools/t3_limits.py` делает тот же запрос, что и T3: `GET api.anthropic.com/api/oauth/usage` с OAuth-токеном Claude Code из Keychain (или `~/.claude/.credentials.json`). Модель не вызывается, лимит не тратится. Ответ кешируется в `~/.cache/pig-game/claude-usage.json`, запрос — не чаще раза в 5 минут (отметка попытки пишется под локом до запроса; не записалась — запроса нет). В автономных прогонах это обычный источник. Отключить: `--no-api`.
+3. **Снимок статус-строки.** `scripts/statusline_rate_limits.py` подключён как `statusLine` в `~/.claude/settings.json` и сохраняет цифры в `~/.claude/state/rate-limits.json`. Работает только в терминальных сессиях Claude Code. В T3 (Agent SDK) статус-строка, скорее всего, не вызывается: проверь, обновляется ли файл.
+4. **Число от пользователя**, записанное в `limits-manual.json`. Годно 30 минут.
+5. **Ничего нет.** Скрипт отвечает `unknown`. Тогда перед каждым этапом одной строкой через `send_to_user` сообщаем: «этап N: X агентов, ~Y токенов, лимит не вижу». Ведём учёт по `<usage>` из уведомлений Workflow (`subagent_tokens`) в `ledger.md` прогона.
 
 Проверка: `python3 -I pig-game-development/.agents/skills/heavy-research/scripts/limits.py --run pig-game-base/research/architecture/<run>`. Печатает JSON и выходит с кодом 0 (`continue`), 10 (`stop`) или 20 (`unknown`). Порог берётся из `--threshold` или из `policy.json` (`stop_at_remaining_pct`). Поле `override_until` (unix-время) в `policy.json` отменяет остановку до этого момента; его ставим, только если пользователь прямо сказал продолжать.
 
