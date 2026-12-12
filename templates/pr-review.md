@@ -1,12 +1,15 @@
 # Ревью Pull Request (`pr-reviewer`)
 
+Вариант C предложения #182 действует для ревью, поданных после слияния K3 PR #248. Ранее поданные одобрения на текущей голове засчитываются по прежним правилам. Демо длится до 25.12.2026.
+
 - **PR / ветка / SHA:** `#<N>` / `<branch>` @ `<full-sha>`
 - **Задача (issue) / майлстоун / автор PR:** `cl4uneck/pig-game-development#<N>` (`<ID роадмапы>`) / `M#` / `<handle>`
-- **Модель и `effort` ревьюера:** `<provider/model>` (`high`) *(Heavy-модель; ультра — только K2/K3 и шлюзы майлстоунов)*
+- **Модель и `effort` ревьюера:** `<provider/model>` / `<low|medium|high>`. Для K2, K3 и шлюзов (`M#-gate` или `milestone-gate`) выбери GPT-6.2 Astra (`gpt-6.2-astra`), Claude Fable (`claude-fable`) или Gemini 4 Neon (`gemini-4-neon`) с явным `high`. Для K1 — Heavy на `high`, допустима ультра на `high`. Для K4 — Heavy на `high`. Для K0 — по §5.3, включая малое ревью на `medium`. Модель должна отличаться от модели автора PR, для ультра выбирай другое семейство.
 - **Участник-ревьюер / вендор:** `<handle>` / `<anthropic|openai|google|…>` *(не автор PR)*
 - **Вердикт:** `RETURN FOR REVISION` *(GitHub-ревью `REQUEST_CHANGES`; только случаи (1)–(6) из [AGENTS.md](../AGENTS.md) раздел 8, п. 4, со сценарием отказа)* | `RECOMMEND MERGE` *(GitHub-ревью `APPROVE`; условия слияния проверяет `tools/merge`)*; остальное — замечанием `P2` при `RECOMMEND MERGE` (раздел 3а). PR с меткой `proposal` — `ACCEPT` / `COUNTER` / `REJECT` по `AGENTS.md` раздел 9, п. 6
 - **Строка маркера** *(копируется в текст GitHub-ревью; на другом SHA не засчитывается)*:
-  `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> -->`
+  `<!-- agent-review sha=<полный SHA головы> verdict=RECOMMEND_MERGE reviewer_model=<провайдер/модель> reviewer_vendor=<вендор> reviewer_effort=<low|medium|high> -->`
+  Для запасного пути укажи `reviewer_effort=high fallback=no-ultra` с Heavy-моделью. В тексте ревью укажи причину: не менее 24 ч к моменту подачи ревью от более позднего из открытия PR и серверного пуша текущей головы. При ограничении квоты добавь строку `Окно ультра: <название окна> — <остаток>%`; окно ≤20% само по себе не разрешает запасной путь, отсутствие времени исключает зачёт.
   Второй вердикт — `RETURN_FOR_REVISION`. В тексте для людей вердикты пишутся `RECOMMEND MERGE` / `RETURN FOR REVISION`.
   Необязательный ключ `supersedes=<логин>` (через пробел перед `-->`) — только при одобрении поверх чужого возврата. `tools/merge` учитывает его (с 11.12.2026) только для возврата на старой голове, поданного до пуша текущей головы, и не для K3; несколько логинов — одним полем `supersedes=login1,login2`. Возврат на текущей голове и любой возврат на K3 снимает только сам вернувший: агент — своим новым одобрением, человек — ещё и кнопкой Dismiss (агенту снимать ревью запрещено).
 
@@ -62,7 +65,7 @@
 Telemetry:
 - Role: pr-reviewer
 - Model: <provider/model>
-- Effort: <high>
+- Effort: <low|medium|high>
 - ActiveTimeSec: <seconds>
 - Tokens: in=<n|n/a>, cached=<n|n/a>, out=<n|n/a>, accuracy=<exact|estimated|n/a>
 - Skills: <names or none>
