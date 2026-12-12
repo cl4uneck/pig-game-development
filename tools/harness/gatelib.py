@@ -34,24 +34,24 @@ def sha256_text(text):
 
 
 def git(repo, *args, env=None, check=True):
-    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env)
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     if check and p.returncode != 0:
         raise RuntimeError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout.strip()
 
 
 def repo_root(start):
-    p = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.stdout.strip() if p.returncode == 0 else None
 
 
 def current_branch(repo):
-    p = subprocess.run(["git", "-C", repo, "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", repo, "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.stdout.strip() if p.returncode == 0 else ""
 
 
 def head_commit(repo):
-    p = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.stdout.strip() if p.returncode == 0 else None
 
 
@@ -98,7 +98,7 @@ def issue_label_types(repo, task, timeout=20):
     """
     try:
         p = subprocess.run(["gh", "issue", "view", str(task), "--json", "labels"], cwd=repo, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except FileNotFoundError:
         return None, "gh not installed"
     except subprocess.TimeoutExpired:
@@ -145,7 +145,7 @@ def changed_files(repo, base):
     """Files changed vs merge-base with base, plus uncommitted and untracked files (repo-relative, posix)."""
     out = set()
     if base:
-        p = subprocess.run(["git", "-C", repo, "merge-base", base, "HEAD"], capture_output=True, text=True)
+        p = subprocess.run(["git", "-C", repo, "merge-base", base, "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode == 0:
             mb = p.stdout.strip()
             out.update(x for x in git(repo, "diff", "--name-only", mb, "HEAD").splitlines() if x)

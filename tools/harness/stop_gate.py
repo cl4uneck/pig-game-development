@@ -32,6 +32,7 @@ Blocks when, for the active task (PIG_TASK, .task.json or branch task/<id>-<slug
   incomplete      planned checks remain (allowed only with --accept-incomplete, bootstrap period)
   partial         gate was run with --only
   stale_commit    HEAD changed after the gate run
+  dirty_tree      evidence was collected from uncommitted changes
   stale_tree      a file changed after the gate run (worktree fingerprint differs)
   stale_dod       the DoD file changed after the gate run
   evidence_changed  an evidence file is missing or its sha256 differs from the manifest
@@ -137,6 +138,10 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         return False, "bad_manifest", "В манифесте отсутствуют обязательные вложения из DoD."
     if m["repo"]["commit"] != gl.head_commit(repo):
         return False, "stale_commit", "HEAD изменился после прогона гейта. Запусти run_gate.py снова."
+    # A matching fingerprint alone only proves the same uncommitted state, not HEAD.
+    # run_gate may collect intermediate results, but completion requires committed evidence.
+    if m["repo"]["dirty"] or m["repo"]["worktree_tree"] != gl.git(repo, "rev-parse", "HEAD^{tree}"):
+        return False, "dirty_tree", "Evidence was collected from a dirty tree. Commit changes and rerun run_gate.py."
     fp = gl.worktree_fingerprint(repo)
     if fp != m["repo"].get("worktree_tree"):
         return False, "stale_tree", "Файлы изменились после прогона гейта. Запусти run_gate.py снова на текущем состоянии."
@@ -208,7 +213,7 @@ def hook_mode(a):
     active = bool(payload.get("stop_hook_active"))
     if code == "needs_human":  # a modal dialog will not go away by retrying: end the turn now
         save_state(state_path, {"consecutive_blocks": 0, "last_code": code, "updated_utc": gl.utc_now(), "needs_human": True})
-        print(json.dumps({"continue": False, "stopReason": "stop_gate: [needs_human] " + reason}, ensure_ascii=False))
+        print(json.dumps({"continue": False, "stopReason": "stop_gate: [needs_human] " + reason}, ensure_ascii=True))
         sys.exit(0)
     # count blocks inside one turn: a fresh turn (stop_hook_active false) starts again at 1
     n = int(state.get("consecutive_blocks", 0)) + 1 if active else 1
@@ -217,10 +222,10 @@ def hook_mode(a):
         new_state["needs_human"] = True
         save_state(state_path, new_state)
         print(json.dumps({"continue": False, "stopReason": "stop_gate: %d блокировок подряд (%s). Задача НЕ готова, "
-                          "нужен человек. Последняя причина: %s" % (n - 1, code, reason)}, ensure_ascii=False))
+                          "нужен человек. Последняя причина: %s" % (n - 1, code, reason)}, ensure_ascii=True))
         sys.exit(0)
     save_state(state_path, new_state)
-    print(json.dumps({"decision": "block", "reason": "[stop_gate:%s] %s" % (code, reason)}, ensure_ascii=False))
+    print(json.dumps({"decision": "block", "reason": "[stop_gate:%s] %s" % (code, reason)}, ensure_ascii=True))
     sys.exit(0)
 
 
@@ -305,7 +310,7 @@ def check_install(a):
                       "problems": problems, "info": info,
                       "manual": ["Codex: open /hooks and trust the Stop hook (hash-based trust "
                                  "cannot be checked from outside; changed hooks are skipped until trusted again)"]},
-                     ensure_ascii=False, indent=2))
+                     ensure_ascii=True, indent=2))
     sys.exit(0 if not problems else 1)
 
 
@@ -338,7 +343,7 @@ def main():
             ok, code, reason = False, "no_manifest", "No evidence manifest to verify"
         if not ok:
             print(reason, file=sys.stderr)
-        print(json.dumps({"tool": "stop_gate", "ok": ok, "code": code, "reason": reason}, ensure_ascii=False))
+        print(json.dumps({"tool": "stop_gate", "ok": ok, "code": code, "reason": reason}, ensure_ascii=True))
         sys.exit(0 if ok else 1)
     hook_mode(a)
 

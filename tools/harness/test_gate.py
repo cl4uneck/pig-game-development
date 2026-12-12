@@ -2,22 +2,28 @@
 """Validate the shipped DoDs and exercise the real gate CLIs in a temporary Git repository."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 import gate_contract as contract
+import gatelib as gl
 
 
 def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def invoke(script, *args, cwd):
+def invoke(script, *args, cwd, env=None):
     command = [sys.executable, str(Path(__file__).with_name(script)), *map(str, args)]
-    result = subprocess.run(command, cwd=cwd, input="", capture_output=True, text=True, timeout=20)
+    result = subprocess.run(command, cwd=cwd, input="", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
+                            env=env or dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if env and env.get("PYTHONIOENCODING") == "cp1251" and not result.stdout.isascii():
+        raise ValueError("CLI JSON must be ASCII-safe under cp1251")
     return {"command": command, "exit": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
 
 
@@ -31,9 +37,15 @@ def expect(report, name, result, rc, field, value, stderr_contains=""):
 
 def exercise(report, repo):
     def git(*args):
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def commit(message):
+        git("-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
+            "-c", "core.hooksPath=" + str(repo / "no-hooks"), "-c", "commit.gpgsign=false",
+            "commit", "--quiet", "-m", message)
 
     git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/ветка")
     (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
     (repo / "fixture.txt").write_text("fixture\n", encoding="utf-8")
     (repo / "dod").mkdir()
@@ -79,6 +91,44 @@ def exercise(report, repo):
         raise ValueError("fixture commit should be clean")
     expect(report, "green_verify", invoke(*verify, cwd=repo), 0, "code", "green")
     expect(report, "green_hook", invoke(*hook, cwd=repo), 0, "decision", None)
+
+    # A dirty run is useful while developing, but cannot prove the committed HEAD.
+    (repo / "fixture.txt").write_text("uncommitted fixture\n", encoding="utf-8")
+    expect(report, "dirty_intermediate_run", invoke(*run, cwd=repo), 0, "overall", "green")
+    if not read_manifest()["repo"]["dirty"]:
+        raise ValueError("dirty fixture should be recorded as dirty")
+    expect(report, "red_dirty_verify", invoke(*verify, cwd=repo), 1, "code", "dirty_tree")
+    expect(report, "red_dirty_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+    # The tree hash must enforce the rule even if the boolean is tampered with.
+    dirty = read_manifest()
+    write_json(manifest, {**dirty, "repo": {**dirty["repo"], "dirty": False}})
+    expect(report, "red_hidden_dirty_verify", invoke(*verify, cwd=repo), 1, "code", "dirty_tree")
+    git("add", "fixture.txt")
+    commit("Commit tested fixture")
+    expect(report, "green_committed_run", invoke(*run, cwd=repo), 0, "overall", "green")
+    expect(report, "green_committed_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+    clean = read_manifest()
+
+    # Simulate Windows' default text decoder independently of this host's locale.
+    with patch("locale.getencoding", return_value="cp1251"):
+        if Path(gl.repo_root(str(repo))) != repo.resolve():
+            raise ValueError("Git output must decode Cyrillic paths as UTF-8")
+        if gl.current_branch(str(repo)) != "ветка":
+            raise ValueError("Git output must decode Cyrillic branch names as UTF-8")
+        gl.head_commit(str(repo))
+        gl.worktree_fingerprint(str(repo))
+        gl.changed_files(str(repo), "HEAD")
+    cp1251 = dict(os.environ, PYTHONIOENCODING="cp1251", PYTHONUTF8="0")
+    expect(report, "green_cp1251_fingerprint",
+           invoke("run_gate.py", "--fingerprint", cwd=repo, env=cp1251), 0, "tool", "run_gate")
+    expect(report, "green_cp1251_verify", invoke(*verify, cwd=repo, env=cp1251), 0, "code", "green")
+    # Exercise JSON containing characters outside cp1251, including hook reasons.
+    expect(report, "red_cp1251_error_json",
+           invoke("run_gate.py", "--type", "несуществующий😀", cwd=repo, env=cp1251),
+           2, "status", "error")
+    proof.unlink()
+    expect(report, "red_cp1251_hook_json", invoke(*hook, cwd=repo, env=cp1251), 0, "decision", "block")
+    proof.write_text("test proof\n", encoding="utf-8")
 
     write_json(manifest, {k: v for k, v in clean.items() if k != "runner"})
     expect(report, "red_missing_manifest_field", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", "/runner: required")
@@ -131,8 +181,10 @@ def main():
                 raise ValueError(f"manifest schema {key} has a different set of types")
         report["types"] = list(index)
         with tempfile.TemporaryDirectory(prefix="pig-harness-") as directory:
-            exercise(report, Path(directory))
-            exercise_acceptance(report, Path(directory))
+            repo = Path(directory) / "Кириллица"
+            repo.mkdir()
+            exercise(report, repo)
+            exercise_acceptance(report, repo)
         report["ok"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         report["error"] = str(exc)
@@ -140,7 +192,7 @@ def main():
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         write_json(args.report, report)
-    print(json.dumps(report, ensure_ascii=False))
+    print(json.dumps(report, ensure_ascii=True))
     return 0 if report["ok"] else 1
 
 

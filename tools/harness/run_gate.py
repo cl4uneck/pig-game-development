@@ -64,7 +64,7 @@ ALWAYS_ALLOWED = ("progress.md", ".task.json")
 
 def die(msg):
     print(msg, file=sys.stderr)
-    print(json.dumps({"tool": "run_gate", "status": "error", "error": msg}, ensure_ascii=False))
+    print(json.dumps({"tool": "run_gate", "status": "error", "error": msg}, ensure_ascii=True))
     sys.exit(EXIT_USAGE)
 
 
@@ -154,7 +154,7 @@ def summarize_stdout(text):
 
 def run_cmd(argv, repo, timeout):
     try:
-        p = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=timeout,
+        p = subprocess.run(argv, cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
         return p.returncode, p.stdout, p.stderr
     except FileNotFoundError as e:
@@ -262,9 +262,9 @@ def main():
     if exp and sorted(exp.split(",")) != sorted(types):
         die(".task.json says type %r, gate asked for %r" % (exp, a.type))
     base = a.base
-    if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", base], capture_output=True).returncode != 0:
+    if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", base], capture_output=True, encoding="utf-8", errors="replace").returncode != 0:
         base = "main" if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", "main"],
-                                        capture_output=True).returncode == 0 else None
+                                        capture_output=True, encoding="utf-8", errors="replace").returncode == 0 else None
     changed = gl.changed_files(repo, base)
     ev = gl.evidence_dir(repo, task)
     os.makedirs(os.path.join(ev, "logs"), exist_ok=True)
@@ -396,6 +396,7 @@ def main():
 
     head = gl.head_commit(repo)
     tree = gl.worktree_fingerprint(repo)
+    # Intermediate dirty runs are useful during development; stop_gate rejects them for completion.
     dirty = head is None or gl.git(repo, "rev-parse", f"{head}^{{tree}}") != tree
     att_list = [x for _p, d in dods for x in d.get("attachments", [])]
     for cid, spec in report_atts:
@@ -471,7 +472,7 @@ def main():
     if red:
         print("Failed: " + ", ".join(red), file=sys.stderr)
     print(json.dumps({"tool": "run_gate", "task": task, "type": a.type, "overall": overall, "red": red,
-                      "planned": planned, "manifest": os.path.relpath(mpath, repo)}, ensure_ascii=False))
+                      "planned": planned, "manifest": os.path.relpath(mpath, repo)}, ensure_ascii=True))
     sys.exit({"green": EXIT_GREEN, "red": EXIT_RED, "incomplete": EXIT_INCOMPLETE, "partial": EXIT_INCOMPLETE,
               "needs_human": EXIT_NEEDS_HUMAN}[overall])
 

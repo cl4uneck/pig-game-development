@@ -38,7 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def die(msg):
-    print(json.dumps({"tool": "accept_check", "status": "error", "error": msg}, ensure_ascii=False))
+    print(json.dumps({"tool": "accept_check", "status": "error", "error": msg}, ensure_ascii=True))
     sys.exit(2)
 
 
@@ -58,7 +58,7 @@ def parse_multi_json(text):
 def gh_api(path, paginate=False):
     cmd = ["gh", "api", "-H", "Accept: application/vnd.github+json"] + (["--paginate"] if paginate else []) + [path]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except FileNotFoundError:
         die("gh not installed")
     except subprocess.TimeoutExpired:
@@ -213,7 +213,7 @@ def main():
     rep = {"tool": "accept_check", "status": "pass" if accepted_by else "fail", "source": source,
            "require": a.require, "require_role": a.require_role, "accepted_by": accepted_by,
            "reasons": [] if accepted_by else reasons, **info}
-    js = json.dumps(rep, ensure_ascii=False, indent=2)
+    js = json.dumps(rep, ensure_ascii=True, indent=2)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             f.write(js + "\n")
