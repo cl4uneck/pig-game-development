@@ -46,13 +46,21 @@ def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-1
 
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
        session="sess-author", repo="cl4uneck/pig-game-development", draft=False, created="2026-12-09T10:00:00Z",
-       task_id=None, files=()):
+       task_id=None, files=(), accepted=None, pushed=None, gate_ever=False, commit_authors_unlinked=False):
+    """`accepted=(login, время)` — событие `labeled accepted`, `pushed` — время push головы (серверное, `activity`),
+    `gate_ever` — `human-gate` когда-либо стояла (timeline)."""
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
-    return {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
-            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
-            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
-            "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
+    row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
+           "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
+           "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
+           "commit_authors_unlinked": commit_authors_unlinked, "human_gate_ever": gate_ever,
+           "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
+    row["timeline"] = [{"event": "labeled", "label": {"name": "accepted"}, "actor": {"login": accepted[0]},
+                        "created_at": accepted[1]}] if accepted else []
+    row["push_records"] = [{"activity_type": "push", "timestamp": pushed, "after": head,
+                            "ref": f"refs/heads/task/{n}"}] if pushed else []
+    return row
 
 
 def claim(n, holder, state="fresh", age=1.0, task_id=None, branch="task/x", checkpoint=None):
@@ -258,6 +266,13 @@ class TestNext(unittest.TestCase):
         self.cfg = cfg_limits()
         del self.cfg["limits"]["quota_stop_percent"]
         self.assertEqual(self.nxt(s, L, "--left-pct", "20")["reason"], "quota_stop")
+        for weekly_stop in (None, 0, 5):
+            with self.subTest(weekly_stop=weekly_stop):
+                self.cfg = cfg_limits(quota_stop_weekly_percent=weekly_stop)
+                self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "5")["reason"], "quota_stop")
+                self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "6")["reason"], "quota_finish_only")
+        del self.cfg["limits"]["quota_stop_weekly_percent"]
+        self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "5")["reason"], "quota_stop")
 
     def test_limit_type_is_checked(self):
         for bad in ("5", 2.5, True, [3]):
@@ -284,6 +299,70 @@ class TestNext(unittest.TestCase):
         self.assertEqual(res["reason"], "quota_stop")
         self.assertEqual(cand(self.nxt(s, L, "--left-pct", "80")), [1, 2, 3])
         self.assertEqual(cand(self.nxt(s, L, "--max", "2")), [1, 2])
+
+    def test_split_quota_boundaries(self):
+        s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
+        for session, weekly, expected, reason in (
+            (21, 6, [], "quota_finish_only"), (60, 19, [], "quota_finish_only"), (60, 20, [1], None),
+            (21, 5, [], "quota_stop"), (20, 19, [], "quota_stop"), (20, 100, [], "quota_stop"),
+            (70, 5, [], "quota_stop"), (70, 70, [1, 2, 3], None),
+            (70, 50, [1], None), (70, 51, [1, 2, 3], None),
+            (None, 6, [], "quota_finish_only"), (None, 5, [], "quota_stop"),
+            (21, None, [1], None), (20, None, [], "quota_stop"),
+        ):
+            with self.subTest(session=session, weekly=weekly):
+                args = []
+                if session is not None:
+                    args.extend(("--left-pct", str(session)))
+                if weekly is not None:
+                    args.extend(("--weekly-left-pct", str(weekly)))
+                result = self.nxt(s, L, *args)
+                self.assertEqual(cand(result), expected)
+                self.assertEqual(result.get("reason"), reason)
+                self.assertNotIn("hint", result)
+
+    def test_limit_decision_from_t3_limits(self):
+        s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
+        economy = self.nxt(s, L, "--limit-decision", "continue", "--left-pct", "70", "--weekly-left-pct", "30")
+        self.assertEqual(cand(economy), [1])
+        self.assertIn("quota_prio_only", codes(refused(economy, 2)))
+        stop = self.nxt(s, L, "--limit-decision", "stop", "--left-pct", "70")
+        self.assertEqual(stop["reason"], "quota_stop")
+        self.assertEqual(cand(stop), [])
+        unknown = self.nxt(s, L, "--limit-decision", "unknown", "--max", "3")
+        self.assertEqual(cand(unknown), [1, 2])
+        self.assertEqual(unknown["hint"], "limit_unknown_max_2_tasks")
+        no_percentages = self.nxt(s, L, "--limit-decision", "continue")
+        self.assertEqual(no_percentages["hint"], "limit_unknown_max_2_tasks")
+
+    def test_continue_cannot_bypass_raised_quota_stops(self):
+        s = snap([issue(1, "A1", labels=["prio:1"])])
+        for limits, session, weekly in (
+            ({"quota_stop_percent": 30}, "25", "70"),
+            ({"quota_stop_weekly_percent": 10}, "70", "6"),
+        ):
+            with self.subTest(limits=limits):
+                self.cfg = cfg_limits(**limits)
+                result = self.nxt(s, L, "--limit-decision", "continue", "--left-pct", session,
+                                  "--weekly-left-pct", weekly)
+                self.assertEqual(result["reason"], "quota_stop")
+                self.assertEqual(cand(result), [])
+
+    def test_finish_only_blocks_all_new_claims_and_takeovers(self):
+        returned = pr(7, C, issue_n=3, reviews=[
+            review(S, "aaaaaaa1", "RETURN FOR REVISION", "CHANGES_REQUESTED", at="2026-12-09T08:00:00Z"),
+        ])
+        s = snap([issue(1, "A1", labels=["prio:1"]), issue(2, "A2", status="status:claimed")],
+                 prs=[returned], claims=[claim(2, C, "expired", 30)])
+        args = ("--limit-decision", "continue", "--left-pct", "70", "--weekly-left-pct")
+        normal = self.nxt(s, L, *args, "70")
+        self.assertEqual(cand(normal), [1])
+        self.assertEqual([r["issue"] for r in normal["takeover_candidates"]], [2])
+        self.assertEqual([r["pr"] for r in normal["revision_candidates"]], [7])
+        restricted = self.nxt(s, L, *args, "19")
+        self.assertEqual(restricted["reason"], "quota_finish_only")
+        for key in ("candidates", "takeover_candidates", "revision_candidates"):
+            self.assertEqual(restricted[key], [])
 
     def test_needs_human_wrong_type_and_claimed_refused(self):
         s = snap([issue(1, "A1", labels=["needs-human"]), issue(2, "A2", status="status:ready"),
@@ -397,18 +476,20 @@ class TestPrQueues(unittest.TestCase):
             pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # K3: одного одобрения достаточно
             pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], files=["AGENTS.md"]),
             pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),           # нет accepted
+            pr(9, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"]),  # нет записи push
             pr(8, C, head=sha, reviews=[review(C, sha)]),                                  # самоодобрение
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
         self.assertEqual([p["pr"] for p in res["prs"]], [1, 5, 6])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
         # K4 без accepted не скрыт молча: в `waiting` с причиной needs_accepted
-        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"])])
+        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"]), (9, ["needs_accepted"])])
 
     def test_merge_queue_k4_with_accepted_and_inherited_human_gate(self):
         sha = "2" * 8
-        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"])
-        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5)
+        acc = dict(accepted=(L, "2026-12-10T10:00:00Z"), pushed="2026-12-10T09:00:00Z")
+        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"], **acc)
+        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5, **acc)
         inherited["body"] += "\nCloses cl4uneck/pig-game-development#5"
         s = snap([issue(5, "H1", status="status:in-review", labels=["human-gate"])], prs=[own, inherited])
         res = run(["merge-queue", "--handle", L, "--session", "x"], s)[1]
@@ -580,6 +661,14 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
 
 class TestSnapshotLayer(unittest.TestCase):
     class PullsFake(FakeGitHub):
+        def cli(self, *args, input_text=None):
+            if args == ("pr", "view", "5", "-R", "cl4uneck/pig-game-development", "--json", "headRefOid,commits"):
+                return json.dumps({"headRefOid": "a" * 8, "commits": [
+                    {"authors": [{"login": C}, {"login": L}]},
+                    {"oid": "a" * 8, "authors": [{"login": C}, {"login": ""}], "committedDate": NOW},
+                ]})
+            return super().cli(*args, input_text=input_text)
+
         def api(self, method, path, fields=None, paginate=False):
             p = path.lstrip("/")
             if method == "GET" and p == "repos/cl4uneck/pig-game-development/pulls":
@@ -598,8 +687,6 @@ class TestSnapshotLayer(unittest.TestCase):
                               "submitted_at": "x"}], self._headers()
             if p.endswith("/pulls/5/files"):
                 return 200, [{"filename": "AGENTS.md"}, {"filename": "x.py", "previous_filename": "y.py"}], self._headers()
-            if p.endswith("/pulls/5/commits"):
-                return 200, [{"author": {"login": C}, "committer": {"login": "web-flow"}}, {"author": None}], self._headers()
             if p.endswith("/check-runs"):
                 return 200, {"check_runs": [{"name": "ci", "status": "completed", "conclusion": "failure"}]}, self._headers()
             if p.endswith("/status"):
@@ -616,7 +703,9 @@ class TestSnapshotLayer(unittest.TestCase):
         snapshot = sq.collect_snapshot(gh, CFG)
         self.assertEqual([i["number"] for i in snapshot["issues"]], [1])
         row = snapshot["prs"][0]
-        self.assertEqual(row["commit_authors"], [C, "web-flow"])
+        self.assertEqual(row["commit_authors"], [C, L])
+        self.assertIs(row["commit_authors_unlinked"], True)
+        self.assertEqual(row["head_committed_at"], NOW)
         self.assertEqual(row["checks"]["state"], "failure")
         self.assertEqual(row["files"], ["AGENTS.md", "x.py", "y.py"])
         self.assertNotIn("merged_prs", snapshot)
@@ -629,7 +718,8 @@ class TestSnapshotLayer(unittest.TestCase):
             ev = sq.evaluate_approvals(loaded["prs"][0])
             # одобрение на голову пережило snapshot -> файл; K3 хватает одного
             self.assertEqual((ev["class"], ev["approved"], ev["needed"]), ("K3", [S], 1))
-            code, res = sq.run(["review-queue", "--handle", L, "--snapshot", str(path)], cfg=CFG)
+            self.assertTrue(ev["commit_authors_problem"])
+            code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 
     def test_summarize_checks(self):

@@ -44,3 +44,22 @@ machines:
   second_steam_account: null
   runner_candidate: null
   notes: "Основная машина Oleksandr. Unity Editor, Blender, SF3D на CPU"
+- label: "s-mac"
+  owner: "S"
+  collected_by: machine-inventory.sh
+  collected_on: "2026-12-11"
+  os: "macOS 27.0.1 (26A434)"
+  arch: "arm64"
+  cpu: "Apple M4 Pro"
+  physical_cores: 12
+  performance_cores: "8"
+  ram_gb: 24
+  gpu: "Apple M4 Pro, 16 GPU cores"
+  vram: "unified memory"
+  disk_free_gb: 77
+  has_display: true
+  # Заполняет человек:
+  at_or_below_reference_pc: null   # true, если не мощнее эталона (Windows 11, 6–8 ядер, 16 ГБ, класс RTX 3060)
+  second_steam_account: false       # true, если на этой машине можно войти вторым аккаунтом Steam для кооп-тестов
+  runner_candidate: false           # true, если машина может держать self-hosted раннер (включена днём, место на диске)
+  notes: "Владелец подтвердил пригодность для замеров. Эталон в роадмапе задан для Windows 11, сравнительного замера на этом Mac пока нет."

@@ -8,11 +8,13 @@ with PIG_REQUIRE_CODEX=1 a missing codex is a failure, not a skip.
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -47,9 +49,9 @@ def make_repo(tmp, name, branch, remote=None, env=None):
     path = Path(tmp) / name
     path.mkdir()
     run = lambda *a: subprocess.run(["git", *a], cwd=path, env=env, check=True,  # noqa: E731
-                                    capture_output=True, text=True)
+                                    capture_output=True, encoding="utf-8")
     run("init", "-q", "-b", branch)
-    (path / "README").write_text("x\n")
+    (path / "README").write_text("x\n", encoding="utf-8")
     run("add", "README")
     run("commit", "-q", "-m", "init")
     if remote:
@@ -72,11 +74,11 @@ class PrePushHookTest(unittest.TestCase):
 
     def git(self, *args, env=None):
         return subprocess.run(["git", *args], cwd=self.work, env=env or self.env,
-                              capture_output=True, text=True)
+                              capture_output=True, encoding="utf-8")
 
     def remote_heads(self):
         out = subprocess.run(["git", "ls-remote", "--heads", str(self.remote)],
-                             env=self.env, capture_output=True, text=True).stdout
+                             env=self.env, capture_output=True, encoding="utf-8").stdout
         return {line.split("\t")[1] for line in out.splitlines()}
 
     def assert_rejected(self, *push_args):
@@ -306,8 +308,9 @@ class GuardBashTest(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertEqual(guard_bash.evaluate(cmd, str(self.feature)), [])
                 self.assertTrue(guard_bash.evaluate(cmd, str(self.on_main)))
-        self.assertTrue(guard_bash.evaluate(f"cd {self.on_main} && git push", "/"))
-        self.assertTrue(guard_bash.evaluate(f"git -C {self.on_main} push", "/"))
+        on_main = shlex.quote(self.on_main.as_posix())
+        self.assertTrue(guard_bash.evaluate(f"cd {on_main} && git push", str(self.feature)))
+        self.assertTrue(guard_bash.evaluate(f"git -C {on_main} push", str(self.feature)))
 
     def test_git_alias_is_resolved(self):
         env = git_env(self.tmp)
@@ -328,11 +331,12 @@ class GuardBashTest(unittest.TestCase):
 
     def test_script_file_is_read(self):
         script = Path(self.tmp) / "push.sh"
-        script.write_text("git push origin main\n")
-        self.assertTrue(guard_bash.evaluate(f"bash {script}", str(self.feature)))
-        self.assertTrue(guard_bash.evaluate(f"source {script}", str(self.feature)))
-        script.write_text("git status\n")
-        self.assertEqual(guard_bash.evaluate(f"sh {script}", str(self.feature)), [])
+        script_arg = shlex.quote(script.as_posix())
+        script.write_text("git push origin main\n", encoding="utf-8")
+        self.assertTrue(guard_bash.evaluate(f"bash {script_arg}", str(self.feature)))
+        self.assertTrue(guard_bash.evaluate(f"source {script_arg}", str(self.feature)))
+        script.write_text("git status\n", encoding="utf-8")
+        self.assertEqual(guard_bash.evaluate(f"sh {script_arg}", str(self.feature)), [])
 
     def test_remote_push_config_counts(self):
         env = git_env(self.tmp)
@@ -351,8 +355,9 @@ class GuardBashTest(unittest.TestCase):
                                              str(self.feature)), [])
 
     def run_hook(self, payload, env=None):
-        return subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
-                              capture_output=True, text=True, encoding="utf-8")
+        hook_env = dict(os.environ if env is None else env, PYTHONIOENCODING="utf-8")
+        return subprocess.run([sys.executable, str(GUARD)], input=payload, env=hook_env,
+                              capture_output=True, encoding="utf-8")
 
     def file_hook(self, tool, tool_input, env=None):
         return self.run_hook(json.dumps({"tool_name": tool, "cwd": str(REPO),
@@ -468,25 +473,39 @@ class LauncherTest(unittest.TestCase):
     """guard.sh must find Python 3 under python3, python or py -3, and fail closed."""
 
     def setUp(self):
-        self.bin = Path(tempfile.mkdtemp())
+        self.sh = shutil.which("sh") if os.name == "nt" else "/bin/sh"
+        self.assertIsNotNone(self.sh, "Git for Windows sh must be available on PATH")
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        tmp = Path(temp_dir.name)
+        self.bin = tmp / "bin"
+        self.bin.mkdir()
+        # Git may check out shell sources with CRLF on Windows.
+        self.launcher = tmp / LAUNCHER.name
+        self.launcher.write_bytes(LAUNCHER.read_text(encoding="utf-8").encode("utf-8"))
+        shutil.copyfile(GUARD, tmp / GUARD.name)
         stub = self.bin / "python3"  # the Windows Store stub: present but broken
-        stub.write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 9009\n")
+        stub.write_bytes(b"#!/bin/sh\necho 'Python was not found' >&2\nexit 127\n")
         stub.chmod(0o755)
 
-    def tearDown(self):
-        shutil.rmtree(self.bin, ignore_errors=True)
-
     def launch(self, command):
-        env = {"PATH": str(self.bin), "HOME": str(self.bin), "PIG_GUARD_FORCE": "1"}
+        env = dict(os.environ, PATH=self.bin.as_posix(), HOME=str(self.bin),
+                   PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8")
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.bin),
                               "tool_input": {"command": command}})
-        return subprocess.run(["/bin/sh", str(LAUNCHER)], input=payload, env=env,
-                              capture_output=True, text=True, encoding="utf-8")
+        return subprocess.run([self.sh, self.launcher.as_posix()], input=payload, env=env,
+                              cwd=self.bin, capture_output=True, encoding="utf-8")
 
     def test_falls_back_to_python(self):
-        (self.bin / "python").symlink_to(sys.executable)
-        self.assertEqual(self.launch("git push origin main").returncode, 2)
-        self.assertEqual(self.launch("ls").returncode, 0)
+        python = self.bin / "python"
+        executable = shlex.quote(Path(sys.executable).as_posix())
+        python.write_bytes(f'#!/bin/sh\nexec {executable} "$@"\n'.encode("utf-8"))
+        python.chmod(0o755)
+        blocked = self.launch("git push origin main")
+        self.assertEqual(blocked.returncode, 2, blocked.stderr)
+        self.assertIn("push в main запрещён", blocked.stderr)
+        allowed = self.launch("ls")
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
     def test_no_python_blocks(self):
         out = self.launch("ls")
@@ -499,7 +518,8 @@ def find_codex():
         if not cand:
             continue
         try:
-            ok = subprocess.run([cand, "--version"], capture_output=True, timeout=20)
+            ok = subprocess.run([cand, "--version"], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=20)
         except (OSError, subprocess.SubprocessError):
             continue
         if ok.returncode == 0:
@@ -538,7 +558,8 @@ class CodexRulesTest(unittest.TestCase):
 
     def decision(self, cmd):
         out = subprocess.run([self.codex, "execpolicy", "check", "--rules", str(RULES), "--",
-                              *cmd.split()], capture_output=True, text=True, timeout=30)
+                              *cmd.split()], stdin=subprocess.DEVNULL, capture_output=True,
+                             encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout).get("decision")
 
@@ -547,13 +568,19 @@ class CodexRulesTest(unittest.TestCase):
             if os.environ.get("PIG_REQUIRE_CODEX") == "1":
                 self.fail("PIG_REQUIRE_CODEX=1, but no working codex (set CODEX_BIN)")
             self.skipTest("codex not found (set CODEX_BIN)")
-        for cmd in self.FORBIDDEN:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(self.decision(cmd), "forbidden")
-        for cmd in self.NOT_FORBIDDEN:
-            with self.subTest(cmd=cmd):
-                self.assertNotEqual(self.decision(cmd), "forbidden")
-        self.assertEqual(self.decision("unity status --format json"), "allow")
+        unity_status = "unity status --format json"
+        commands = [*self.FORBIDDEN, *self.NOT_FORBIDDEN, unity_status]
+        # Each check starts a CLI process, including the npm wrapper on Windows.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            decisions = {cmd: pool.submit(self.decision, cmd) for cmd in commands}
+            for cmd in self.FORBIDDEN:
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(decisions[cmd].result(), "forbidden")
+            for cmd in self.NOT_FORBIDDEN:
+                with self.subTest(cmd=cmd):
+                    self.assertNotEqual(decisions[cmd].result(), "forbidden")
+            with self.subTest(cmd=unity_status):
+                self.assertEqual(decisions[unity_status].result(), "allow")
 
 
 if __name__ == "__main__":

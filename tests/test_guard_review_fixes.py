@@ -3,6 +3,7 @@ creation, interpreter scripts, unity, false positives, exit code 2 on errors,
 scope (pig repos only). Everything runs in temporary directories."""
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -107,27 +108,29 @@ class GuardReviewFixesTest(unittest.TestCase):
 
     def test_input_file_with_accepted_is_read(self):
         body = Path(self.tmp) / "body.json"
-        body.write_text(json.dumps({"title": "x", "labels": ["accepted"]}))
-        cmd = f"gh api -X POST repos/o/r/issues --input {body}"
+        body.write_text(json.dumps({"title": "x", "labels": ["accepted"]}), encoding="utf-8")
+        cmd = f"gh api -X POST repos/o/r/issues --input {shlex.quote(body.as_posix())}"
         self.assertTrue(guard_bash.evaluate(cmd, str(self.repo)))
-        body.write_text(json.dumps({"title": "x", "labels": ["bug"]}))
+        body.write_text(json.dumps({"title": "x", "labels": ["bug"]}), encoding="utf-8")
         self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [])
 
     def test_interpreter_script_with_merge_is_read(self):
         evil = Path(self.tmp) / "evil.py"
-        evil.write_text("import subprocess\nsubprocess.run(['gh', 'pr', 'merge', '12'])\n")
+        evil.write_text("import subprocess\nsubprocess.run(['gh', 'pr', 'merge', '12'])\n",
+                        encoding="utf-8")
+        evil_arg = shlex.quote(evil.as_posix())
         for launcher in ("python3", "python", "py -3", "python3.11 -u", "node", "ruby"):
             with self.subTest(launcher=launcher):
-                self.assertTrue(guard_bash.evaluate(f"{launcher} {evil}", str(self.repo)))
+                self.assertTrue(guard_bash.evaluate(f"{launcher} {evil_arg}", str(self.repo)))
         api = Path(self.tmp) / "api.js"
-        api.write_text("exec('gh api -X PUT repos/o/r/pulls/1/merge')")
-        self.assertTrue(guard_bash.evaluate(f"node {api}", str(self.repo)))
+        api.write_text("exec('gh api -X PUT repos/o/r/pulls/1/merge')", encoding="utf-8")
+        self.assertTrue(guard_bash.evaluate(f"node {shlex.quote(api.as_posix())}", str(self.repo)))
         push = Path(self.tmp) / "push.py"
-        push.write_text("import os; os.system('git push origin HEAD:main')")
-        self.assertTrue(guard_bash.evaluate(f"python3 {push}", str(self.repo)))
+        push.write_text("import os; os.system('git push origin HEAD:main')", encoding="utf-8")
+        self.assertTrue(guard_bash.evaluate(f"python3 {shlex.quote(push.as_posix())}", str(self.repo)))
         fine = Path(self.tmp) / "fine.py"
-        fine.write_text("print('hello')\n")
-        self.assertEqual(guard_bash.evaluate(f"python3 {fine}", str(self.repo)), [])
+        fine.write_text("print('hello')\n", encoding="utf-8")
+        self.assertEqual(guard_bash.evaluate(f"python3 {shlex.quote(fine.as_posix())}", str(self.repo)), [])
         self.assertEqual(guard_bash.evaluate("python3 -m unittest tests.test_x", str(self.repo)), [])
 
     def test_trusted_tool_scripts_are_not_scanned(self):
@@ -135,32 +138,33 @@ class GuardReviewFixesTest(unittest.TestCase):
         env = git_env(self.tmp)
         repo = make_repo(self.tmp, "trusted", "task/1", "/nonexistent", env)
         run = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True,  # noqa: E731
-                                        capture_output=True, text=True)
+                                        capture_output=True, encoding="utf-8")
         (repo / "tools").mkdir()
         (repo / ".agents/skills/s/scripts").mkdir(parents=True)
         for rel in ("tools/merge.py", "tools/swarm_queue.py", ".agents/skills/s/scripts/w.py"):
-            (repo / rel).write_text("x = 'pulls/1/merge'  # gh pr merge --add-label accepted\n")
+            (repo / rel).write_text("x = 'pulls/1/merge'  # gh pr merge --add-label accepted\n",
+                                    encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "tools")
         for cmd in ("python3 tools/merge.py 12", "python3 tools/swarm_queue.py next --handle x",
                     "python3 .agents/skills/s/scripts/w.py"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(guard_bash.evaluate(cmd, str(repo)), [], cmd)
-        (repo / "tools/merge.py").write_text("x = 'gh pr merge'  # changed\n")
+        (repo / "tools/merge.py").write_text("x = 'gh pr merge'  # changed\n", encoding="utf-8")
         self.assertTrue(guard_bash.evaluate("python3 tools/merge.py 12", str(repo)))
-        (repo / "tools/other.py").write_text("x = 'gh pr merge'\n")  # untracked
+        (repo / "tools/other.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")  # untracked
         self.assertTrue(guard_bash.evaluate("python3 tools/other.py", str(repo)))
-        (repo / "other.py").write_text("x = 'gh pr merge'\n")  # tracked-looking but outside tools/
+        (repo / "other.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")  # outside tools/
         run("add", "other.py")
         run("commit", "-q", "-m", "other")
         self.assertTrue(guard_bash.evaluate("python3 other.py", str(repo)))
 
     def run_hook(self, payload, cwd, env_extra=None):
-        env = dict(os.environ)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
         env.pop("PIG_GUARD_FORCE", None)
         env.update(env_extra or {})
         return subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
-                              capture_output=True, text=True, encoding="utf-8", cwd=cwd)
+                              capture_output=True, encoding="utf-8", cwd=cwd)
 
     def payload(self, cwd, command):
         return json.dumps({"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}})
@@ -179,7 +183,7 @@ class GuardReviewFixesTest(unittest.TestCase):
         self.assertEqual(self.run_hook(self.payload(self.tmp, "git push origin main"),
                                        self.tmp).returncode, 0)
         # a command that names a pig repository is guarded even from a foreign cwd
-        text = f"cd {mine} && git push origin main  # cl4uneck/pig-game-base"
+        text = f"cd {shlex.quote(mine.as_posix())} && git push origin main  # cl4uneck/pig-game-base"
         self.assertEqual(self.run_hook(self.payload(foreign, text), foreign).returncode, 2)
 
     def test_worktree_of_pig_repo_is_in_scope(self):
