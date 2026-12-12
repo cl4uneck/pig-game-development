@@ -1117,3 +1117,78 @@ tasks:
       - "ссылки на закрытые задачи майлстоуна"
     notes: "Дорожка D (стиль и свинья) в выход M2 не входит: перенесена после kill-теста (П14, РА-4)."
     milestone: "M2"
+
+  - id: "2.14"
+    title: "Персонажи-люди (NPC): конвейер после kill-критерия M3"
+    roadmap_rows: ["2.14"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/code.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "L"
+    depends_on: []
+    files: []
+    goal: "M2-производство после kill-критерия M3: дешёвый спайк и полный конвейер персонажей-людей до M4, проба качества людей до бюджета арта."
+    acceptance:
+      - "Полный конвейер людей готов и проба качества принята до бюджета арта M4"
+    evidence:
+      - "сырой вывод проверок, SHA и флаг чистого дерева"
+    notes: "Отложено по РА-15/ЗР-26: в M3 работник — серая капсула; строка добавлена в роадмапу после слияния #366."
+    milestone: "M2"
+
+  - id: "2.21"
+    title: "Калибровка визуального QA по вердиктам людей"
+    roadmap_rows: ["2.21"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/design-data.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "qa-tester"
+    size: "M"
+    depends_on: []
+    files: []
+    goal: "M2-производство (фактически M4): порог «ВЛМ >= 80%» проверен на корпусе реальных вердиктов людей; гейт human-gate."
+    acceptance:
+      - "Порог замерен на корпусе вердиктов и записан"
+    evidence:
+      - "отчёт замеров порога на корпусе вердиктов"
+    notes: "Отложено по РА-15/ЗР-26: до замеров остаётся предложением."
+    milestone: "M2"
+
+  - id: "2.22"
+    title: "5 модулей по брифу: приёмка по правилу делегации человеческих гейтов"
+    roadmap_rows: ["2.22"]
+    type: "task"
+    status: "deferred"
+    owner: "C"
+    for: null
+    priority: 3
+    unity_editor: false
+    dod: "tools/dod/tooling.json"
+    track: null
+    repo: "development"
+    source: "production/roadmap/README.md#m2-технические-пробы"
+    role: "gameplay-programmer"
+    size: "M"
+    depends_on: []
+    files: []
+    goal: "M2-производство: 5 модулей по брифу; приёмка по правилу делегации человеческих гейтов (РА-15, п. 2) вместо приёмки всех модулей у S."
+    acceptance:
+      - "5 модулей приняты, калибровка делегирования записана"
+    evidence:
+      - "запись калибровки делегирования приёмки"
+    notes: "Отложено по РА-15/ЗР-26 в M2-производство."
+    milestone: "M2"
