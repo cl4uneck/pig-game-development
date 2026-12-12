@@ -36,6 +36,8 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
+- `check` сообщает о карточках `status:in-review` без открытого PR. Строка `Refs` связывает
+  открытый PR с карточкой для этой диагностики и сохраняет смысл частичной поставки.
 - Новые клеймы и перехваты не предлагаются при `quota_stop` и `quota_finish_only`.
 - Кандидаты на перехват не показываются при исчерпанном лимите своих клеймов.
 - `board` рисует Markdown закреплённой issue-доски `[SW-BOARD]` из тех же функций очереди; это
@@ -78,6 +80,8 @@ CONTRACTS_PATH = Path(__file__).resolve().parent / "contracts.json"
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
 
 TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
+REFS_RE = re.compile(r"^[ \t]{0,3}refs[ \t]*:?[ \t]+(?:([\w.-]+/[\w.-]+))?#(\d+)\b",
+                     re.IGNORECASE | re.MULTILINE)
 
 BOARD_MARKER = "<!-- swarm:board -->"
 BOARD_START, BOARD_END = "<!-- swarm:board:start -->", "<!-- swarm:board:end -->"
@@ -207,12 +211,17 @@ def gate_events(timeline: list | None) -> list[dict]:
     return out
 
 
-def linked_issues(body: str | None, repo: str, queue_repo: str) -> list[int]:
-    """Issue очереди из `Closes` и поля `issue` маркера `swarm:pr` (как `tools/merge decide`)."""
+def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs: bool = False) -> list[int]:
+    """Issue очереди из `Closes`, маркера `swarm:pr` и, для диагностики, строк `Refs`."""
     out = mg.closes_refs(body, repo, queue_repo)
     marked = (lib.parse_marker(body, "pr") or {}).get("issue")
     if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 and marked not in out:
         out.append(marked)
+    if include_refs:
+        for match in REFS_RE.finditer(body or ""):
+            target, number = match.group(1) or repo, int(match.group(2))
+            if target.lower() == queue_repo.lower() and number not in out:
+                out.append(number)
     return out
 
 
@@ -1449,6 +1458,10 @@ def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
 
 def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     problems: list[dict] = []
+    queue_repo = q.snap.get("queue_repo") or q.cfg["queue_repo"]
+    # В `prs` снимка входят только открытые PR из обоих репозиториев.
+    open_pr_issues = {n for pr in q.prs
+                      for n in linked_issues(pr.get("body"), pr.get("repo", ""), queue_repo, include_refs=True)}
     for ident, nums in sorted(q.open_duplicates.items()):
         problems.append({"type": "duplicate_id", "id": ident, "issues": nums})
     graph = {ident: q.depends_on(n) for ident, n in q.index.items()}
@@ -1472,6 +1485,8 @@ def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             problems.append({"type": "no_status", **ref})
         if "status:claimed" in statuses and n not in q.claims:
             problems.append({"type": "claimed_without_claim", **ref})
+        if "status:in-review" in statuses and n not in open_pr_issues:
+            problems.append({"type": "in_review_without_pr", **ref})
         if q.unity_editor(n) and not q.files(n):
             problems.append({"type": "unity_without_files", **ref})
     for n, claim in sorted(q.claims.items()):

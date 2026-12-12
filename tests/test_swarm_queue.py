@@ -640,6 +640,60 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
         code, res = run(["check"], s)
         self.assertEqual((code, res["ok"], res["problems"]), (0, True, []))
 
+    def test_check_reports_in_review_without_pr_read_only(self):
+        cfg = {**CFG, "repos": {"development": CFG["queue_repo"]}}
+        gh = FakeGitHub()
+        labels = ["status:in-review", "type:task"]
+        gh.add_issue(1, body=task_body("A1", files=["tools/a.py"]), labels=labels)
+        gh.add_issue(2, body=task_body("A2"), labels=labels, state="closed")
+
+        code, res = sq.run(["check"], gh=gh, cfg=cfg)
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 1)])
+        self.assertEqual({method for method, _ in gh.calls}, {"GET"})
+        self.assertFalse(gh.cli_calls)
+
+    def test_check_reports_in_review_after_refs_pr_merged(self):
+        base = CFG["repos"]["base"]
+        merged = pr(30, S, issue_n=111, repo=base)
+        merged["body"] = f"Refs {CFG['queue_repo']}#111\n\n" + merged["body"]
+        merged["merged_at"] = NOW
+        s = snap([issue(111, "ЗР-23", status="status:in-review", repo="base")], merged=[merged])
+
+        code, res = run(["check"], s)
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 111)])
+
+    def test_check_accepts_open_pr_links_in_both_repositories(self):
+        dev, base = CFG["repos"]["development"], CFG["repos"]["base"]
+        issues = [issue(n, f"A{n}", status="status:in-review") for n in range(1, 5)]
+        prs = [
+            {**pr(5, S, repo=dev), "body": "Closes #1"},
+            pr(5, S, repo=base, draft=True, issue_n=2),
+            {**pr(6, S, repo=dev), "body": "Refs #3"},
+            {**pr(6, S, repo=base), "body": f"Refs {dev}#4"},
+        ]
+
+        for task, linked_pr in zip(issues, prs):
+            with self.subTest(repo=linked_pr["repo"], issue=task["number"]):
+                code, res = run(["check"], snap([task], prs=[linked_pr]))
+                self.assertEqual((code, res["ok"], res["problems"]), (0, True, []))
+
+    def test_check_ignores_refs_to_same_number_outside_queue_repo(self):
+        base = CFG["repos"]["base"]
+        task = issue(1, "A1", status="status:in-review")
+        unrelated = {**pr(5, S, repo=base), "body": "Refs #1"}
+
+        code, res = run(["check"], snap([task], prs=[unrelated]))
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 1)])
+
     def test_check_problems(self):
         s = snap([
             issue(1, "A0", deps=["A1"]), issue(2, "A1", deps=["A0"]),            # цикл
