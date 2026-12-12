@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -151,7 +152,9 @@ class MergeCase(unittest.TestCase):
         shutil.copyfile(REPO / "tools/merge.py", self.clone / "tools/merge.py")
         shutil.copyfile(REPO / "tools/lib/github.py", self.clone / "tools/lib/github.py")
         shutil.copyfile(REPO / "tools/swarm_lib.py", self.clone / "tools/swarm_lib.py")
-        policy = json.loads((REPO / "tools/merge_policy.json").read_text())
+        policy = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
+        # Legacy fixtures exercise existing merge rules independently of reviewer qualifications.
+        policy["pr_review_policy"]["enforce"] = False
         policy["repos"][DEV]["local_gates"] = []
         policy["repos"][BASE]["remote"] = str(self.origin)
         if self.POLICY_EDIT:
@@ -498,7 +501,8 @@ class MergeMethodTest(MergeCase):
 class PathTest(MergeCase):
     def test_case_variant_of_guard_path_is_k3(self):
         for path in (".Claude/settings.json", "Tools/lib/GitHub.py", ".GITHOOKS/pre-push",
-                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json"):
+                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json",
+                     "Tools/Parallel_Test_Runner.py"):
             with self.subTest(path=path):
                 self.defaults(files=(path,))
                 self.dry()
@@ -564,7 +568,7 @@ class GuardPathsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mod = load_merge_module()
-        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text())
+        cls.pol = json.loads((REPO / "tools/merge_policy.json").read_text(encoding="utf-8"))
 
     def test_guard_paths_match_design(self):
         for repo, table in ((DEV, self.DEV_TABLE), (BASE, self.BASE_TABLE)):
@@ -589,6 +593,157 @@ class GuardPathsTest(unittest.TestCase):
         self.assertEqual(self.mod.norm_model("gpt-5"), ("gpt-5", ""))
         self.assertEqual(self.mod.parse_attrs("sha=a verdict=RECOMMEND MERGE reviewer_model=x/y")
                          ["verdict"], "RECOMMEND MERGE")
+
+
+class ReviewPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_merge_module()
+        cls.pol = cls.mod.load_policy()
+        # These cases cover the enforced review-policy behavior regardless of
+        # the repository's default (which can be disabled for legacy fixtures).
+        cls.pol["pr_review_policy"]["enforce"] = True
+
+    def evaluate(self, model, vendor="openai", effort="high", author_model=AUTHOR_MODEL,
+                 pr_class="K2", policy=None, sha=None, labels=(), task_id="A1",
+                 fallback=None, reason="", pushed_at=None, submitted_at=NOW,
+                 opened_at=OPENED, milestone_gate=False):
+        body = marker(sha=sha, model=model, vendor=vendor)
+        if effort is not None:
+            body = body.replace(" -->", f" reviewer_effort={effort} -->")
+        if fallback is not None:
+            body = body.replace(" -->", f" fallback={fallback} -->")
+        pr = base_pr(reviews=[review("bob", body=f"{reason}\n{body}", at=submitted_at)],
+                     labels=[{"name": label} for label in labels], createdAt=opened_at)
+        meta = {"author_model": author_model, "author_vendor": author_model.split("/")[0],
+                "task_id": task_id}
+        return self.mod.evaluate_reviews(
+            pr, HEAD, "alice", {"alice"}, meta, pr_class,
+            self.pol if policy is None else policy, self.mod.ts(pushed_at), {"alice", "bob"}, [],
+            milestone_gate=milestone_gate,
+        )
+
+    def assert_approved(self, result):
+        info, reasons = result
+        self.assertEqual(len(info["approvals"]), 1)
+        self.assertEqual(info["rejected"], [])
+        self.assertEqual(reasons, [])
+
+    def assert_rejected(self, result, message):
+        info, reasons = result
+        self.assertEqual(info["approvals"], [])
+        self.assertEqual(len(info["rejected"]), 1)
+        self.assertIn(message, info["rejected"][0]["why"])
+        self.assertTrue(reasons)
+
+    def test_ultra_and_high_required_for_k2_k3_and_milestone_gates(self):
+        for scope in ({"pr_class": "K2"}, {"pr_class": "K3"},
+                      {"pr_class": "K1", "labels": ("milestone-gate",)},
+                      {"pr_class": "K0", "task_id": "M2-gate"},
+                      {"pr_class": "K4", "milestone_gate": True}):
+            with self.subTest(scope=scope):
+                self.assert_approved(self.evaluate("OpenAI/GPT-6.2-ASTRA", **scope))
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", **scope), "не разрешена")
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None, **scope),
+                                     "reviewer_effort: не указан")
+
+    def test_ordinary_k0_k1_and_k4_keep_legacy_merge_checks(self):
+        for pr_class, effort in (("K0", "medium"), ("K1", "high"), ("K4", None)):
+            with self.subTest(pr_class=pr_class):
+                self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class=pr_class, effort=effort))
+
+    def test_review_model_neon_high_counts(self):
+        self.assert_approved(self.evaluate("google/gemini-4-neon", vendor="google"))
+        self.assert_rejected(self.evaluate("google/gemini-4-neon", vendor="google", effort="medium"),
+                             "reviewer_effort: medium")
+
+    def test_review_model_fable_high_accepts_version_suffix(self):
+        for model in ("claude-fable", "claude-fable-5-2"):
+            with self.subTest(model=model):
+                info, reasons = self.evaluate(model, vendor="anthropic")
+                self.assertEqual(info["approvals"], [
+                    {"login": "bob", "model": model, "vendor": "anthropic"},
+                ])
+                self.assertEqual(reasons, [])
+
+    def test_review_model_outside_allowlist_is_rejected(self):
+        for model, vendor in (("openai/gpt-6.2-sol", "openai"),
+                              ("anthropic/claude-fable-other", "anthropic")):
+            with self.subTest(model=model):
+                self.assert_rejected(self.evaluate(model, vendor=vendor), "не разрешена")
+
+    def test_review_effort_must_be_exactly_high(self):
+        for effort in ("medium", "HIGH"):
+            with self.subTest(effort=effort):
+                self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=effort),
+                                     f"reviewer_effort: {effort}")
+
+    def test_missing_review_effort_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", effort=None), "reviewer_effort: не указан")
+
+    def test_review_model_matching_author_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", author_model="openai/gpt-6.2-astra"),
+                             "совпадает с автором")
+        self.assert_rejected(self.evaluate("claude-fable-5-2", vendor="anthropic",
+                                           author_model="anthropic/claude-fable"),
+                             "совпадает с автором")
+
+    def test_approval_with_stale_marker_is_rejected(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-astra", sha=OTHER), "не на head")
+
+    def test_heavy_fallback_counts_at_24_hours_after_head_push(self):
+        kwargs = {"pr_class": "K3", "fallback": "no-ultra", "pushed_at": "2026-12-10T09:00:00Z"}
+        self.assert_approved(self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T09:00:00Z", **kwargs))
+        self.assert_rejected(
+            self.evaluate("gpt-6.2-sol", submitted_at="2026-12-11T08:59:59Z", **kwargs),
+            "нужны 24 ч")
+
+    def test_fallback_wait_starts_at_opening_if_head_was_pushed_earlier(self):
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra",
+                                           pushed_at="2026-12-09T08:00:00Z"),
+                             "нужны 24 ч")
+
+    def test_quota_does_not_bypass_wait_or_missing_timestamps(self):
+        reason = "Окно ультра: Weekly · Fable — 20%"
+        for pushed, opened, submitted in ((None, OPENED, NOW),
+                                          ("2026-12-10T09:00:00Z", None, NOW),
+                                          ("2026-12-10T09:00:00Z", OPENED, "2026-12-11T08:59:59Z"),
+                                          ("2026-12-10T09:00:00Z", OPENED, None)):
+            with self.subTest(pushed=pushed, opened=opened, submitted=submitted):
+                self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                                   pushed_at=pushed, opened_at=opened, submitted_at=submitted),
+                                     "нужны 24 ч")
+        self.assert_approved(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                           pushed_at="2026-12-10T09:00:00Z",
+                                           submitted_at="2026-12-11T09:00:00Z"))
+
+    def test_fallback_requires_marker_heavy_high_and_independence(self):
+        reason = "Окно ультра: Weekly · Fable — 0%"
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", reason=reason), "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="other", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.1-terra", fallback="no-ultra", reason=reason),
+                             "не разрешена")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", fallback="no-ultra", reason=reason,
+                                           effort="medium"), "reviewer_effort: medium")
+        self.assert_rejected(self.evaluate("gpt-6.2-sol-1", fallback="no-ultra", reason=reason,
+                                           author_model="openai/gpt-6.2-sol"), "совпадает с автором")
+
+    def test_transition_preserves_legacy_approval_on_current_head(self):
+        policy = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce_from=NOW))
+        self.assert_approved(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy,
+                                           effort=None, submitted_at="2026-12-10T11:59:59Z"))
+        self.assert_rejected(self.evaluate("gpt-6.2-sol", pr_class="K3", policy=policy, effort=None),
+                             "не разрешена")
+
+    def test_approval_without_policy_enforcement_keeps_legacy_rules(self):
+        legacy = {key: value for key, value in self.pol.items() if key != "pr_review_policy"}
+        disabled = dict(self.pol, pr_review_policy=dict(self.pol["pr_review_policy"], enforce=False))
+        for policy in (legacy, disabled):
+            info, reasons = self.evaluate("openai/gpt-5.5", effort=None, policy=policy)
+            self.assertEqual(len(info["approvals"]), 1)
+            self.assertEqual(info["rejected"], [])
+            self.assertEqual(reasons, [])
 
 
 class ReviewTest(MergeCase):
@@ -1089,6 +1244,36 @@ class GatesTest(MergeCase):
         self.assertEqual(self.dry().returncode, 0, self.decision)
         self.set_gates([["python3", "-c", "import sys; sys.exit(3)"]])
         self.assert_refused("local-gates", "-> 3")
+
+    def test_parallel_gate_uses_main_runner_on_exact_pr_sha(self):
+        merge = load_merge_module()
+        runner_path = self.clone / merge.PARALLEL_RUNNER
+        self.advance_main({merge.PARALLEL_RUNNER: (
+            "import subprocess\n"
+            "import sys\n"
+            "print(subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())\n"
+            "print('trusted runner')\n"
+            "assert sys.flags.isolated\n"
+            "sys.exit(17)\n"
+        )})
+        runner_path.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.git("add", merge.PARALLEL_RUNNER)
+        head = self.git("commit-tree", self.git("write-tree"), "-p", "HEAD", "-m", "pr runner")
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], head)
+        self.assertFalse(ok)
+        self.assertIn("-> 17", reason)
+        self.assertIn("trusted runner", reason)
+        self.assertIn(head, reason)
+
+    def test_parallel_gate_refuses_missing_main_runner(self):
+        merge = load_merge_module()
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], HEAD)
+        self.assertFalse(ok)
+        self.assertIn("origin/main", reason)
 
     def test_gates_run_even_with_green_check_runs(self):
         """CR3 probe B: a green check run or status does not cancel a failing local gate."""
