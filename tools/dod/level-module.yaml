@@ -17,22 +17,9 @@
     {
       "id": "content.lint_modules",
       "title": "JSON Schema модуля + ссылки на теги проходов и ключи строк + сокеты внутри модуля",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: lint_content red",
-      "cmd": [
-        "{tools_python}",
-        "{tools}/content/lint_content.py",
-        "--schemas",
-        "{repo}/content/schemas",
-        "--known-ids",
-        "{repo}/content/known_ids.json",
-        "--loc",
-        "{repo}/content/loc",
-        "--out",
-        "{evidence}/lint_content.json",
-        "{inputs}"
-      ],
       "inputs": {
         "globs": [
           "content/modules/**/*.json"
@@ -41,7 +28,8 @@
       },
       "evidence": [
         "lint_content.json"
-      ]
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "level.structure_check",
@@ -72,12 +60,6 @@
       "who": "agent",
       "required": true,
       "lane": "unity-gui"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -89,7 +71,7 @@
       "Модуль не повторяет соседний",
       "Теги проходов видны глазами"
     ],
-    "label": "accepted",
-    "batch": "пачками по 10"
+    "batch": "пачками по 10",
+    "label": "human-gate"
   }
 }

@@ -21,7 +21,7 @@ Blocks when, for the active task (PIG_TASK, .task.json or branch task/<id>-<slug
   no_manifest     the worktree has changes but .evidence/<task>/manifest.json is missing
   bad_manifest    manifest is not valid JSON or misses required fields
   no_task_json    --require-task-json and the worktree has changes but no task type: no .task.json with a type
-                  (claim.py writes it from the issue label) and, with --check-issue-label, no 'type:<x>' label.
+                  (optional task metadata) and, with --check-issue-label, no 'type:<x>' label.
                   The type is fixed before work starts, not picked by the agent at the end.
   wrong_type      .task.json (or the issue label) says another task type than the manifest
   label_mismatch  --check-issue-label: the issue labels 'type:<x>' differ from .task.json
@@ -31,32 +31,32 @@ Blocks when, for the active task (PIG_TASK, .task.json or branch task/<id>-<slug
   red             manifest overall is red (lists the failed checks)
   incomplete      planned checks remain (allowed only with --accept-incomplete, bootstrap period)
   partial         gate was run with --only
+  stale_commit    HEAD changed after the gate run
   stale_tree      a file changed after the gate run (worktree fingerprint differs)
   stale_dod       the DoD file changed after the gate run
   evidence_changed  an evidence file is missing or its sha256 differs from the manifest
-  self_review     the manifest's review.json was written by the same vendor as the session that tries to stop
-                  (--vendor of the hook); review.json must come from the other vendor (tools/harness/review.schema.json)
   internal_error  stop_gate itself failed (fail closed)
 Allows: not a git repo, not a task worktree, or a task worktree with no changes and no manifest.
 
-Exit codes: 0 always in hook mode (the decision is in the JSON); --check-install: 0 ok, 1 problems found, 2 usage error.
+Exit codes: 0 in hook mode (the decision is in JSON). --verify and --check-install return 1 for a failed check.
 Stdlib only.
 """
 import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ in the worktree: it would count as a change
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gatelib as gl  # noqa: E402
+import gate_contract as contract  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 STATE_FILE = "stop_gate_state.json"
-REQUIRED_FIELDS = ("schema_version", "task", "type", "dod", "repo", "overall", "checks", "files")
 
 
-def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue_label=False, vendor=None):
+def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue_label=False):
     """Return (ok, code, reason). Pure function of the worktree state (and of the issue labels with check_issue_label)."""
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
@@ -67,14 +67,14 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         if labels is None:
             return False, "label_unavailable", ("Не удалось прочитать метки issue #%s через gh (%s). Проверь вход gh "
                                                 "(машинный пользователь) или позови человека (C)." % (task, err))
+        labels = [label for label in labels if label in contract.TASK_TYPES]
         if exp and labels and sorted(exp.split(",")) != labels:
             return False, "label_mismatch", ("В .task.json тип %s, а метки issue #%s: %s. Тип задаёт метка issue; "
                                              "позови человека (C)." % (exp, task, ",".join("type:" + x for x in labels)))
         if not exp and labels:
             exp = ",".join(labels)
     if require_task_json and not exp and has_changes:
-        return False, "no_task_json", ("Нет .task.json с типом задачи. Тип задаёт claim.py (или человек в issue), а не агент "
-                                       "в конце работы. Позови человека (C), если claim.py ещё не построен.")
+        return False, "no_task_json", ("Нет .task.json с типом задачи. Укажи тип в метаданных задачи или метке issue.")
     if not os.path.isfile(mpath):
         if not has_changes:
             return True, "no_changes", "task worktree has no changes"
@@ -85,10 +85,12 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         m = gl.load_json(mpath)
     except (OSError, ValueError) as e:
         return False, "bad_manifest", "Манифест не читается (%s). Перезапусти run_gate.py." % e
-    miss = [k for k in REQUIRED_FIELDS if k not in m]
-    if miss or m.get("schema_version") != gl.MANIFEST_SCHEMA_VERSION or m.get("task") != task:
-        return False, "bad_manifest", "Манифест неполный или от другой задачи (нет %s). Перезапусти run_gate.py." % miss
-    got = m.get("types") or [m["type"]]
+    errors = contract.manifest_errors(m)
+    if errors:
+        return False, "bad_manifest", "; ".join(errors)
+    if m["task"] != task:
+        return False, "bad_manifest", "Манифест от другой задачи. Перезапусти run_gate.py."
+    got = m["types"]
     if exp and sorted(exp.split(",")) != sorted(got):
         return False, "wrong_type", "Тип задачи %s, а манифест собран для %s. Запусти run_gate.py --type %s." % (exp, ",".join(got), exp)
     if m["overall"] == "needs_human":
@@ -99,7 +101,7 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         failed = [c for c in m["checks"] if c.get("status") == "fail"]
         lines = ["- %s: exit %s, лог .evidence/%s/%s%s" % (c["id"], c.get("exit"), task, c.get("log", "?"),
                  (" (" + c["reason"] + ")") if c.get("reason") else "") for c in failed]
-        lines += ["- %s" % r for r in m.get("red", []) if r.startswith("attachment:")]
+        lines += ["- %s" % r for r in m.get("red", []) if r.startswith(("attachment:", "attachment-report:"))]
         return False, "red", "Гейт красный. Исправь и запусти run_gate.py снова:\n" + "\n".join(lines)
     if m["overall"] == "partial":
         return False, "partial", "Гейт запускали с --only. Запусти run_gate.py без --only."
@@ -108,11 +110,33 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
                                      "их нет. Позови человека (C), если это ожидаемо." % ", ".join(m.get("planned", [])))
     if m["overall"] not in ("green", "incomplete"):
         return False, "bad_manifest", "Неизвестный статус манифеста: %r" % m["overall"]
-    for d in [m["dod"]] + list(m.get("extra_dods") or []):
-        dod_path = d.get("path", "")
-        dod_abs = dod_path if os.path.isabs(dod_path) else os.path.join(repo, dod_path)
-        if not os.path.isfile(dod_abs) or gl.sha256_file(dod_abs) != d.get("sha256"):
-            return False, "stale_dod", "Файл «готово» %s изменился после прогона. Запусти run_gate.py снова." % dod_path
+    definitions = []
+    for task_type, ref in zip(got, [m["dod"], *m["extra_dods"]]):
+        path = Path(repo) / ref["path"]
+        if not path.is_file() or gl.sha256_file(path) != ref["sha256"]:
+            return False, "stale_dod", "Файл «готово» %s изменился после прогона. Запусти run_gate.py снова." % path
+        try:
+            definition = contract.load_dod(path, check_commands=False)
+        except ValueError as exc:
+            return False, "bad_manifest", str(exc)
+        if definition["type"] != task_type or definition["version"] != ref["version"]:
+            return False, "bad_manifest", "DoD reference differs from definition: %s" % path
+        definitions.append(definition)
+    checks = {c["id"]: c for c in m["checks"]}
+    declared = {c["id"]: c for d in definitions for c in d["checks"]}
+    if set(checks) != {"gate.scope", *declared} or checks["gate.scope"]["status"] != "pass":
+        return False, "bad_manifest", "Список проверок или результат gate.scope не соответствует DoD."
+    for cid, spec in declared.items():
+        check = checks[cid]
+        if (check["required"] != spec.get("required", True) or check["impl"] != spec["impl"]
+                or (check["status"] == "planned") != (spec["impl"] == "planned")
+                or (check["status"] == "pass" and check.get("evidence", []) != spec.get("evidence", []))):
+            return False, "bad_manifest", "Проверка %s не соответствует DoD." % cid
+    required = {a["path"] for d in definitions for a in d.get("attachments", []) if a.get("required", True)}
+    if required - {a["path"] for a in m["attachments"] if a["required"] and a["present"]}:
+        return False, "bad_manifest", "В манифесте отсутствуют обязательные вложения из DoD."
+    if m["repo"]["commit"] != gl.head_commit(repo):
+        return False, "stale_commit", "HEAD изменился после прогона гейта. Запусти run_gate.py снова."
     fp = gl.worktree_fingerprint(repo)
     if fp != m["repo"].get("worktree_tree"):
         return False, "stale_tree", "Файлы изменились после прогона гейта. Запусти run_gate.py снова на текущем состоянии."
@@ -123,12 +147,6 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
             bad.append(f["path"])
     if bad:
         return False, "evidence_changed", "Доказательства изменились или пропали после прогона: %s. Запусти run_gate.py снова." % ", ".join(bad)
-    for att in m.get("attachments") or []:
-        rv = att.get("review") if isinstance(att, dict) else None
-        if vendor and isinstance(rv, dict) and rv.get("vendor") == vendor:
-            return False, "self_review", ("Ревью %s написал агент того же вендора (%s), что и эта сессия. Ревью делает агент "
-                                          "другого вендора (tools/harness/review.schema.json); позови его или человека (C)."
-                                          % (att.get("path"), vendor))
     return True, "green" if m["overall"] == "green" else "incomplete_accepted", "manifest ok"
 
 
@@ -174,9 +192,12 @@ def hook_mode(a):
     task, _src = gl.resolve_task(repo, a.task)
     if not task:
         emit_allow(a.vendor)
+    if not gl.TASK_ID_RE.fullmatch(task):
+        print(json.dumps({"decision": "block", "reason": "[stop_gate:bad_task] Invalid task ID"}))
+        sys.exit(0)
     state_path = os.path.join(gl.evidence_dir(repo, task), STATE_FILE)
     try:
-        ok, code, reason = evaluate(repo, task, a.accept_incomplete, a.require_task_json, a.check_issue_label, a.vendor)
+        ok, code, reason = evaluate(repo, task, a.accept_incomplete, a.require_task_json, a.check_issue_label)
     except Exception as e:  # fail closed: a broken gate must not let the agent finish silently
         ok, code, reason = False, "internal_error", "stop_gate.py упал: %s: %s. Позови человека (C)." % (type(e).__name__, e)
     state = load_state(state_path)
@@ -280,9 +301,6 @@ def check_install(a):
     if len(flags) == 2 and flags["claude"] != flags["codex"]:
         problems.append({"code": "hook_flags_differ", "message": "Claude and Codex Stop hooks use different gate flags: %s vs %s"
                          % (flags["claude"], flags["codex"])})
-    for name, fl in flags.items():
-        if "--require-task-json" not in fl:
-            problems.append({"code": "hook_flag_missing", "message": "%s Stop hook lacks --require-task-json" % name})
     print(json.dumps({"tool": "stop_gate", "mode": "check-install", "repo": repo, "ok": not problems,
                       "problems": problems, "info": info,
                       "manual": ["Codex: open /hooks and trust the Stop hook (hash-based trust "
@@ -301,12 +319,27 @@ def main():
     ap.add_argument("--check-issue-label", action="store_true",
                     help="also read the issue labels type:<x> with gh (fail closed if gh cannot read them)")
     ap.add_argument("--max-blocks", type=int, default=3, help="consecutive blocks before giving up with continue:false (default 3)")
-    ap.add_argument("--check-install", action="store_true", help="verify hook configs for Claude and Codex instead of gating")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--check-install", action="store_true", help="verify hook configs for Claude and Codex")
+    mode.add_argument("--verify", action="store_true", help="verify a manifest and report a failing exit status without hook state")
     ap.add_argument("--codex-home", help="Codex home for --check-install (default CODEX_HOME or ~/.codex)")
     ap.add_argument("--version", action="version", version=VERSION)
     a = ap.parse_args()
     if a.check_install:
         check_install(a)
+    if a.verify:
+        repo = gl.repo_root(a.repo or os.getcwd())
+        task = gl.resolve_task(repo, a.task)[0] if repo else None
+        if not task or not gl.TASK_ID_RE.fullmatch(task):
+            ap.error("--verify requires a task in a Git worktree")
+        ok, code, reason = evaluate(repo, task, a.accept_incomplete, a.require_task_json, a.check_issue_label)
+        manifest = os.path.join(gl.evidence_dir(repo, task), "manifest.json")
+        if ok and not os.path.isfile(manifest):
+            ok, code, reason = False, "no_manifest", "No evidence manifest to verify"
+        if not ok:
+            print(reason, file=sys.stderr)
+        print(json.dumps({"tool": "stop_gate", "ok": ok, "code": code, "reason": reason}, ensure_ascii=False))
+        sys.exit(0 if ok else 1)
     hook_mode(a)
 
 

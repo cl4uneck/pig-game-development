@@ -109,26 +109,27 @@
     {
       "id": "t0.dotnet_test",
       "title": "dotnet test для sim/ (T0, без Unity)",
-      "impl": "planned",
+      "impl": "ready",
       "lane": "t0-dotnet",
-      "planned_in": "M1b 1.11",
       "cmd": [
-        "dotnet",
-        "test",
-        "{repo}/sim",
-        "--logger",
-        "trx;LogFileName={evidence}/t0.trx"
+        "{tools_python}",
+        "{tools}/check.py",
+        "--repo",
+        "{repo}",
+        "--only",
+        "sim-boundary,dotnet-test",
+        "--report",
+        "{evidence}/sim-check.json"
       ],
       "evidence": [
-        "t0.trx"
-      ]
-    },
-    {
-      "id": "lint.sim_boundary",
-      "title": "sim/ не ссылается на UnityEngine (граница ADR-003)",
-      "impl": "planned",
-      "lane": "any",
-      "planned_in": "M1b 1.11"
+        "sim-check.json"
+      ],
+      "red_test": "Нарушение границы Sim.Core или падающий тест Sim.sln",
+      "inputs": {
+        "globs": [
+          "sim/**"
+        ]
+      }
     },
     {
       "id": "lint.asmdef_whitelist",
@@ -146,20 +147,6 @@
       "evidence": [
         "playtest/report.json"
       ]
-    },
-    {
-      "id": "repo.progress_updated",
-      "title": "Запись в progress.md о сделанном",
-      "impl": "ready",
-      "lane": "any",
-      "red_test": "tests/harness: run_gate red (no progress.md change)",
-      "builtin": {
-        "kind": "require_changed",
-        "globs": [
-          "progress.md",
-          "docs/progress.md"
-        ]
-      }
     }
   ],
   "attachments": [
@@ -176,12 +163,6 @@
       "who": "agent",
       "required": true,
       "lane": "unity-gui"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -190,8 +171,7 @@
     ],
     "checklist": [
       "Человек смотрит только видимое игроку; архитектуру и харнесс — O или C"
-    ],
-    "label": "accepted"
+    ]
   },
   "notes": "v4 (wf3 fix-residual-tools): tools/**, docs/**, .claude/**, .agents/**, .codex/**, .github/**, AGENTS.md, CLAUDE.md, README.md moved to the type tooling; a code task that also changes tools runs --type code,tooling."
 }

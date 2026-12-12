@@ -7,7 +7,8 @@
   "applies_to": [
     "content/art/**",
     "tools/assets/data/**",
-    "game/Assets/Art/**"
+    "game/Assets/Art/**",
+    "assets/source/**"
   ],
   "owns": [
     "content/art/**",
@@ -92,12 +93,6 @@
       "who": "agent",
       "required": false,
       "lane": "gpu"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -111,7 +106,7 @@
       "Нет висящих и утопленных частей",
       "Стиль совпадает с золотым набором"
     ],
-    "label": "accepted",
-    "batch": "лист на 16 ассетов, модули пачками по 10, ≤ 3 итераций"
+    "batch": "лист на 16 ассетов, модули пачками по 10, ≤ 3 итераций",
+    "label": "human-gate"
   }
 }

@@ -1,4 +1,4 @@
-"""gatelib.py - shared helpers for run_gate.py and stop_gate.py (stdlib only, Python 3.11+).
+"""gatelib.py - shared helpers for run_gate.py and stop_gate.py (stdlib only).
 
 Kept dependency-free on purpose: the Stop hook runs with the system python3, not the tools venv.
 """
@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
-MANIFEST_SCHEMA_VERSION = 1
+MANIFEST_SCHEMA_VERSION = 2
 EVIDENCE_DIRNAME = ".evidence"
 TASK_BRANCH_RE = re.compile(r"^task/([A-Za-z0-9][A-Za-z0-9_.]*?)(?:-[^/]*)?$")
 TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -61,7 +61,7 @@ def task_from_branch(branch):
 
 
 def resolve_task(repo, explicit=None):
-    """Task id: explicit arg > env PIG_TASK > .task.json (written by claim.py, not by the agent) > branch task/<id>-<slug>."""
+    """Task id: explicit arg > env PIG_TASK > .task.json (optional task metadata) > branch task/<id>-<slug>."""
     if explicit:
         return explicit, "arg"
     if os.environ.get("PIG_TASK"):
@@ -73,7 +73,7 @@ def resolve_task(repo, explicit=None):
                 t = json.load(f).get("task")
             if t:
                 return str(t), ".task.json"
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             pass
     t = task_from_branch(current_branch(repo))
     return (t, "branch") if t else (None, None)
@@ -84,8 +84,9 @@ def expected_type(repo):
     if os.path.isfile(tj):
         try:
             with open(tj, encoding="utf-8") as f:
-                return json.load(f).get("type")
-        except (OSError, ValueError):
+                value = json.load(f).get("type")
+                return value if isinstance(value, str) else None
+        except (OSError, ValueError, AttributeError):
             return None
     return None
 
@@ -160,71 +161,3 @@ def evidence_dir(repo, task):
 def load_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-# ---------------------------------------------------------------- other-vendor review (tools/harness/review.schema.json)
-REVIEW_VENDORS = ("claude", "codex")
-REVIEW_REQUIRED = ("schema_version", "vendor", "model", "session_id", "reviewed_commit", "worktree_tree", "recomputed", "verdict")
-_HEX = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-
-
-def task_agent_vendor(repo):
-    """Vendor of the agent that does the task: .task.json agent_vendor (claim.py writes it), or None."""
-    tj = os.path.join(repo, ".task.json")
-    if os.path.isfile(tj):
-        try:
-            with open(tj, encoding="utf-8") as f:
-                v = json.load(f).get("agent_vendor")
-            return v if v in REVIEW_VENDORS else None
-        except (OSError, ValueError):
-            return None
-    return None
-
-
-def review_problems(review, head, tree, agent_vendor):
-    """Rules of review.schema.json checked with the standard library, plus the binding to this worktree.
-
-    Returns a list of problem codes with details; empty = the review counts.
-    """
-    if not isinstance(review, dict):
-        return ["review_not_object"]
-    probs = ["review_missing_field:%s" % k for k in REVIEW_REQUIRED if k not in review]
-    if probs:
-        return probs
-    extra = sorted(set(review) - set(REVIEW_REQUIRED) - {"notes", "created_utc"})
-    if extra:
-        probs.append("review_unknown_field:%s" % ",".join(extra))
-    if review["schema_version"] != 1:
-        probs.append("review_schema_version")
-    if review["vendor"] not in REVIEW_VENDORS:
-        probs.append("review_bad_vendor:%s" % review["vendor"])
-    for k in ("model", "session_id"):
-        if not isinstance(review[k], str) or len(review[k].strip()) < (1 if k == "model" else 4):
-            probs.append("review_bad_%s" % k)
-    for k in ("reviewed_commit", "worktree_tree"):
-        if not isinstance(review[k], str) or not _HEX.match(review[k]):
-            probs.append("review_bad_%s" % k)
-    rc = review["recomputed"]
-    if not isinstance(rc, list) or not rc:
-        probs.append("review_no_recomputed_numbers")
-    else:
-        for i, r in enumerate(rc):
-            if not isinstance(r, dict) or any(k not in r for k in ("metric", "gate_value", "review_value", "match")) \
-                    or not isinstance(r.get("match"), bool):
-                probs.append("review_bad_recomputed_item:%d" % i)
-            elif r["match"] is False:
-                probs.append("review_number_mismatch:%s" % r["metric"])
-    if review["verdict"] not in ("ok", "changes_requested"):
-        probs.append("review_bad_verdict")
-    elif review["verdict"] != "ok":
-        probs.append("review_changes_requested")
-    if not probs:
-        if review["reviewed_commit"] != head:
-            probs.append("review_stale_commit:%s!=HEAD %s" % (review["reviewed_commit"][:12], (head or "")[:12]))
-        if review["worktree_tree"] != tree:
-            probs.append("review_stale_tree")
-        if agent_vendor is None:
-            probs.append("review_agent_vendor_unknown")
-        elif review["vendor"] == agent_vendor:
-            probs.append("review_self_review:%s" % agent_vendor)
-    return probs

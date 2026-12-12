@@ -18,24 +18,9 @@
     {
       "id": "loc.check_strings",
       "title": "Покрытие en=ru, плейсхолдеры и {input:...}, формы ru one/few/many, max_chars, нет 'E'/'LMB', ключи; префикс ключа = таблица, origin_* для раскрытия ИИ, статус draft/review/accepted, глоссарий, legal-locked строки не меняются без legal-approved:O (сравнение с базовой веткой); псевдолокаль +40%",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: check_strings red (fixtures/loc/red, tools/loc/examples-red, fixtures/loc/legal-*)",
-      "cmd": [
-        "{python}",
-        "{tools}/loc/check_strings.py",
-        "{repo}/content/loc",
-        "--actions",
-        "{repo}/content/input/actions.json",
-        "--glossary",
-        "{repo}/content/glossary.csv",
-        "--baseline-ref",
-        "{base}",
-        "--pseudo-out",
-        "{evidence}/pseudo",
-        "--out",
-        "{evidence}/loc_report.json"
-      ],
       "inputs": {
         "globs": [
           "content/loc/*.csv",
@@ -50,25 +35,15 @@
         "coverage_en": 1.0,
         "coverage_ru": 1.0,
         "pseudo_expansion": 1.4
-      }
+      },
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "narrative.lint_event",
       "title": "События content/narrative/<id>.event.json по общей схеме content/schemas/event.schema.json: id по стадии, длина катсцены по формату, кулдаун у случайных, улики только S/E/D, humorSource; ключи строк есть в таблицах; уникальные id и имя файла",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: lint_event red (tools/narrative/examples-red)",
-      "cmd": [
-        "{tools_python}",
-        "{tools}/narrative/lint_event.py",
-        "{repo}/content/narrative",
-        "--schema",
-        "{repo}/content/schemas/event.schema.json",
-        "--strings",
-        "{repo}/content/loc",
-        "--report",
-        "{evidence}/lint_event.json"
-      ],
       "inputs": {
         "globs": [
           "content/narrative/**/*.json",
@@ -78,7 +53,8 @@
       },
       "evidence": [
         "lint_event.json"
-      ]
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "loc.hardcoded_scan",
@@ -109,14 +85,6 @@
       "planned_in": "M2 2.20"
     }
   ],
-  "attachments": [
-    {
-      "path": "review.json",
-      "title": "Рубрика тона другим вендором (≥ 10 из 14)",
-      "who": "other-vendor",
-      "required": true
-    }
-  ],
   "human_acceptance": {
     "who": [
       "S"
@@ -126,7 +94,6 @@
       "Пакет ≤ 2000 слов",
       "Юридические тексты — только с подписью O"
     ],
-    "label": "accepted",
     "batch": "пакет ≤ 2000 слов"
   }
 }

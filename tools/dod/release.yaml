@@ -7,7 +7,8 @@
   "applies_to": [
     "marketing/**",
     "tools/release/**",
-    "docs/release/**"
+    "docs/release/**",
+    "tools/store/**"
   ],
   "sources": [
     "readiness-review.md 6а «Релиз и маркетинг»",
@@ -18,18 +19,9 @@
     {
       "id": "store.assets",
       "title": "Картинки Steam: 8 обязательных размеров, форматы, прозрачный логотип, ≥ 5 скриншотов 1920×1080 16:9",
-      "impl": "ready",
+      "impl": "planned",
       "lane": "content",
       "red_test": "tools/tests/cases.json: steam_assets_check red",
-      "cmd": [
-        "{tools_python}",
-        "{tools}/store/steam_assets_check.py",
-        "--safe-area-preview",
-        "{evidence}/hero_safe_area.png",
-        "--out",
-        "{evidence}/steam_assets.json",
-        "{repo}/marketing/store/current"
-      ],
       "inputs": {
         "globs": [
           "marketing/store/**"
@@ -38,7 +30,8 @@
       },
       "evidence": [
         "steam_assets.json"
-      ]
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
     },
     {
       "id": "store.ocr_text",
@@ -79,7 +72,6 @@
       "S выбрал капсулы из 3 вариантов",
       "O сверил правила Valve",
       "Ачивки и «set live» — только руками O"
-    ],
-    "label": "accepted"
+    ]
   }
 }

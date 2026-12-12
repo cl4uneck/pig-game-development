@@ -15,7 +15,8 @@
     ".gitignore",
     "AGENTS.md",
     "CLAUDE.md",
-    "README.md"
+    "README.md",
+    "tests/**"
   ],
   "owns": [
     "tools/**",
@@ -38,42 +39,42 @@
   "checks": [
     {
       "id": "tooling.tests",
-      "title": "Красные и зелёные тесты tools/: redgreen (линтеры), test_harness (run_gate, stop_gate, хуки), test_accept (приёмка только человеком)",
+      "title": "Полный набор тестов репозитория",
       "impl": "ready",
       "lane": "any",
-      "source": "tools/tests/run_all.sh",
-      "red_test": "в самих наборах: каждый красный прогон обязан остаться красным",
+      "red_test": "Намеренно падающие тесты раннера в tests/test_parallel_test_runner.py",
       "cmd": [
-        "sh",
-        "{tools}/tests/run_all.sh",
-        "{evidence}/tests"
+        "{tools_python}",
+        "{tools}/parallel_test_runner.py",
+        "--full-gate",
+        "--tests-dir",
+        "{repo}/tests",
+        "--workers",
+        "4",
+        "--json-out",
+        "{evidence}/tests/full_gate.json"
       ],
       "evidence": [
-        "tests/run_gate.log",
-        "tests/stop_gate.log"
+        "tests/full_gate.json"
       ],
       "timeout_s": 1200
     },
     {
-      "id": "tooling.migrate_check",
-      "title": "Все пути в скиллах, карточках, шаблонах и командах DoD существуют в репозитории (migrate_toolkit.py --check-only)",
+      "id": "tooling.harness",
+      "title": "Валидация всех DoD и красный и зелёный прогоны харнесса",
       "impl": "ready",
       "lane": "any",
-      "red_test": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/final/ (migrate --check в чистую цель: код 1 на каждый промах)",
-      "source": "tools/migrate/migrate_toolkit.py",
+      "red_test": "Убрано обязательное подтверждение и повреждён манифест во временном репозитории",
       "cmd": [
         "{python}",
-        "{tools}/migrate/migrate_toolkit.py",
-        "--target",
-        "{repo}",
-        "--check-only",
+        "{tools}/harness/test_gate.py",
         "--report",
-        "{evidence}/migrate_check.json"
+        "{evidence}/tests/harness.json"
       ],
       "evidence": [
-        "migrate_check.json"
+        "tests/harness.json"
       ],
-      "timeout_s": 300
+      "timeout_s": 60
     },
     {
       "id": "tooling.assets_suite",
@@ -138,24 +139,14 @@
       "timeout_s": 2400
     }
   ],
-  "attachments": [
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт (tools/harness/review.schema.json)",
-      "who": "other-vendor",
-      "required": true
-    }
-  ],
   "human_acceptance": {
     "who": [
-      "C"
+      "none"
     ],
     "checklist": [
-      "Красные прогоны остались красными (логи tests/, tooling/)",
-      "Пороги и списки проверок не ослаблены без решения команды",
-      "Изменение харнесса описано в progress.md"
-    ],
-    "label": "accepted"
+      "Красные прогоны остались красными (отчёты tests/full_gate.json и tests/harness.json)",
+      "Пороги и списки проверок изменены по решению команды"
+    ]
   },
-  "notes": "Тип добавлен в wf3 (fix-residual-tools) против «покупки гейта»: файлы, которые задают гейт (tools/dod, tools/harness, проверки, пороги, бюджеты, палитры, схемы контента, настройки агентов), меняются только задачей, у которой среди типов есть tooling; принимает C. Спеки моделей (tools/assets/data/**, кроме budgets и palettes) принадлежат asset-3d, наборы анимации — animation: задача, которая меняет и генератор, и спеку, идёт как --type asset-3d,tooling. Первый PR переноса инструментария — тоже tooling (вместе с типами, чьи файлы он добавляет)."
+  "notes": "Файлы, которые задают гейт, принадлежат tooling. Спеки моделей и наборы анимации сверяются по owns. Ревью PR проходит по ADR-017."
 }

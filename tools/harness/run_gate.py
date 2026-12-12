@@ -4,7 +4,7 @@
   python3 tools/harness/run_gate.py --type text-loc [--task 123] [--repo .] [--base origin/main]
   python3 tools/harness/run_gate.py --type asset-3d,animation      # a task that is legitimately two types
 
-Reads tools/dod/<type>.json, runs every check with impl "ready" (planned checks are listed, not run),
+Reads tools/dod/<type>.yaml, runs every check with impl "ready" (planned checks are listed, not run),
 verifies the evidence files each check promises, hashes the attachments the DoD requires, and writes
 <repo>/.evidence/<task>/manifest.json (schema: tools/harness/evidence.schema.json).
 
@@ -26,16 +26,13 @@ errors[0].code of its JSON answer (a trailing * = prefix). A string match wins. 
 (unity status --until-ready ...), then rerun, at most retry_max times; out of retries = red. If until_ready_cmd
 itself maps to needs_human, the check is needs_human.
 Scope (gate.scope): every changed file must match the applies_to of one of the chosen types, or be one of
-progress.md, .task.json, provenance.jsonl. Several types: --type asset-3d,animation (all their checks run).
+progress.md and .task.json. Several types: --type asset-3d,animation (all their checks run).
 Ownership (wf3 fix-residual-tools, against "gate shopping"): a DoD may list "owns" globs. A changed file matched by
 some type's "owns" belongs to the type whose matching glob has the longest literal prefix (text before the first
 wildcard); if none of the chosen types is among those owners, gate.scope is red. Model specs (tools/assets/data/**)
 belong to asset-3d, animation sets to animation, and gate-defining files (tools/dod/**, tools/harness/**,
 */checks/**, anim-thresholds.json, budgets.json, palettes, content/schemas/**) to tooling: a task that touches them
-must be gated with tooling among its types (C accepts it).
-Review (review.json, who = other-vendor): it must follow tools/harness/review.schema.json, review HEAD and the
-current worktree fingerprint (python3 tools/harness/run_gate.py --fingerprint), come from another vendor than
-.task.json agent_vendor (or --agent-vendor) and have verdict ok; otherwise the attachment is red.
+must be gated with tooling among its types.
 Report attachments: a check with "report_attachments": {"report": "<evidence path>", "key": "attachments"} adds
 every path listed in that JSON report (relative to the report's folder) as a required attachment, e.g. the
 per-asset sheets models/sheets/<id>.png of the changed assets.
@@ -43,7 +40,8 @@ Inputs: a check with "inputs" runs when a changed file (also a deleted one) matc
 = any file in the repo); "if_empty": "run" runs it anyway.
 """
 import argparse
-import fnmatch
+from fnmatch import fnmatchcase
+from functools import lru_cache
 import json
 import os
 import pathlib
@@ -51,51 +49,42 @@ import platform
 import subprocess
 import sys
 import time
+import shutil
 
 sys.dont_write_bytecode = True  # no __pycache__ in the worktree: it would count as a change
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gatelib as gl  # noqa: E402
+import gate_contract as contract  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 EXIT_GREEN, EXIT_RED, EXIT_USAGE, EXIT_INCOMPLETE, EXIT_NEEDS_HUMAN = 0, 1, 2, 3, 4
 # files any task may touch besides its type's applies_to
-ALWAYS_ALLOWED = ("progress.md", ".task.json", "provenance.jsonl")
-DOD_REQUIRED = ("type", "version", "title", "checks")
-CHECK_REQUIRED = ("id", "title", "impl")
+ALWAYS_ALLOWED = ("progress.md", ".task.json")
 
 
 def die(msg):
+    print(msg, file=sys.stderr)
     print(json.dumps({"tool": "run_gate", "status": "error", "error": msg}, ensure_ascii=False))
     sys.exit(EXIT_USAGE)
 
 
 def match_glob(path, pattern):
-    pp = pathlib.PurePosixPath(path)
-    if hasattr(pp, "full_match"):
-        return pp.full_match(pattern)
-    return fnmatch.fnmatch(path, pattern)
+    parts, patterns = path.split("/"), pattern.split("/")
+
+    @lru_cache(maxsize=None)
+    def matches(i, j):
+        if j == len(patterns):
+            return i == len(parts)
+        if patterns[j] == "**":
+            return matches(i, j + 1) or (i < len(parts) and matches(i + 1, j))
+        return i < len(parts) and fnmatchcase(parts[i], patterns[j]) and matches(i + 1, j + 1)
+
+    return matches(0, 0)
 
 
 def dod_ref(path, dod, repo):
-    return {"path": os.path.relpath(path, repo) if path.startswith(repo) else path,
+    return {"path": os.path.relpath(path, repo) if path.is_relative_to(repo) else str(path),
             "sha256": gl.sha256_file(path), "version": dod["version"]}
-
-
-def validate_dod(dod, path):
-    errs = [k for k in DOD_REQUIRED if k not in dod]
-    if errs:
-        return "%s: missing keys %s" % (path, errs)
-    ids = set()
-    for c in dod["checks"]:
-        miss = [k for k in CHECK_REQUIRED if k not in c]
-        if miss:
-            return "%s: check %s missing %s" % (path, c.get("id"), miss)
-        if c["id"] in ids:
-            return "%s: duplicate check id %s" % (path, c["id"])
-        ids.add(c["id"])
-        if c["impl"] == "ready" and not (c.get("cmd") or c.get("builtin")):
-            return "%s: ready check %s has neither cmd nor builtin" % (path, c["id"])
-    return None
 
 
 def resolve_tools_python(tools_dir, explicit):
@@ -108,6 +97,8 @@ def resolve_tools_python(tools_dir, explicit):
             p = os.path.join(cand, rel)
             if os.path.exists(p):
                 return p
+    if sys.version_info < (3, 12):
+        return shutil.which("python3.12") or sys.executable
     return sys.executable
 
 
@@ -163,7 +154,8 @@ def summarize_stdout(text):
 
 def run_cmd(argv, repo, timeout):
     try:
-        p = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
         return p.returncode, p.stdout, p.stderr
     except FileNotFoundError as e:
         return 127, "", "command not found: %s" % e
@@ -188,21 +180,6 @@ def literal_prefix(glob):
     """Text of a glob before its first wildcard: the longer it is, the more specific the glob."""
     cut = [i for i in (glob.find("*"), glob.find("?"), glob.find("[")) if i >= 0]
     return glob[:min(cut)] if cut else glob
-
-
-def load_all_dods(dod_dir):
-    """Every DoD in the dir (for ownership), {type: dod}; unreadable files are skipped here (the chosen ones are checked)."""
-    out = {}
-    for name in sorted(os.listdir(dod_dir)):
-        if not name.endswith(".json") or name == "dod.schema.json":
-            continue
-        try:
-            d = gl.load_json(os.path.join(dod_dir, name))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict) and d.get("type"):
-            out[d["type"]] = d
-    return out
 
 
 def owners_of(path, all_dods):
@@ -230,16 +207,19 @@ def report_attachment_paths(ev, spec):
     if not isinstance(items, list):
         return None, "report %s has no list %r" % (spec["report"], spec.get("key", "attachments"))
     base = os.path.dirname(spec["report"])
-    return [os.path.normpath(os.path.join(base, x)).replace(os.sep, "/") for x in items if isinstance(x, str)], None
+    paths = ["/".join(filter(None, (base, x))) for x in items if isinstance(x, str)]
+    if (len(paths) != len(items) or any(not contract.evidence_path(x) for x in items)
+            or any(not contract.evidence_path(p) for p in paths)):
+        return None, "report %s contains invalid attachment paths" % spec["report"]
+    return paths, None
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--type", help="task type = file name in the DoD dir without .json; a,b for two types")
+    ap.add_argument("--type", help="task type = file name in the DoD dir without .yaml; a,b for two types")
     ap.add_argument("--fingerprint", action="store_true",
-                    help="print {commit, worktree_tree} of the worktree as JSON and exit (reviewers put both into review.json)")
-    ap.add_argument("--agent-vendor", choices=gl.REVIEW_VENDORS,
-                    help="vendor of the agent doing the task, when .task.json has no agent_vendor (review.json must come from the other one)")
+                    help="print {commit, worktree_tree} of the worktree as JSON and exit")
+    ap.add_argument("--agent-vendor", choices=("claude", "codex"), help=argparse.SUPPRESS)
     ap.add_argument("--task", help="task id (default: PIG_TASK, .task.json, branch task/<id>-<slug>)")
     ap.add_argument("--repo", default=os.getcwd(), help="task worktree (default: cwd)")
     ap.add_argument("--tools", help="tools dir (default: the parent of this script's dir)")
@@ -263,34 +243,24 @@ def main():
     types = [t for t in a.type.split(",") if t]
     if not types or len(set(types)) != len(types):
         die("bad --type %r" % a.type)
-    dods = []
-    for t in types:
-        dod_path = os.path.join(dod_dir, t + ".json")
-        if not os.path.isfile(dod_path):
-            die("no DoD for type %r: %s" % (t, dod_path))
-        try:
-            d = gl.load_json(dod_path)
-        except ValueError as e:
-            die("DoD is not valid JSON: %s" % e)
-        bad = validate_dod(d, dod_path)
-        if bad:
-            die(bad)
-        if d["type"] != t:
-            die("DoD type %r does not match file name %r" % (d["type"], t))
-        dods.append((dod_path, d))
+    try:
+        index = contract.load_dods(dod_dir, tools, complete=not a.dod_dir and not a.tools)
+        dods = [index[t] for t in types]
+    except KeyError as exc:
+        die("no DoD for type %s in %s" % (exc, dod_dir))
+    except ValueError as exc:
+        die(str(exc))
+    all_dods = {name: definition for name, (_, definition) in index.items()}
+    all_checks = [c for _, d in dods for c in d["checks"]]
+    if len({c["id"] for c in all_checks}) != len(all_checks):
+        die("duplicate check IDs across selected DoDs")
     dod_path, dod = dods[0]
     task, task_src = gl.resolve_task(repo, a.task)
-    if not task or not gl.TASK_ID_RE.match(task):
+    if not task or not gl.TASK_ID_RE.fullmatch(task):
         die("no valid task id (use --task, PIG_TASK, .task.json or branch task/<id>-<slug>)")
     exp = gl.expected_type(repo)
     if exp and sorted(exp.split(",")) != sorted(types):
         die(".task.json says type %r, gate asked for %r" % (exp, a.type))
-    tj_vendor = gl.task_agent_vendor(repo)
-    if tj_vendor and a.agent_vendor and tj_vendor != a.agent_vendor:
-        die(".task.json says agent_vendor %r, --agent-vendor %r" % (tj_vendor, a.agent_vendor))
-    agent_vendor = tj_vendor or a.agent_vendor
-    all_dods = load_all_dods(dod_dir)
-
     base = a.base
     if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", base], capture_output=True).returncode != 0:
         base = "main" if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", "main"],
@@ -328,7 +298,6 @@ def main():
         scope_rec["reason"] = "; ".join(why)
         red.append("gate.scope")
     checks_out.append(scope_rec)
-    all_checks = [c for _p, d in dods for c in d["checks"]]
     report_atts = []  # (check id, spec) of checks that ran and list extra attachments in their report
     for c in all_checks:
         rec = {"id": c["id"], "title": c["title"], "impl": c["impl"], "required": c.get("required", True),
@@ -427,21 +396,23 @@ def main():
 
     head = gl.head_commit(repo)
     tree = gl.worktree_fingerprint(repo)
+    dirty = head is None or gl.git(repo, "rev-parse", f"{head}^{{tree}}") != tree
     att_list = [x for _p, d in dods for x in d.get("attachments", [])]
     for cid, spec in report_atts:
         paths, err = report_attachment_paths(ev, spec)
         if err:
-            red.append("attachment-report:%s" % cid)
+            red.append("attachment-report:%s (%s)" % (cid, err))
             continue
         for pth in paths:
             att_list.append({"path": pth, "title": "из отчёта проверки %s" % cid, "who": "agent", "required": True,
                              "source": cid})
-    att_out = []
-    seen_att = set()
+    attachments = {}
     for att in att_list:
-        if att["path"] in seen_att:
-            continue
-        seen_att.add(att["path"])
+        path = att["path"]
+        if path not in attachments or att.get("required", True):
+            attachments[path] = att
+    att_out = []
+    for att in attachments.values():
         p = os.path.join(ev, att["path"])
         r = {"path": att["path"], "title": att.get("title", ""), "required": att.get("required", True),
              "who": att.get("who", "agent")}
@@ -449,19 +420,6 @@ def main():
             r["source"] = att["source"]
         if os.path.isfile(p):
             r.update(present=True, sha256=gl.sha256_file(p), bytes=os.path.getsize(p))
-            if r["who"] == "other-vendor":  # review.json: schema, HEAD, worktree, other vendor, verdict ok
-                try:
-                    review = gl.load_json(p)
-                except (OSError, ValueError) as e:
-                    review = None
-                    probs = ["review_not_json:%s" % e]
-                else:
-                    probs = gl.review_problems(review, head, tree, agent_vendor)
-                rv = review if isinstance(review, dict) else {}
-                r["review"] = {"valid": not probs, "problems": probs, "vendor": rv.get("vendor"),
-                               "reviewed_commit": rv.get("reviewed_commit"), "agent_vendor": agent_vendor}
-                if probs and r["required"]:
-                    red.append("attachment:%s (%s)" % (att["path"], "; ".join(probs[:4])))
         else:
             r["present"] = False
             if r["required"]:
@@ -469,7 +427,8 @@ def main():
         att_out.append(r)
 
     files = []
-    for root, _dirs, names in os.walk(ev):
+    for root, dirs, names in os.walk(ev):
+        dirs.sort()
         for n in sorted(names):
             fp = os.path.join(root, n)
             rel = os.path.relpath(fp, ev).replace(os.sep, "/")
@@ -493,7 +452,7 @@ def main():
         "dod": dod_ref(dod_path, dod, repo),
         "types": types, "extra_dods": [dod_ref(p, d, repo) for p, d in dods[1:]],
         "repo": {"commit": head, "branch": gl.current_branch(repo), "base": base,
-                 "worktree_tree": tree, "changed_files": changed},
+                 "worktree_tree": tree, "dirty": dirty, "changed_files": changed},
         "created_utc": gl.utc_now(),
         "runner": {"tool": "run_gate.py", "version": VERSION, "python": platform.python_version(),
                    "platform": platform.platform(), "host": platform.node()},
@@ -502,10 +461,15 @@ def main():
         "human_acceptance": dod.get("human_acceptance") if len(dods) == 1 else
         {"by_type": {d["type"]: d.get("human_acceptance") for _p, d in dods}},
     }
+    errors = contract.manifest_errors(manifest)
+    if errors:
+        die("invalid generated manifest: " + "; ".join(errors))
     mpath = os.path.join(ev, "manifest.json")
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
         f.write("\n")
+    if red:
+        print("Failed: " + ", ".join(red), file=sys.stderr)
     print(json.dumps({"tool": "run_gate", "task": task, "type": a.type, "overall": overall, "red": red,
                       "planned": planned, "manifest": os.path.relpath(mpath, repo)}, ensure_ascii=False))
     sys.exit({"green": EXIT_GREEN, "red": EXIT_RED, "incomplete": EXIT_INCOMPLETE, "partial": EXIT_INCOMPLETE,

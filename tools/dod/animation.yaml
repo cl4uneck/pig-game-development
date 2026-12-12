@@ -112,12 +112,6 @@
       "who": "agent",
       "required": true,
       "lane": "blender"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -129,7 +123,7 @@
       "Нет скольжения ног на ролике",
       "Тон смертей совпадает с решением (голос всех)"
     ],
-    "label": "accepted",
-    "batch": "лист и ролик ≤ 30 с на набор"
+    "batch": "лист и ролик ≤ 30 с на набор",
+    "label": "human-gate"
   }
 }

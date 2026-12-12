@@ -53,12 +53,6 @@
       "who": "agent",
       "required": true,
       "lane": "gpu"
-    },
-    {
-      "path": "review.json",
-      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
-      "who": "other-vendor",
-      "required": true
     }
   ],
   "human_acceptance": {
@@ -69,6 +63,6 @@
       "«Рабочий день, не хоррор»",
       "Бирки читаются в тени"
     ],
-    "label": "accepted"
+    "label": "human-gate"
   }
 }

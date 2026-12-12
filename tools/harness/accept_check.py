@@ -5,10 +5,8 @@
         [--require label|approve|any] [--require-role O] [--label accepted] [--out report.json]
   python3 tools/harness/accept_check.py --from-file recorded.json ...     # offline: tests and audits
 
-PROPOSAL (contract C5 of the run 2026-12-09-autonomy-readiness; the team votes on it, ADR-007 is not changed
-by agents). Agents push, open PRs and comment from a separate GitHub machine user. Only a human, from their
-own account, accepts: label `accepted` or an Approve review. tools/merge (roadmap) calls this script before it
-merges.
+Optional audit for a current-head human approval, e.g. for legal sign-off. ADR-017 uses human-gate
+for human-only merges and handles routine reviews on the PR. Explicit label mode reads historical acceptance.
 
 Data (live mode, GitHub CLI `gh api`, read only):
   GET /repos/{owner}/{repo}/pulls/{n}                      author (user.login), head sha
@@ -21,11 +19,10 @@ Data (live mode, GitHub CLI `gh api`, read only):
 Rules:
   label    the LAST labeled/unlabeled event of the label is 'labeled' (removing it cancels acceptance);
            its actor is in people.json humans, is not the PR author and is not in agents;
-           no commit in the timeline is dated after the label (weak: commit dates can be set by the author,
-           so tools/merge should also remove the label on every push, see tools/README.md).
+           no commit in the timeline is dated after the label (historical timestamp check).
   approve  the latest review of a listed human (not the author) is APPROVED and its commit_id is the
            current head sha (a later push makes the approval stale).
-  --require any (default): label or approve. --require-role O: the accepting human must have role O
+  --require approve (default). --require any: label or approve. --require-role O: the accepting human must have role O
   (legal texts: check_strings.py lists 'legal-approved:O' claims as legal_approval_claimed).
 people.json: humans with role and login; agents (machine user, bots). A login still set to a REPLACE_ME
 placeholder or not "confirmed" makes the check fail closed (exit 2): fill it in first (card O, machine user).
@@ -190,7 +187,7 @@ def main():
     ap.add_argument("--from-file", help="recorded {pr, timeline, reviews} JSON instead of gh api")
     ap.add_argument("--people", default=os.path.join(HERE, "people.json"))
     ap.add_argument("--label", default="accepted")
-    ap.add_argument("--require", choices=["label", "approve", "any"], default="any")
+    ap.add_argument("--require", choices=["label", "approve", "any"], default="approve")
     ap.add_argument("--require-role", action="append", default=[], help="accepting human must have this role (repeatable)")
     ap.add_argument("--out", help="write the JSON report here too")
     a = ap.parse_args()
@@ -206,7 +203,8 @@ def main():
             die("give --repo owner/name and --pr N, or --from-file")
         base = "repos/%s" % a.repo
         data = {"pr": gh_api("%s/pulls/%d" % (base, a.pr)),
-                "timeline": gh_api("%s/issues/%d/timeline?per_page=100" % (base, a.pr), paginate=True),
+                "timeline": gh_api("%s/issues/%d/timeline?per_page=100" % (base, a.pr), paginate=True)
+                if a.require != "approve" else [],
                 "reviews": gh_api("%s/pulls/%d/reviews?per_page=100" % (base, a.pr), paginate=True)}
         source = {"repo": a.repo, "pr": a.pr}
     accepted_by, reasons, info = evaluate(data, humans, agents, a.label, a.require, a.require_role)
