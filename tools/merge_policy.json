@@ -15,6 +15,12 @@
     "enforce": false
   },
   "_enforce_note": "Включить enforce после обновления фикстур tests/approval_cases.py и tests/test_swarm_queue*.py и перехода по #182. Указать enforce_from (UTC-время слияния #248), чтобы сохранить прежние одобрения текущей головы.",
+  "log_automerge": {
+    "enabled": true,
+    "path_pattern": "^logs/sessions/[0-9]{4}-[0-9]{2}-[0-9]{2}_(?P<handle>[A-Za-z0-9-]+)_[A-Za-z0-9][A-Za-z0-9._-]*_[A-Za-z0-9][A-Za-z0-9._-]*\\.json$",
+    "allow_same_session": true,
+    "approvals": 0
+  },
   "k3": {"require_other_vendor": false},
   "required_checks": [],
   "contracts_file": "tools/contracts.json",
