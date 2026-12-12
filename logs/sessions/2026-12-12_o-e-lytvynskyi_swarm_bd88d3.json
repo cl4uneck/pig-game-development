@@ -149,6 +149,50 @@
         "suites_passed": 0,
         "fail_fast_disabled": false
       }
+    },
+    {
+      "task_id": "revision-187",
+      "title": "SI-07 #187: ревью 2 — merge main + 3 P1",
+      "summary": "9a4b252, 58 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": 132238,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.98357
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
     }
   ],
   "machine": "lead-mac",
@@ -680,6 +724,45 @@
         "where": ".agents/skills/continue-work/SKILL.md",
         "issue": 258,
         "link": true
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T01:06:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/183-claude-usage-api",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T01:14:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T01:14:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
       }
     }
   ],
