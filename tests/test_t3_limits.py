@@ -1,5 +1,7 @@
 """tools/t3_limits.py: разбор ответа /api/oauth/usage и выбор источника (без сети и без Keychain)."""
 
+from __future__ import annotations
+
 import contextlib
 import http.client
 import importlib.util
@@ -13,7 +15,7 @@ import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,6 +51,169 @@ def write_t3_cache(directory, checked_at, used=50):
             {"id": "five_hour", "label": "Session", "kind": "session", "usedPercent": used,
              "resetsAt": "2026-12-11T03:40:00Z"}]},
     }), encoding="utf-8")
+
+
+class CacheDirectoryAndUnavailable(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.env = mock.patch.dict(os.environ, {}, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        home = mock.patch.object(t3.Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
+
+    def config(self, value):
+        path = self.home / ".config" / "pig-game" / "t3-limits.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_explicit_priority(self):
+        self.config({"cache_dir": "config"})
+        os.environ.update(PIG_T3_CACHE_DIR="env cache", T3_HOME="t3 home")
+        self.assertEqual(t3.cache_dir("cli cache"), Path("cli cache"))
+        self.assertEqual(t3.cache_dir(None), Path("env cache"))
+        del os.environ["PIG_T3_CACHE_DIR"]
+        self.assertEqual(t3.cache_dir(None), Path("t3 home/caches"))
+        del os.environ["T3_HOME"]
+        self.assertEqual(t3.cache_dir(None), Path("config"))
+
+    def test_custom_utf8_config(self):
+        path = self.root / "настройки с пробелами.json"
+        path.write_text(json.dumps({"cache_dir": str(self.root / "т3коде/caches")},
+                                  ensure_ascii=False), encoding="utf-8")
+        os.environ["PIG_T3_LIMITS_CONFIG"] = str(path)
+        self.assertEqual(t3.cache_dir(None), self.root / "т3коде/caches")
+
+    def test_windows_drive_and_unc_overrides_preserve_unicode(self):
+        for value in (r"D:\т3коде\caches", r"\\сервер\общая папка\caches"):
+            with self.subTest(value=value):
+                os.environ["PIG_T3_CACHE_DIR"] = value
+                self.assertEqual(str(t3.cache_dir(None)), str(Path(value)))
+                self.assertTrue(PureWindowsPath(str(t3.cache_dir(None))).is_absolute())
+                self.assertEqual(t3.cache_dir(value), Path(value))
+
+    def test_env_and_config_cli_directory(self):
+        directory = self.root / "т3коде с пробелами" / "caches"
+        directory.mkdir(parents=True)
+        write_t3_cache(directory, datetime.now(timezone.utc), used=25)
+        cache_path = directory / "claudeAgent.json"
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        cache["usageLimits"]["windows"][0]["resetsAt"] = iso(datetime.now(timezone.utc) + timedelta(hours=5))
+        cache_path.write_text(json.dumps(cache), encoding="utf-8")
+        for source in ("env", "config"):
+            with self.subTest(source=source):
+                if source == "env":
+                    os.environ["PIG_T3_CACHE_DIR"] = str(directory)
+                else:
+                    del os.environ["PIG_T3_CACHE_DIR"]
+                    os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.config({"cache_dir": str(directory)}))
+                result = subprocess.run(
+                    [sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
+                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["cache_dir"], str(directory))
+                self.assertEqual(data["lowest_remaining_pct"], 75)
+
+    def test_config_ignores_unrelated_fields(self):
+        self.config({"other": "unused"})
+        self.assertEqual(t3.cache_dir(None), self.home / ".t3/caches")
+
+    def test_bad_config_reports_clear_error(self):
+        path = self.config({})
+        for raw in (b"{", b"\xff", b"[]", b'{"cache_dir": 42}', b'{"cache_dir": ""}'):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "T3 limits config"):
+                    t3.cache_dir(None)
+                # A higher-priority explicit path bypasses the broken config.
+                self.assertEqual(t3.cache_dir("explicit"), Path("explicit"))
+
+    def test_windows_standard_directories(self):
+        for variable in ("APPDATA", "LOCALAPPDATA"):
+            with self.subTest(variable=variable):
+                base = self.root / variable / "с пробелами"
+                target = base / "t3/caches"
+                target.mkdir(parents=True)
+                with mock.patch.dict(os.environ, {variable: str(base)}, clear=True):
+                    self.assertEqual(t3.cache_dir(None), target)
+
+    def test_home_standard_precedes_windows_directories(self):
+        target = self.home / ".t3/caches"
+        target.mkdir(parents=True)
+        os.environ["APPDATA"] = str(self.root)
+        (self.root / "t3/caches").mkdir(parents=True)
+        self.assertEqual(t3.cache_dir(None), target)
+
+    def run_cli(self, cache, *options):
+        directory = self.root / "т3коде с пробелами" / "caches"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "antigravity.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
+                                 "--cache-dir", str(directory), "--api", "never", *options],
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.stderr, "")
+        return result
+
+    def test_cyrillic_cli_directory(self):
+        result = self.run_cli({"usageLimits": {"checkedAt": iso(datetime.now(timezone.utc)),
+                                               "windows": [{"id": "session", "usedPercent": 25}]}}, "--json")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["decision"], "continue")
+
+    def test_missing_and_unsupported_limits(self):
+        for cache, reason in (({}, "no_usage_limits"), ({"usageLimits": None}, "no_usage_limits"),
+                              ({"usageLimits": {"unavailable": {"reason": "unsupported"}}}, "unsupported"),
+                              ({"usageLimits": {"unavailable": "unsupported"}}, "unsupported"),
+                              ({"usageLimits": {}}, "no_usage_limits")):
+            with self.subTest(cache=cache):
+                result = self.run_cli(cache, "--provider", "antigravity", "--json")
+                self.assertEqual(result.returncode, 20)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["decision"], "unknown")
+                self.assertEqual(data["providers"][0]["reason"], reason)
+                result = self.run_cli(cache, "--provider", "antigravity")
+                self.assertEqual(result.returncode, 20)
+                self.assertIn("limits unavailable: " + reason, result.stdout)
+                self.assertIn("decision: unknown", result.stdout)
+
+    def test_api_snapshot_is_not_a_provider(self):
+        path = self.root / "api.json"
+        path.write_text('{"windows": []}', encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PIG_CLAUDE_USAGE_CACHE": str(path)}):
+            self.assertEqual(t3.read_providers(self.root, None, 900, NOW), [])
+
+    def test_api_fallback_clears_missing_limits_reason(self):
+        entry = t3.build_entry({"checkedAt": iso(NOW), "windows": [{"usedPercent": 10}]},
+                               NOW, 900, {"reason": "no_usage_limits", "unavailable": "no_usage_limits"})
+        self.assertNotIn("reason", entry)
+        self.assertNotIn("unavailable", entry)
+
+    def test_missing_custom_config_is_an_error(self):
+        os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.root / "missing.json")
+        with self.assertRaisesRegex(ValueError, "T3 limits config not found"):
+            t3.cache_dir(None)
+
+    def test_invalid_config_cli_has_no_traceback(self):
+        path = self.config([])
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/t3_limits.py")],
+                                env={**os.environ, "PIG_T3_LIMITS_CONFIG": str(path)},
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("T3 limits config must be a JSON object", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_disabled_provider_selection(self):
+        result = self.run_cli({"enabled": False}, "--json")
+        self.assertEqual(json.loads(result.stdout)["providers"], [])
+        result = self.run_cli({"enabled": False}, "--provider", "antigravity", "--json")
+        self.assertEqual(json.loads(result.stdout)["providers"][0]["reason"], "no_usage_limits")
 
 
 class ParseUsage(unittest.TestCase):
@@ -814,7 +979,7 @@ class ReviewTwo(unittest.TestCase):
         worker = """
 import importlib.util, sys
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 spec = importlib.util.spec_from_file_location('limits', sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -830,7 +995,7 @@ m.api_usage_limits(Path(sys.argv[2]).parent)
         # can exercise the old stale-lock reaper in an independent process.
         legacy = """
 import os, sys, time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 lock = Path(sys.argv[1])
 for _ in range(2):
     try:
