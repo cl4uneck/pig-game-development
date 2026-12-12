@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -498,7 +499,8 @@ class MergeMethodTest(MergeCase):
 class PathTest(MergeCase):
     def test_case_variant_of_guard_path_is_k3(self):
         for path in (".Claude/settings.json", "Tools/lib/GitHub.py", ".GITHOOKS/pre-push",
-                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json"):
+                     "Tools/Merge.py", "docs/Agents.MD", "tools/merge.py.", ".claude\\x.json",
+                     "Tools/Parallel_Test_Runner.py"):
             with self.subTest(path=path):
                 self.defaults(files=(path,))
                 self.dry()
@@ -1089,6 +1091,36 @@ class GatesTest(MergeCase):
         self.assertEqual(self.dry().returncode, 0, self.decision)
         self.set_gates([["python3", "-c", "import sys; sys.exit(3)"]])
         self.assert_refused("local-gates", "-> 3")
+
+    def test_parallel_gate_uses_main_runner_on_exact_pr_sha(self):
+        merge = load_merge_module()
+        runner_path = self.clone / merge.PARALLEL_RUNNER
+        self.advance_main({merge.PARALLEL_RUNNER: (
+            "import subprocess\n"
+            "import sys\n"
+            "print(subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip())\n"
+            "print('trusted runner')\n"
+            "assert sys.flags.isolated\n"
+            "sys.exit(17)\n"
+        )})
+        runner_path.write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.git("add", merge.PARALLEL_RUNNER)
+        head = self.git("commit-tree", self.git("write-tree"), "-p", "HEAD", "-m", "pr runner")
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], head)
+        self.assertFalse(ok)
+        self.assertIn("-> 17", reason)
+        self.assertIn("trusted runner", reason)
+        self.assertIn(head, reason)
+
+    def test_parallel_gate_refuses_missing_main_runner(self):
+        merge = load_merge_module()
+        gate = ["python3", "-B", merge.PARALLEL_RUNNER, "--tests-dir", "tests"]
+        with patch.object(merge, "REPO_ROOT", self.clone):
+            ok, reason = merge.run_gates([gate], HEAD)
+        self.assertFalse(ok)
+        self.assertIn("origin/main", reason)
 
     def test_gates_run_even_with_green_check_runs(self):
         """CR3 probe B: a green check run or status does not cancel a failing local gate."""
