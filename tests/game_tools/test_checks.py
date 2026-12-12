@@ -595,11 +595,17 @@ class LfsUsageTest(TempRepo):
 
 
 class RunnerTest(TempRepo):
-    def run_check(self, *args: str) -> tuple[int, dict | None]:
+    def run_check(self, *args: str, static_sim: bool = False) -> tuple[int, dict | None]:
         report = self.root / "out" / "check.json"
-        proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
+        command = [sys.executable, str(TOOLS / "check.py")]
+        if static_sim:
+            script = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import check; "
+                      "from checks import sim_boundary; "
+                      "sim_boundary.find_dotnet = lambda: None; sys.exit(check.main())")
+            command = [sys.executable, "-c", script, str(TOOLS)]
+        proc = subprocess.run([*command, "--repo", str(self.root),
                                "--report", str(report), *args], capture_output=True, text=True)
-        return proc.returncode, json.loads(report.read_text()) if report.exists() else None
+        return proc.returncode, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
 
     def test_report_schema_2_records_git_and_partial(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
@@ -712,7 +718,7 @@ sys.exit(check.main(sys.argv[2:]))
         self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
         self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
         self.write("sim/Sim.Core/A.cs", "class A { }\n")
-        code, report = self.run_check("--only", "sim-boundary,unity-meta-pairs")
+        code, report = self.run_check("--only", "sim-boundary,unity-meta-pairs", static_sim=True)
         self.assertEqual(code, 0)
         self.assertEqual([c["name"] for c in report["checks"]], ["sim-boundary", "unity-meta-pairs"])
         self.assertEqual(report["checks"][1]["status"], "skipped")
@@ -720,8 +726,21 @@ sys.exit(check.main(sys.argv[2:]))
             self.assertTrue({"name", "ok", "duration_s", "findings"} <= set(check))
 
         self.write("sim/Sim.Core/B.cs", "using UnityEngine;\n")
-        code, report = self.run_check("--only", "sim-boundary")
+        code, report = self.run_check("--only", "sim-boundary", static_sim=True)
         self.assertEqual((code, report["ok"], report["checks"][0]["ok"]), (1, False, False))
+        self.assertIn("engine reference 'UnityEngine'", report["checks"][0]["findings"][0]["message"])
+
+    def test_console_encoding_handles_unicode_finding(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        self.write("sim/Sim.Core/\U0001f437.cs", "using UnityEngine;\n")
+        env = dict(os.environ, PYTHONIOENCODING="cp1251")
+        proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
+                               "--only", "sim-boundary"], capture_output=True, env=env)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(b"UnityEngine", proc.stdout)
+        report = json.loads((self.root / "Reports" / "check.json").read_text(encoding="utf-8"))
+        self.assertTrue(any("\U0001f437.cs" in f.get("path", "") for f in report["checks"][0]["findings"]))
 
     def test_unknown_check(self):
         self.assertEqual(self.run_check("--only", "nope")[0], 2)
