@@ -42,8 +42,10 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,6 +54,7 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 DEFAULT_CLI_VERSION = "2.1.0"
 MIN_API_INTERVAL = 300  # seconds; the endpoint is asked at most once per 5 minutes, in every mode
+CLAUDE_FAMILIES = {"fable", "haiku", "opus", "sonnet"}
 
 # Unknown identifiers may name a shared pool. Only exclude windows with a known selector.
 WEEKLY_MODEL_TOKENS = {
@@ -104,13 +107,18 @@ def _text(value) -> str | None:
 def normalize_windows(raw, now: datetime) -> list[dict]:
     """Valid windows in the output shape; a window with a broken usedPercent is dropped."""
     windows = []
+    seen = set()
     for w in raw if isinstance(raw, list) else []:
         if not isinstance(w, dict) or not valid_pct(w.get("usedPercent")):
             continue
         used = w["usedPercent"]
         resets = parse_iso(w.get("resetsAt"))
         reset_passed = resets is not None and resets <= now
-        wid = _text(w.get("id"))
+        wid = canonical_window_id(_text(w.get("id")), _text(w.get("label")))
+        if wid is not None:
+            if wid in seen:
+                continue
+            seen.add(wid)
         windows.append({
             "id": wid,
             "label": _text(w.get("label")) or wid or "?",
@@ -247,9 +255,27 @@ def fetch_usage(token: str, version: str, timeout: float = 10.0) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _slug(text: str) -> str:
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    return words[0] if words else ""
+def _model_family(text: str) -> str | None:
+    families = CLAUDE_FAMILIES.intersection(re.findall(r"[a-z0-9]+", text.lower()))
+    return next(iter(families)) if len(families) == 1 else None
+
+
+def canonical_window_id(wid: str | None, label: str | None = None) -> str | None:
+    prefix = "seven_day_"
+    if wid and wid.startswith(prefix):
+        suffix = wid[len(prefix):].lower()
+        if suffix in CLAUDE_FAMILIES:
+            return prefix + suffix
+        # Older API caches used "claude" as the ID and kept the model in the label.
+        if suffix == "claude" and label:
+            family = _model_family(label)
+        elif suffix.startswith(("claude-", "claude_")):
+            family = _model_family(suffix)
+        else:
+            family = None
+        if family:
+            return prefix + family
+    return wid
 
 
 def _reset(value) -> str | None:
@@ -267,7 +293,7 @@ def parse_usage(data) -> list[dict]:
 
 
 def _parse_usage(data: dict) -> list[dict]:
-    windows: list[dict] = []
+    windows: dict[str, dict] = {}
     items = data.get("limits")
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict):
@@ -286,18 +312,22 @@ def _parse_usage(data: dict) -> list[dict]:
             scope = item.get("scope")
             model = scope.get("model") if isinstance(scope, dict) else None
             model = model if isinstance(model, dict) else {}
-            name = model.get("display_name") or model.get("id")
-            if not isinstance(name, str) or not _slug(name):
+            model_id = _text(model.get("id")) or ""
+            name = _text(model.get("display_name")) or model_id
+            words = re.findall(r"[a-z0-9]+", name.lower())
+            family = _model_family(model_id) or _model_family(name)
+            if not family and not words:
                 continue
-            wid, label, wkind = f"seven_day_{_slug(name)}", f"Weekly · {name}", "weekly"
+            wid, label, wkind = f"seven_day_{family or words[0]}", f"Weekly · {name}", "weekly"
         else:
             continue
-        windows.append({"id": wid, "label": label, "kind": wkind, "usedPercent": used, "resetsAt": _reset(item.get("resets_at"))})
+        windows.setdefault(wid, {"id": wid, "label": label, "kind": wkind, "usedPercent": used,
+                                 "resetsAt": _reset(item.get("resets_at"))})
     # Mixed answers can contain additional old-style scoped windows. Prefer the
     # precise list value for duplicate IDs, but never drop a top-level-only pool.
-    seen = {w["id"] for w in windows}
-    for wid, block in data.items():
-        if wid in seen:
+    for key, block in data.items():
+        wid = canonical_window_id(key)
+        if wid in windows:
             continue
         if wid == "five_hour":
             label, wkind = "Session", "session"
@@ -308,15 +338,19 @@ def _parse_usage(data: dict) -> list[dict]:
         else:
             continue
         if isinstance(block, dict) and valid_pct(block.get("utilization")):
-            windows.append({"id": wid, "label": label, "kind": wkind,
-                            "usedPercent": block["utilization"], "resetsAt": _reset(block.get("resets_at"))})
-    return windows
+            windows[wid] = {"id": wid, "label": label, "kind": wkind,
+                            "usedPercent": block["utilization"], "resetsAt": _reset(block.get("resets_at"))}
+    return list(windows.values())
 
 
-def load_api_cache(path: Path) -> dict | None:
+def load_api_cache(path: Path, *, strict: bool = False) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):
+        return None
+    except OSError:
+        if strict:
+            raise
         return None
     if not isinstance(data, dict) or not isinstance(data.get("windows"), list):
         return None
@@ -333,97 +367,174 @@ def save_api_cache(path: Path, snapshot: dict) -> bool:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".claude-usage-", suffix=".tmp")  # mode 0600
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
+            try:
+                stream = os.fdopen(fd, "w", encoding="utf-8")
+            except BaseException:
+                os.close(fd)
+                raise
+            with stream as f:
                 json.dump(snapshot, f, ensure_ascii=False)
+            # Windows readers may briefly prevent replacement without FILE_SHARE_DELETE.
+            for delay in (0.025, 0.05, 0.1, 0.2):
+                try:
+                    os.replace(tmp, path)
+                    return True
+                except PermissionError:
+                    time.sleep(delay)
             os.replace(tmp, path)
-        except BaseException:
+        finally:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
-            raise
     except OSError:
         return False
     return True
 
 
-def _try_lock(lock: Path):
-    """Take a nonblocking OS lock on a persistent file; return its owned handle.
-
-    Never unlink this file: deleting even an apparently stale inode can detach
-    a live holder's lock and let two processes enter. The OS releases ownership
-    on close or process death, so stale-file recovery needs no timestamp race.
-    """
-    handle = None
+def _try_lock(lock: Path) -> int | None:
+    """Take a nonblocking OS lock on a persistent file and return its descriptor."""
+    fd = None
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
-        handle = os.fdopen(fd, "r+b")
         if os.name == "nt":
             import msvcrt
             # Windows byte-range locks can cover a byte beyond EOF.
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return handle
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
     except OSError:
-        if handle is not None:
-            handle.close()
+        if fd is not None:
+            os.close(fd)
         return None  # never hit the API unguarded
 
 
-def _unlock(handle) -> None:
-    # Closing releases only this handle's lock, never a successor's ownership.
-    handle.close()
+def _unlock(fd: int) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)
+
+
+def _recovery_path(path: Path) -> Path:
+    return path.with_name(path.name + ".recovery")
+
+
+def _api_state(path: Path) -> tuple[dict, dict]:
+    primary = load_api_cache(path, strict=True) or {}
+    attempt = primary.get("pendingAttempt")
+    if attempt:
+        recovery = load_api_cache(_recovery_path(path), strict=True)
+        if recovery and recovery.get("completedAttempt") == attempt:
+            return primary, recovery
+    return primary, primary
+
+
+def _api_result(state: dict) -> dict | None:
+    if parse_iso(state.get("checkedAt")) or state.get("pendingAttempt") or state.get("uncertain"):
+        return state
+    return None
+
+
+def _read_api_result(path: Path) -> dict | None:
+    try:
+        return _api_result(_api_state(path)[1])
+    except OSError:
+        return {"windows": [], "uncertain": True}
 
 
 def api_usage_limits(directory: Path, min_interval: int = MIN_API_INTERVAL) -> dict | None:
     """A `usageLimits` block from the Anthropic endpoint, using the local cache to throttle requests.
 
-    At most one request per min_interval (never less than MIN_API_INTERVAL) across all processes and
-    modes. Under an exclusive OS lock the last attempt is checked (a stamp in the
-    future counts as fresh). Reserve before Keychain, then refresh the exact stamp
-    immediately before HTTP dispatch. Both writes must succeed before a request.
-    A process that loses the race, arrives within the interval or cannot record
-    the attempt gets the cached answer (or None) and makes no request."""
+    Reserve before Keychain and again before dispatch; publish the completion
+    time under the same lock, even on failure. An interrupted attempt starts
+    the cooldown when the next holder discovers it, which bounds its send time.
+    """
     min_interval = max(int(min_interval), MIN_API_INTERVAL)
     path = api_cache_path()
     lock = path.with_name(path.name + ".lock")
-    handle = _try_lock(lock)
-    if handle is None:
-        cached = load_api_cache(path)
-        return cached if cached and parse_iso(cached.get("checkedAt")) else None
+    fd = _try_lock(lock.with_name(lock.name + ".os"))
+    if fd is None:
+        return _read_api_result(path)
+    release_gate = False
     try:
-        now = utcnow()  # read under the lock: a concurrent holder has already written its attempt
-        cached = load_api_cache(path)  # re-read under the lock: the previous holder may just have finished
-        good = cached if cached and parse_iso(cached.get("checkedAt")) else None
-        if cached:
-            # Throttle every attempt, failed ones too: a 401/429 or a Keychain prompt must not repeat per run.
-            last = max(t for t in (parse_iso(cached.get("checkedAt")), parse_iso(cached.get("lastAttemptAt"))) if t)
-            if (now - last).total_seconds() < min_interval:  # also a stamp from the future
-                return good
-        stamp = now.isoformat(timespec="seconds").replace("+00:00", "Z")
-        if not save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp}):
-            return good  # the attempt cannot be recorded, so it could not be throttled: no request
+        # Legacy origin/main uses O_EXCL at this path, and unlink() to reap
+        # stale files. A directory excludes it even if the holder is paused.
+        # The OS lock serializes new clients, including adoption after a crash.
+        try:
+            lock.mkdir(mode=0o700)
+        except FileExistsError:
+            if not lock.is_dir():
+                return _read_api_result(path)  # may be an active legacy holder
+        except OSError:
+            return _read_api_result(path)
+
+        now = utcnow()
+        try:
+            primary, state = _api_state(path)
+        except OSError:
+            return {"windows": [], "uncertain": True}
+        if primary.get("pendingAttempt"):
+            if state is primary:
+                recovered_at = max(now, parse_iso(primary.get("lastAttemptAt")) or now)
+                state = {"lastAttemptAt": recovered_at.isoformat(), "windows": [], "uncertain": True}
+            else:
+                state.pop("completedAttempt")
+            if not save_api_cache(path, state):
+                return _api_result(state)
+            try:
+                _recovery_path(path).unlink(missing_ok=True)
+            except OSError:
+                pass  # any later reservation has a different attempt ID
+        release_gate = True
+        stamps = (parse_iso(state.get("checkedAt")), parse_iso(state.get("lastAttemptAt")))
+        last = max((stamp for stamp in stamps if stamp), default=None)
+        if last and (now - last).total_seconds() < min_interval:
+            return _api_result(state)
+
+        reserved = {**state, "lastAttemptAt": now.isoformat()}
+        reserved.setdefault("windows", [])
+        if not save_api_cache(path, reserved):
+            return _api_result(state)
         token = read_oauth_token()
         if not token:
-            return good
+            return _api_result(state)
         version = cli_version(directory)
-        # Keychain can take seconds. Reserve again immediately before dispatch,
-        # retaining fractional seconds so the interval can never be rounded down.
-        stamp = utcnow().isoformat().replace("+00:00", "Z")
-        if not save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp}):
-            return good
+
+        attempt = uuid.uuid4().hex
+        dispatched_at = utcnow()
+        pending = {"pendingAttempt": attempt, "lastAttemptAt": dispatched_at.isoformat(), "windows": []}
+        # Fence off the previous reading for both versions before any HTTP.
+        release_gate = False
+        if not save_api_cache(path, pending):
+            release_gate = True
+            return _api_result(state)
         data = fetch_usage(token, version)
+        completed_at = max(dispatched_at, utcnow()).isoformat()
         windows = parse_usage(data) if data else []
-        if windows:
-            snapshot = {"checkedAt": stamp, "windows": windows}
-            save_api_cache(path, snapshot)
-            return snapshot
-        return good  # failed request: the last good answer, if any (staleness is judged by the caller)
+        snapshot = {"checkedAt": completed_at, "windows": windows} if windows else reserved
+        snapshot["lastAttemptAt"] = completed_at
+        release_gate = save_api_cache(path, snapshot)
+        if not release_gate:
+            # Retain the legacy gate and use a separate path if the primary
+            # cannot be replaced. If both writes fail, readers see the fence.
+            recovery = {**snapshot, "completedAttempt": attempt}
+            save_api_cache(_recovery_path(path), recovery)
+        return _api_result(snapshot)
     finally:
-        _unlock(handle)
+        try:
+            if release_gate:
+                lock.rmdir()
+        except OSError:
+            pass  # the next holder can adopt the surviving directory
+        finally:
+            _unlock(fd)
 
 
 def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
@@ -439,27 +550,36 @@ def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
 
 def with_api_fallback(providers: list[dict], only: list[str] | None, mode: str, directory: Path,
                       now: datetime, max_age: int, min_interval: int) -> list[dict]:
-    """Replace a stale or missing Claude entry with data from the Anthropic endpoint."""
+    """Combine valid Claude windows from T3 and the Anthropic API cache."""
     if mode == "never" or (only and CLAUDE_INSTANCE not in only):
         return providers
     current = next((p for p in providers if p["provider"] == CLAUDE_INSTANCE), None)
-    if mode == "auto" and current is not None and not current["stale"] and current["windows"]:
-        return providers
-    # "always" skips only the "T3 data is fresh" shortcut above; the request interval applies to every mode.
-    limits = api_usage_limits(directory, min_interval)
+    current_fresh = current is not None and not current["stale"] and bool(current["windows"])
+    cache_only = mode == "auto" and current_fresh
+    limits = _read_api_result(api_cache_path()) if cache_only else api_usage_limits(directory, min_interval)
     if not limits:
         return providers
     base = current or {"provider": CLAUDE_INSTANCE, "name": "Claude", "plan": None}
-    entry = build_entry(limits, now, max_age, base)
-    entry["source"] = "anthropic-api"
-    if current is not None and not current["stale"] and current["windows"] and (entry["stale"] or not entry["windows"]):
+    api = build_entry(limits, now, max_age, base)
+    api["source"] = "anthropic-api"
+    if limits.get("pendingAttempt") or limits.get("uncertain"):
+        entry = {**(current if current_fresh else api), "api_uncertain": True}
+    elif current_fresh and (api["stale"] or not api["windows"]):
         return providers
-    if (current is not None and current["windows"]
-            and (not current["stale"] or entry["stale"])
-            and newer(current.get("checked_at"), entry.get("checked_at"))):
-        return providers  # T3 has the newer reading (an unparsed date never counts as newer)
-    rest = [p for p in providers if p["provider"] != CLAUDE_INSTANCE]
-    return [entry] + rest if current is None else [entry if p is current else p for p in providers]
+    elif current_fresh and not api["stale"]:
+        prefer_t3 = cache_only or newer(current["checked_at"], api["checked_at"])
+        preferred, alternate = (current, api) if prefer_t3 else (api, current)
+        known_ids = {window["id"] for window in preferred["windows"] if window["id"] is not None}
+        extra = [window for window in alternate["windows"] if window["id"] not in known_ids]
+        entry = {**preferred, "windows": preferred["windows"] + extra} if extra else preferred
+    elif (current is not None and current["windows"] and api["stale"]
+          and newer(current.get("checked_at"), api.get("checked_at"))):
+        return providers
+    else:
+        entry = api
+    if current is None:
+        return [entry] + providers
+    return [entry if p is current else p for p in providers]
 
 
 def window_kind(window: dict) -> str:
@@ -550,10 +670,10 @@ def main() -> int:
         5 if a.weekly_threshold is None else a.weekly_threshold,
         max(20, a.weekly_finish_only_threshold or 0),
     ) if split else {}
-    if not fresh:
-        decision = "unknown"
-    elif details.get("stop_reasons") or (a.threshold is not None and lowest <= a.threshold):
+    if details.get("stop_reasons") or (a.threshold is not None and lowest is not None and lowest <= a.threshold):
         decision = "stop"
+    elif not fresh or any(p.get("api_uncertain") for p in providers):
+        decision = "unknown"
     else:
         decision = "continue"
 

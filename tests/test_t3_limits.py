@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -211,12 +212,11 @@ class Fallback(unittest.TestCase):
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
             t3.api_usage_limits(self.dir, 300)
         self.assertIn("lastAttemptAt", seen["cache"])
-        handle = t3._try_lock(self.dir / "api.json.lock")
+        handle = t3._try_lock(self.dir / "api.json.lock.os")
         self.assertIsNotNone(handle)  # persistent lock file, ownership released
         t3._unlock(handle)
 
     def test_concurrent_runs_make_one_request(self):
-        import threading
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
         calls, barrier = [], threading.Barrier(2)
 
@@ -238,7 +238,7 @@ class Fallback(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_lock_held_means_no_request(self):
-        handle = t3._try_lock(self.dir / "api.json.lock")
+        handle = t3._try_lock(self.dir / "api.json.lock.os")
         self.assertIsNotNone(handle)
         try:
             with mock.patch.object(t3, "fetch_usage") as fetch:
@@ -247,15 +247,16 @@ class Fallback(unittest.TestCase):
         finally:
             t3._unlock(handle)
 
-    def test_stale_lock_is_taken_over(self):
+    def test_regular_legacy_lock_is_never_evicted(self):
         lock = self.dir / "api.json.lock"
         lock.write_text("")
         old = time.time() - 3600
         os.utime(lock, (old, old))
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
-            self.assertIsNotNone(t3.api_usage_limits(self.dir, 300))
-        fetch.assert_called_once()
+            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
+        fetch.assert_not_called()
+        self.assertTrue(lock.is_file())
 
     def test_nan_in_api_answer_gives_unknown(self):
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
@@ -571,6 +572,204 @@ class ReviewTwo(unittest.TestCase):
                 self.assertEqual((code, result["decision"]), (10, "stop"))
                 self.assertEqual(result["providers"][0]["source"], "anthropic-api")
 
+    def test_partial_t3_preserves_weekly_stop_from_api_in_both_modes(self):
+        windows = [window("five_hour", "session", 50), window("seven_day_fable", "weekly", float("nan"))]
+        (self.dir / "claudeAgent.json").write_text(json.dumps({
+            "usageLimits": {"checkedAt": iso(NOW), "windows": windows},
+        }))
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(seconds=60)), "windows": [
+            window("five_hour", "session", 1), window("seven_day_claude-fable-5", "weekly", 1),
+        ]}))
+        for mode in ("auto", "always"):
+            with self.subTest(mode=mode):
+                code, result, fetch = self.run_main("--api", mode, "--weekly-threshold", "5", "--model", "fable")
+                fetch.assert_not_called()
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual(result["lowest_session_remaining_pct"], 50)
+                self.assertEqual(result["lowest_weekly_remaining_pct"], 1)
+                self.assertEqual([r["id"] for r in result["stop_reasons"]], ["seven_day_fable"])
+
+    def test_mixed_model_id_without_display_name_does_not_apply_to_sonnet(self):
+        answer = {
+            "five_hour": {"utilization": 50},
+            "seven_day_fable": {"utilization": 40},
+            "limits": [{"kind": "weekly_scoped", "percent": 96,
+                        "scope": {"model": {"id": "claude-fable-5"}}}],
+        }
+        code, result, _ = self.run_main("--weekly-threshold", "5", "--model", "sonnet", answer=answer)
+        self.assertEqual((code, result["decision"]), (0, "continue"))
+        windows = result["providers"][0]["windows"]
+        self.assertEqual({w["id"]: w["remaining_pct"] for w in windows}, {"five_hour": 50, "seven_day_fable": 4})
+        code, result, fetch = self.run_main("--weekly-threshold", "5", "--model", "fable")
+        fetch.assert_not_called()
+        self.assertEqual((code, result["decision"]), (10, "stop"))
+
+    def test_slow_reservation_and_failed_http_use_completion_for_throttle(self):
+        save = t3.save_api_cache
+        clock, starts, saves = [NOW], [], []
+
+        def delayed_save(path, snapshot):
+            saves.append(snapshot)
+            if len(saves) == 2:
+                clock[0] += timedelta(seconds=8)
+            return save(path, snapshot)
+
+        def fetch(*args):
+            starts.append(clock[0])
+            clock[0] += timedelta(seconds=3)
+            return None
+
+        with mock.patch.object(t3, "utcnow", side_effect=lambda: clock[0]), \
+                mock.patch.object(t3, "save_api_cache", side_effect=delayed_save), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", side_effect=fetch):
+            t3.api_usage_limits(self.dir)
+            for elapsed in (300, 308, 310.999999, 311):
+                clock[0] = NOW + timedelta(seconds=elapsed)
+                t3.api_usage_limits(self.dir)
+                expected = [NOW + timedelta(seconds=8)]
+                if elapsed == 311:
+                    expected.append(clock[0] - timedelta(seconds=3))
+                self.assertEqual(starts, expected)
+
+    def test_failed_publication_preserves_stop_for_later_calls(self):
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=10)), "windows": [
+            window("seven_day_fable", "weekly", 50),
+        ]}))
+        replace = os.replace
+        calls = []
+
+        def fail_final_replace(src, dest):
+            if dest == self.api:
+                calls.append(dest)
+                if len(calls) >= 3:
+                    raise PermissionError("cache is open without delete sharing")
+            return replace(src, dest)
+
+        with mock.patch.object(t3.os, "replace", side_effect=fail_final_replace):
+            options = ("--weekly-threshold", "5", "--model", "fable")
+            first, data, fetch = self.run_main(*options, answer={"seven_day_fable": {"utilization": 99}})
+            fetch.assert_called_once()
+            self.assertEqual((first, data["decision"]), (10, "stop"))
+            second, data, fetch = self.run_main(*options)
+            fetch.assert_not_called()
+            self.assertEqual((second, data["decision"], data["lowest_weekly_remaining_pct"]), (10, "stop", 1))
+
+    def test_publication_retries_while_a_concurrent_reader_has_the_cache_open(self):
+        replace = os.replace
+        reader_open, allow_close, reader_closed = threading.Event(), threading.Event(), threading.Event()
+        conflicts, reads = [], []
+
+        def read_cache():
+            try:
+                with self.api.open(encoding="utf-8") as reader:
+                    reads.append(json.load(reader))
+                    reader_open.set()
+                    allow_close.wait(timeout=5)
+            finally:
+                reader_closed.set()
+
+        reader = threading.Thread(target=read_cache)
+
+        def replace_with_reader(src, dest):
+            candidate = json.loads(Path(src).read_text(encoding="utf-8"))
+            if dest == self.api and candidate.get("checkedAt"):
+                if reader.ident is None:
+                    reader.start()
+                    self.assertTrue(reader_open.wait(timeout=5))
+                if not reader_closed.is_set():
+                    conflicts.append(dest)
+                    if os.name != "nt":
+                        raise PermissionError("simulate Windows reader without delete sharing")
+            return replace(src, dest)
+
+        def release_reader(_delay):
+            allow_close.set()
+            self.assertTrue(reader_closed.wait(timeout=5))
+
+        try:
+            with mock.patch.object(t3.os, "replace", side_effect=replace_with_reader), \
+                    mock.patch.object(time, "sleep", side_effect=release_reader):
+                code, result, fetch = self.run_main("--weekly-threshold", "5", "--model", "fable",
+                                                    answer={"seven_day_fable": {"utilization": 99}})
+            fetch.assert_called_once()
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            self.assertEqual(conflicts, [self.api])
+            self.assertIn("lastAttemptAt", reads[0])
+            self.assertEqual(t3.load_api_cache(self.api)["windows"][0]["usedPercent"], 99)
+        finally:
+            allow_close.set()
+            if reader.ident is not None:
+                reader.join(timeout=5)
+
+    def test_unwritable_cache_after_http_fences_old_result_until_safe_retry(self):
+        write_t3_cache(self.dir, NOW, used=50)
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=10)), "windows": [
+            window("seven_day_fable", "weekly", 50),
+        ]}))
+        replace = os.replace
+        replacements = []
+
+        def fail_completion_and_recovery(src, dest):
+            replacements.append(dest)
+            if len(replacements) > 2:
+                raise OSError("no space left")
+            return replace(src, dest)
+
+        options = ("--weekly-threshold", "5", "--model", "fable")
+        answer = {"seven_day_fable": {"utilization": 99}}
+        with mock.patch.object(t3.os, "replace", side_effect=fail_completion_and_recovery):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            fetch.assert_called_once()
+            code, result, fetch = self.run_main(*options)
+            self.assertEqual((code, result["decision"]), (20, "unknown"))
+            fetch.assert_not_called()
+
+        # A late observer cannot know when the interrupted request was sent.
+        with mock.patch.object(t3, "utcnow", return_value=NOW + timedelta(seconds=350)):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (20, "unknown"))
+            fetch.assert_not_called()
+        with mock.patch.object(t3, "utcnow", return_value=NOW + timedelta(seconds=650)):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            fetch.assert_called_once()
+
+    def test_cache_write_closes_raw_fd_when_fdopen_fails(self):
+        captured = []
+
+        def fail_fdopen(fd, *args, **kwargs):
+            captured.append(fd)
+            raise OSError("fdopen failed")
+
+        with mock.patch.object(t3.os, "fdopen", side_effect=fail_fdopen):
+            self.assertFalse(t3.save_api_cache(self.api, {"windows": []}))
+        self.assertEqual(len(captured), 1)
+        with self.assertRaises(OSError):
+            os.fstat(captured[0])
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_windows_unlock_seeks_before_unlock_and_closes_even_on_failure(self):
+        windows = mock.Mock(LK_UNLCK=1)
+        calls = mock.Mock()
+        calls.attach_mock(windows.locking, "locking")
+        for error in (None, OSError("unlock failed")):
+            with self.subTest(error=error):
+                calls.reset_mock()
+                windows.locking.side_effect = error
+                with mock.patch.object(t3.os, "name", "nt"), mock.patch.dict(sys.modules, {"msvcrt": windows}), \
+                        mock.patch.object(t3.os, "lseek", calls.lseek), mock.patch.object(t3.os, "close", calls.close):
+                    if error:
+                        with self.assertRaises(OSError):
+                            t3._unlock(42)
+                    else:
+                        t3._unlock(42)
+                self.assertEqual(calls.mock_calls, [
+                    mock.call.lseek(42, 0, os.SEEK_SET), mock.call.locking(42, windows.LK_UNLCK, 1),
+                    mock.call.close(42),
+                ])
+
     def test_old_and_mixed_model_windows_stop_without_duplicates(self):
         for mixed in (False, True):
             with self.subTest(mixed=mixed):
@@ -584,33 +783,70 @@ class ReviewTwo(unittest.TestCase):
                                  ["five_hour", "seven_day_fable"])
 
     def test_process_lock_survives_old_mtime_and_holder_exit(self):
-        # A long-paused live holder must never be evicted; a crashed holder must release automatically.
         lock = self.api.with_name("api.json.lock")
-        lock.write_text("")
-        old = time.time() - 3600
-        os.utime(lock, (old, old))
+        ready = self.dir / "ready"
         worker = """
 import importlib.util, sys
+from datetime import datetime, timezone
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('limits', sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-handle = m._try_lock(Path(sys.argv[2]))
-assert handle
-print('locked', flush=True)
-sys.stdin.readline()
+def now():
+    Path(sys.argv[2]).touch()
+    sys.stdin.readline()
+    return datetime.now(timezone.utc)
+m.utcnow = now
+m.read_oauth_token = lambda: None
+m.api_usage_limits(Path(sys.argv[2]).parent)
 """
-        proc = subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPT), str(lock)],
+        # Freeze the origin/main lock protocol (2ffcabeb) so shallow checkouts
+        # can exercise the old stale-lock reaper in an independent process.
+        legacy = """
+import os, sys, time
+from pathlib import Path
+lock = Path(sys.argv[1])
+for _ in range(2):
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        print('would send HTTP', flush=True)
+        lock.unlink()
+        break
+    except FileExistsError:
+        try:
+            if time.time() - lock.stat().st_mtime <= 60:
+                break
+            lock.unlink()
+        except OSError:
+            break
+    except OSError:
+        break
+"""
+        proc = subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPT), str(ready)],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
-            self.assertEqual(proc.stdout.readline().strip(), "locked")
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if not ready.exists():
+                proc.kill()
+                stdout, stderr = proc.communicate(timeout=10)
+                self.fail(f"Holder did not acquire the lock. stdout={stdout!r}; stderr={stderr!r}")
+            old = time.time() - 3600
             os.utime(lock, (old, old))
+            result = subprocess.run([sys.executable, "-B", "-c", legacy, str(lock)],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "", result.stderr)
+            self.assertTrue(lock.exists())
             with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                     mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
                 self.assertIsNone(t3.api_usage_limits(self.dir))
                 fetch.assert_not_called()
         finally:
-            proc.kill()
+            if proc.poll() is None:
+                proc.kill()
             proc.communicate(timeout=10)
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
