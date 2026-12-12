@@ -12,8 +12,9 @@ Exit 2: the call is blocked and stderr is shown to the agent as the reason.
 This is the layer behind ``permissions.deny`` in .claude/settings.json and the
 Codex prefix rules (ADR-007). It understands compound commands, comments,
 ``git -C``, ``env X=1 git``, ``env -S``, ``bash -c '...'``, shells fed from
-stdin, ``$(...)``, heredocs, xargs, ``find -exec`` and git aliases, and fails
-closed on what it cannot see (variables in refspecs, graphql from files).
+stdin, ``$(...)``, heredocs, xargs, ``find -exec``, ``make`` goals/recipes and
+git aliases, decodes percent-encoded ``gh api`` paths, and fails closed on what
+it cannot see (variables in refspecs, graphql from files).
 
 The guard acts only in the repositories cl4uneck/pig-game-development and
 cl4uneck/pig-game-base (and their worktrees), see in_scope(): the Codex hook is
@@ -29,6 +30,7 @@ import re
 import shlex
 import subprocess
 import sys
+from urllib.parse import unquote
 
 MAIN_REFS = {"main", "refs/heads/main", "heads/main"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
@@ -112,6 +114,16 @@ HUMAN_GATE = "human-gate"
 # Hosts of the GitHub REST API: a non-GET call from curl and friends writes to it.
 GITHUB_API_HOST = re.compile(r"(api|uploads)\.github\.com", re.IGNORECASE)
 HTTP_CLIENTS = {"curl", "wget", "http", "https", "httpie", "xh", "xhs"}
+# make/gmake/nmake: goals and recipes run commands, so they are checked like them.
+MAKE_NAMES = {"make", "gmake", "nmake", "bmake"}
+MAKE_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*[+?:]?=")
+MAKE_VAR_ASSIGN = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*(::=|\+=|\?=|!=|:=|=)")
+MAKE_DIRECTIVE = re.compile(
+    r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif|include|sinclude|export|unexport|define|"
+    r"endef|vpath|override|\.[A-Z][A-Z0-9_]+)\b")
+MAKE_RULE = re.compile(
+    r"^([A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*(?:[ \t]+[A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*)*)"
+    r"[ \t]*:(?!=(?!=))")
 PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
     ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py",
@@ -743,6 +755,24 @@ def names_human_gate(values):
                for value in values for label in value.split(","))
 
 
+def unquote_stable(text, rounds=3):
+    """Decode percent escapes until stable (at most `rounds` times):
+    %256derge -> %6derge -> merge. Double encoding must not hide a route."""
+    for _ in range(rounds):
+        decoded = unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def normalize_api_path(path):
+    """Decode percent escapes (stable), unify slashes and case: GitHub routes are
+    case-insensitive and %2f is a slash, so encoded forms must not hide routes."""
+    text = unquote_stable(path.replace("\\", "/"))
+    return re.sub(r"/{2,}", "/", text).lower()
+
+
 def check_gh(args, cwd, depth, opaque=False, raw=""):
     words = gh_words(args)
     if words[:1] == ["alias"] and words[1:2] and words[1] in ("set", "import"):
@@ -779,37 +809,39 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
         return []
     endpoint, method, fields, hidden = gh_api_parts(args[args.index("api") + 1:])
     blob = " ".join(fields)
-    if endpoint == "graphql":
+    path = endpoint.split("?", 1)[0].strip("/")
+    norm = normalize_api_path(path)
+    if endpoint == "graphql" or norm == "graphql":
         return check_graphql(fields, hidden)
     if method == "GET":
         return []
-    path = endpoint.split("?", 1)[0].strip("/")
-    if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", path):
+    blob_dec = unquote_stable(blob)
+    if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", norm):
         return ["статусы и check-run на коммите ставит CI, агент их не пишет"]
-    if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", path, re.IGNORECASE)) or (
-            method == "DELETE" and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
-            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
-            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+$", path)
+    if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", norm, re.IGNORECASE)) or (
+            method == "DELETE" and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", norm)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", norm)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+$", norm)
             and any(f.startswith("labels") for f in fields)):
         return [HUMAN_GATE_REASON]
-    if ("$" in path or "`" in path) and not re.fullmatch(
+    if ("$" in norm or "`" in norm) and not re.fullmatch(
             r"repos/[^/$`]+/[^/$`]+/(issues|pulls)/\$\{?\w+\}?/(comments|reviews|requested_reviewers)",
-            path):
+            norm):
         return [f"gh api {method} {endpoint}: путь с переменной не проверить"]
-    if re.search(r"(^|/)pulls/[^/]+/merge$", path) or re.search(r"(^|/)merges$", path):
+    if re.search(r"(^|/)pulls/[^/]+/merge$", norm) or re.search(r"(^|/)merges$", norm):
         return ["слияние PR через gh api запрещено: сливаем командой gh pr merge"]
-    if re.search(r"git/refs?/heads/main$", path) or "refs/heads/main" in blob:
+    if re.search(r"git/refs?/heads/main$", norm) or "refs/heads/main" in blob_dec:
         return ["запись в refs/heads/main через gh api запрещена"]
-    if re.search(r"(^|/)branches/main(/|$)", path):
+    if re.search(r"(^|/)branches/main(/|$)", norm):
         return ["изменение ветки main через gh api запрещено"]
-    if re.search(r"(^|/)contents/", path):
+    if re.search(r"(^|/)contents/", norm):
         branch = [f.split("=", 1)[1] for f in fields if f.startswith("branch=")]
         if not branch or branch[0] in MAIN_REFS:
             return ["gh api contents без branch=<не main> пишет в main"]
-    if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", path):
+    if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", norm):
         return ["снимать чужие ревью (dismissals) через gh api агенту нельзя"]
-    if re.search(r"git/refs?/heads/claim/", path) or (re.search(r"git/refs$", path)
-                                                      and re.search(r"claim/", blob)):
+    if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm)
+                                                      and re.search(r"claim/", blob_dec)):
         return ["ветки-замки claim/* меняет только tools/swarm_claim.py, не напрямую"]
     return []
 
@@ -992,6 +1024,150 @@ def http_reasons(prog, args):
     return []
 
 
+def make_opt_value(tok, nxt):
+    """Value of a make option that takes one, and how many tokens it consumes."""
+    if "=" in tok:
+        return tok.split("=", 1)[1], 1
+    if len(tok) > 2 and not tok.startswith("--"):
+        return tok[2:]
+    return nxt, 2
+
+
+def makefile_rules(text):
+    """Best-effort Makefile parse: ({target: (prereqs, recipe lines)}, rule order).
+
+    Recipes are the tab/space-indented lines under each rule; variable assignments,
+    directives and comments do not start recipes. Backslash continuations are joined.
+    """
+    rules, order, cur = {}, [], []
+    logical, buf, is_recipe = [], "", False
+    for raw in text.split("\n"):
+        if not buf and raw[:1] in "\t " and raw.strip():
+            is_recipe = True
+        buf = f"{buf} {raw.strip()}".strip() if buf else raw.strip()
+        if buf.endswith("\\"):
+            buf = buf[:-1].rstrip()
+            continue
+        if buf:
+            logical.append((buf, is_recipe))
+        buf, is_recipe = "", False
+    for line, is_recipe in logical:
+        if is_recipe and cur:
+            for target in cur:
+                rules[target][1].append(line)
+            continue
+        if is_recipe or line.startswith("#"):
+            continue
+        if MAKE_VAR_ASSIGN.match(line) or MAKE_DIRECTIVE.match(line):
+            continue
+        m = MAKE_RULE.match(line)
+        if m:
+            targets = m.group(1).split()
+            prereqs = [p for p in line[m.end():].split() if not re.search(r"[$()%]", p)]
+            for target in targets:
+                if target not in rules:
+                    rules[target] = [[], []]
+                    order.append(target)
+                rules[target][0] = list(dict.fromkeys(rules[target][0] + prereqs))
+            cur = targets
+        else:
+            cur = []
+    return rules, order
+
+
+def make_goal_recipes(rules, goal):
+    """Recipe lines of a goal and of its prerequisites, transitively."""
+    seen, lines, stack = set(), [], [goal]
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in rules:
+            continue
+        seen.add(name)
+        prereqs, recipe = rules[name]
+        lines += recipe
+        stack += prereqs
+    return lines
+
+
+def check_make_recipe(line, goal, base, depth):
+    line = line.strip()
+    try:
+        sub = check_command(line, base, depth + 1)
+    except ValueError:  # unbalanced quotes in the recipe: the coarse scan decides
+        sub = ["команду не удалось разобрать"] if OPAQUE.search(line) else []
+    if sub:
+        return [f"make {goal}: в рецепте запрещённая команда — {sub[0]}"]
+    if OPAQUE.search(line) and re.search(r"\$\(\s*(SHELL|shell)\b|\beval\b|`", line,
+                                         re.IGNORECASE):
+        return [f"make {goal}: рецепт с eval/$(SHELL) и опасным шаблоном не проверить: запрещено"]
+    return []
+
+
+def check_make(args, cwd, depth):
+    """`make` goals, inline variables and --eval code: recipes that push to main or
+    write through the guarded API are checked like the commands themselves. A missing
+    Makefile or an ordinary goal stays allowed."""
+    reasons, dir_arg, files, goals, values = [], ".", [], [], []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if tok == "-C" or re.match(r"-C.", tok) or long_opt(tok, "--directory", "--dir"):
+            dir_arg, step = make_opt_value(tok, nxt)
+            i += step
+        elif tok == "-f" or re.match(r"-f.", tok) or long_opt(tok, "--file", "--fil") \
+                or long_opt(tok, "--makefile", "--mak"):
+            val, step = make_opt_value(tok, nxt)
+            files.append(val)
+            i += step
+        elif long_opt(tok, "--eval", "--eval"):
+            values.append(tok.split("=", 1)[1] if "=" in tok else nxt)
+            i += 1 if "=" in tok else 2
+        elif tok in ("-o", "-W", "-I", "--old-file", "--what-if", "--include-dir") \
+                or re.match(r"-[OWI].", tok) or long_opt(tok, "--old-file", "--old") \
+                or long_opt(tok, "--what-if", "--what") \
+                or long_opt(tok, "--include-dir", "--inc"):
+            _, step = make_opt_value(tok, nxt)
+            i += step
+        elif tok == "-j":
+            i += 2 if nxt.isdigit() else 1
+        elif tok.startswith("-") and len(tok) > 1:
+            i += 1
+        elif MAKE_ASSIGN.match(tok):
+            values.append(tok.split("=", 1)[1])
+            i += 1
+        else:
+            goals.append(tok)
+            i += 1
+    base = os.path.join(cwd, os.path.expanduser(dir_arg)) if dir_arg else cwd
+    for code in values:
+        reasons += check_command(code, base, depth + 1)
+    if "-" in files:
+        reasons.append("makefile из stdin (make -f -) не проверить: запрещено")
+        return reasons
+    bodies = []
+    if files:
+        bodies = [read_text_file(base, f) for f in files]
+    else:
+        for name in ("GNUmakefile", "makefile", "Makefile"):
+            body = read_text_file(base, name)
+            if body is not None:
+                bodies = [body]
+                break
+    bodies = [body for body in bodies if body is not None]
+    if bodies:
+        rules, order = {}, []
+        for body in bodies:
+            part, part_order = makefile_rules(body)
+            for target, value in part.items():
+                rules.setdefault(target, value)
+            order += [t for t in part_order if t not in order]
+        for goal in goals or order[:1]:  # no goal: make runs the default (first) rule
+            for line in make_goal_recipes(rules, goal):
+                reasons += check_make_recipe(line, goal, base, depth)
+    return reasons
+
+
 def check_segment(args, assigns, cwd, depth, opaque, herestring, text, raw=""):
     """Check one simple command. Returns (reasons, new cwd)."""
     reasons = []
@@ -1054,6 +1230,8 @@ def check_segment(args, assigns, cwd, depth, opaque, herestring, text, raw=""):
         reasons += check_git(args[1:], cwd, assigns, depth, opaque, raw)
     elif prog == "gh":
         reasons += check_gh(args[1:], cwd, depth, opaque, raw)
+    elif prog in MAKE_NAMES:
+        reasons += check_make(args[1:], cwd, depth)
     elif prog.lower() in HTTP_CLIENTS:
         reasons += http_reasons(prog.lower(), args)
     elif prog == "patch":

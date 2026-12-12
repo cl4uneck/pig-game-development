@@ -233,6 +233,86 @@ class GuardCr3Test(unittest.TestCase):
         q = "mutation{addComment(input:{subjectId:\"X\",body:\"swarm:merge\"}){clientMutationId}}"
         self.assertEqual(self.reasons(f"gh api graphql -f query='{q}'"), [])
 
+    def test_gh_api_percent_encoded_routes_are_blocked(self):
+        blocked = [
+            f"gh api -X PUT {API}/pulls/1/%6derge",
+            f"gh api -X PUT {API}/pulls/1/%256derge",
+            f"gh api -X PUT {API}/pulls/1/reviews/5/%64ismissals",
+            f"gh api -X PUT {API}/git/refs/heads/%6dain",
+            f"gh api -X PUT {API}/git/refs/heads/claim%2f42",
+            f"gh api -X PUT {API}/branches/%6dain/protection",
+            f"gh api -X PUT repos/o/r/pulls/1/MERGE",
+        ]
+        for cmd in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+        allowed = [
+            f"gh api {API}/pulls/1",
+            f"gh api {API}/pulls/1/reviews",
+            f"gh api {API}/git/refs",
+            f"gh api {API}/issues?per_page=5",
+            f"gh api -X GET {API}/pulls/1/%6derge",  # GET ничего не пишет: путь не важен
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.reasons(cmd), [], cmd)
+
+    def test_make_dangerous_recipes_are_blocked(self):
+        (self.repo / "Makefile").write_text(
+            "ship:\n\tgit push origin main\n\n"
+            "api:\n\tgh api -X PUT repos/o/r/pulls/1/merge\n\n"
+            "force:\n\tgit push --force origin task/1\n\n"
+            "nohook:\n\tgit commit -m x --no-verify\n\n"
+            "release: ship\n\n"
+            "test:\n\techo running tests\n", encoding="utf-8")
+        (self.repo / "mk").mkdir(exist_ok=True)
+        (self.repo / "mk/custom.mk").write_text(
+            "ship:\n\tgit push origin HEAD:main\n", encoding="utf-8")
+        blocked = [
+            "make ship",
+            "make api",
+            "make force",
+            "make nohook",
+            "make release",  # цель-предлок ship с git push
+            "make ship test",
+            "make -n ship",
+            "make -C mk -f custom.mk ship",
+            "make --eval='git push origin main'",
+            'make CMD="git push origin main"',
+            "make -f - <<'EOF'\nship:\n\tgit push origin main\nEOF",
+        ]
+        for cmd in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+
+    def test_make_default_goal_is_checked(self):
+        (self.repo / "Makefile").write_text(
+            "all:\n\tgit push origin main\n\ntest:\n\techo ok\n", encoding="utf-8")
+        for cmd in ("make", "gmake", "make -s"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+
+    def test_make_safe_recipes_and_missing_makefile_are_allowed(self):
+        (self.repo / "Makefile").write_text(
+            "test:\n\tpython3 -m unittest\n\nbuild:\n\techo building\n\n"
+            "deploy:\n\tgit push origin main\n", encoding="utf-8")
+        allowed = [
+            "make test",
+            "make build",
+            "make",  # default goal test
+            "make -n test",
+            "make -j4 test",
+            'make CFLAGS="-O2"',
+            "make test build",
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.reasons(cmd), [], cmd)
+        self.assertTrue(self.reasons("make deploy"))
+        (self.repo / "Makefile").unlink()
+        self.assertEqual(self.reasons("make test"), [])
+        self.assertEqual(self.reasons("make -C mk -f missing.mk test"), [])
+
     def test_maintenance_still_allows_guard_file_restore(self):
         os.environ["PIG_GUARD_MAINTENANCE"] = "1"
         try:
