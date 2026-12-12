@@ -1,0 +1,1361 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_529f06",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "logs/2026-12-10_o-e-lytvynskyi_swarm_529f06",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-fable-5-2",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "task_id": "H-SI-02",
+      "title": "Доработка PR dev#171 по возврату ревью: параллельный прогон, счётчики лога, Closes",
+      "summary": "Оркестратор: параллельный прогон 25/25 на новой голове a6fd225, правка лога сессии s167, описание PR и ответ ревьюеру. Клейм доработки невозможен: issue #167 закрыт",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "anthropic/claude-fable-5-2",
+          "effort": "medium",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "tools/parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 25,
+        "suites_passed": 25,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-01",
+      "title": "Доработка base#7 (хостинг, раунд 2) по ответу COUNTER",
+      "summary": "Три правки по ответу COUNTER; коммит 9690b57. Оркестратор добавил цитаты docs.github.com (9f51592) и запись раундов (8acfd31)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 47,
+          "tokens": {
+            "input": 71015,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.213045
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "WebFetch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-21",
+      "title": "Доработка dev#158 по возврату ревью и по внутреннему ревью (2 захода)",
+      "summary": "Коммиты 42b955b и b1024ec: K3 с одним одобрением, GuestJournal и выход хоста по ADR-006/Р22, тревога — в открытые вопросы, калибровка — класс A. Оркестратор: 7768a8d (contracts.json — K3)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 278,
+          "tokens": {
+            "input": 79951,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.239853
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 25,
+        "suites_passed": 25,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-01",
+      "title": "Внутреннее ревью: base#7 раунд 2 и закрытие P1 в dev#157",
+      "summary": "APPROVED по обеим частям, P0/P1 нет; P2 частично исправлены оркестратором. Параллельный прогон dev#157 на 7ddf4ff: 27/27 (tests, game_tools, tools/check --ci)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 179,
+          "tokens": {
+            "input": 123441,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.851615
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "curl",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "tools/parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 27,
+        "suites_passed": 27,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-21",
+      "title": "Внутреннее ревью dev#158 (2 захода)",
+      "summary": "Замечания возврата и 7 P1 прошлого ревью закрыты; найдено 2 новых P1 в рамках (калибровка — класс A; contracts.json — K3), оба исправлены",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 230,
+          "tokens": {
+            "input": 121442,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.82163
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "grep",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08",
+      "title": "Доработка base#6 (тег crowd, раунд 2) по ответу COUNTER и внутреннему ревью",
+      "summary": "Коммиты 6177167 и 504c407: обязательный маршрут только при гарантии на фактической раскладке, приёмка соло и кооп 2/4, флаг на ребро",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": 87014,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.261042
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03",
+      "title": "Доработка base#9 (сеть kill-теста, раунд 2) по ответу COUNTER и внутреннему ревью",
+      "summary": "Коммиты ff53f88 и 1374965: схема UGS/Relay, режимы флагов, критерий успешной попытки, свойства доступа R2; факты по docs.unity.com и developers.cloudflare.com",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 211,
+          "tokens": {
+            "input": 118569,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.355707
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "WebFetch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08",
+      "title": "Внутреннее ревью base#6, раунд 2",
+      "summary": "APPROVED на 6177167: правка COUNTER принята, P0/P1 нет, 9 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 122,
+          "tokens": {
+            "input": 95952,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.43928
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03",
+      "title": "Внутреннее ревью base#9, раунд 2",
+      "summary": "APPROVED на ff53f88: четыре правки COUNTER закрыты, P0/P1 нет, 10 P2; факты перепроверены по первоисточникам",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 217,
+          "tokens": {
+            "input": 123819,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.857285
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "curl",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01",
+      "title": "Правка COUNTER раунда 2 в base#7",
+      "summary": "Коммит 573b507: нулевые расходы, расходы сверх квот по Р35, 2FA, SHA подсчёта, охранные файлы отдельными K3",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 73,
+          "tokens": {
+            "input": 93172,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.279516
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08",
+      "title": "Правка COUNTER раунда 2 в base#6",
+      "summary": "Коммит 9f902a6: лимит ADR-003 по фактическому числу NPC или верхней границе, поле herd_max_count",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 46,
+          "tokens": {
+            "input": 96978,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.290934
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03",
+      "title": "Правка COUNTER раунда 2 в base#9",
+      "summary": "Коммит 044b368: testSessionId для назначенных сессий, «без UGS» против внешней сети, нулевые расходы R2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 62,
+          "tokens": {
+            "input": 137093,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.411279
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-21",
+      "title": "Правка по повторному ревью dev#158",
+      "summary": "Коммит 7e9153f: строка «Охранные файлы (K3)», расхождение с реестром без смены смысла — proposal; опечатку исправил оркестратор (205885b)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 39,
+          "tokens": {
+            "input": 93950,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.28185
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01",
+      "title": "Внутреннее ревью base#7 (573b507), base#6 (9f902a6), base#14 (f33a945)",
+      "summary": "base#7 CHANGES REQUESTED (P1: охранных файлов 6, шаблон PR не охранный); base#6 CHANGES REQUESTED (P1: устаревшая фраза про herd_cap); base#14 APPROVED",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 188,
+          "tokens": {
+            "input": 130744,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.96116
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03",
+      "title": "Внутреннее ревью base#9 (044b368), dev#158 (205885b), base#8 (a9c084d)",
+      "summary": "Все три APPROVED, P0/P1 нет; P2: статус ожидания в base#9, ветка dev#158 отстала от main, «(L)» в записи референса",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 200,
+          "tokens": {
+            "input": 122030,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.83045
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01",
+      "title": "Правки по внутреннему ревью: base#7 и base#6",
+      "summary": "base#7 e73b674: охранных файлов 6, расходы сверх квот отдельным пунктом, цитата о LFS; base#6 7ee9efb: herd_max_count — единственная верхняя граница, background_herd_max",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 80,
+          "tokens": {
+            "input": 79384,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.238152
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03",
+      "title": "Правки P2 по внутреннему ревью: base#9, base#8, dev#158",
+      "summary": "base#9 faaddd2: единый статус, ключи сверки, players_joined, ставка R2; base#8 38eaa9a: без буквы роли, вывод агента в «Открыто»; dev#158 57ca4df: K3 — отдельный класс PR, перечень «Границ»",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 47,
+          "tokens": {
+            "input": 64150,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.19245
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-21",
+      "title": "Подтверждающее внутреннее ревью пяти веток",
+      "summary": "base#7 eadfb24, base#6 7ee9efb, base#9 faaddd2, base#8 38eaa9a, dev#158 82785b2 — все APPROVED, P0/P1 нет, мелкие P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 115,
+          "tokens": {
+            "input": 109210,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.63815
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-T3-ROUTING",
+      "title": "Ревью PR dev#191",
+      "summary": "RETURN FOR REVISION на 75b6f25: P1 обход фильтра независимости ревью, P1 маршруты вне матрицы §5; 7 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 476,
+          "tokens": {
+            "input": 109610,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.64415
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 28,
+        "suites_passed": 28,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-10T23:04:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 19,
+            "action": "label_stale"
+          }
+        ]
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T23:05:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-10_o-e-lytvynskyi_swarm_508ff8",
+        "reason": "idle"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T23:05:42Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "skill",
+        "where": ".agents/skills/continue-work/SKILL.md",
+        "what": "шаг 1.8 называет флаги --lead-model/--lead-effort, а log_session.py init принимает --orchestrator-model/--orchestrator-effort",
+        "cost_min": 2,
+        "fix": "заменить имена флагов в скилле"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T23:13:28Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/swarm_claim.py",
+        "what": "claim --kind revision отказывает, если issue закрыт, а PR этой задачи возвращён ревью (dev#171, issue #167): доработка идёт без клейма",
+        "cost_min": 3,
+        "fix": "разрешить клейм доработки по открытому PR закрытой задачи либо описать в скилле работу без клейма"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:14:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 75,
+      "pr": null,
+      "task_id": "ЗР-21",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/75-spec-format-autonomy",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:32:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 75,
+      "pr": null,
+      "task_id": "ЗР-21",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:35:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:35:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 184,
+      "pr": null,
+      "task_id": "ЗР-01.1",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "ЗР-01.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:35:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:35:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:36:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 184,
+      "pr": null,
+      "task_id": "ЗР-01.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/19-import-game-code",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:37:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 184,
+      "pr": null,
+      "task_id": "ЗР-01.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T23:37:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:37:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/47-crowd-tag",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:38:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 69,
+      "pr": null,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/69-killtest-network",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:49:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:49:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 69,
+      "pr": null,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T23:52:43Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/merge",
+        "what": "отказ integrity: tools/__pycache__ в основном checkout после запуска тулз роя из него же (swarm_queue.py, swarm_claim.py, log_session.py без -B); пришлось git clean -fdX tools и повторять dry-run",
+        "cost_min": 4,
+        "fix": "sys.dont_write_bytecode = True во всех tools/*.py, как в parallel_test_runner.py, либо PYTHONDONTWRITEBYTECODE в командах скилла"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:57:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:58:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 190,
+      "pr": null,
+      "task_id": "ЗР-25.1",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "ЗР-25.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:58:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T23:58:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T00:00:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 190,
+      "pr": null,
+      "task_id": "ЗР-25.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "docs/visual-style-reference",
+        "result": "won"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T00:06:10Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "skill",
+        "where": ".agents/skills/task-delegation/SKILL.md",
+        "what": "п. 4 называет пределы «до 3 задач и 5 PR», снятые калибровкой №1",
+        "cost_min": 2,
+        "fix": "убрать числа, сослаться на docs/swarm/calibration.md"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T00:06:10Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "doc",
+        "where": "docs/team/machines.yaml",
+        "what": "метка машины в описи oleksandr-mac, локальная отметка описи и клеймы — lead-mac",
+        "cost_min": 3,
+        "fix": "привести метку к одной после смены правила о ролях"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T00:06:10Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/swarm_seed.py",
+        "what": "apply пропускает задачи в claimed/in-review: зону файлов задачи на ревью нельзя расширить, согласование зоны идёт комментарием",
+        "cost_min": 10,
+        "fix": "команда изменения зоны с записью в swarm:task или правило в AGENTS.md"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T00:06:10Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "swarm:pr issue",
+        "what": "PR base#8 открыт вне очереди без карточки (issue:0): возврат ревью, карточку ЗР-25.1 пришлось заводить задним числом",
+        "cost_min": 15,
+        "fix": "continue-work: для записи указаний человека сначала карточка через swarm_seed"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-11T00:11:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 0,
+      "pr": 186,
+      "task_id": "LOG",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "class": "K0",
+        "sha": "12e271a0002ecf4c9c56e222c6bca9aded8e5747"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T00:19:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 190,
+      "pr": null,
+      "task_id": "ЗР-25.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T00:19:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T00:19:23Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 190,
+      "pr": 8,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "return",
+      "at": "2026-12-11T00:22:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 191,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "75b6f257e6b71d017f88ba8fb87635b4764c1d5e"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-11T00:23:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "branch": "task/19-hosting-adr007",
+        "head_sha": "eadfb2491212642cbfb2c987905d2af0363e76b4"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T00:24:13Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "env",
+        "where": "tools/t3_limits.py",
+        "what": "кэш лимита T3 устаревает за минуты при длинной сессии: остановка по «данных нет» при известном остатке 67%",
+        "cost_min": 3,
+        "fix": "обновлять кэш или брать данные из usage-эндпоинта (SI-07, #183)"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 84.0,
+      "end_left_pct": 67.0
+    }
+  }
+}

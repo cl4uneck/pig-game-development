@@ -1,0 +1,566 @@
+import copy
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import swarm_lib as lib  # noqa: E402
+import swarm_seed as ss  # noqa: E402
+from swarm_fakes import FakeGitHub  # noqa: E402
+
+
+def obj(id_, **kw):
+    base = {
+        "id": id_, "title": f"Задача {id_}", "type": "task", "milestone": "M1a", "track": "A",
+        "repo": "development", "source": "production/roadmap/parallel-plan.md#дорожка-a",
+        "depends_on": [], "files": ["sim/**"], "unity_editor": False, "role": "gameplay-programmer",
+        "size": "M", "for": None, "needs_human": False, "human_reason": None, "priority": 2,
+        "startable_now": True, "goal": f"Цель {id_}", "acceptance": [f"критерий {id_}"],
+        "evidence": ["лог"], "notes": "",
+    }
+    base.update(kw)
+    return base
+
+
+def human(id_, **kw):
+    base = obj(id_, type="human", **{"for": "O", "needs_human": True, "human_reason": "секрет",
+                                      "tried": "Попробовал gh secret set, нет прав", "human_kind": "secret",
+                                      "files": [], "role": "researcher", "size": "S"})
+    base.update(kw)
+    return base
+
+
+SEED = [
+    obj("A0", priority=1),
+    obj("A1", depends_on=["A0"], unity_editor=True),
+    obj("ЗР-08", type="decision", track=None, milestone="M0", **{"for": "S"}),
+    obj("2.12", depends_on=["A1", "H-A0"], track="meta"),
+    obj("A5.1", depends_on=["ЗР-08"]),
+    human("H-A0"),
+]
+
+
+def make_args(cmd, seed_path, *extra):
+    return [cmd, "--seed", str(seed_path), *extra]
+
+
+class SeedTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.gh = FakeGitHub()
+        patcher = mock.patch.object(ss, "_sleep", lambda s: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def seed_file(self, objs=None, name="seed.json"):
+        path = self.dir / name
+        path.write_text(json.dumps(copy.deepcopy(SEED if objs is None else objs), ensure_ascii=False),
+                        encoding="utf-8")
+        return path
+
+    def run_cmd(self, cmd, seed=None, *extra, gh=None):
+        path = seed if isinstance(seed, Path) else self.seed_file(seed)
+        return ss.run(make_args(cmd, path, "--sleep", "0", *extra) if cmd == "apply"
+                      else make_args(cmd, path, *extra), gh or self.gh)
+
+    def by_id(self, id_):
+        for n, i in self.gh.issues.items():
+            if i["title"].startswith(f"[{id_}] "):
+                return n, i
+        raise KeyError(id_)
+
+    def close(self, n, reason="completed"):
+        self.gh.issues[n]["state"] = "closed"
+        self.gh.issues[n]["state_reason"] = reason
+
+
+class TestPure(unittest.TestCase):
+    def test_title_and_marker_with_cyrillic_and_dots(self):
+        for oid in ("ЗР-08", "2.12", "A5.1"):
+            o = ss.normalize([obj(oid)])[0]
+            self.assertEqual(ss.render_title(o), f"[{oid}] Задача {oid}")
+            body = ss.render_body(o, {}, "https://x/")
+            self.assertEqual(lib.parse_task_meta(body)["id"], oid)
+            self.assertTrue(body.splitlines()[0].startswith("<!-- swarm:task "))
+            self.assertEqual(ss.seed_id_of({"title": ss.render_title(o), "body": ""}), oid)
+
+    def test_body_sections_match_template(self):
+        o = ss.normalize([obj("A1", depends_on=["A0"], **{"for": "O"})])[0]
+        body = ss.render_body(o, {"A0": 7}, "https://github.com/cl4uneck/pig-game-base/blob/main/")
+        for head in ("Цель", "Источник", "Зависимости", "Зона файлов", "Критерии приёмки", "Доказательства",
+                     "Редактор Unity", "Размер", "Исполнитель", "Заметки"):
+            self.assertIn(f"## {head}\n", body)
+        self.assertIn("- A0 (#7)", body)
+        self.assertIn("- [ ] критерий A1", body)
+        self.assertIn("Адресат: O", body)
+        self.assertIn("blob/main/production/roadmap/parallel-plan.md#", body)
+        self.assertEqual(lib.parse_marker(body, "seed", "last")["hash"], ss.object_hash(o))
+        self.assertTrue(body.rstrip().endswith("-->"))
+
+    def test_human_body_and_labels(self):
+        o = ss.normalize([human("H-A0"), obj("A1", depends_on=["H-A0"])])[0]
+        self.assertEqual(o["blocks"], ["A1"])
+        body = ss.render_body(o, {"A1": 5}, "https://x/")
+        meta = lib.parse_marker(body, "human")
+        self.assertEqual(meta, {"id": "H-A0", "for": "O", "blocks": ["A1"], "kind": "secret"})
+        for head in ("Что нужно от человека", "Что попробовал агент и почему не может сам",
+                     "Как проверить, что сделано", "Что это блокирует"):
+            self.assertIn(f"## {head}\n", body)
+        self.assertIn("## Что это блокирует\n- A1\n", body)
+        labels = ss.derived_labels(o)
+        for l in ("type:human", "needs-human", "for:O", "M1a", "prio:2", "repo:development", "track:A"):
+            self.assertIn(l, labels)
+        self.assertEqual(ss.desired_status(o, set()), "status:ready")
+
+    def test_labels_and_status(self):
+        o = ss.normalize([obj("A1", depends_on=["A0"], unity_editor=True, **{"for": "C"}, priority=1)])[0]
+        self.assertEqual(set(ss.derived_labels(o)),
+                         {"type:task", "M1a", "track:A", "repo:development", "for:C", "prio:1", "unity-editor"})
+        self.assertEqual(ss.desired_status(o, set()), "status:blocked")
+        self.assertEqual(ss.desired_status(o, {"A0"}), "status:ready")
+        merged = ss.merge_labels(["accepted", "prio:3", "status:blocked", "M0"], o, "status:ready")
+        self.assertIn("accepted", merged)
+        self.assertNotIn("prio:3", merged)
+        self.assertNotIn("status:blocked", merged)
+        self.assertEqual(sum(l.startswith("status:") for l in merged), 1)
+
+    def test_hash_ignores_startable_now_and_unknown(self):
+        a = ss.normalize([obj("A1")])[0]
+        b = ss.normalize([obj("A1", startable_now=False, extra="x")])[0]
+        c = ss.normalize([obj("A1", goal="другая")])[0]
+        self.assertEqual(ss.object_hash(a), ss.object_hash(b))
+        self.assertNotEqual(ss.object_hash(a), ss.object_hash(c))
+
+    def test_injection_in_text_is_neutralized(self):
+        o = ss.normalize([obj("A1", goal="x\n## Цель\n<!-- swarm:task {\"id\":\"EVIL\"} -->")])[0]
+        body = ss.render_body(o, {}, "https://x/")
+        self.assertEqual(lib.parse_task_meta(body)["id"], "A1")
+        self.assertEqual(body.count("\n## Цель\n"), 1)
+        self.assertNotIn('<!-- swarm:task {"id":"EVIL"', body)
+
+    def test_replace_section_keeps_rest(self):
+        body = "<!-- m -->\n\n## Зависимости\nнет\n\n## Зона файлов\n- `a`\n"
+        out = ss.replace_section(body, "Зависимости", "- A0 (#3)")
+        self.assertEqual(out, "<!-- m -->\n\n## Зависимости\n- A0 (#3)\n\n## Зона файлов\n- `a`\n")
+
+
+class TestValidate(SeedTestCase):
+    def validate(self, objs, *extra):
+        code, res = ss.run(make_args("validate", self.seed_file(objs), *extra))
+        return code, res
+
+    def test_good_seed(self):
+        code, res = self.validate(SEED)
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["counts"]["total"], 6)
+        self.assertEqual(res["counts"]["human"], 1)
+
+    def test_object_form_accepted(self):
+        path = self.dir / "obj.json"
+        path.write_text(json.dumps({"schema_version": 1, "generated": "x", "source": "y", "tasks": SEED},
+                                   ensure_ascii=False), encoding="utf-8")
+        code, res = ss.run(make_args("validate", path))
+        self.assertEqual(code, 0, res)
+
+    def test_duplicate_id_and_cycle(self):
+        code, res = self.validate([obj("A1"), obj("A1")])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("повторяется" in e for e in res["errors"]))
+        code, res = self.validate([obj("A", depends_on=["B"]), obj("B", depends_on=["C"]), obj("C", depends_on=["A"])])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("цикл" in e for e in res["errors"]))
+        code, res = self.validate([obj("A", depends_on=["A"])])
+        self.assertEqual(code, 1)
+
+    def test_missing_dep_modes(self):
+        objs = [obj("A1", depends_on=["ZZ"])]
+        code, res = self.validate(objs)
+        self.assertEqual(code, 1)
+        code, res = self.validate(objs, "--allow-missing-deps")
+        self.assertEqual(code, 0)
+        self.assertTrue(res["warnings"])
+        snap = self.dir / "snap.json"
+        snap.write_text(json.dumps(["ZZ"]), encoding="utf-8")
+        code, res = self.validate(objs, "--queue-snapshot", str(snap))
+        self.assertEqual(code, 0, res)
+
+    def test_online_deps_use_queue(self):
+        self.gh.add_issue(3, title="[ZZ] чужая", body='<!-- swarm:task {"id":"ZZ"} -->', state="closed")
+        code, res = ss.run(make_args("validate", self.seed_file([obj("A1", depends_on=["ZZ"])]), "--online"), self.gh)
+        self.assertEqual(code, 0, res)
+
+    def test_field_errors(self):
+        bad = obj("A1", milestone="M9", size="XL", priority=5, repo="x", type="task", goal="", acceptance=[])
+        code, res = self.validate([bad])
+        self.assertEqual(code, 1)
+        text = "\n".join(res["errors"])
+        for needle in ("milestone", "size", "priority", "repo", "goal", "acceptance"):
+            self.assertIn(needle, text)
+
+    def test_empty_acceptance_warning_when_notes_say_so(self):
+        code, res = self.validate([obj("A1", acceptance=[], notes="Критерии в источнике не заданы")])
+        self.assertEqual(code, 0, res)
+        self.assertTrue(any("acceptance" in w for w in res["warnings"]))
+
+    def test_human_requires_reason_and_tried(self):
+        code, res = self.validate([human("H-1", tried="", human_reason="")])
+        self.assertEqual(code, 1)
+        text = "\n".join(res["errors"])
+        self.assertIn("human_reason", text)
+        self.assertIn("tried", text)
+
+    def test_title_length_and_unknown_label(self):
+        code, res = self.validate([obj("A1", title="я" * 250)])
+        self.assertEqual(code, 1)
+        self.assertTrue(any("200" in e for e in res["errors"]))
+        with tempfile.TemporaryDirectory() as d:
+            labels = Path(d) / "labels.json"
+            labels.write_text(json.dumps({"labels": [{"name": "type:task"}]}), encoding="utf-8")
+            code, res = ss.run(["--labels", str(labels), "validate", "--seed", str(self.seed_file([obj("A1")]))])
+            self.assertEqual(code, 1)
+            self.assertTrue(any("swarm_labels.json" in e for e in res["errors"]))
+
+    def test_apply_with_invalid_seed_returns_1(self):
+        code, res = self.run_cmd("apply", [obj("A1"), obj("A1")])
+        self.assertEqual(code, 1)
+        self.assertEqual(self.gh.issues, {})
+
+
+class TestApply(SeedTestCase):
+    def test_plan_writes_nothing(self):
+        code, res = self.run_cmd("plan")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["created"]), 6)
+        self.assertEqual(self.gh.issues, {})
+        self.assertFalse([c for c in self.gh.calls if c[0] != "GET"])
+
+    def test_first_apply_creates_all_with_labels_and_status(self):
+        code, res = self.run_cmd("apply")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(len(res["created"]), 6)
+        self.assertEqual((res["ready"], res["blocked"], res["human"]), (2, 3, 1))
+        n, a0 = self.by_id("A0")
+        self.assertIn("status:ready", a0["labels"])
+        _, a1 = self.by_id("A1")
+        self.assertIn("status:blocked", a1["labels"])
+        self.assertIn("unity-editor", a1["labels"])
+        _, zr = self.by_id("ЗР-08")
+        for l in ("type:decision", "M0", "for:S", "prio:2", "repo:development", "status:ready"):
+            self.assertIn(l, zr["labels"])
+        self.assertNotIn("track:None", zr["labels"])
+        self.assertFalse([l for l in zr["labels"] if l.startswith("track:")])
+        _, h = self.by_id("H-A0")
+        for l in ("needs-human", "type:human", "status:ready", "for:O"):
+            self.assertIn(l, h["labels"])
+        self.assertIn("## Что попробовал агент и почему не может сам\nПопробовал", h["body"])
+        for _, i in self.gh.issues.items():
+            self.assertEqual(sum(l.startswith("status:") for l in i["labels"]), 1, i["title"])
+
+    def test_dependencies_numbered_in_creation_order(self):
+        self.run_cmd("apply")
+        a0n, _ = self.by_id("A0")
+        a1n, a1 = self.by_id("A1")
+        hn, _ = self.by_id("H-A0")
+        self.assertIn(f"- A0 (#{a0n})", a1["body"])
+        _, t = self.by_id("2.12")
+        self.assertIn(f"- A1 (#{a1n})", t["body"])
+        self.assertIn(f"- H-A0 (#{hn})", t["body"])
+        _, h = self.by_id("H-A0")
+        self.assertIn("## Что это блокирует\n- 2.12\n", h["body"])
+
+    def test_second_apply_is_noop(self):
+        self.run_cmd("apply")
+        snapshot = copy.deepcopy(self.gh.issues)
+        posts = [c for c in self.gh.calls if c[0] in ("POST", "PATCH")]
+        code, res = self.run_cmd("apply")
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["created"], [])
+        self.assertEqual(res["updated"], [])
+        self.assertEqual(res["unchanged"], 6)
+        self.assertEqual(self.gh.issues, snapshot)
+        self.assertEqual([c for c in self.gh.calls if c[0] in ("POST", "PATCH")], posts)
+
+    def test_changed_object_updates_unclaimed_only(self):
+        self.run_cmd("apply")
+        changed = copy.deepcopy(SEED)
+        changed[0]["goal"] = "Новая цель"
+        changed[0]["priority"] = 3
+        code, res = self.run_cmd("apply", changed)
+        self.assertEqual([u["id"] for u in res["updated"]], ["A0"])
+        self.assertEqual(res["updated"][0]["reason"], "seed")
+        _, a0 = self.by_id("A0")
+        self.assertIn("Новая цель", a0["body"])
+        self.assertIn("prio:3", a0["labels"])
+        self.assertNotIn("prio:2", a0["labels"])
+        self.assertNotIn("prio:1", a0["labels"])
+
+    def test_foreign_labels_preserved_on_update(self):
+        self.run_cmd("apply")
+        n, _ = self.by_id("A0")
+        self.gh.issues[n]["labels"].append("accepted")
+        changed = copy.deepcopy(SEED)
+        changed[0]["title"] = "Новое имя"
+        self.run_cmd("apply", changed)
+        self.assertIn("accepted", self.gh.issues[n]["labels"])
+        self.assertEqual(self.gh.issues[n]["title"], "[A0] Новое имя")
+
+    def test_claimed_in_review_closed_untouched(self):
+        self.run_cmd("apply")
+        a0, _ = self.by_id("A0")
+        a1, _ = self.by_id("A1")
+        zr, _ = self.by_id("ЗР-08")
+        self.gh.issues[a0]["labels"] = [l for l in self.gh.issues[a0]["labels"] if l != "status:ready"] + ["status:claimed"]
+        self.gh.issues[a1]["labels"] = [l for l in self.gh.issues[a1]["labels"] if l != "status:blocked"] + ["status:in-review"]
+        self.close(zr)
+        before = copy.deepcopy(self.gh.issues)
+        changed = [dict(o, goal=o["goal"] + " (изм.)") for o in SEED]
+        code, res = self.run_cmd("apply", changed)
+        self.assertEqual(code, 0, res)
+        skipped = {s["id"]: s["reason"] for s in res["skipped"]}
+        self.assertIn("status:claimed", skipped["A0"])
+        self.assertIn("status:in-review", skipped["A1"])
+        self.assertIn("закрыт", skipped["ЗР-08"])
+        for n in (a0, a1, zr):
+            self.assertEqual(self.gh.issues[n], before[n])
+
+    def test_claim_ref_protects_issue(self):
+        self.run_cmd("apply")
+        a0, _ = self.by_id("A0")
+        sha = self.gh.refs["refs/heads/main"]
+        self.gh.refs[f"refs/heads/claim/{a0}"] = sha
+        changed = copy.deepcopy(SEED)
+        changed[0]["goal"] = "другое"
+        code, res = self.run_cmd("apply", changed)
+        self.assertTrue(any(s["id"] == "A0" and "клейм" in s["reason"] for s in res["skipped"]))
+        self.assertNotIn("другое", self.gh.issues[a0]["body"])
+
+    def test_tombstone_does_not_protect_issue(self):
+        """Надгробие `released` — это отсутствие клейма: seed может обновить issue."""
+        self.run_cmd("apply")
+        a0, _ = self.by_id("A0")
+        tree = self.gh.commits[self.gh.refs["refs/heads/main"]]["tree"]["sha"]
+        tomb = self.gh._make_commit(lib.render_claim_message({"issue": a0, "holder": "x", "kind": "released"}), tree, [])
+        self.gh.refs[f"refs/heads/claim/{a0}"] = tomb
+        self.assertEqual(ss.read_claims(self.gh, self.gh.repo), set())
+        live = self.gh._make_commit(lib.render_claim_message({"issue": a0, "holder": "x", "kind": "claim"}), tree, [])
+        self.gh.refs[f"refs/heads/claim/{a0}"] = live
+        self.assertEqual(ss.read_claims(self.gh, self.gh.repo), {a0})
+
+    def test_session_log_flag_beats_env(self):
+        log, env_log = self.dir / "a.json", self.dir / "env.json"
+        log.write_text("{}", encoding="utf-8")
+        env_log.write_text("{}", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": str(env_log)}):
+            code, res = self.run_cmd("apply", None, "--session-log", str(log))
+        self.assertEqual(code, 0, res)
+        data = json.loads(log.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema_version"], 2)
+        self.assertTrue(data["swarm_events"])
+        self.assertNotIn("swarm_events", json.loads(env_log.read_text(encoding="utf-8")))
+
+    def test_manual_issue_without_seed_marker_skipped(self):
+        self.gh.add_issue(1, title="[A0] ручная", body='<!-- swarm:task {"id":"A0"} -->\n## Цель\nруками',
+                          labels=["status:ready"])
+        code, res = self.run_cmd("apply", [obj("A0")])
+        self.assertEqual(res["created"], [])
+        self.assertIn("swarm:seed", res["skipped"][0]["reason"])
+        self.assertIn("руками", self.gh.issues[1]["body"])
+
+    def test_race_does_not_duplicate(self):
+        orig = self.gh.cli
+        state = {"hit": False}
+
+        def racing(*args, **kw):
+            if args[:2] == ("issue", "list") and not state["hit"]:
+                state["hit"] = True
+                self.gh.add_issue(50, title="[A0] Задача A0", body='<!-- swarm:task {"id":"A0"} -->',
+                                  labels=["status:ready"])
+            return orig(*args, **kw)
+
+        with mock.patch.object(self.gh, "cli", racing):
+            code, res = self.run_cmd("apply", [obj("A0"), obj("A1", depends_on=["A0"])])
+        self.assertEqual(code, 0, res)
+        titles = [i["title"] for i in self.gh.issues.values()]
+        self.assertEqual(titles.count("[A0] Задача A0"), 1)
+        self.assertEqual([s["id"] for s in res["skipped"]], ["A0"])
+        self.assertIn("гонка", res["skipped"][0]["reason"])
+        _, a1 = self.by_id("A1")
+        self.assertIn("- A0 (#50)", a1["body"])
+
+    def test_race_check_uses_title_search(self):
+        self.run_cmd("apply", [obj("ЗР-08")])
+        searches = [c for c in self.gh.cli_calls if c[:2] == ("issue", "list")]
+        self.assertEqual(len(searches), 1)
+        self.assertIn('"[ЗР-08]" in:title', searches[0])
+        self.assertIn("all", searches[0])
+
+    def test_unblock_after_dependency_closed(self):
+        self.run_cmd("apply")
+        a0, _ = self.by_id("A0")
+        a1, a1i = self.by_id("A1")
+        self.assertIn("status:blocked", a1i["labels"])
+        self.close(a0)
+        code, res = self.run_cmd("apply")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([u["id"] for u in res["updated"]], ["A1"])
+        self.assertEqual(res["updated"][0]["reason"], "status")
+        self.assertIn("status:ready", self.gh.issues[a1]["labels"])
+        self.assertNotIn("status:blocked", self.gh.issues[a1]["labels"])
+        # закрыт не как completed — зависимость не выполнена
+        a2, _ = self.by_id("A5.1")
+        zr, _ = self.by_id("ЗР-08")
+        self.close(zr, "not_planned")
+        self.run_cmd("apply")
+        self.assertIn("status:blocked", self.gh.issues[a2]["labels"])
+
+    def test_limit_and_resume(self):
+        code, res = self.run_cmd("apply", None, "--limit", "2")
+        self.assertEqual(len(res["created"]), 2)
+        self.assertEqual(res["deferred"], 4)
+        self.assertEqual(len(self.gh.issues), 2)
+        code, res = self.run_cmd("apply", None, "--limit", "3")
+        self.assertEqual(len(res["created"]), 3)
+        code, res = self.run_cmd("apply")
+        self.assertEqual(len(self.gh.issues), 6)
+        code, res = self.run_cmd("apply")
+        self.assertEqual((res["created"], res["updated"], res["unchanged"]), ([], [], 6))
+        titles = [i["title"] for i in self.gh.issues.values()]
+        self.assertEqual(len(titles), len(set(titles)))
+
+    def test_late_dep_link_fixed_by_second_pass(self):
+        # зависимость создана позже зависимого (например, --only), номер подставится при следующем запуске
+        self.run_cmd("apply", None, "--only", "2.12", "--allow-missing-deps")
+        n, t = self.by_id("2.12")
+        self.assertNotIn("(#", t["body"].split("## Зависимости")[1].split("##")[0])
+        self.run_cmd("apply")
+        a1n, _ = self.by_id("A1")
+        self.assertIn(f"- A1 (#{a1n})", self.gh.issues[n]["body"])
+
+    def test_only(self):
+        code, res = self.run_cmd("apply", None, "--only", "A0,H-A0")
+        self.assertEqual(sorted(c["id"] for c in res["created"]), ["A0", "H-A0"])
+        code, res = self.run_cmd("plan", None, "--only", "NOPE")
+        self.assertEqual(code, 1)
+
+    def test_missing_dep_blocked_with_flag(self):
+        objs = [obj("A1", depends_on=["QQ"])]
+        code, res = self.run_cmd("apply", objs)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.gh.issues, {})
+        code, res = self.run_cmd("apply", objs, "--allow-missing-deps")
+        self.assertEqual(code, 0, res)
+        _, a1 = self.by_id("A1")
+        self.assertIn("status:blocked", a1["labels"])
+        self.assertTrue(res["warnings"])
+
+    def test_pagination_reads_all_issues(self):
+        self.gh.page_size = 2
+        self.run_cmd("apply")
+        self.assertEqual(len(self.gh.issues), 6)
+        code, res = self.run_cmd("apply")
+        self.assertEqual((res["created"], res["unchanged"]), ([], 6))
+        self.assertEqual(len(self.gh.issues), 6)
+
+    def test_closed_issue_found_by_index_no_duplicate(self):
+        self.run_cmd("apply")
+        for n in list(self.gh.issues):
+            self.close(n)
+        code, res = self.run_cmd("apply")
+        self.assertEqual(res["created"], [])
+        self.assertEqual(len(res["skipped"]), 6)
+
+    def test_secondary_rate_limit_retries(self):
+        real_api = self.gh.api
+        state = {"n": 0}
+
+        def limited(method, path, fields=None, paginate=False):
+            if method == "POST" and path.endswith("/issues") and state["n"] < 2:
+                state["n"] += 1
+                return 403, {"message": "You have exceeded a secondary rate limit"}, {"retry-after": "7"}
+            return real_api(method, path, fields, paginate)
+
+        waits = []
+        with mock.patch.object(self.gh, "api", limited), mock.patch.object(ss, "_sleep", waits.append):
+            code, res = ss.run(make_args("apply", self.seed_file([obj("A0")]), "--sleep", "1.5"), self.gh)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["retries"], 2)
+        self.assertEqual(len(self.gh.issues), 1)
+        self.assertEqual(waits[:2], [7.0, 7.0])
+        self.assertGreaterEqual(waits[-1], 1.5)
+
+    def test_write_failure_gives_exit_2_with_partial(self):
+        self.gh.fail("POST", r"/issues$", 500)
+        code, res = self.run_cmd("apply")
+        self.assertEqual(code, 2)
+        self.assertFalse(res["ok"])
+        self.assertTrue(res["errors"])
+
+    def test_read_failure_gives_exit_2(self):
+        self.gh.fail("GET", r"/issues$", 500)
+        code, res = self.run_cmd("plan")
+        self.assertEqual(code, 2)
+
+    def test_slice_events_written(self):
+        log = self.dir / "session.json"
+        log.write_text(json.dumps({"swarm_events": []}), encoding="utf-8")
+        with mock.patch.dict(os.environ, {lib.SESSION_LOG_ENV: str(log)}):
+            self.run_cmd("apply", [obj("A0"), obj("A1", depends_on=["A0"])])
+        events = json.loads(log.read_text(encoding="utf-8"))["swarm_events"]
+        slices = [e for e in events if e["type"] == "slice"]
+        self.assertEqual(len(slices), 3)
+        self.assertEqual(slices[0]["details"], {"id": "A0", "status": "status:ready"})
+        self.assertEqual(slices[-1]["details"]["created"], 2)
+
+    def test_tool_defaults_to_plan_when_flags_only(self):
+        code, res = ss.run(["--seed", str(self.seed_file())], self.gh)
+        self.assertEqual(code, 0)
+        self.assertEqual(res["mode"], "plan")
+
+
+class TestExport(SeedTestCase):
+    def test_export_roundtrip_validates_and_matches(self):
+        self.run_cmd("apply")
+        out = self.dir / "export.json"
+        code, res = ss.run(["export", "--out", str(out)], self.gh)
+        self.assertEqual(code, 0, res)
+        self.assertEqual(res["count"], 6)
+        code, res = ss.run(make_args("validate", out))
+        self.assertEqual(code, 0, res)
+        exported = {o["id"]: o for o in json.loads(out.read_text(encoding="utf-8"))["tasks"]}
+        original = {o["id"]: o for o in ss.normalize(copy.deepcopy(SEED))}
+        for oid, o in original.items():
+            e = exported[oid]
+            for key in ("title", "type", "milestone", "track", "repo", "source", "depends_on", "files",
+                        "unity_editor", "role", "size", "for", "priority", "goal", "acceptance", "evidence"):
+                if o["type"] == "human" and key in ("depends_on", "files", "role", "size"):
+                    continue
+                self.assertEqual(e[key], o[key], f"{oid}.{key}")
+        h = exported["H-A0"]
+        self.assertEqual(h["tried"], SEED[-1]["tried"])
+        self.assertEqual(h["human_reason"], "секрет")
+        self.assertEqual(h["blocks"], ["2.12"])
+        # экспорт, поданный в apply, ничего не меняет у человека-задачи с теми же полями
+        self.assertEqual(ss.object_hash(ss.normalize([exported["A1"]])[0]), ss.object_hash(original["A1"]))
+
+    def test_export_includes_closed(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, _ = self.by_id("A0")
+        self.close(n)
+        out = self.dir / "e.json"
+        ss.run(["export", "--out", str(out)], self.gh)
+        t = json.loads(out.read_text(encoding="utf-8"))["tasks"]
+        self.assertEqual(t[0]["issue_state"], "closed")
+
+
+if __name__ == "__main__":
+    unittest.main()
