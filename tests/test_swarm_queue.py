@@ -66,8 +66,11 @@ def claim(n, holder, state="fresh", age=1.0, task_id=None, branch="task/x", chec
 
 
 def snap(issues=(), prs=(), claims=(), merged=()):
+    prs = list(prs)
+    open_pr_counts = {repo: sum(pr["repo"] == repo for pr in prs) for repo in CFG["repos"].values()}
     return {"schema": 1, "now": NOW, "queue_repo": CFG["queue_repo"], "repos": CFG["repos"],
-            "issues": list(issues), "prs": list(prs), "merged_prs": list(merged), "claims": list(claims)}
+            "issues": list(issues), "prs": prs, "open_pr_counts": open_pr_counts,
+            "merged_prs": list(merged), "claims": list(claims)}
 
 
 def run(argv, snapshot, cfg=None):
@@ -649,6 +652,112 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
         code, res = run(["check"], s)
         self.assertEqual((code, res["ok"], res["problems"]), (0, True, []))
 
+    def test_check_reports_in_review_without_pr_read_only(self):
+        cfg = {**CFG, "repos": {"development": CFG["queue_repo"]}}
+        gh = FakeGitHub()
+        labels = ["status:in-review", "type:task"]
+        gh.add_issue(1, body=task_body("A1", files=["tools/a.py"]), labels=labels)
+        gh.add_issue(2, body=task_body("A2"), labels=labels, state="closed")
+
+        code, res = sq.run(["check"], gh=gh, cfg=cfg)
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 1)])
+        self.assertEqual({method for method, _ in gh.calls}, {"GET"})
+        self.assertFalse(gh.cli_calls)
+
+    def test_check_reports_in_review_after_refs_pr_merged(self):
+        base = CFG["repos"]["base"]
+        merged = pr(30, S, issue_n=111, repo=base)
+        merged["body"] = f"Refs {CFG['queue_repo']}#111\n\n" + merged["body"]
+        merged["merged_at"] = NOW
+        s = snap([issue(111, "ЗР-23", status="status:in-review", repo="base")], merged=[merged])
+
+        code, res = run(["check"], s)
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 111)])
+
+    def test_check_accepts_open_pr_links_in_both_repositories(self):
+        dev, base = CFG["repos"]["development"], CFG["repos"]["base"]
+        issues = [issue(n, f"A{n}", status="status:in-review") for n in range(1, 5)]
+        prs = [
+            {**pr(5, S, repo=dev), "body": "Closes #1"},
+            pr(5, S, repo=base, draft=True, issue_n=2),
+            {**pr(6, S, repo=dev), "body": "Refs #3"},
+            {**pr(6, S, repo=base), "body": f"Refs {dev}#4"},
+        ]
+
+        for task, linked_pr in zip(issues, prs):
+            with self.subTest(repo=linked_pr["repo"], issue=task["number"]):
+                code, res = run(["check"], snap([task], prs=[linked_pr]))
+                self.assertEqual((code, res["ok"], res["problems"]), (0, True, []))
+
+    def test_check_rejects_missing_null_and_legacy_pr_lists(self):
+        complete = snap([issue(1, "A1", status="status:in-review")])
+        snapshots = {
+            "missing": {k: v for k, v in complete.items() if k != "prs"},
+            "null": {**complete, "prs": None},
+            "legacy": {k: v for k, v in complete.items() if k != "open_pr_counts"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            for name, snapshot in snapshots.items():
+                with self.subTest(name=name):
+                    path.write_text(json.dumps(snapshot), encoding="utf-8")
+                    code, res = sq.run(["check", "--snapshot", str(path)], cfg=CFG)
+                    self.assertEqual((code, res["ok"]), (2, False))
+                    self.assertIn("неполный снимок открытых PR", res["error"])
+                    self.assertNotIn("in_review_without_pr", res)
+
+    def test_check_rejects_pr_list_truncated_in_either_repo(self):
+        dev, base = CFG["repos"]["development"], CFG["repos"]["base"]
+        task = issue(1, "A1", status="status:in-review")
+        unrelated = [pr(4, S, repo=repo) for repo in (dev, base)]
+        for repo in (dev, base):
+            with self.subTest(repo=repo):
+                linked = {**pr(5, S, repo=repo), "body": f"Refs {dev}#1"}
+                complete = snap([task], [*unrelated, linked])
+                code, res = run(["check"], {**complete, "prs": unrelated})
+                self.assertEqual((code, res["ok"]), (2, False))
+                self.assertIn("неполный снимок открытых PR", res["error"])
+
+    def test_check_rejects_pr_coverage_of_only_one_repo(self):
+        s = snap([issue(1, "A1", status="status:in-review")])
+        s["repos"] = {"development": CFG["repos"]["development"]}
+        del s["open_pr_counts"][CFG["repos"]["base"]]
+
+        code, res = run(["check"], s)
+
+        self.assertEqual((code, res["ok"]), (2, False))
+        self.assertIn("неполный снимок открытых PR", res["error"])
+
+    def test_check_links_comma_separated_refs_and_closes(self):
+        dev, base = CFG["repos"]["development"], CFG["repos"]["base"]
+        tasks = [issue(n, f"A{n}", status="status:in-review") for n in (1, 2, 3)]
+        for keyword in ("Refs", "Closes"):
+            for repo, refs in ((dev, f"#1, #2, {base}#3"), (base, f"{dev}#1, {dev}#2, #3")):
+                with self.subTest(keyword=keyword, repo=repo):
+                    body = f"{keyword} {refs}"
+                    code, res = run(["check"], snap(tasks, [{**pr(5, S, repo=repo), "body": body}]))
+                    self.assertEqual((code, res["ok"]), (1, False))
+                    self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                                     [("in_review_without_pr", 3)])
+                    self.assertEqual(sq.linked_issues(body, repo, dev), [1] if keyword == "Closes" else [])
+
+    def test_check_ignores_refs_to_same_number_outside_queue_repo(self):
+        base = CFG["repos"]["base"]
+        task = issue(1, "A1", status="status:in-review")
+        unrelated = {**pr(5, S, repo=base), "body": "Refs #1"}
+
+        code, res = run(["check"], snap([task], prs=[unrelated]))
+
+        self.assertEqual((code, res["ok"]), (1, False))
+        self.assertEqual([(p["type"], p["issue"]) for p in res["problems"]],
+                         [("in_review_without_pr", 1)])
+
     def test_check_problems(self):
         s = snap([
             issue(1, "A0", deps=["A1"]), issue(2, "A1", deps=["A0"]),            # цикл
@@ -713,6 +822,7 @@ class TestSnapshotLayer(unittest.TestCase):
         gh.refs["refs/heads/claim/1"] = sha
         snapshot = sq.collect_snapshot(gh, CFG)
         self.assertEqual([i["number"] for i in snapshot["issues"]], [1])
+        self.assertEqual(snapshot["open_pr_counts"], {CFG["repos"]["development"]: 1, CFG["repos"]["base"]: 0})
         row = snapshot["prs"][0]
         self.assertEqual(row["commit_authors"], [C, L])
         self.assertIs(row["commit_authors_unlinked"], True)
@@ -729,11 +839,26 @@ class TestSnapshotLayer(unittest.TestCase):
             code, res = sq.run(["snapshot", "--out", str(path)], gh=gh, cfg=CFG)
             self.assertEqual(code, 0)
             loaded = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(loaded["open_pr_counts"], snapshot["open_pr_counts"])
             ev = sq.Queue(loaded, CFG).ev(loaded["prs"][0])
             # одобрение на голову пережило snapshot -> файл; красные проверки мешают слиянию
             self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]), ([S], False, ["checks_red"]))
             code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
+
+    def test_live_check_rejects_unfinished_pr_pagination(self):
+        base = CFG["repos"]["base"]
+
+        class IncompletePulls(self.PullsFake):
+            def api(self, method, path, fields=None, paginate=False):
+                if method == "GET" and path == f"repos/{base}/pulls":
+                    return 200, [], {"link": '<https://api.github.com/pulls?page=2>; rel="next"'}
+                return super().api(method, path, fields, paginate)
+
+        code, res = sq.run(["check"], gh=IncompletePulls(), cfg=CFG)
+
+        self.assertEqual((code, res["ok"]), (2, False))
+        self.assertIn("неполный список открытых PR", res["error"])
 
     def test_summarize_checks(self):
         self.assertEqual(sq.summarize_checks([], None)["state"], "none")
