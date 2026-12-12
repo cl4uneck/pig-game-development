@@ -26,6 +26,18 @@
       "type": "string",
       "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
     },
+    "passageTagId": {
+      "description": "Passage tag registry (ADR-004, RA-2). Physical clearance is determined by sizeClass.",
+      "$ref": "#/$defs/contentId",
+      "enum": [
+        "tag.passage.narrow_gap",
+        "tag.passage.soft_ground",
+        "tag.passage.latch",
+        "tag.passage.high_threshold",
+        "tag.passage.crowd",
+        "tag.passage.electric_fence"
+      ]
+    },
     "breed": {
       "type": "object",
       "additionalProperties": false,
@@ -95,7 +107,7 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/contentId"
+            "$ref": "#/$defs/passageTagId"
           }
         },
         "skillTreeId": {
