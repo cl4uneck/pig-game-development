@@ -147,6 +147,33 @@ class MainAuditTest(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn("нет одобрения участника, не автора PR", self.issue_text())
 
+    def test_pr_counts_only_latest_formal_review_and_its_head(self):
+        approval = dict(self.approval(), submitted_at="2026-12-10T09:00:00Z")
+        for state, head, code in (("CHANGES_REQUESTED", self.HEAD, 1),
+                                  ("APPROVED", "8" * 40, 1),
+                                  ("COMMENTED", self.HEAD, 0)):
+            with self.subTest(state=state, head=head):
+                later = dict(self.approval("CL4UNECK", head, state),
+                             submitted_at="2026-12-10T09:30:00Z")
+                out = self.audit(self.merged(), [self.marker()], [later, approval])
+                self.assertEqual(out.returncode, code, out.stderr + out.stdout)
+                if code:
+                    self.assertIn("нужно 1, есть 0", out.stdout)
+
+    def test_pr_only_ignores_dismissal_by_same_reviewer_for_same_review(self):
+        approval = dict(self.approval(), submitted_at="2026-12-10T09:00:00Z")
+        dismissed = dict(self.approval(state="DISMISSED"), id=42,
+                         submitted_at="2026-12-10T09:30:00Z")
+        for actor, review_id, code in (("CL4UNECK", 42, 0), ("stranger", 42, 1),
+                                       ("cl4uneck", 43, 1)):
+            with self.subTest(actor=actor, review_id=review_id):
+                self.put("audit-timeline", [[{"event": "review_dismissed", "actor": {"login": actor},
+                                             "dismissed_review": {"review_id": review_id}}]])
+                out = self.audit(self.merged(), [self.marker()], [approval, dismissed])
+                self.assertEqual(out.returncode, code, out.stderr + out.stdout)
+                if code:
+                    self.assertIn("нужно 1, есть 0", out.stdout)
+
     def test_two_approvals_of_pr_author_do_not_count(self):
         out = self.audit(self.merged(author="cl4uneck"), [self.marker()],
                          [self.approval("cl4uneck"), self.approval("CL4UNECK")])
@@ -325,6 +352,15 @@ class MainAuditTest(unittest.TestCase):
                 self.assertEqual(out.returncode, code, out.stderr + out.stdout)
                 if code:
                     self.assertIn("нужно 1, есть 0", out.stdout)
+
+    def test_k0_log_return_revokes_same_reviewers_approval_on_head(self):
+        approval = dict(self.approval(), body=self.RECOMMEND,
+                        submitted_at="2026-12-10T09:00:00Z")
+        request = dict(self.approval("CL4UNECK", state="CHANGES_REQUESTED"), body=self.RETURN,
+                       submitted_at="2026-12-10T09:30:00Z")
+        out = self.log_audit(reviews=[request, approval])
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("нужно 1, есть 0; K0-log: cl4uneck: CHANGES_REQUESTED", out.stdout)
 
     def test_k0_log_blocks_return_in_reviews_and_comments(self):
         review = dict(self.approval("stranger", state="COMMENTED"), body=self.RETURN,

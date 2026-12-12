@@ -374,21 +374,39 @@ def review_marker(body):
     return None
 
 
-def log_review_problem(number, repo, reviews, comments):
-    """Check all reviewers and SHAs for active returns on the zero-approval path."""
-    markers, formal = {}, {}
+def latest_formal_reviews(number, repo, reviews):
+    """Keep the latest formal review per login, with the SHA of that review."""
     dismissals = set()
-    if any(row.get("state") == "DISMISSED" for row in reviews):
+    if any(row.get("state") == "DISMISSED" and row.get("id") not in (None, "")
+           for row in reviews):
         pages = gh_json("audit-timeline", ["api", f"repos/{repo}/issues/{number}/timeline",
                                          "--paginate", "--slurp"])
         dismissals = {(((row.get("actor") or {}).get("login") or "").lower(),
                        str((row.get("dismissed_review") or {}).get("review_id")))
                       for row in paginated_rows(pages, "таймлайна PR")
-                      if row.get("event") == "review_dismissed"}
+                      if row.get("event") == "review_dismissed"
+                      and (row.get("dismissed_review") or {}).get("review_id") not in (None, "")}
 
+    formal = {}
+    for row in sorted(reviews, key=lambda row: row.get("submitted_at") or ""):
+        who, state = login_of(row), row.get("state")
+        if state == "DISMISSED":
+            # Match tools/merge.evaluate_reviews: only the reviewer's own dismissal counts.
+            review_id = row.get("id")
+            if review_id not in (None, "") and (who, str(review_id)) in dismissals:
+                continue
+            state = "CHANGES_REQUESTED"
+        if state in ("APPROVED", "CHANGES_REQUESTED"):
+            formal[who] = (state, row.get("commit_id"))
+    return formal
+
+
+def log_review_problem(reviews, comments, formal):
+    """Check all reviewers and SHAs for active returns on the zero-approval path."""
+    markers = {}
     entries = [(row, row.get("submitted_at"), row.get("state")) for row in reviews]
     entries += [(row, row.get("created_at"), None) for row in comments]
-    # Match tools/merge.evaluate_reviews: markers are scoped to a SHA; formal states are not.
+    # Match tools/merge.evaluate_reviews: each SHA has its own sequence of markers.
     for row, timestamp, state in sorted(entries, key=lambda entry: entry[1] or ""):
         marker = review_marker(row.get("body"))
         if marker is None and state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
@@ -399,15 +417,7 @@ def log_review_problem(number, repo, reviews, comments):
         if marker is not None:
             sha, verdict = marker
             markers[who, sha] = verdict
-        if state == "DISMISSED":
-            review_id = row.get("id")
-            if review_id not in (None, "") and (who, str(review_id)) in dismissals:
-                continue
-            state = "CHANGES_REQUESTED"
-        if state in ("APPROVED", "CHANGES_REQUESTED"):
-            formal[who] = state
-
-    for who, state in formal.items():
+    for who, (state, _) in formal.items():
         if state == "CHANGES_REQUESTED":
             return f"{who}: CHANGES_REQUESTED"
     for (who, _), verdict in markers.items():
@@ -428,20 +438,15 @@ def approval_problem(pr, repo, humans, log_pattern, comments):
     author = login_of(pr)
     pages = gh_json("audit-reviews", ["api", f"repos/{repo}/pulls/{number}/reviews",
                                       "--paginate", "--slurp"])
+    reviews = paginated_rows(pages, "ревью PR")
+    formal = latest_formal_reviews(number, repo, reviews)
     log_block = None
     if is_log_pr(pr, repo, humans, log_pattern):
-        log_block = log_review_problem(number, repo, paginated_rows(pages, "ревью PR"),
-                                       paginated_rows(comments, "комментариев PR"))
+        log_block = log_review_problem(reviews, paginated_rows(comments, "комментариев PR"), formal)
         if log_block is None:
             return None
-    approvers = set()
-    for page in pages or []:
-        for review in page if isinstance(page, list) else [page]:
-            review = review or {}
-            login = login_of(review)
-            if (review.get("state") == "APPROVED" and head and review.get("commit_id") == head
-                    and login in humans and login != author):
-                approvers.add(login)
+    approvers = {who for who, (state, sha) in formal.items()
+                 if state == "APPROVED" and head and sha == head and who in humans and who != author}
     if len(approvers) >= need:
         return None
     problem = (f"нет одобрения участника, не автора PR, на голове PR ({(head or '?')[:7]}): "
