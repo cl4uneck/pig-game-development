@@ -1,0 +1,85 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_Serafym-lab_swarm_7adf7c",
+  "date": "2026-12-12",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "task/188-t3-model-routing",
+  "worktree": true,
+  "base_sha": "131dde8589067ad4e46d78e8048b3b174fe86e05",
+  "orchestrator_model": "codex/gpt-6.2-sol",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "task_id": "SW-T3-ROUTING-revision-191",
+      "title": "Закрыть четыре P1 по PR #191",
+      "summary": "Реализация 202640d523386a3d5947e3570aa19b830906eccb. Python 3.12.16: pytest tests/test_t3_route.py — 28 тестов и 37 подслучаев, код 0. python tools/parallel_test_runner.py — 28/28, код 0, без fail-fast. git diff --check — код 0. Проверены решения CLI на локальном каталоге T3 и снимке квоты.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "tools-engineer",
+          "model": "codex/gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 194,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        },
+        {
+          "name": "orchestration-audit",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tools-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "pytest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 28,
+        "suites_passed": 28,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "openai",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}
