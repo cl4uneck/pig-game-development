@@ -29,11 +29,11 @@ description: Основной цикл роя агентов «продолжи 
    - macOS/Linux: `~/work/project-pig/tools/pig-sync.sh --force`
    - Windows: `bash "$HOME/work/project-pig/tools/pig-sync.sh" --force` через Git Bash (`C:\Program Files\Git\bin\bash.exe -lc "~/work/project-pig/tools/pig-sync.sh --force"`).
    Сводка «не обновлён» или «разошёлся» → сообщи человеку одной строкой (какой репозиторий). Сам `reset`, `stash`, `rebase` не делай; работу продолжай на текущей версии `main`, но шаг 4 (слияние) для репозитория, который не обновлён, пропусти.
-2. Личность: `PY .agents/skills/continue-work/scripts/whoami.py --vendor <V>` (вендор: Claude Code → `anthropic`, Codex → `openai`; если ты на другой модели — её вендор). Вывод — JSON `{handle, letter, machine, vendor, warnings}`. Код 2 (нет участника или `gh` не авторизован) → `gh auth status`; не помогло — стоп, сообщи человеку. Предупреждение «нет отметки описи» → пункт 4.
+2. Личность: `PY .agents/skills/continue-work/scripts/whoami.py --vendor <V>` (вендор: Claude Code → `anthropic`, Codex → `openai`; если ты на другой модели — её вендор). Вывод — JSON `{handle, letter, machine, vendor, warnings}`. Код 2 → `gh auth status`; не помогло — стоп, сообщи человеку (`whoami.py` уже пробовал Git Credential Manager). Предупреждение «нет отметки описи» → пункт 4.
 3. Профиль: `PY tools/contributor.py check <H>`; код 2 → онбординг по первому блоку `AGENTS.md` (спроси человека про приоритет правил; `tools/contributor.py ensure <H>`).
 4. Опись машины: `PY .agents/skills/machine-inventory/scripts/merge_inventory.py --check`; код 1 → скилл `machine-inventory` (отдельный PR K0), потом вернись сюда.
 5. Охрана: `tools/install-agent-guards --check` (macOS/Linux), `tools\install-agent-guards.cmd --check` (Windows); код 1 → `tools/install-agent-guards` (Windows: `tools\install-agent-guards.cmd`), затем снова `--check`; не помогло — не работай, сообщи человеку.
-6. GitHub: `gh auth status`; не авторизован → `needs-human` владельцу машины (вход выполняет человек), стоп.
+6. GitHub: `gh auth status`. Если `gh` не авторизован, а `whoami.py` (шаг 2) вернул код 0, тулзы роя (`whoami.py`, `tools/swarm_*.py`) сами берут доступ из локального Git Credential Manager в памяти своего процесса. С ними работай. Сам `git credential fill` не запускай и токен в окружение команд не подставляй: это тот же запрет, что `gh auth token`. Прямым командам `gh` (PR, ревью, комментарии), `tools/merge` и встроенным инструментам T3 (`watch_pull_request`, `link_issue`) нужен `gh auth login` или аккаунт GitHub в `Settings → Source control & issues`. Если такой шаг нужен, а `gh` не авторизован, — `needs-human` владельцу машины (вход выполняет человек), стоп.
 7. Лимит подписки: выполни проверку из раздела «Лимит подписки». Запомни `decision`, режим, минимумы по окнам и `START_PCT` (`lowest_remaining_pct`). Код `10` → сразу шаг 7 (остановка). Код `20` → режим «данных нет».
 8. Лог сессии: `PY tools/log_session.py init --contributor <H> --milestone swarm --branch <ветка текущего worktree> --lead-model <провайдер/модель> --lead-effort <effort> --machine <M> --vendor <V> --worktree`. Из JSON-ответа возьми `session_id` → `S`, `path` → `LOG`. Майлстоун в поле `--milestone` — метка, к которому относится основная работа запуска; нет единой — `swarm`.
 9. Таймер: `PY tools/timer.py start --task <S> --label orchestrator`.
@@ -258,7 +258,7 @@ description: Основной цикл роя агентов «продолжи 
 | `tools/merge`: отличается от `origin/main`, checkout не чистый | Вернись в чистый `main`, `pig-sync --force`; не помогло — сообщи человеку, не используй `--allow-unmerged-script` |
 | `tools/merge`: конфликты / PR не `main` | Свой — rebase в worktree задачи (своя ветка), пуш; чужой — оставь |
 | `pig-sync`: «не обновлён» / «разошёлся» | Сообщи человеку (репозиторий, ветка). `reset`/`stash`/`rebase` не делай. Слияние для него не выполняй |
-| `gh` не авторизован | `gh auth status`; не помогло — `needs-human` владельцу машины, стоп |
+| `gh` не авторизован | `whoami.py` код 0 → тулзы роя работают через GCM; прямой `gh`, `tools/merge`, инструменты T3 — `needs-human` (`gh auth login`), стоп |
 | Нет свободного слота Unity (`slots_free = 0`) | Бери задачу без `unity-editor`; нет такой — следующий шаг, не жди |
 | Код 18 Unity, `unity auth/license/terms` | Только человеку, владельцу машины (порядок выше); не повторять, не закрывать окно |
 | `t3_limits`: код 20 (данных нет) | Режим «слепой» из таблицы |

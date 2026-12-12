@@ -361,13 +361,58 @@ class GitHubError(RuntimeError):
 Runner = Callable[[list, "str | None"], "tuple[int, str, str]"]
 
 
-def _default_runner(args: list, input_text: str | None) -> tuple[int, str, str]:
+def local_git_github_token(timeout: float = 10.0) -> str | None:
+    """Read the GitHub HTTPS password without prompting or changing the environment."""
+    env = os.environ.copy()
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="", SSH_ASKPASS="")
     try:
-        proc = subprocess.run(["gh", *args], input=input_text, capture_output=True,
-                              text=True, encoding="utf-8")
+        proc = subprocess.run(["git", "credential", "fill"],
+                              input="protocol=https\nhost=github.com\n\n",
+                              env=env, capture_output=True, text=True,
+                              encoding="utf-8", timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode:
+        return None
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("password=") and line[len("password="):]:
+            return line[len("password="):]
+    return None
+
+
+def is_gh_auth_error(text: str) -> bool:
+    text = text.lower()
+    return any(marker in text for marker in (
+        "gh auth login", "not logged into any github hosts", "to get started with github cli",
+    ))
+
+
+def run_gh(args: list[str], input_text: str | None = None,
+           timeout: float | None = None) -> tuple[int, str, str]:
+    """Run gh and retry once with local Git credentials if authentication is missing."""
+    kwargs = dict(input=input_text, capture_output=True, text=True, encoding="utf-8")
+    if timeout is not None:
+        kwargs["timeout"] = timeout
+    try:
+        proc = subprocess.run(["gh", *args], **kwargs)
+        stdout, stderr = proc.stdout or "", proc.stderr or ""
+        if (proc.returncode and not os.environ.get("GH_TOKEN") and
+                not os.environ.get("GITHUB_TOKEN") and
+                (proc.returncode == 4 or is_gh_auth_error(stderr + "\n" + stdout))):
+            token = local_git_github_token()
+            if token:
+                env = os.environ.copy()
+                env["GH_TOKEN"] = token
+                proc = subprocess.run(["gh", *args], env=env, **kwargs)
+                stdout = (proc.stdout or "").replace(token, "[REDACTED]")
+                stderr = (proc.stderr or "").replace(token, "[REDACTED]")
+        return proc.returncode, stdout, stderr
     except FileNotFoundError as exc:
         raise GitHubError("gh не найден в PATH") from exc
-    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
+def _default_runner(args: list, input_text: str | None) -> tuple[int, str, str]:
+    return run_gh(args, input_text)
 
 
 def parse_http_response(raw: str) -> tuple[int, Any, dict]:
