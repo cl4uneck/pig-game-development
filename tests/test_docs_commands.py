@@ -3,9 +3,9 @@
 1. Every `python3 <path>` / `PY <path>` / `py -3 <path>` names an existing file that
    ast.parse reads (tools/install-agent-guards is a sh wrapper: python3 on it is a
    SyntaxError, the documents must say `tools/install-agent-guards --check`).
-2. Every `tools/...` command of continue-work/SKILL.md and AGENTS.md (placeholders
-   <...> replaced by stubs) passes .claude/hooks/guard_bash.py with code 0 in a
-   clean checkout.
+2. Every `tools/...` and `gh pr merge ...` command of continue-work/SKILL.md and
+   AGENTS.md (placeholders <...> replaced by stubs) passes .claude/hooks/guard_bash.py
+   with code 0 in a clean checkout.
 """
 import ast
 import importlib.util
@@ -50,16 +50,19 @@ def script_calls():
 
 
 def command_spans(path):
-    """Inline code spans of a document that start with a tools/ command."""
+    """Inline code spans of a document that start with a tools/ command or gh pr merge."""
     text = (REPO / path).read_text(encoding="utf-8")
     spans = []
     for span in re.findall(r"`([^`\n]+)`", text):
         cmd = span.strip()
         cmd = re.sub(r"^(PY|python3?)\s+", "python3 ", cmd)
+        if re.match(r"gh pr merge( |$)", cmd):
+            spans.append(re.sub(r"<[^>]*>", "5", cmd))
+            continue
         if not re.match(r"(python3 )?tools/[\w.-]+( |$)", cmd):
             continue
         if any(ch in cmd for ch in "…*") or re.match(r"(python3 )?tools/[\w-]+/? *$", cmd) \
-                and not (REPO / cmd.split()[-1]).is_file() and "merge" not in cmd \
+                and not (REPO / cmd.split()[-1]).is_file() \
                 and "install-agent-guards" not in cmd:
             continue
         cmd = re.sub(r"<[^>]*>", "5", cmd)
@@ -121,6 +124,14 @@ class DocCommandsPassGuardTest(unittest.TestCase):
                 with self.subTest(doc=doc, cmd=cmd):
                     self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [], cmd)
         self.assertGreater(total, 30)
+
+    def test_documented_merge_command_passes_the_guard(self):
+        merges = [c for c in command_spans("AGENTS.md") if c.startswith("gh pr merge")]
+        self.assertTrue(any("--match-head-commit" in c for c in merges),
+                        "AGENTS.md должен показывать полную команду слияния gh pr merge")
+        for cmd in merges:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [], cmd)
 
     def test_install_agent_guards_check_passes(self):
         self.assertEqual(guard_bash.evaluate("tools/install-agent-guards --check",

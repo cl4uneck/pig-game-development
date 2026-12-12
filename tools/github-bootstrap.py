@@ -11,7 +11,7 @@ organisation exists. Uses the logged-in `gh`:
 --dry-run prints the planned gh calls as JSON and calls nothing.
 """
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge (ЗР-01)
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py) (ЗР-01)
 import argparse
 import json
 import re
@@ -23,10 +23,8 @@ from github import GhError, gh, gh_json  # noqa: E402
 
 PROJECT_TITLE = "180 DAYS"
 LABELS = [
-    ("accepted", "0e8a16", "Человек принял PR: tools/merge может сливать"),
     ("blocked", "b60205", "Задача заблокирована, причина в комментарии"),
     ("needs-human", "d93f0b", "Нужен человек: лицензия, модальное окно, решение"),
-    ("main-audit", "e11d21", "В main попал коммит не из слитого PR"),
     ("found-after-green", "fbca04", "Дефект найден после зелёного CI (метрика гейта 2.13)"),
     ("lfs-usage", "c5def5", "Объём LFS близок к квоте"),
     ("agent:claude", "7057ff", "Работу делает агент Claude"),
@@ -100,7 +98,7 @@ def main(argv=None):
     if not args.dry_run:
         print("github-bootstrap: режим применения отключён, пока скрипт не сведён с каноном роя. "
               "Он ставит allow_merge_commit=false (сломает слияние PR с меткой history-import: "
-              "tools/merge сливает их merge-коммитом) и has_projects=true с проектом «180 DAYS» "
+              "`gh pr merge --merge` сливает их merge-коммитом) и has_projects=true с проектом «180 DAYS» "
               "(доски Projects нет, решение команды 10.12.2026), а метки расходятся с "
               "tools/swarm_labels.json. Используйте tools/swarm_github_setup.py. "
               "Подробности: docs/migration/180-days-merge-map.md. "

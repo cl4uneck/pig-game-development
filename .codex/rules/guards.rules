@@ -7,8 +7,8 @@
 # source in `<src>:main`, remotes other than origin/upstream, variables, or
 # `git -C <dir>`. The full check is the same PreToolUse hook Claude uses
 # (.claude/hooks/guard_bash.py), which tools/install-agent-guards registers in
-# ~/.codex/hooks.json (a human trusts it once with /hooks). The pre-push hook,
-# tools/merge and the main audit stay as the backstop.
+# ~/.codex/hooks.json (a human trusts it once with /hooks). The pre-push hook
+# stays as the backstop.
 # Verify: codex execpolicy check --rules .codex/rules/guards.rules <command...>
 
 MAIN = ["main", "HEAD:main", "+main", ":main", "refs/heads/main", "HEAD:refs/heads/main",
@@ -29,7 +29,7 @@ HOOKS_PATH = ["core.hooksPath", "core.hookspath", "core.HOOKSPATH", "CORE.HOOKSP
 prefix_rule(
     pattern = ["git", "push", REMOTES, MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push origin main", "git push origin HEAD:main", "git push upstream +main",
              "git push origin main:main", "git push origin +HEAD:refs/heads/main"],
     not_match = ["git push origin feature/main-menu", "git push origin task/1-main"],
@@ -38,7 +38,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["git", "push", UPSTREAM, REMOTES, MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push -u origin main"],
 )
 
@@ -58,7 +58,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["git", "push", ["--repo=origin", "--repo=upstream"], MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch and merge with tools/merge <pr>.",
+    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push --repo=origin main"],
 )
 
@@ -130,38 +130,16 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", "pr", "merge"],
-    decision = "forbidden",
-    justification = "Only tools/merge <pr> merges: it checks CI, review by an agent of another participant and the change class.",
-    match = ["gh pr merge 12 --squash"],
-    not_match = ["gh pr view 12"],
-)
-
-prefix_rule(
-    pattern = ["gh", ["-R", "--repo"]],
-    decision = "forbidden",
-    justification = "Put -R/--repo after the subcommand (gh pr view 12 -R o/r): a leading repo flag hides gh pr merge from the rules.",
-    match = ["gh -R o/r pr merge 1"],
-)
-
-prefix_rule(
-    pattern = ["gh", "pr", ["-R", "--repo"]],
-    decision = "forbidden",
-    justification = "Put -R/--repo after the arguments (gh pr view 12 -R o/r): before the subcommand it hides gh pr merge from the rules.",
-    match = ["gh pr -R o/r merge 1"],
-)
-
-prefix_rule(
     pattern = ["gh", "alias", ["set", "import"]],
     decision = "forbidden",
-    justification = "gh aliases hide commands such as pr merge from the guards.",
-    match = ["gh alias set m pr merge"],
+    justification = "gh aliases hide commands such as gh api writes from the guards.",
+    match = ["gh alias set m 'api -X PUT repos/o/r/pulls/1/merge'"],
 )
 
 prefix_rule(
     pattern = ["gh", "auth", "token"],
     decision = "forbidden",
-    justification = "An agent has no use for the raw GitHub token: with it curl would write to the API around tools/merge.",
+    justification = "An agent has no use for the raw GitHub token: with it curl would write to the API around the guards.",
     match = ["gh auth token"],
 )
 
@@ -182,7 +160,7 @@ prefix_rule(
 prefix_rule(
     pattern = ["gh", "label", ["delete", "edit"], "human-gate"],
     decision = "forbidden",
-    justification = "The human-gate label (class K4) is removed only by a human.",
+    justification = "The human-gate label is removed only by a human.",
     match = ["gh label delete human-gate"],
 )
 
@@ -201,20 +179,6 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", ["pr", "issue"], ["create", "edit"], ["--add-label", "--label", "-l"], ["accepted"]],
-    decision = "forbidden",
-    justification = "The accepted label is set only by a human from docs/team/humans.txt (class K4), never by an agent. Merge only with tools/merge <pr>.",
-    match = ["gh pr edit --add-label accepted", "gh pr create --label accepted", "gh issue create -l accepted"],
-)
-
-prefix_rule(
-    pattern = ["gh", ["pr", "issue"], ["create", "edit"], ["--add-label=accepted", "--label=accepted", "-laccepted"]],
-    decision = "forbidden",
-    justification = "The accepted label is set only by a human from docs/team/humans.txt (class K4), never by an agent.",
-    match = ["gh pr create --label=accepted"],
-)
-
-prefix_rule(
     pattern = ["gh", "pr", "review", ["--dismiss", "-d"]],
     decision = "forbidden",
     justification = "Dismissing another participant's review is forbidden.",
@@ -229,11 +193,11 @@ prefix_rule(
 
 # Not expressible as prefix rules (flag or ref after positional arguments, the
 # value is part of one token; `--remove-label human-gate`, non-GET `gh api` to statuses,
-# check-runs and labels, the swarm:merge marker in comments, curl/wget to the API,
-# `git checkout <ref> -- <guard file>`, `git apply` of a patch for a guard file): `gh api -X PUT .../pulls/N/merge`, `gh api` writes
-# of the label accepted and `.../reviews/ID/dismissals`, `gh pr edit 12 --add-label
-# accepted` (a PR number sits between the subcommand and the flag), `git push origin
+# check-runs and labels, curl/wget to the API, `git checkout <ref> -- <guard file>`,
+# `git apply` of a patch for a guard file): `gh api -X PUT .../pulls/N/merge` and the
+# GraphQL mergePullRequest/enablePullRequestAutoMerge (merge only with gh pr merge),
+# `gh pr merge 12 --admin|--auto`, `.../reviews/ID/dismissals`, `git push origin
 # :claim/N`, `git push --delete origin claim/N`, unity under an absolute path.
 # They are blocked by the shared PreToolUse hook (.claude/hooks/guard_bash.py)
 # and by permissions.deny in .claude/settings.json. Claim locks claim/* are changed
-# only by tools/swarm_claim.py and tools/merge.
+# only by tools/swarm_claim.py.
