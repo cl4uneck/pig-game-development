@@ -156,7 +156,7 @@ class TestPure(unittest.TestCase):
         self.assertTrue(ss.glob_within("sim/core/Foo.cs", "sim/**"))
         self.assertTrue(ss.glob_within("docs/team/x.md", "docs/**"))
         self.assertTrue(ss.glob_within("docs/team/x.md", "docs/team/"))
-        self.assertTrue(ss.glob_within("sim/a.cs", "sim/*.cs"))
+        self.assertFalse(ss.glob_within("sim/a.cs", "sim/*.cs"))
         self.assertTrue(ss.glob_within("sim/**", "**"))
         self.assertFalse(ss.glob_within("sim/**", "sim/core/**"))
         self.assertFalse(ss.glob_within("tools/seeded.py", "sim/**"))
@@ -171,7 +171,13 @@ class TestPure(unittest.TestCase):
         self.assertEqual(ss.zone_verdict(["sim/**"], ["tools/x.py"]), "zone_wide")
         self.assertEqual(ss.zone_verdict(["sim/**"], []), "zone_empty")
         self.assertEqual(ss.zone_verdict([], ["sim/x"]), "zone_wide")
-        self.assertEqual(ss.zone_verdict(["sim/*"], ["sim/**"]), "zone_wide")  # сомнение — не сужение
+        self.assertEqual(ss.zone_verdict(["sim/*"], ["sim/**"]), "zone_same")
+
+    def test_strict_zone_requires_a_path_outside_the_entire_new_zone(self):
+        self.assertEqual(ss.zone_verdict(["sim/a?"], ["sim/ab"]), "zone_wide")
+        self.assertEqual(ss.zone_verdict(["tools/**"], ["tools/*"]), "zone_same")
+        self.assertEqual(ss.zone_verdict(["sim/**", "sim/[ab]*"], ["sim/*"]), "zone_same")
+        self.assertIsNone(ss.zone_verdict(["sim/a*"], ["sim/ab"]))
 
 
 class TestValidate(SeedTestCase):
@@ -554,6 +560,158 @@ class TestActiveZones(SeedTestCase):
     def set_status(self, n, status):
         labels = [l for l in self.gh.issues[n]["labels"] if not l.startswith("status:")]
         self.gh.issues[n]["labels"] = labels + [status]
+
+    def test_active_zone_refuses_literal_expansion_and_equivalent_glob(self):
+        seed = [obj("A0", files=["sim/a?"]), obj("A1", files=["tools/**"])]
+        self.run_cmd("apply", seed)
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        before = copy.deepcopy(self.gh.issues)
+        proposed = [obj("A0", files=["sim/ab"]), obj("A1", files=["tools/*"])]
+        code, res = self.run_cmd("apply", proposed)
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertEqual(self.gh.issues, before)
+
+    def test_duplicate_task_id_keeps_active_zone_of_second_issue(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["docs/**"])])
+        n, _ = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        duplicate = ss.normalize([obj("A1", files=["sim/core/**"])])[0]
+        self.gh.add_issue(99, ss.render_title(duplicate), ss.render_body(duplicate, {}, "https://x/"),
+                          labels=["status:in-review"])
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, [obj("A0", files=["sim/core/Foo.cs"])])
+                self.assertEqual((code, res["zone_updated"]), (0, []))
+                self.assertIn("активной задачей #99", res["skipped"][0]["reason"])
+
+    def test_apply_builds_patch_from_fresh_body_with_checked_criterion(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: issue.update(
+            body=issue["body"].replace("- [ ] критерий A0", "- [x] критерий A0")))
+        code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/**"])])
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertIn("- [x] критерий A0", issue["body"])
+
+    def test_rate_limit_retry_revalidates_current_zone(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        actual = issue["body"].replace("sim/**", "sim/core/**").replace("- [ ]", "- [x]")
+        real_api = self.gh.api
+        attempts = []
+
+        def limited(method, path, fields=None, paginate=False):
+            if method == "PATCH" and path.endswith(f"/issues/{n}"):
+                attempts.append(fields)
+                if len(attempts) == 1:
+                    issue["body"] = actual
+                    return 429, {"message": "rate limit"}, {"retry-after": "0"}
+            return real_api(method, path, fields, paginate)
+
+        with mock.patch.object(self.gh, "api", limited):
+            code, res = self.run_cmd("apply", [obj("A0", files=["sim/ui/**"])])
+        self.assertEqual((code, res["zone_updated"], res["retries"]), (0, [], 1))
+        self.assertIn("не уже текущей", res["skipped"][0]["reason"])
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(issue["body"], actual)
+
+    def test_apply_rechecks_conflict_and_issue_state(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/core/**"])])
+        n, issue = self.by_id("A0")
+        other, _ = self.by_id("A1")
+        self.set_status(n, "status:claimed")
+        seed = [obj("A0", files=["sim/core/Foo.cs"])]
+        before = issue["body"]
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: self.set_status(other, "status:claimed"))
+        code, res = self.run_cmd("apply", seed)
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertIn(f"активной задачей #{other}", res["skipped"][0]["reason"])
+        self.set_status(other, "status:ready")
+        self.gh.hook("GET", r"/git/matching-refs/", lambda gh: self.close(n))
+        code, res = self.run_cmd("apply", seed)
+        self.assertEqual((code, res["zone_updated"]), (0, []))
+        self.assertEqual(issue["body"], before)
+
+    def test_ready_issue_claimed_after_snapshot_keeps_holder_progress(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        actual = issue["body"].replace("- [ ]", "- [x]")
+
+        def take_claim(gh):
+            self.set_status(n, "status:claimed")
+            issue["body"] = actual
+
+        self.gh.hook("GET", r"/git/matching-refs/", take_claim)
+        code, res = self.run_cmd("apply", [obj("A0", goal="новая цель")])
+        self.assertEqual((code, res["updated"]), (0, []))
+        self.assertEqual(issue["body"], actual)
+
+    def test_zone_update_changes_only_real_markers_and_path_list(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        body = issue["body"]
+        old_seed = body.strip().splitlines()[-1]
+        example = f"```md\n{old_seed}\n```"
+        body = (" " + body).replace("- `sim/**`\n", "- `sim/**`\n\nПояснение держателя.\n")
+        body = body.replace("- [ ] критерий A0", f"- [x] критерий A0\n\n{example}")
+        issue["body"] = body.replace("\n", "\r\n")
+        proposed = ss.normalize([obj("A0", files=["sim/core/Foo.cs"])])[0]
+        expected = body.replace(ss.task_marker(ss.normalize([obj("A0")])[0]), ss.task_marker(proposed), 1)
+        expected = expected.replace("- `sim/**`", "- `sim/core/Foo.cs`", 1)
+        expected = expected[:expected.rindex(old_seed)] + lib.render_marker(
+            "seed", {"hash": ss.object_hash(proposed)}) + "\n"
+        code, res = self.run_cmd("apply", [proposed])
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+        self.assertEqual(issue["body"], expected.replace("\n", "\r\n"))
+        self.assertEqual(lib.parse_task_meta(issue["body"])["files"], proposed["files"])
+
+    def test_zone_update_does_not_report_success_for_unchanged_marker_in_response(self):
+        self.run_cmd("apply", [obj("A0")])
+        n, issue = self.by_id("A0")
+        self.set_status(n, "status:claimed")
+        real_api = self.gh.api
+
+        def ignore_patch(method, path, fields=None, paginate=False):
+            if method == "PATCH" and path.endswith(f"/issues/{n}"):
+                return 200, copy.deepcopy(issue), {}
+            return real_api(method, path, fields, paginate)
+
+        with mock.patch.object(self.gh, "api", ignore_patch):
+            code, res = self.run_cmd("apply", [obj("A0", files=["sim/core/**"])])
+        self.assertEqual((code, res["zone_updated"]), (2, []))
+        self.assertEqual(lib.parse_task_meta(issue["body"])["files"], ["sim/**"])
+
+    def test_target_repo_uses_label_when_task_marker_omits_repo(self):
+        seed = [obj("A0", repo="base"), obj("A1", files=["sim/core/**"])]
+        self.run_cmd("apply", seed)
+        n, issue = self.by_id("A0")
+        other, _ = self.by_id("A1")
+        self.set_status(n, "status:claimed")
+        self.set_status(other, "status:claimed")
+        issue["body"] = issue["body"].replace('"repo":"base",', "", 1)
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, [obj("A0", repo="base", files=["sim/core/Foo.cs"])])
+                self.assertEqual(code, 0, res)
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0"])
+
+    def test_batch_narrows_both_zones_after_first_update_releases_overlap(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/core/**"])])
+        for n in self.gh.issues:
+            self.set_status(n, "status:claimed")
+        proposed = [obj("A0", files=["sim/ui/**"]), obj("A1", files=["sim/core/Foo.cs"])]
+        code, res = self.run_cmd("apply", proposed)
+        self.assertEqual(code, 0, res)
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A0", "A1"])
+        for task in proposed:
+            _, issue = self.by_id(task["id"])
+            self.assertEqual(lib.parse_task_meta(issue["body"])["files"], task["files"])
 
     def test_claimed_zone_is_narrowed_and_hash_kept(self):
         self.run_cmd("apply", [obj("A0", files=["sim/**"])])
