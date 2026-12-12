@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 from pathlib import Path
@@ -602,7 +603,7 @@ class RunnerTest(TempRepo):
 
     def test_report_schema_2_records_git_and_partial(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
-        self.write(".gitignore", "/out/\n")
+        self.write(".gitignore", "/out/\n/Reports/\n")
         self.write("README.md", "committed\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
@@ -625,6 +626,10 @@ class RunnerTest(TempRepo):
         self.assertEqual(report["tool_versions"]["python"], sys.version.split()[0])
         self.assertTrue(report["tool_versions"]["git"])
         self.assertIn("dotnet", report["tool_versions"])
+        run_dir, = (self.root / "Reports" / "runs").iterdir()
+        self.assertRegex(run_dir.name, rf"^{head[:12]}-\d{{8}}T\d{{6}}\.\d{{6}}Z-\d+$")
+        self.assertEqual((run_dir / "check.json").read_bytes(),
+                         (self.root / "out" / "check.json").read_bytes())
 
         self.write("untracked.txt", "untracked\n")
         code, report = self.run_check(*args)
@@ -650,6 +655,49 @@ class RunnerTest(TempRepo):
         self.assertEqual(report["argv"], args)
         self.assertEqual(report["repo"], {"head": None, "tree": None})
         self.assertIsNone(report["merge_base"])
+
+    def test_concurrent_runner_is_refused_and_killed_owner_releases_lock(self):
+        cmd = [sys.executable, "-B", str(TOOLS / "check.py"),
+               "--repo", str(self.root), "--only", "case-collisions"]
+        owner_code = """
+import sys
+import time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import check
+
+def hold_check(name, repo, ci, run_dir):
+    (repo / "Reports" / "ready").touch()
+    time.sleep(60)
+
+check.run_check = hold_check
+sys.exit(check.main(sys.argv[2:]))
+"""
+        reports = self.root / "Reports"
+        with subprocess.Popen([sys.executable, "-B", "-c", owner_code, str(TOOLS), *cmd[3:]],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as owner:
+            try:
+                deadline = time.monotonic() + 10
+                while not (reports / "ready").exists():
+                    if owner.poll() is not None:
+                        self.fail(f"lock owner exited early: {owner.stderr.read()}")
+                    if time.monotonic() >= deadline:
+                        self.fail("lock owner did not reach its check")
+                    time.sleep(0.01)
+
+                contender = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                self.assertEqual(contender.returncode, 2, contender.stdout + contender.stderr)
+                self.assertIn("another check is running in this worktree", contender.stderr)
+                self.assertEqual(len(list((reports / "runs").iterdir())), 1)
+                self.assertFalse((reports / "check.json").exists())
+            finally:
+                owner.kill()
+                owner.wait(timeout=10)
+
+        self.assertTrue((reports / "check.lock").is_file())
+        retry = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertTrue(json.loads((reports / "check.json").read_text(encoding="utf-8"))["ok"])
 
     def test_machine_label_prefers_local_inventory(self):
         env_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
@@ -707,6 +755,35 @@ class WrapperTest(unittest.TestCase):
 
 
 class DotnetTrxTest(unittest.TestCase):
+    def test_runner_counts_only_trx_from_its_own_run(self):
+        trx = '<TestRun><Counters total="37" passed="37" failed="0"/></TestRun>'
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            shared_results = repo / "Reports" / "dotnet-test"
+
+            def run_dotnet(cmd, cwd, env):
+                if cmd[1] == "restore":
+                    # An earlier invocation finishes writing after the shared-dir cleanup.
+                    shared_results.mkdir(parents=True, exist_ok=True)
+                    (shared_results / "earlier.trx").write_text(trx, encoding="utf-8")
+                else:
+                    results = cwd / cmd[cmd.index("--results-directory") + 1]
+                    (results / "current.trx").write_text(trx, encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+            with mock.patch.object(dotnet_test, "find_dotnet", return_value="dotnet"), \
+                    mock.patch.object(dotnet_test, "_run", side_effect=run_dotnet):
+                self.assertEqual(check_runner.main(["--repo", str(repo), "--only", "dotnet-test"]), 0)
+
+            report_path = repo / "Reports" / "check.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            finding, = report["checks"][0]["findings"]
+            self.assertEqual(finding["message"], "37/37 passed, 0 failed")
+            run_dir, = (repo / "Reports" / "runs").iterdir()
+            self.assertEqual((run_dir / "check.json").read_bytes(), report_path.read_bytes())
+            self.assertTrue((run_dir / "current.trx").is_file())
+            self.assertTrue((shared_results / "earlier.trx").is_file())
+
     def test_summarize_trx(self):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(FIXTURES / "dotnet" / "sample.trx.xml", Path(tmp) / "run.trx")
