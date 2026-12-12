@@ -17,7 +17,6 @@ import argparse
 import datetime as dt
 import importlib
 import json
-import sys
 import time
 import traceback
 from pathlib import Path
@@ -28,6 +27,7 @@ if sys.version_info < (3, 12):  # tools/versions.json; the sh and .cmd wrappers 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from checks import CHECKS, module_name  # noqa: E402
+from checks.common import git_report_metadata, machine_label, report_tool_versions  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -61,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list", action="store_true", help="list checks and exit")
     parser.add_argument("--repo", type=Path, default=REPO, help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path, help="report path (default <repo>/Reports/check.json)")
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
 
@@ -74,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     selected = CHECKS
-    if args.only:
+    partial = args.only is not None
+    if partial:
         selected = list(dict.fromkeys(n.strip() for n in args.only.split(",") if n.strip()))
         if not selected:
             print("--only selected no checks", file=sys.stderr)
@@ -84,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"unknown check(s): {', '.join(unknown)}. Known: {', '.join(CHECKS)}", file=sys.stderr)
             return 2
 
+    repo_metadata = git_report_metadata(repo)
     results = []
     for name in selected:
         result = run_check(name, repo, args.ci)
@@ -100,7 +103,12 @@ def main(argv: list[str] | None = None) -> int:
 
     ok = all(r["ok"] for r in results)
     report = {
-        "schema": 1,
+        "schema": 2,
+        **repo_metadata,
+        "argv": argv,
+        "machine": machine_label(),
+        "tool_versions": report_tool_versions(repo),
+        "partial": partial,
         "ok": ok,
         "ci": args.ci,
         "finished_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

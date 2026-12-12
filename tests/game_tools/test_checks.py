@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,11 +23,12 @@ FIXTURES = REPO / "tests" / "game_tools" / "fixtures"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(TOOLS))
 
+import check as check_runner  # noqa: E402
 from checks import (  # noqa: E402
     case_collisions, dotnet_test, lfs_pointers, lfs_usage, no_secrets, provenance,
     sim_boundary, unity_meta_pairs, versions_manifest,
 )
-from checks.common import find_dotnet, parse_lfs_pointer, sha256_bytes  # noqa: E402
+from checks.common import find_dotnet, machine_label, parse_lfs_pointer, sha256_bytes  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 _saved_env: dict = {}
@@ -598,6 +600,66 @@ class RunnerTest(TempRepo):
                                "--report", str(report), *args], capture_output=True, text=True)
         return proc.returncode, json.loads(report.read_text()) if report.exists() else None
 
+    def test_report_schema_2_records_git_and_partial(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.write(".gitignore", "/out/\n")
+        self.write("README.md", "committed\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        base = self.git("rev-parse", "HEAD")
+        self.git("switch", "-qc", "report-test")
+        self.git("commit", "--allow-empty", "-qm", "topic")
+        head = self.git("rev-parse", "HEAD")
+        tree = self.git("rev-parse", "HEAD^{tree}")
+
+        args = ("--only", "case-collisions")
+        code, report = self.run_check(*args)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            {key: report.get(key) for key in ("schema", "repo", "dirty", "branch", "merge_base", "partial")},
+            {"schema": 2, "repo": {"head": head, "tree": tree}, "dirty": False,
+             "branch": "report-test", "merge_base": base, "partial": True},
+        )
+        self.assertEqual(report["argv"][-2:], list(args))
+        self.assertTrue(report["machine"])
+        self.assertEqual(report["tool_versions"]["python"], sys.version.split()[0])
+        self.assertTrue(report["tool_versions"]["git"])
+        self.assertIn("dotnet", report["tool_versions"])
+
+        self.write("untracked.txt", "untracked\n")
+        code, report = self.run_check(*args)
+        self.assertEqual(code, 0)
+        self.assertIs(report["dirty"], True)
+        self.assertEqual(report["repo"]["head"], head)
+
+        (self.root / "untracked.txt").unlink()
+        self.git("update-ref", "refs/remotes/origin/main", head)
+        self.git("switch", "--detach", head)
+        code, report = self.run_check(*args)
+        self.assertEqual(code, 0)
+        self.assertIs(report["dirty"], False)
+        self.assertIsNone(report["branch"])
+        self.assertEqual(report["merge_base"], head)
+
+    def test_full_report_is_not_partial(self):
+        args = ["--repo", str(self.root)]
+        with mock.patch.object(check_runner, "CHECKS", ["case-collisions"]):
+            self.assertEqual(check_runner.main(args), 0)
+        report = json.loads((self.root / "Reports" / "check.json").read_text())
+        self.assertIs(report["partial"], False)
+        self.assertEqual(report["argv"], args)
+        self.assertEqual(report["repo"], {"head": None, "tree": None})
+        self.assertIsNone(report["merge_base"])
+
+    def test_machine_label_prefers_local_inventory(self):
+        env_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
+        with mock.patch.dict(os.environ, {env_key: str(self.root)}):
+            self.assertEqual(machine_label(), socket.gethostname())
+            self.write("pig-game/machine-inventory.json", '{"label": "test-machine"}')
+            self.assertEqual(machine_label(), "test-machine")
+            self.write("pig-game/machine-inventory.json", "{")
+            self.assertEqual(machine_label(), socket.gethostname())
+
     def test_report_shape_and_exit_codes(self):
         self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
         self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
@@ -617,6 +679,7 @@ class RunnerTest(TempRepo):
         self.assertEqual(self.run_check("--only", "nope")[0], 2)
 
     def test_empty_selection_and_duplicates(self):
+        self.assertEqual(self.run_check("--only", "")[0], 2)
         self.assertEqual(self.run_check("--only", ",")[0], 2)
         self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
         self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
