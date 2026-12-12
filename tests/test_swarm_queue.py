@@ -46,18 +46,15 @@ def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-1
 
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
        session="sess-author", repo="cl4uneck/pig-game-development", draft=False, created="2026-12-09T10:00:00Z",
-       task_id=None, files=(), accepted=None, pushed=None, gate_ever=False, commit_authors_unlinked=False):
-    """`accepted=(login, время)` — событие `labeled accepted`, `pushed` — время push головы (серверное, `activity`),
-    `gate_ever` — `human-gate` когда-либо стояла (timeline)."""
+       task_id=None, files=("tools/x.py",), pushed=None, mergeable="MERGEABLE", base="main"):
+    """`pushed` — серверное время push головы (`activity`); `files` по умолчанию вне зоны самослияния."""
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
     row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
-           "commit_authors_unlinked": commit_authors_unlinked, "human_gate_ever": gate_ever,
+           "commit_authors_unlinked": False, "mergeable": mergeable, "base": base,
            "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
-    row["timeline"] = [{"event": "labeled", "label": {"name": "accepted"}, "actor": {"login": accepted[0]},
-                        "created_at": accepted[1]}] if accepted else []
     row["push_records"] = [{"activity_type": "push", "timestamp": pushed, "after": head,
                             "ref": f"refs/heads/task/{n}"}] if pushed else []
     return row
@@ -117,7 +114,7 @@ class TestNext(unittest.TestCase):
         self.assertEqual(res["candidates"][0]["unblocks"], 2)
 
     def test_human_gate_task_is_a_normal_candidate(self):
-        """Работу над задачей `human-gate` делает агент; человек только ставит `accepted` на PR."""
+        """Работу над задачей `human-gate` делает агент; сливает PR человек кнопкой."""
         s = snap([issue(1, "G1", labels=["human-gate", "prio:1"]), issue(2, "G2", labels=["prio:2"])])
         res = self.nxt(s, L, "--left-pct", "100")
         self.assertEqual(cand(res), [1, 2])
@@ -424,26 +421,29 @@ class TestNext(unittest.TestCase):
 
 
 class TestPrQueues(unittest.TestCase):
-    def test_review_queue_excludes_own_and_old_sha(self):
+    def test_review_queue_excludes_own_approved_returned_and_taken(self):
         sha = "d" * 8
         prs = [
             pr(1, C, head=sha, issue_n=11, task_id="A1"),
             pr(2, L, head=sha, issue_n=12),                                      # свой
             pr(3, C, head=sha, issue_n=13, commit_authors=[C, L]),               # свой коммит
             pr(4, S, head=sha, issue_n=14, reviews=[review(C, sha)]),            # уже одобрен
-            pr(5, S, head=sha, issue_n=15, reviews=[review(C, "0" * 8)]),        # одобрение на старом SHA
+            pr(5, S, head=sha, issue_n=15, reviews=[review(C, "0" * 8)]),        # ведёт другой ревьюер
             pr(6, C, head=sha, issue_n=16, draft=True),
             pr(7, S, head=sha, issue_n=17, reviews=[review(C, sha, "RETURN FOR REVISION", "CHANGES_REQUESTED")]),
+            pr(8, S, head=sha, issue_n=18, files=["docs/a.md"]),                 # зона самослияния
         ]
         code, res = run(["review-queue", "--handle", L], snap([], prs=prs))
         self.assertEqual(code, 0)
-        self.assertEqual([p["pr"] for p in res["prs"]], [1, 5])
-        self.assertEqual(res["prs"][1]["approvals"], 0)
+        self.assertEqual([p["pr"] for p in res["prs"]], [1])
         row = res["prs"][0]
-        self.assertEqual((row["author"], row["author_model"], row["author_vendor"], row["class"], row["issue"]),
-                         (C, "claude-x", "anthropic", "K1", 11))
+        self.assertEqual((row["author"], row["author_model"], row["author_vendor"], row["issue"], row["self_merge"],
+                          row["re_review"], row["approvals"]), (C, "claude-x", "anthropic", 11, False, False, 0))
+        self.assertNotIn("class", row)
+        # PR 5 ведёт C: он видит его в своей очереди (и PR 2 автора L)
+        self.assertEqual([p["pr"] for p in run(["review-queue", "--handle", C], snap([], prs=prs))[1]["prs"]], [2, 5])
 
-    def test_review_queue_order_and_class(self):
+    def test_review_queue_order_by_blocks_then_age(self):
         s = snap([issue(1, "A0", status="status:in-review"), issue(2, "B1", status="status:blocked", deps=["A0"]),
                   issue(3, "B2", status="status:blocked", deps=["A0"])],
                  prs=[pr(1, C, issue_n=90, created="2026-12-01T00:00:00Z", labels=["contract-change"]),
@@ -452,60 +452,68 @@ class TestPrQueues(unittest.TestCase):
                       pr(3, S, head="f" * 8, issue_n=91, created="2026-12-09T05:00:00Z", labels=["fix-main", "human-gate"]),
                       pr(4, S, head="9" * 8, issue_n=92, created="2026-11-01T00:00:00Z")])
         res = run(["review-queue", "--handle", L], s)[1]
-        self.assertEqual([p["pr"] for p in res["prs"]], [3, 2, 4, 1])
-        classes = {p["pr"]: p["class"] for p in res["prs"]}
-        self.assertEqual(classes, {3: "K4", 2: "K3", 4: "K1", 1: "K2"})
-
-    def test_guard_change_without_approval_stays_in_review_queue(self):
-        sha = "1" * 8
-        p = pr(1, C, head=sha, files=["AGENTS.md"], reviews=[])
-        res = run(["review-queue", "--handle", L], snap([], prs=[p]))[1]
-        self.assertEqual(res["prs"][0]["approvals"], 0)
-        self.assertEqual(res["prs"][0]["approvals_needed"], 1)
-        p = pr(1, C, head=sha, files=["AGENTS.md"], reviews=[review(S, sha)])
-        res = run(["review-queue", "--handle", L], snap([], prs=[p]))[1]
-        self.assertEqual(res["prs"], [])  # одного одобрения достаточно: PR ждёт слияния
+        # метки fix-main/contract-change больше не влияют; human-gate PR тоже нужен ревью
+        self.assertEqual([p["pr"] for p in res["prs"]], [2, 4, 1, 3])
+        self.assertEqual(res["prs"][0]["blocks"], 2)
 
     def test_merge_queue(self):
         sha = "2" * 8
         prs = [
             pr(1, C, head=sha, reviews=[review(S, sha)], session="sess-c"),
-            pr(2, C, head=sha, reviews=[review(S, sha)], session="sess-me"),               # своя сессия
-            pr(3, C, head=sha, reviews=[review(S, "0" * 8)], session="sess-c"),            # старый SHA
+            pr(2, C, head=sha, reviews=[review(S, sha)], session="sess-me"),               # своя сессия — можно
+            pr(3, C, head=sha, reviews=[review(S, "0" * 8)], session="sess-c"),            # одобрение на старой голове
             pr(4, C, head=sha, reviews=[review(S, sha)], checks="failure"),
-            pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),         # K3: одного одобрения достаточно
-            pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha)], files=["AGENTS.md"]),
-            pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),           # нет accepted
-            pr(9, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"]),  # нет записи push
+            pr(5, C, head=sha, reviews=[review(S, sha)], files=["AGENTS.md"]),             # одного одобрения хватает
+            pr(6, C, head=sha, reviews=[review(S, sha), review(L, sha, "RETURN FOR REVISION", "CHANGES_REQUESTED",
+                                                               at="2026-12-10T11:00:00Z")]),
+            pr(7, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"]),
             pr(8, C, head=sha, reviews=[review(C, sha)]),                                  # самоодобрение
+            pr(9, C, head=sha, files=["docs/notes.md", "logs/s.json"]),                    # самослияние без ревью
+            pr(10, C, head=sha, reviews=[review(S, sha)], checks="pending"),
+            pr(11, C, head=sha, reviews=[review(S, sha)], mergeable="CONFLICTING"),
+            pr(12, C, head=sha, reviews=[review(S, sha)], draft=True),
+            pr(13, C, head=sha, reviews=[review(S, sha)], base="release"),
+            pr(14, C, head=sha, reviews=[review("stranger", sha)]),                        # не участник
+            pr(15, C, head=sha, reviews=[review(S, sha)], checks="none"),
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
-        self.assertEqual([p["pr"] for p in res["prs"]], [1, 5, 6])
+        self.assertEqual([p["pr"] for p in res["prs"]], [1, 2, 5, 9, 15])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
-        # K4 без accepted не скрыт молча: в `waiting` с причиной needs_accepted
-        self.assertEqual([(p["pr"], codes(p)) for p in res["waiting"]], [(7, ["needs_accepted"]), (9, ["needs_accepted"])])
+        self.assertTrue(res["prs"][3]["self_merge"])
+        self.assertEqual(res["prs"][3]["approved_by"], [])
+        self.assertEqual(res["prs"][0]["merge_command"],
+                         f"gh pr merge 1 --repo cl4uneck/pig-game-development --squash --delete-branch "
+                         f"--match-head-commit {sha}")
+        self.assertEqual([p["pr"] for p in res["human_gate"]], [7])
+        self.assertNotIn("waiting", res)
+        # --session больше не обязателен и ничего не исключает
+        res2 = run(["merge-queue", "--handle", L], snap([], prs=prs))[1]
+        self.assertEqual([p["pr"] for p in res2["prs"]], [1, 2, 5, 9, 15])
 
-    def test_merge_queue_k4_with_accepted_and_inherited_human_gate(self):
+    def test_merge_queue_human_gate_from_linked_issue(self):
         sha = "2" * 8
-        acc = dict(accepted=(L, "2026-12-10T10:00:00Z"), pushed="2026-12-10T09:00:00Z")
-        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate", "accepted"], **acc)
-        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5, **acc)
-        inherited["body"] += "\nCloses cl4uneck/pig-game-development#5"
-        s = snap([issue(5, "H1", status="status:in-review", labels=["human-gate"])], prs=[own, inherited])
-        res = run(["merge-queue", "--handle", L, "--session", "x"], s)[1]
-        self.assertEqual([p["pr"] for p in res["prs"]], [1])
-        self.assertEqual([(p["pr"], p["class"], codes(p)) for p in res["waiting"]],
-                         [(2, "K4", ["needs_accepted"])])
+        own = pr(1, C, head=sha, reviews=[review(S, sha)], labels=["human-gate"])
+        inherited = pr(2, C, head=sha, reviews=[review(S, sha)], issue_n=5)
+        closes = pr(3, C, head=sha, reviews=[review(S, sha)])
+        closes["body"] += "\nCloses cl4uneck/pig-game-development#5"
+        plain = pr(4, C, head=sha, reviews=[review(S, sha)], issue_n=6)
+        s = snap([issue(5, "H1", status="status:in-review", labels=["human-gate"]),
+                  issue(6, "H2", status="status:in-review")], prs=[own, inherited, closes, plain])
+        res = run(["merge-queue", "--handle", L], s)[1]
+        self.assertEqual([p["pr"] for p in res["prs"]], [4])
+        self.assertEqual([(p["pr"], p["human_gate"]) for p in res["human_gate"]], [(1, True), (2, True), (3, True)])
 
-    def test_review_markers_and_returns(self):
+    def test_returns_are_github_review_states(self):
         sha = "3" * 8
+        # маркер agent-review больше не вердикт: COMMENTED с RETURN FOR REVISION — не возврат
         p = pr(1, C, head=sha, reviews=[review(S, sha, "RETURN FOR REVISION", "COMMENTED")])
-        self.assertEqual(sq.pr_return(p)["via"], "agent-review")
-        p = pr(1, C, head=sha, reviews=[review(S, sha, "RETURN FOR REVISION", "COMMENTED"),
-                                         review(S, sha, "RECOMMEND MERGE", "APPROVED")])
         self.assertIsNone(sq.pr_return(p))
-        self.assertEqual(sq.pr_approvals(p), [S])
-        p = pr(1, C, head=sha, reviews=[review(S, "0" * 8, "RETURN FOR REVISION", "COMMENTED")])
+        p = pr(1, C, head=sha, reviews=[review(S, sha, "RETURN FOR REVISION", "CHANGES_REQUESTED")])
+        self.assertEqual(sq.pr_return(p)["by"], S)
+        p = pr(1, C, head=sha, reviews=[review(S, sha, "RETURN FOR REVISION", "CHANGES_REQUESTED"),
+                                         review(S, sha, "RECOMMEND MERGE", "APPROVED", at="2026-12-10T11:00:00Z")])
+        self.assertIsNone(sq.pr_return(p))
+        p = pr(1, C, head=sha, reviews=[review(S, "0" * 8, "RETURN FOR REVISION", "CHANGES_REQUESTED")])
         self.assertIsNone(sq.pr_return(p))
 
 
@@ -534,6 +542,7 @@ class TestMine(unittest.TestCase):
         self.assertEqual((claim_item["state"], claim_item["branch"], claim_item["checkpoint_url"]),
                          ("stale", "task/5-a", "https://x/cp"))
         self.assertEqual(res["items"][3]["pr"], 3)
+        self.assertIn("--match-head-commit " + "6" * 8, res["items"][3]["merge_command"])
         self.assertEqual([i["issue"] for i in res["items"] if i["kind"] == "needs_human"], [20, 22])
 
     def test_mine_empty(self):
@@ -662,8 +671,9 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
 class TestSnapshotLayer(unittest.TestCase):
     class PullsFake(FakeGitHub):
         def cli(self, *args, input_text=None):
-            if args == ("pr", "view", "5", "-R", "cl4uneck/pig-game-development", "--json", "headRefOid,commits"):
-                return json.dumps({"headRefOid": "a" * 8, "commits": [
+            if args == ("pr", "view", "5", "-R", "cl4uneck/pig-game-development", "--json",
+                        "headRefOid,commits,mergeable"):
+                return json.dumps({"headRefOid": "a" * 8, "mergeable": "MERGEABLE", "commits": [
                     {"authors": [{"login": C}, {"login": L}]},
                     {"oid": "a" * 8, "authors": [{"login": C}, {"login": ""}], "committedDate": NOW},
                 ]})
@@ -675,6 +685,7 @@ class TestSnapshotLayer(unittest.TestCase):
                 if (fields or {}).get("state") == "closed":
                     return 200, [], self._headers()
                 return 200, [{"number": 5, "title": "t", "user": {"login": C}, "head": {"ref": "task/5", "sha": "a" * 8},
+                              "base": {"ref": "main"},
                               "labels": [{"name": "guard-change"}], "draft": False,
                               "body": lib.render_marker("pr", {"task_id": "A0", "issue": 1, "session": "s",
                                                                "author_model": "claude-x", "author_vendor": "anthropic"}),
@@ -708,6 +719,9 @@ class TestSnapshotLayer(unittest.TestCase):
         self.assertEqual(row["head_committed_at"], NOW)
         self.assertEqual(row["checks"]["state"], "failure")
         self.assertEqual(row["files"], ["AGENTS.md", "x.py", "y.py"])
+        self.assertEqual((row["mergeable"], row["base"]), ("MERGEABLE", "main"))
+        self.assertNotIn("timeline", row)
+        self.assertNotIn("human_gate_ever", row)
         self.assertNotIn("merged_prs", snapshot)
         self.assertEqual(snapshot["claims"][0]["holder"], L)
         with tempfile.TemporaryDirectory() as tmp:
@@ -715,10 +729,9 @@ class TestSnapshotLayer(unittest.TestCase):
             code, res = sq.run(["snapshot", "--out", str(path)], gh=gh, cfg=CFG)
             self.assertEqual(code, 0)
             loaded = json.loads(path.read_text(encoding="utf-8"))
-            ev = sq.evaluate_approvals(loaded["prs"][0])
-            # одобрение на голову пережило snapshot -> файл; K3 хватает одного
-            self.assertEqual((ev["class"], ev["approved"], ev["needed"]), ("K3", [S], 1))
-            self.assertTrue(ev["commit_authors_problem"])
+            ev = sq.Queue(loaded, CFG).ev(loaded["prs"][0])
+            # одобрение на голову пережило snapshot -> файл; красные проверки мешают слиянию
+            self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]), ([S], False, ["checks_red"]))
             code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 
