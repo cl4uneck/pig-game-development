@@ -3,24 +3,35 @@
   "handle": "o-e-lytvynskyi",
   "display_name": "o-e-lytvynskyi",
   "created_at": "2026-12-09",
-  "updated_at": "2026-12-09",
-  "sessions_count": 1,
-  "tasks_completed": 1,
+  "updated_at": "2026-12-12",
+  "sessions_count": 13,
+  "tasks_completed": 142,
   "milestones": [
-    "M0"
+    "M0",
+    "swarm"
   ],
-  "active_time_sec": 5400,
-  "top_model": "claude-opus-5-5",
-  "top_effort": "high",
-  "estimated_api_cost_usd": 0.0,
+  "active_time_sec": 72498,
+  "top_model": "anthropic/claude-sonnet-5-5",
+  "top_effort": "medium",
+  "estimated_api_cost_usd": 275.633011,
   "models_breakdown": {
-    "claude-opus-5-5 (high)": 1
+    "anthropic/claude-sonnet-5-5 (medium)": 72,
+    "anthropic/claude-opus-5-5 (high)": 27,
+    "anthropic/claude-opus-5-5 (default)": 16,
+    "anthropic/claude-opus-5-5 (medium)": 9,
+    "anthropic/claude-sonnet-5-5 (low)": 8,
+    "anthropic/claude-sonnet-5-5 (high)": 4,
+    "anthropic/claude-fable-5-2 (high)": 2,
+    "claude-opus-5-5 (high)": 1,
+    "anthropic/claude-haiku-5-5 (low)": 1,
+    "anthropic/claude-fable-5-2 (medium)": 1,
+    "anthropic/claude-sonnet-5-5 (default)": 1
   },
   "tokens": {
-    "input": 0,
-    "cached_input": 0,
-    "output": 0,
-    "total": 0,
-    "accuracy": "n/a"
+    "input": 66007712,
+    "cached_input": 60210118,
+    "output": 2206665,
+    "total": 68214377,
+    "accuracy": "mixed (exact+est.)"
   }
 }
