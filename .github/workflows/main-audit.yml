@@ -17,8 +17,9 @@ run-name: main-audit checkpoint-v1 ${{ github.sha }}
 # completed checkpoint for docs/team. During rollout use the parent of the
 # protocol installation. The pre-push commit remains the fallback outside
 # rollout, and the first-push bootstrap can use the pushed tree.
-# The workflow pins the auditor it invokes, including when a rollout or force
-# push requires taking the executable from the pushed tree.
+# Previously the auditor was loaded from before. The pushed workflow now pins
+# the auditor with AUDIT_SCRIPT_SHA256. When the script itself changes, the new
+# workflow's hash verifies the updated script from the pushed tree before execution.
 # GitHub runs this workflow file itself from the pushed commit. There is NO
 # server-side protection of it: no branch protection and no CODEOWNERS effect
 # in a private repository on this plan. A push that deletes or edits the
@@ -46,7 +47,7 @@ jobs:
     env:
       GIT_LFS_SKIP_SMUDGE: "1"
       # SHA-256 of the LF Git blob. Update when main_audit.py changes.
-      AUDIT_SCRIPT_SHA256: "dbeb3eb8756f38a7dda8c276168c69260d08e040523a83e84645283c5f107042"
+      AUDIT_SCRIPT_SHA256: "5e4b5793ba40dacbf3b7dc1599d6293eb531d81777a933086c15a47a25e1c162"
     steps:
       - id: trusted
         if: github.event.before != '0000000000000000000000000000000000000000'
@@ -66,10 +67,6 @@ jobs:
           fetch-depth: 0
           lfs: false
           persist-credentials: false
-          sparse-checkout: |
-            .github/scripts
-            docs/team
-          sparse-checkout-cone-mode: false
       - id: probe
         name: Find the pinned auditor
         run: |

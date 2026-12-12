@@ -12,7 +12,7 @@ PR into main, and the merge must be provable:
 The audit opens an issue with the labels guard-change and prio:1 for: a direct push
 without a PR; a merge by a login not in humans.txt (bot, stranger, unknown); an invalid
 marker together with a merger who is not a human; a valid swarm:merge marker without an
-approval on the PR head; a force push.
+approval on the PR head; a force push or an unreachable audit checkpoint.
 Residual risk: a merge under a human's login without the marker (button, API or a local
 `git merge` with push) is accepted as a merge by a human; only the agent hooks tell it
 apart (decision of Oleksandr 11.12.2026, retro).
@@ -36,8 +36,12 @@ NOT prove that every rule of tools/merge was kept (review verdicts, other-model
 rule, local gates, accepted label): a clean audit is not a
 review of the merge.
 When the audit fails on an API error (exit 2, main goes red): run
-`gh run rerun <run id>` (allowed; it is not a `fix-main` PR). A rerun repeats the
-audit of the same push.
+`gh run rerun <run id>` (allowed; it is not a `fix-main` PR). A rerun uses the
+original push head and resolves the latest completed checkpoint from an earlier run.
+
+Previously the workflow loaded the auditor from `before`. The pushed workflow now
+pins the auditor with `AUDIT_SCRIPT_SHA256`. When the script itself changes, the new
+workflow's hash verifies the updated script from the pushed tree before execution.
 
 - one-off exceptions: docs/team/audit-exceptions.txt (lines `owner/repo#N`, a comment
   starts with `#` at the line start or after whitespace) lists PRs of this repository
@@ -240,15 +244,25 @@ def checkpoint_range(event, repo, history):
         base = introduced[0] if introduced else None
         notes.append(f"нет завершённого аудита с отметкой; начало диапазона: {base or 'корень истории'}")
 
-    if base and not has_commit(history, base):
-        problems.append(f"отметка аудита {base} недоступна; проверяется вся доступная история main")
-        base = None
-    if base and after != ZERO and git(history, "merge-base", "--is-ancestor", base, after,
-                                      missing=1) is None:
-        problems.append(f"отметка аудита {base} вне истории {after}; проверяются новые коммиты main")
+    if checkpoint:
+        if not has_commit(history, checkpoint):
+            problems.append(f"отметка аудита {checkpoint} недоступна")
+        elif after != ZERO and git(history, "merge-base", "--is-ancestor", checkpoint, after,
+                                   missing=1) is None:
+            problems.append(f"отметка аудита {checkpoint} вне истории {after}")
+        if problems:
+            base = before if has_commit(history, before) else None
+            if base is None:
+                notes.append(f"коммит before {before} недоступен; диапазон коммитов не проверен")
+            elif after != ZERO:
+                if git(history, "merge-base", base, after, missing=1) is None:
+                    notes.append(f"before {before} и {after} не имеют общего предка; диапазон коммитов не проверен")
+                    base = None
+                else:
+                    notes.append(f"резервный диапазон аудита: {base}..{after}")
 
     shas = []
-    if after != ZERO:
+    if after != ZERO and (base or checkpoint is None):
         bounds = [after, f"^{base}"] if base else [after]
         shas = git(history, "rev-list", "--topo-order", "--reverse", *bounds).split()
     return shas, problems, notes, base, checkpoint
@@ -416,14 +430,16 @@ def audit(event, repo):
         shas, range_problems, notes, base, checkpoint = checkpoint_range(event, repo, history)
         problems.extend(range_problems)
         before = event["before"]
+        if not range_problems and base != before and event["after"] != ZERO:
+            notes.append(f"диапазон аудита: {base or 'корень истории'}..{event['after']}")
+        if range_problems and not shas:
+            return problems, shas, notes
         policy_checkpoint = checkpoint or base
         if (checkpoint is None and base and base != before
                 and not git(history, "ls-tree", base, "--", "docs/team/humans.txt")):
             raise GhError(f"Audit migration base {base} is missing docs/team/humans.txt")
         humans, exempt = checkpoint_policy(event, repo, history, policy_checkpoint,
                                            initial_install=(checkpoint is None and base == before))
-        if base != event["before"]:
-            notes.append(f"диапазон аудита: {base or 'корень истории'}..{event['after']}")
     else:
         humans = participants()
         exempt = exceptions(repo)

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ class MainAuditTest(unittest.TestCase):
         self.fake = self.tmp / "gh"
         self.fake.mkdir()
         self.env = dict(os.environ, GH_FAKE_DIR=str(self.fake), GH_REPO="o/r",
+                        PYTHONIOENCODING="utf-8",
                         PIG_AUDIT_RETRY_DELAY="0", PIG_AUDIT_PULLS_ATTEMPTS="1")
         self.script = SCRIPT
 
@@ -278,16 +280,52 @@ class MainAuditTest(unittest.TestCase):
         self.assertIn("вне истории", self.issue_text())
         self.assertIn("force push", self.issue_text())
 
-    def test_missing_checkpoint_commit_audits_available_history(self):
+    def test_missing_checkpoint_commit_audits_only_before_to_head(self):
         self.checkpoint_history()
         missing = "f" * 40
         self.put("audit-runs", {"workflow_runs": [self.run_record(1, missing)]})
         self.put("audit-jobs", self.job_record(missing))
-        self.put("commit-pulls.1", [])
         out = self.audit_range(2, self.floor, self.first)
         self.assertEqual(out.returncode, 1, out.stderr)
-        self.assertEqual(json.loads(out.stdout)["checked"], [self.floor, self.first])
+        self.assertEqual(json.loads(out.stdout)["checked"], [self.first])
         self.assertIn(f"отметка аудита {missing} недоступна", self.issue_text())
+        self.assertIn(f"резервный диапазон аудита: {self.floor}..{self.first}", self.issue_text())
+
+    def test_diverged_checkpoint_audits_only_before_to_head(self):
+        self.checkpoint_history()
+        self.git("checkout", "--detach", self.floor)
+        before = self.commit("rewritten main")
+        head = self.commit("ordinary push after rewrite")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first)]})
+        self.put("audit-jobs", self.job_record(self.first))
+        out = self.audit_range(2, before, head)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [head])
+        self.assertIn(f"отметка аудита {self.first} вне истории {head}", self.issue_text())
+
+    def test_missing_checkpoint_and_before_report_violation_without_scanning_from_root(self):
+        self.checkpoint_history()
+        missing_checkpoint, missing_before = "f" * 40, "e" * 40
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, missing_checkpoint)]})
+        self.put("audit-jobs", self.job_record(missing_checkpoint))
+        out = self.audit_range(2, missing_before, self.first)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [])
+        self.assertEqual(self.calls("commit-pulls"), [])
+        self.assertIn(f"отметка аудита {missing_checkpoint} недоступна", self.issue_text())
+        self.assertIn(f"коммит before {missing_before} недоступен", self.issue_text())
+
+    def test_missing_checkpoint_with_unrelated_before_does_not_scan_from_root(self):
+        self.checkpoint_history()
+        missing = "f" * 40
+        before = self.git("commit-tree", f"{self.first}^{{tree}}", "-m", "unrelated root")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, missing)]})
+        self.put("audit-jobs", self.job_record(missing))
+        out = self.audit_range(2, before, self.first, forced=True)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [])
+        self.assertIn(f"отметка аудита {missing} недоступна", self.issue_text())
+        self.assertIn(f"before {before} и {self.first} не имеют общего предка", self.issue_text())
 
     def test_paginates_runs_and_checks_more_than_250_commits(self):
         self.checkpoint_history()
@@ -312,6 +350,46 @@ class MainAuditTest(unittest.TestCase):
         workflow = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
         script = SCRIPT.read_bytes().replace(b"\r\n", b"\n")
         self.assertIn(f'AUDIT_SCRIPT_SHA256: "{hashlib.sha256(script).hexdigest()}"', workflow)
+
+    def test_workflow_pushed_checkout_fetches_full_history_without_credentials(self):
+        workflow = (REPO / ".github/workflows/main-audit.yml").read_text(encoding="utf-8")
+        steps = re.split(r"^      - ", workflow, flags=re.MULTILINE)
+        pushed, = [step for step in steps if "\n          path: pushed\n" in step]
+        self.assertRegex(pushed, r"^uses: actions/checkout@")
+        inputs = dict(re.findall(r"^          ([\w-]+): *(.*)$", pushed, re.MULTILINE))
+        self.assertEqual(inputs.get("fetch-depth"), "0")
+        self.assertEqual(inputs.get("persist-credentials"), "false")
+        self.assertTrue(inputs.keys().isdisjoint({"sparse-checkout", "sparse-checkout-cone-mode", "filter"}))
+
+    def test_historical_workflow_and_policy_reads_require_local_blobs(self):
+        self.checkpoint_history()
+        self.git("config", "uploadpack.allowFilter", "true")
+        policy_path = "docs/team/audit-exceptions.txt"
+        policy = self.history / policy_path
+        policy.write_text("o/r#1\n", encoding="utf-8")
+        checkpoint = self.commit("add an audit exception")
+        policy.unlink()
+        workflow_path = ".github/workflows/main-audit.yml"
+        with (self.history / workflow_path).open("a", encoding="utf-8") as workflow:
+            workflow.write("\n# Update after checkpoint\n")
+        self.commit("update current workflow and policy")
+
+        reads = [
+            (("log", "--first-parent", "--diff-merges=first-parent", "-1", "--format=%P",
+              "-S", "run-name: main-audit checkpoint-v1", "HEAD", "--", workflow_path), self.floor),
+            (("show", f"{checkpoint}:{policy_path}"), "o/r#1"),
+        ]
+        for clone_options, expected_code in ((["--filter=blob:none"], 128), ([], 0)):
+            with self.subTest(clone_options=clone_options):
+                clone = self.tmp / f"clone-{expected_code}"
+                self.git("clone", "--quiet", *clone_options, self.history.as_uri(), str(clone))
+                subprocess.run(["git", "-C", str(clone), "remote", "remove", "origin"], check=True)
+                for args, expected_stdout in reads:
+                    result = subprocess.run(["git", "-C", str(clone), *args], capture_output=True,
+                                            text=True, encoding="utf-8")
+                    self.assertEqual(result.returncode, expected_code, result.stderr)
+                    if expected_code == 0:
+                        self.assertEqual(result.stdout.splitlines()[0], expected_stdout)
 
     def test_clean_push(self):
         out = self.audit(self.merged(), [self.marker()])
