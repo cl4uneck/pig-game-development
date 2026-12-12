@@ -42,7 +42,6 @@ import os
 import re
 import subprocess
 import tempfile
-import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -294,12 +293,20 @@ def _parse_usage(data: dict) -> list[dict]:
         else:
             continue
         windows.append({"id": wid, "label": label, "kind": wkind, "usedPercent": used, "resetsAt": _reset(item.get("resets_at"))})
-    if windows:
-        return windows
-    # Older answer shape: top-level blocks with utilization.
-    for wid, label, wkind in (("five_hour", "Session", "session"), ("seven_day", "Weekly", "weekly"),
-                              ("seven_day_opus", "Weekly · Opus", "weekly"), ("seven_day_sonnet", "Weekly · Sonnet", "weekly")):
-        block = data.get(wid)
+    # Mixed answers can contain additional old-style scoped windows. Prefer the
+    # precise list value for duplicate IDs, but never drop a top-level-only pool.
+    seen = {w["id"] for w in windows}
+    for wid, block in data.items():
+        if wid in seen:
+            continue
+        if wid == "five_hour":
+            label, wkind = "Session", "session"
+        elif wid == "seven_day":
+            label, wkind = "Weekly", "weekly"
+        elif wid.startswith("seven_day_") and wid[len("seven_day_"):]:
+            label, wkind = f"Weekly · {wid[len('seven_day_'):].title()}", "weekly"
+        else:
+            continue
         if isinstance(block, dict) and valid_pct(block.get("utilization")):
             windows.append({"id": wid, "label": label, "kind": wkind,
                             "usedPercent": block["utilization"], "resetsAt": _reset(block.get("resets_at"))})
@@ -340,47 +347,51 @@ def save_api_cache(path: Path, snapshot: dict) -> bool:
     return True
 
 
-LOCK_STALE_S = 60  # a holder needs at most ~keychain 10 s + request 10 s
+def _try_lock(lock: Path):
+    """Take a nonblocking OS lock on a persistent file; return its owned handle.
 
-
-def _try_lock(lock: Path) -> bool:
-    """Atomically take the per-cache lock (O_CREAT|O_EXCL works on macOS, Linux and Windows)."""
-    for _ in range(2):
-        try:
-            lock.parent.mkdir(parents=True, exist_ok=True)
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            return True
-        except FileExistsError:
-            try:
-                if time.time() - lock.stat().st_mtime <= LOCK_STALE_S:
-                    return False
-                lock.unlink()  # left behind by a crashed process
-            except OSError:
-                return False
-        except OSError:
-            return False  # cannot lock (read-only cache dir): do not hit the API unguarded
-    return False
-
-
-def _unlock(lock: Path) -> None:
+    Never unlink this file: deleting even an apparently stale inode can detach
+    a live holder's lock and let two processes enter. The OS releases ownership
+    on close or process death, so stale-file recovery needs no timestamp race.
+    """
+    handle = None
     try:
-        lock.unlink()
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+        handle = os.fdopen(fd, "r+b")
+        if os.name == "nt":
+            import msvcrt
+            # Windows byte-range locks can cover a byte beyond EOF.
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
     except OSError:
-        pass
+        if handle is not None:
+            handle.close()
+        return None  # never hit the API unguarded
+
+
+def _unlock(handle) -> None:
+    # Closing releases only this handle's lock, never a successor's ownership.
+    handle.close()
 
 
 def api_usage_limits(directory: Path, min_interval: int = MIN_API_INTERVAL) -> dict | None:
     """A `usageLimits` block from the Anthropic endpoint, using the local cache to throttle requests.
 
     At most one request per min_interval (never less than MIN_API_INTERVAL) across all processes and
-    modes. Under an exclusive lock the current time is read, the last attempt is checked (a stamp in the
-    future counts as fresh), and the new attempt is written to the cache. The request is made only after
-    that write succeeded. A process that loses the race, arrives within the interval or cannot record
+    modes. Under an exclusive OS lock the last attempt is checked (a stamp in the
+    future counts as fresh). Reserve before Keychain, then refresh the exact stamp
+    immediately before HTTP dispatch. Both writes must succeed before a request.
+    A process that loses the race, arrives within the interval or cannot record
     the attempt gets the cached answer (or None) and makes no request."""
     min_interval = max(int(min_interval), MIN_API_INTERVAL)
     path = api_cache_path()
     lock = path.with_name(path.name + ".lock")
-    if not _try_lock(lock):
+    handle = _try_lock(lock)
+    if handle is None:
         cached = load_api_cache(path)
         return cached if cached and parse_iso(cached.get("checkedAt")) else None
     try:
@@ -396,7 +407,15 @@ def api_usage_limits(directory: Path, min_interval: int = MIN_API_INTERVAL) -> d
         if not save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp}):
             return good  # the attempt cannot be recorded, so it could not be throttled: no request
         token = read_oauth_token()
-        data = fetch_usage(token, cli_version(directory)) if token else None
+        if not token:
+            return good
+        version = cli_version(directory)
+        # Keychain can take seconds. Reserve again immediately before dispatch,
+        # retaining fractional seconds so the interval can never be rounded down.
+        stamp = utcnow().isoformat().replace("+00:00", "Z")
+        if not save_api_cache(path, {**(good or {"windows": []}), "lastAttemptAt": stamp}):
+            return good
+        data = fetch_usage(token, version)
         windows = parse_usage(data) if data else []
         if windows:
             snapshot = {"checkedAt": stamp, "windows": windows}
@@ -404,7 +423,7 @@ def api_usage_limits(directory: Path, min_interval: int = MIN_API_INTERVAL) -> d
             return snapshot
         return good  # failed request: the last good answer, if any (staleness is judged by the caller)
     finally:
-        _unlock(lock)
+        _unlock(handle)
 
 
 def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
@@ -435,7 +454,9 @@ def with_api_fallback(providers: list[dict], only: list[str] | None, mode: str, 
     entry["source"] = "anthropic-api"
     if current is not None and not current["stale"] and current["windows"] and (entry["stale"] or not entry["windows"]):
         return providers
-    if current is not None and newer(current.get("checked_at"), entry.get("checked_at")):
+    if (current is not None and current["windows"]
+            and (not current["stale"] or entry["stale"])
+            and newer(current.get("checked_at"), entry.get("checked_at"))):
         return providers  # T3 has the newer reading (an unparsed date never counts as newer)
     rest = [p for p in providers if p["provider"] != CLAUDE_INSTANCE]
     return [entry] + rest if current is None else [entry if p is current else p for p in providers]

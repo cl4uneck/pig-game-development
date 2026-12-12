@@ -211,7 +211,9 @@ class Fallback(unittest.TestCase):
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
             t3.api_usage_limits(self.dir, 300)
         self.assertIn("lastAttemptAt", seen["cache"])
-        self.assertFalse((self.dir / "api.json.lock").exists())  # lock released
+        handle = t3._try_lock(self.dir / "api.json.lock")
+        self.assertIsNotNone(handle)  # persistent lock file, ownership released
+        t3._unlock(handle)
 
     def test_concurrent_runs_make_one_request(self):
         import threading
@@ -236,10 +238,14 @@ class Fallback(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_lock_held_means_no_request(self):
-        (self.dir / "api.json.lock").write_text("")
-        with mock.patch.object(t3, "fetch_usage") as fetch:
-            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
-        fetch.assert_not_called()
+        handle = t3._try_lock(self.dir / "api.json.lock")
+        self.assertIsNotNone(handle)
+        try:
+            with mock.patch.object(t3, "fetch_usage") as fetch:
+                self.assertIsNone(t3.api_usage_limits(self.dir, 300))
+            fetch.assert_not_called()
+        finally:
+            t3._unlock(handle)
 
     def test_stale_lock_is_taken_over(self):
         lock = self.dir / "api.json.lock"
@@ -507,6 +513,109 @@ class ReviewTwo(unittest.TestCase):
                 mock.patch.object(t3, "fetch_usage", return_value=answer) as fetch:
             code = t3.main()
         return code, json.loads(out.getvalue()), fetch
+
+    def test_delayed_keychain_preserves_full_request_interval(self):
+        for answer in (API_ANSWER, None):
+            with self.subTest(success=answer is not None):
+                self.api.unlink(missing_ok=True)
+                clock = [NOW + timedelta(microseconds=750000)]
+                starts = []
+
+                def token():
+                    clock[0] += timedelta(seconds=8)
+                    return "tok"
+
+                def fetch(*args):
+                    starts.append(clock[0])
+                    return answer
+
+                with mock.patch.object(t3, "utcnow", side_effect=lambda: clock[0]), \
+                        mock.patch.object(t3, "read_oauth_token", side_effect=token), \
+                        mock.patch.object(t3, "fetch_usage", side_effect=fetch):
+                    t3.api_usage_limits(self.dir)
+                    clock[0] = NOW + timedelta(seconds=300)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(starts, [NOW + timedelta(seconds=8, microseconds=750000)])
+                    clock[0] = NOW + timedelta(seconds=308, microseconds=749999)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(len(starts), 1)
+                    clock[0] = NOW + timedelta(seconds=308, microseconds=750000)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(len(starts), 2)
+                    self.assertGreaterEqual((starts[1] - starts[0]).total_seconds(), 300)
+
+    def test_failed_dispatch_stamp_write_prevents_http(self):
+        save = t3.save_api_cache
+        calls = []
+
+        def fail_second_write(path, snapshot):
+            calls.append(snapshot)
+            return save(path, snapshot) if len(calls) == 1 else False
+
+        with mock.patch.object(t3, "save_api_cache", side_effect=fail_second_write), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage") as fetch:
+            self.assertIsNone(t3.api_usage_limits(self.dir))
+        self.assertEqual(len(calls), 2)
+        fetch.assert_not_called()
+
+    def test_invalid_newer_t3_preserves_cached_stop(self):
+        for wid, kind, used in (("five_hour", "session", 80), ("seven_day", "weekly", 95),
+                                ("seven_day", "weekly", 99)):
+            with self.subTest(window=wid):
+                write_t3_cache(self.dir, NOW, used=float("nan"))
+                self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=1)),
+                                               "windows": [window(wid, kind, 100 - used)]}))
+                code, result, fetch = self.run_main("--weekly-threshold", "5")
+                fetch.assert_not_called()
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual(result["providers"][0]["source"], "anthropic-api")
+
+    def test_old_and_mixed_model_windows_stop_without_duplicates(self):
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                self.api.unlink(missing_ok=True)
+                answer = {"five_hour": {"utilization": 50}, "seven_day_fable": {"utilization": 96}}
+                if mixed:
+                    answer["limits"] = [{"kind": "session", "percent": 50}]
+                code, result, _ = self.run_main("--weekly-threshold", "5", "--model", "fable", answer=answer)
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual([w["id"] for w in result["providers"][0]["windows"]],
+                                 ["five_hour", "seven_day_fable"])
+
+    def test_process_lock_survives_old_mtime_and_holder_exit(self):
+        # A long-paused live holder must never be evicted; a crashed holder must release automatically.
+        lock = self.api.with_name("api.json.lock")
+        lock.write_text("")
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        worker = """
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('limits', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+handle = m._try_lock(Path(sys.argv[2]))
+assert handle
+print('locked', flush=True)
+sys.stdin.readline()
+"""
+        proc = subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPT), str(lock)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "locked")
+            os.utime(lock, (old, old))
+            with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                    mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+                self.assertIsNone(t3.api_usage_limits(self.dir))
+                fetch.assert_not_called()
+        finally:
+            proc.kill()
+            proc.communicate(timeout=10)
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            self.assertIsNotNone(t3.api_usage_limits(self.dir))
+            fetch.assert_called_once()
 
     # P1-1: интервал запросов к API
 
