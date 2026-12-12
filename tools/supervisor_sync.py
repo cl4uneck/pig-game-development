@@ -234,7 +234,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                 role = str(run.get("role", "unknown"))
                 model = str(run.get("model", "unknown"))
                 effort = str(run.get("effort", "n/a")).lower()
-                banned = is_banned_subagent_model(model, pricing, role=role)
+                banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
                 if banned:
                     violations.append(
                         f"{sf.name}: forbidden ultra-model {model!r} launched as subagent {role!r}"

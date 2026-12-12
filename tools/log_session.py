@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"}
-BANNED_SUBAGENT_EFFORTS = {"persistent"}
+BANNED_SUBAGENT_EFFORTS = {"persistent", "ultra", "max"}
 SCHEMA_VERSION = 2
 SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
@@ -141,7 +141,9 @@ def load_pricing(root: Path) -> dict:
     return json.loads(pricing_file.read_text(encoding="utf-8"))
 
 
-def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str | None:
+def is_banned_subagent_model(model: str, pricing: dict, role: str = "", effort: str = "") -> str | None:
+    if role == "3d-artist":
+        return None if model.strip().lower() == "codex/gpt-6.3-astra" and effort.lower() == "high" else "3d-artist requires codex/gpt-6.3-astra high"
     allowed_roles = set(pricing.get("ultra_allowed_roles", ["orchestrator", "pr-reviewer"]))
     if role in allowed_roles:
         return None
@@ -264,7 +266,7 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
             run["effort"] = effort
             if is_banned_subagent_effort(effort, role=role):
                 raise ValueError(f"Forbidden effort {effort!r} cannot be used for subagent {role!r}")
-            banned = is_banned_subagent_model(model, pricing, role=role)
+            banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
             if banned:
                 raise ValueError(
                     f"Forbidden ultra-model {model!r} (matched {banned!r}) cannot be launched as subagent {role!r}"
