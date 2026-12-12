@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"$(git rev-parse --show-toplevel 2>/dev/null)/tools/harness/stop_gate.py\"; if [ -f \"$g\" ]; then python3 \"$g\" --vendor codex --accept-incomplete --require-task-json; else echo \"{}\"; fi",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

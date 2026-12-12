@@ -1,0 +1,197 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "code",
+  "version": 4,
+  "title": "Код (C#, Sim.Core, редакторные скрипты)",
+  "dod_owner": "C",
+  "applies_to": [
+    "game/Assets/**/*.cs",
+    "game/Assets/**/*.asmdef",
+    "game/Packages/**",
+    "game/ProjectSettings/**",
+    "sim/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «Код и архитектура»",
+    "ADR-003",
+    "ADR-008",
+    "AGENTS.md (CS0618 = ошибка)"
+  ],
+  "checks": [
+    {
+      "id": "unity.recompile_strict",
+      "title": "unity recompile --strict: 0 ошибок, 0 предупреждений, CS0618 = ошибка",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M1b 1.11",
+      "cmd": [
+        "unity",
+        "recompile",
+        "--strict",
+        "--project-path",
+        "{repo}/game",
+        "--format",
+        "json"
+      ],
+      "thresholds": {
+        "errors": 0,
+        "warnings": 0
+      },
+      "on_error_code": {
+        "3": "needs_human",
+        "4": "needs_human",
+        "18": "needs_human",
+        "OPEN_BLOCKED_BY_DIALOG*": "needs_human",
+        "7": "retry",
+        "12": "retry",
+        "17": "retry"
+      },
+      "retry_max": 2,
+      "until_ready_cmd": [
+        "unity",
+        "status",
+        "--until-ready",
+        "--project-path",
+        "{repo}/game",
+        "--format",
+        "json",
+        "--timeout",
+        "300"
+      ]
+    },
+    {
+      "id": "unity.editmode_tests",
+      "title": "EditMode-тесты зелёные, отчёт XML",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M1b 1.11",
+      "cmd": [
+        "unity",
+        "test",
+        "{repo}/game",
+        "--mode",
+        "EditMode",
+        "--output",
+        "{evidence}/editmode.xml",
+        "--report-format",
+        "nunit,junit",
+        "--timeout",
+        "1800",
+        "--format",
+        "json"
+      ],
+      "evidence": [
+        "editmode.xml"
+      ],
+      "source": "architecture-docs/unity/toolchain.md, таблица команд (EditMode-тесты в отдельном batch-редакторе)",
+      "on_error_code": {
+        "3": "needs_human",
+        "4": "needs_human",
+        "18": "needs_human",
+        "OPEN_BLOCKED_BY_DIALOG*": "needs_human",
+        "7": "retry",
+        "12": "retry",
+        "17": "retry"
+      },
+      "retry_max": 2,
+      "until_ready_cmd": [
+        "unity",
+        "status",
+        "--until-ready",
+        "--project-path",
+        "{repo}/game",
+        "--format",
+        "json",
+        "--timeout",
+        "300"
+      ]
+    },
+    {
+      "id": "t0.dotnet_test",
+      "title": "dotnet test для sim/ (T0, без Unity)",
+      "impl": "planned",
+      "lane": "t0-dotnet",
+      "planned_in": "M1b 1.11",
+      "cmd": [
+        "dotnet",
+        "test",
+        "{repo}/sim",
+        "--logger",
+        "trx;LogFileName={evidence}/t0.trx"
+      ],
+      "evidence": [
+        "t0.trx"
+      ]
+    },
+    {
+      "id": "lint.sim_boundary",
+      "title": "sim/ не ссылается на UnityEngine (граница ADR-003)",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.11"
+    },
+    {
+      "id": "lint.asmdef_whitelist",
+      "title": "Ссылки asmdef только из белого списка",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.11"
+    },
+    {
+      "id": "playtest.scripted",
+      "title": "Сценарный плейтест через Game Test API: снимки до/после различаются, frameCount растёт",
+      "impl": "planned",
+      "lane": "unity-gui",
+      "planned_in": "M1b 1.11 + B6",
+      "evidence": [
+        "playtest/report.json"
+      ]
+    },
+    {
+      "id": "repo.progress_updated",
+      "title": "Запись в progress.md о сделанном",
+      "impl": "ready",
+      "lane": "any",
+      "red_test": "tests/harness: run_gate red (no progress.md change)",
+      "builtin": {
+        "kind": "require_changed",
+        "globs": [
+          "progress.md",
+          "docs/progress.md"
+        ]
+      }
+    }
+  ],
+  "attachments": [
+    {
+      "path": "playtest/before.png",
+      "title": "Снимок до",
+      "who": "agent",
+      "required": true,
+      "lane": "unity-gui"
+    },
+    {
+      "path": "playtest/after.png",
+      "title": "Снимок после",
+      "who": "agent",
+      "required": true,
+      "lane": "unity-gui"
+    },
+    {
+      "path": "review.json",
+      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
+      "who": "other-vendor",
+      "required": true
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "none"
+    ],
+    "checklist": [
+      "Человек смотрит только видимое игроку; архитектуру и харнесс — O или C"
+    ],
+    "label": "accepted"
+  },
+  "notes": "v4 (wf3 fix-residual-tools): tools/**, docs/**, .claude/**, .agents/**, .codex/**, .github/**, AGENTS.md, CLAUDE.md, README.md moved to the type tooling; a code task that also changes tools runs --type code,tooling."
+}

@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR}/tools/harness/stop_gate.py\" --vendor claude --accept-incomplete --require-task-json",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
