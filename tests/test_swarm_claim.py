@@ -939,13 +939,77 @@ class TestSessionOwnership(SwarmTestCase):
         self.assertEqual(self.run_cmd(args("release", session="OLD", to="ready"))[0], 4)
         self.assertEqual(self.ref_data()["holder"], "bob")
 
-    def test_claim_after_release_starts_fresh_epoch(self):
+    def test_claim_after_release_continues_epoch_history(self):
         self.run_cmd(args("claim", session="OLD"))
         self.resume()
         self.run_cmd(args("release", session="NEW", to="in-review"))
-        self.run_cmd(args("claim", session="OLD", kind="revision"))
+        self.run_cmd(args("claim", session="NEW", kind="revision"))
         d = self.ref_data()
-        self.assertEqual((d["session"], d["epoch"], d["superseded"]), ("OLD", 1, []))
+        self.assertEqual((d["session"], d["epoch"], d["superseded"]), ("NEW", 3, ["OLD"]))
+
+    def test_claim_other_holder_over_tombstone_starts_fresh_history(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="ready"))
+        code, _ = self.run_cmd(args("claim", handle="bob", session="B1"))
+        self.assertEqual(code, 0)
+        d = self.ref_data()
+        self.assertEqual((d["holder"], d["epoch"], d["superseded"]), ("bob", 1, []))
+
+    def test_pingpong_superseded_cannot_reclaim_after_release(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("claim", session="OLD", kind="revision", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_superseded_release_after_tombstone_keeps_labels(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        self.assertEqual(self.labels(), ["status:in-review"])
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("release", session="OLD", to="ready", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.labels(), ["status:in-review"])
+        code, out = self.run_cmd(args("release", session="UNKNOWN", to="ready"))  # неизвестная сессия: починка меток
+        self.assertEqual((code, out["result"]), (0, "no_claim"))
+
+    def test_denial_hints_do_not_advise_foreign_session(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "cp.md"
+            f.write_text("текст", encoding="utf-8")
+            outs = [
+                self.run_cmd(args("release", session="OLD", to="ready"))[1],
+                self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[1],
+                self.run_cmd(["checkpoint", "12", "--handle", "alice", "--file", str(f), "--session", "OLD"])[1],
+                self.run_cmd(args("release", session="X", to="ready"))[1],
+            ]
+        for out in outs:
+            self.assertIn(out["hint"], sc.DENIAL_HINTS.values())
+            self.assertIn("не подставляй", out["hint"])
+            self.assertNotIn("или передай --session", out["hint"])
+        self.assertEqual([o["reason"] for o in outs],
+                         ["session_superseded", "session_superseded", "session_superseded", "not_session_owner"])
+        self.assertTrue(sc.DENIAL_HINTS["session_required"].startswith("передай --session-log"))
+
+    def test_resume_by_third_session_loses_cas_race(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.gh.hook("PATCH", r"git/refs/heads/claim/12$", lambda gh: self.resume())
+        code, out = self.run_cmd(args("heartbeat", session="THIRD", machine="m1"))
+        self.assertEqual(code, 3, out)
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"]), ("NEW", 2, ["OLD"]))
 
     def test_checkpoint_from_superseded_session_denied(self):
         self.run_cmd(args("claim", session="OLD"))
