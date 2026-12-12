@@ -4,8 +4,7 @@
 # hook every ref update as "<local ref> <local oid> <remote ref> <remote oid>".
 #
 # Bypass: PIG_ALLOW_MAIN_PUSH=1 git push ...
-# For the human, emergencies only. The main-audit workflow reports every commit
-# on main that did not come from a merged PR, so a bypass gets audited.
+# For the human, emergencies only.
 
 input=$(cat)
 blocked=""
@@ -25,7 +24,7 @@ set +f
 
 if [ -n "$blocked" ]; then
     if [ "${PIG_ALLOW_MAIN_PUSH:-}" = "1" ]; then
-        echo "pre-push: PIG_ALLOW_MAIN_PUSH=1, пропускаю push в main. Это аварийный обход, его отметит аудит main." >&2
+        echo "pre-push: PIG_ALLOW_MAIN_PUSH=1, пропускаю push в main. Это аварийный обход только для человека." >&2
     else
         cat >&2 <<'MSG'
 
@@ -34,11 +33,11 @@ pre-push: push в main запрещён.
 В main код попадает только через pull request:
   1. работайте в ветке задачи (например task/123-short-name) и пушьте её;
   2. откройте PR с доказательствами и маркером swarm:pr;
-  3. ревью делает агент другого участника (другая модель);
-  4. сливает только tools/merge <номер PR> --session <id>.
+  3. ревью делает агент другого участника, если PR не в зоне самослияния;
+  4. слияние: gh pr merge <PR> --repo <owner/name> --squash --delete-branch
+     --match-head-commit <SHA головы>.
 
 Аварийный обход для человека: PIG_ALLOW_MAIN_PUSH=1 git push ...
-Каждый такой push попадёт в аудит main (workflow main-audit).
 
 MSG
         exit 1

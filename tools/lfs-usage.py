@@ -6,7 +6,7 @@ Exit 0 below the 6 GiB alarm, 1 at or above 9 GiB, 3 between (alarm). Same logic
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge (ЗР-01)
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py) (ЗР-01)
 import argparse
 import json
 import sys

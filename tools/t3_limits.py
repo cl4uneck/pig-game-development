@@ -23,6 +23,13 @@ the token) and fetched at most once per --api-min-interval seconds
   python3 tools/t3_limits.py --json
   python3 tools/t3_limits.py --api never           # T3 cache only
 
+Cache directory priority: --cache-dir, PIG_T3_CACHE_DIR, T3_HOME/caches,
+then cache_dir in the UTF-8 JSON object at PIG_T3_LIMITS_CONFIG (default:
+~/.config/pig-game/t3-limits.json). Explicit paths are used even if missing.
+Otherwise the first existing directory among ~/.t3/caches, APPDATA/t3/caches,
+and LOCALAPPDATA/t3/caches is used (falling back to ~/.t3/caches).
+The config is read locally; this tool never writes it or stores credentials in it.
+
 Exit code: 0 ok, 10 an applicable window is at or below its threshold,
 20 no fresh data (cache missing, stale or provider reports no limits).
 Without a threshold the exit code is 0 or 20.
@@ -33,7 +40,7 @@ are never printed or stored.
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
 import http.client
@@ -153,18 +160,49 @@ def human_delta(seconds: float) -> str:
 def cache_dir(arg: str | None) -> Path:
     if arg:
         return Path(arg).expanduser()
-    home = os.environ.get("T3_HOME", "~/.t3")
-    return Path(home).expanduser() / "caches"
+    override = os.environ.get("PIG_T3_CACHE_DIR")
+    if override:
+        return Path(override).expanduser()
+    home = os.environ.get("T3_HOME")
+    if home:
+        return Path(home).expanduser() / "caches"
+    config_override = os.environ.get("PIG_T3_LIMITS_CONFIG")
+    config_path = (Path(config_override).expanduser() if config_override else
+                   Path.home() / ".config" / "pig-game" / "t3-limits.json")
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        if config_override:
+            raise ValueError(f"T3 limits config not found: {config_path}") from None
+        config = {}
+    except (OSError, ValueError):
+        raise ValueError(f"T3 limits config must be readable UTF-8 JSON: {config_path}") from None
+    if not isinstance(config, dict):
+        raise ValueError(f"T3 limits config must be a JSON object: {config_path}")
+    if "cache_dir" in config:
+        value = config["cache_dir"]
+        if not isinstance(value, str) or not value.strip() or "\0" in value:
+            raise ValueError(f"T3 limits config cache_dir must be a nonempty path string: {config_path}")
+        return Path(value).expanduser()
+    candidates = [Path.home() / ".t3" / "caches"]
+    for variable in ("APPDATA", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if base:
+            candidates.append(Path(base).expanduser() / "t3" / "caches")
+    return next((path for path in candidates if path.is_dir()), candidates[0])
 
 
 def read_providers(directory: Path, only: list[str] | None, max_age: int, now: datetime) -> list[dict]:
     providers = []
     for path in sorted(directory.glob("*.json")):
+        # The local Anthropic snapshot may share this directory, but is not a provider.
+        if path.resolve() == api_cache_path().resolve():
+            continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or "usageLimits" not in data:
+        if not isinstance(data, dict):
             continue
         instance = _text(data.get("instanceId")) or path.stem
         if only and instance not in only:
@@ -188,7 +226,11 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
         unavailable = limits.get("unavailable")
         if unavailable:
             detail = unavailable if isinstance(unavailable, dict) else {}
-            entry["unavailable"] = _text(detail.get("message")) or _text(detail.get("reason")) or "unavailable"
+            entry["reason"] = _text(detail.get("reason")) or _text(unavailable) or "unavailable"
+            entry["unavailable"] = _text(detail.get("message")) or entry["reason"]
+        elif not entry["windows"]:
+            entry["reason"] = "no_usage_limits"
+            entry["unavailable"] = "no_usage_limits"
         entry["source"] = "t3-cache"
         providers.append(entry)
     return providers
@@ -566,6 +608,7 @@ def build_entry(limits: dict, now: datetime, max_age: int, base: dict) -> dict:
     entry.update({"checked_at": limits.get("checkedAt"), "age_s": int(age) if age is not None else None,
                   "stale": age is None or age > max_age, "windows": normalize_windows(limits.get("windows"), now)})
     entry.pop("unavailable", None)
+    entry.pop("reason", None)
     return entry
 
 
@@ -663,7 +706,7 @@ def main() -> int:
     ap.add_argument("--model", action="append", default=[],
                     help="model used by the orchestrator or a planned subagent; repeatable")
     ap.add_argument("--max-age", type=int, default=900, help="seconds after which cached data counts as stale (default 900)")
-    ap.add_argument("--cache-dir", help="override ~/.t3/caches (or $T3_HOME/caches)")
+    ap.add_argument("--cache-dir", help="cache directory; overrides environment, local config and autodetection")
     ap.add_argument("--api", choices=("auto", "always", "never"), default="auto",
                     help="Anthropic usage endpoint for Claude: auto = only when the T3 cache is stale (default); "
                          "always = also when T3 data is fresh (the request interval still applies)")
@@ -677,7 +720,10 @@ def main() -> int:
         ap.error("--threshold cannot be combined with split thresholds")
 
     now = utcnow()
-    directory = cache_dir(a.cache_dir)
+    try:
+        directory = cache_dir(a.cache_dir)
+    except ValueError as exc:
+        ap.error(str(exc))
     providers = read_providers(directory, a.provider, a.max_age, now) if directory.is_dir() else []
     providers = with_api_fallback(providers, a.provider, a.api, directory, now, a.max_age, a.api_min_interval)
 
@@ -710,7 +756,7 @@ def main() -> int:
         }, ensure_ascii=False, indent=2))
     else:
         if not providers:
-            print(f"no T3 provider caches with usageLimits in {directory}")
+            print(f"no T3 provider caches in {directory}")
         for p in providers:
             age = "age ?" if p["age_s"] is None else f"age {human_delta(p['age_s'])}"
             flag = " STALE" if p["stale"] else ""
@@ -718,7 +764,9 @@ def main() -> int:
             source = " via Anthropic API" if p.get("source") == "anthropic-api" else ""
             print(f"{p['name']} [{p['provider']}]{plan}: {age}{flag}{source}")
             if p.get("unavailable") and not p["windows"]:
-                print(f"  limits unavailable: {p['unavailable']}")
+                reason = p.get("reason", p["unavailable"])
+                message = f" ({p['unavailable']})" if p["unavailable"] != reason else ""
+                print(f"  limits unavailable: {reason}{message}")
             for w in p["windows"]:
                 if w["reset_passed"]:
                     tail = "reset already passed, refreshed on next probe"

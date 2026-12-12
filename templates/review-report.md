@@ -2,7 +2,7 @@
 
 - **Задача / PR:** `M#-T#` / `<branch>` @ `<sha>`
 - **Автор кода (модель / effort):** `<model>` (`<effort>`)
-- **Ревьюер (другая модель / effort):** `<model>` (`<effort>`)
+- **Ревьюер (модель / effort):** `<model>` (`<effort>`)
 - **Вердикт:** `APPROVED` / `CHANGES REQUESTED`
 
 ## 1. Найденные проблемы
