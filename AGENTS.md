@@ -31,6 +31,7 @@
    ```
 3. Каждый контрибьютор проекта имеет профиль в `logs/contributors/<handle>.json` и строку в таблице профилей всех контрибьюторов в [README.md](README.md).
 4. **Опись машины (задача 0.7, РА-13):** в начале сессии выполни `python3 .agents/skills/machine-inventory/scripts/merge_inventory.py --check` (Windows: `py -3 …`). Код `1` — один раз выполни скилл `machine-inventory`.
+5. **Локальная авторизация GitHub (GCM):** если `gh auth status` не авторизован, тулзы роя (`whoami.py`, `tools/swarm_*.py`) берут доступ из локального Git Credential Manager автоматически, а для прямых команд `gh` (`gh pr merge`, `gh pr review`, `gh pr create`, `gh api`) агент вправе получить токен из `git credential fill` (`protocol=https`, `host=github.com`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS=""`, `SSH_ASKPASS=""`) транзиентно в памяти процесса (`GH_TOKEN` на время команды). Печатать, логировать, коммитить или записывать токен на диск строго запрещено. `needs-human` (`gh auth login`) нужен только если и в GCM нет рабочего доступа.
 
 ---
 
