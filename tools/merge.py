@@ -28,8 +28,8 @@ independent review (an APPROVED
 GitHub review on the current head by a participant of docs/team/humans.txt read from
 origin/main, who is neither the PR author nor an author of a PR commit, with the marker
 `<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> -->`
-and a reviewer model that differs from `author_model` of the `<!-- swarm:pr {...} -->`
-marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQUESTED on
+and a reviewer model that differs from `author_model` of the
+`<!-- swarm:pr {...} -->` marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQUESTED on
 the current head or after the push of the head (also a dismissed one, unless the reviewer
 dismissed it himself); an older one only when a valid approval on the head names its
 reviewer in `supersedes=` of its own marker (K3: any CHANGES_REQUESTED blocks); the
@@ -38,6 +38,10 @@ requires a valid PR marker. All classes require `--session` or PIG_SESSION_ID, g
 head checks and commit statuses (or the local gates of the policy, run on
 the head in a temporary worktree with a clean environment, when there are no checks); main
 is green unless the PR has the label `fix-main`.
+
+When enabled, K2, K3 and milestone gates require an allowed ultra model at high effort,
+or an eligible Heavy review marked `fallback=no-ultra`. The optional `enforce_from`
+timestamp preserves approvals submitted before the transition on the same head.
 
 Integrity: the script runs only from a clean checkout of main (HEAD == origin/main after
 fetch, branch main, empty `git status --porcelain`). --allow-unmerged-script (only with
@@ -99,6 +103,9 @@ PR_FIELDS = ("number,url,state,isDraft,baseRefName,headRefName,headRefOid,labels
              "reviews,comments,commits,author,createdAt,mergeable,isCrossRepository,changedFiles")
 REVIEW_RE = re.compile(r"<!--\s*agent-review:?\s+(.*?)-->", re.DOTALL)
 KEY_RE = re.compile(r"(?<![\w])(\w+)=")
+MILESTONE_GATE_RE = re.compile(r"M[0-9]+-gate", re.IGNORECASE)
+MILESTONE_GATE_TITLE_RE = re.compile(r"^(?:\[M[0-9]+-gate\]|M[0-9]+-gate(?=[:\s]|$))",
+                                     re.IGNORECASE)
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
                        r"(?:([\w.-]+/[\w.-]+))?#(\d+)", re.IGNORECASE)
 MERGE_OK_VERDICTS = {"RECOMMEND MERGE", "APPROVE"}  # APPROVE: legacy marker format
@@ -424,6 +431,7 @@ def review_marker(body, head):
         attrs["verdict_n"] = verdict
         attrs["vendor"] = (attrs.get("reviewer_vendor") or attrs.get("vendor") or "").lower()
         attrs["model_raw"] = attrs.get("reviewer_model") or ""
+        attrs["effort"] = attrs.get("reviewer_effort") or ""
         return attrs, None
     return None, (f"маркер agent-review есть, но не на head {head[:7]}…" if seen_other and head
                   else "нет маркера agent-review" + (f" sha={head[:7]}…" if head else ""))
@@ -493,14 +501,25 @@ def last_push_time(pr, head, timeline):
     return max(dates) if dates else None
 
 
+def model_families(names):
+    return [(name, re.compile(rf"{re.escape(norm_model(name)[0])}(?:-[0-9]+)*"))
+            for name in names]
+
+
+def fallback_available(reviewed_at, wait_from, at):
+    return bool(reviewed_at and wait_from and (at is None or reviewed_at <= at)
+                and reviewed_at - wait_from >= timedelta(hours=24))
+
+
 def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push, humans,
-                     timeline, at=None):
-    """Pure: the review rules for one head. `at` is the current time (default: now()).
+                     timeline, at=None, *, milestone_gate=False):
+    """Pure: the review rules for one head.
 
     `last_push` is the server time of the push whose `after` is the head (None: unknown): a
     CHANGES_REQUESTED on an older head, submitted before it, is superseded only by a valid
     formal approval on the head whose own marker names the login in `supersedes=`
-    (comma-separated); not for K3. `at` is not used by the rules now."""
+    (comma-separated); not for K3. Fallback eligibility is measured at review submission,
+    bounded by `at` when the caller supplies a snapshot time."""
     info = {"approvals": [], "rejected": []}
     reasons = []
     rejected = info["rejected"]
@@ -552,6 +571,19 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
 
     author_model, _ = norm_model(str(meta["author_model"]))
     author_vendor = str(meta["author_vendor"]).strip().lower()
+    review_policy = pol.get("pr_review_policy", {})
+    required_classes = review_policy.get("required_classes", ("K2", "K3", "milestone-gate"))
+    milestone_gate = (milestone_gate or MILESTONE_GATE_RE.fullmatch(str(meta.get("task_id") or ""))
+                      or any(lab.get("name") == "milestone-gate" for lab in pr.get("labels") or []))
+    enforce_review_policy = review_policy.get("enforce", False)
+    requires_ultra = enforce_review_policy and (
+        cls in required_classes or (milestone_gate and "milestone-gate" in required_classes))
+    enforce_from = ts(review_policy.get("enforce_from"))
+    required_effort = review_policy.get("required_effort", "high")
+    allowed_models = model_families(review_policy.get("allowed_models", [])) if enforce_review_policy else []
+    fallback_models = model_families(review_policy.get("fallback_models", [])) if requires_ultra else []
+    opened = ts(pr.get("createdAt"))
+    wait_from = max(last_push, opened) if last_push and opened else None
     approved = {}
     supers = {}  # login of an approval -> logins it supersedes (own marker only)
     for who, (state, r) in formal.items():
@@ -578,11 +610,28 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                 reject(who, "в маркере нет reviewer_model")
             else:
                 model, prefix = norm_model(attrs["model_raw"])
+                family = next((pattern for _, pattern in allowed_models
+                               if pattern.fullmatch(model)), None)
+                heavy = next((pattern for _, pattern in fallback_models
+                              if pattern.fullmatch(model)), None)
+                reviewed_at = ts(r.get("submittedAt"))
+                before_transition = enforce_from and reviewed_at and reviewed_at < enforce_from
+                strict = requires_ultra and not before_transition
+                fallback = strict and attrs.get("fallback") == "no-ultra" and heavy
                 if prefix and attrs["vendor"] and prefix != attrs["vendor"]:
                     reject(who, f"вендор в префиксе модели ({prefix}) не совпадает с "
                                 f"заявленным ({attrs['vendor']})")
-                elif model == author_model:
+                elif model == author_model or (not before_transition and any(
+                        pattern and pattern.fullmatch(author_model) for pattern in (family, heavy))):
                     reject(who, "модель ревьюера совпадает с автором")
+                elif strict and family is None and not fallback:
+                    allowed = ", ".join(name for name, _ in allowed_models)
+                    reject(who, f"reviewer_model={attrs['model_raw']} не разрешена (допустимы: {allowed})")
+                elif strict and attrs["effort"] != required_effort:
+                    actual = attrs["effort"] or "не указан"
+                    reject(who, f"reviewer_effort: {actual}; требуется {required_effort}")
+                elif fallback and not fallback_available(reviewed_at, wait_from, at):
+                    reject(who, "fallback=no-ultra: нужны 24 ч ожидания от последнего пуша или открытия PR")
                 else:
                     approved[who] = {"model": model, "vendor": prefix or attrs["vendor"]}
                     supers[who] = {x.lower() for x in
@@ -877,11 +926,16 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
         issues.append(marked)
     # human-gate is sticky: set now or ever put on the PR or on a queue issue
     inherited = ever_labeled(timeline, "human-gate")
+    milestone_gate = False
     for n in issues:
         info_issue = expect(gh_json(f"issue-{n}", ["api", f"repos/{queue_repo}/issues/{n}"]),
                             dict, "issue")
-        inherited = inherited or any(lab.get("name") == "human-gate"
-                                     for lab in info_issue.get("labels") or [])
+        issue_labels = {lab.get("name") for lab in info_issue.get("labels") or []}
+        inherited = inherited or "human-gate" in issue_labels
+        task = (lib.parse_marker(info_issue.get("body"), "task") or {}) if lib else {}
+        milestone_gate = (milestone_gate or "milestone-gate" in issue_labels
+                          or MILESTONE_GATE_RE.fullmatch(str(task.get("id") or ""))
+                          or MILESTONE_GATE_TITLE_RE.match(info_issue.get("title") or ""))
         inherited = inherited or ever_labeled(
             gh_paginated(f"issue-timeline-{n}", f"repos/{queue_repo}/issues/{n}/timeline"),
             "human-gate")
@@ -932,7 +986,7 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
         checks.add("review", True)
     elif meta is not None and head:
         info, reasons = evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol,
-                                         head_push, humans, timeline)
+                                         head_push, humans, timeline, milestone_gate=milestone_gate)
         checks.add("review", not reasons, "; ".join(reasons))
     if unlinked and cls != "K3":
         info["warnings"] = ["у автора коммита нет GitHub-логина: проверка авторов коммитов слабее"]
