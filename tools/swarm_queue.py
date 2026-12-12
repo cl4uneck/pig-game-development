@@ -36,8 +36,10 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
-- `check` сообщает о карточках `status:in-review` без открытого PR. Строка `Refs` связывает
-  открытый PR с карточкой для этой диагностики и сохраняет смысл частичной поставки.
+- `check` сообщает о карточках `status:in-review` без открытого PR, если числа в `open_pr_counts`
+  подтверждают полноту списка PR для всех репозиториев конфигурации. Старый или неполный снимок
+  нужно пересобрать. Строка `Refs` связывает открытый PR с карточкой для этой диагностики
+  и сохраняет смысл частичной поставки.
 - Новые клеймы и перехваты не предлагаются при `quota_stop` и `quota_finish_only`.
 - Кандидаты на перехват не показываются при исчерпанном лимите своих клеймов.
 - `board` рисует Markdown закреплённой issue-доски `[SW-BOARD]` из тех же функций очереди; это
@@ -82,6 +84,7 @@ _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменя
 TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
 REFS_RE = re.compile(r"^[ \t]{0,3}refs[ \t]*:?[ \t]+(?:([\w.-]+/[\w.-]+))?#(\d+)\b",
                      re.IGNORECASE | re.MULTILINE)
+NEXT_ISSUE_REF_RE = re.compile(r"[ \t]*,[ \t]*(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
 
 BOARD_MARKER = "<!-- swarm:board -->"
 BOARD_START, BOARD_END = "<!-- swarm:board:start -->", "<!-- swarm:board:end -->"
@@ -212,16 +215,20 @@ def gate_events(timeline: list | None) -> list[dict]:
 
 
 def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs: bool = False) -> list[int]:
-    """Issue очереди из `Closes`, маркера `swarm:pr` и, для диагностики, строк `Refs`."""
+    """Issue очереди из `Closes`, маркера `swarm:pr` и, для диагностики, `Refs` и списков ссылок."""
     out = mg.closes_refs(body, repo, queue_repo)
     marked = (lib.parse_marker(body, "pr") or {}).get("issue")
     if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 and marked not in out:
         out.append(marked)
     if include_refs:
-        for match in REFS_RE.finditer(body or ""):
-            target, number = match.group(1) or repo, int(match.group(2))
-            if target.lower() == queue_repo.lower() and number not in out:
-                out.append(number)
+        for pattern, text in ((mg.CLOSES_RE, mg.unquoted(body)), (REFS_RE, body or "")):
+            for first in pattern.finditer(text):
+                match = first
+                while match:
+                    target, number = match.group(1) or repo, int(match.group(2))
+                    if target.lower() == queue_repo.lower() and number not in out:
+                        out.append(number)
+                    match = NEXT_ISSUE_REF_RE.match(text, match.end())
     return out
 
 
@@ -231,8 +238,16 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
     issues = [row for row in (_issue_row(i) for i in _get(gh, f"repos/{queue_repo}/issues", {"state": "all"})
                               if "pull_request" not in i) if not is_board_issue(row)]
     prs: list[dict] = []
+    open_pr_counts: dict[str, int] = {}
     for repo in dict.fromkeys(cfg["repos"].values()):
-        for pr in _get(gh, f"repos/{repo}/pulls", {"state": "open"}):
+        path = f"repos/{repo}/pulls"
+        status, open_prs, headers = gh.api("GET", path, {"state": "open"}, paginate=True)
+        if status != 200:
+            raise QueueError(f"GET {path}: HTTP {status}")
+        if not isinstance(open_prs, list) or 'rel="next"' in headers.get("link", ""):
+            raise QueueError(f"{repo}: неполный список открытых PR, пересоберите снимок")
+        open_pr_counts[repo] = len(open_prs)
+        for pr in open_prs:
             row = _pr_row(repo, pr)
             number = pr["number"]
             reviews = _get(gh, f"repos/{repo}/pulls/{number}/reviews")
@@ -280,7 +295,8 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
         cp = sc.latest_checkpoint(ctx, claim["issue"])
         claim["checkpoint"] = ({"url": cp.get("url"), "marker": cp["marker"]} if cp else None)
     return {"schema": SNAPSHOT_SCHEMA, "now": lib.iso(gh.now()), "queue_repo": queue_repo,
-            "repos": dict(cfg["repos"]), "issues": issues, "prs": prs, "claims": claims}
+            "repos": dict(cfg["repos"]), "issues": issues, "prs": prs,
+            "open_pr_counts": open_pr_counts, "claims": claims}
 
 
 # =========================================================================== чистая логика
@@ -1456,12 +1472,34 @@ def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
     return cycles
 
 
+def open_pr_issue_numbers(q: Queue) -> set[int]:
+    """Связанные issue из снимка с подтверждённым числом открытых PR в каждом репозитории."""
+    error = "неполный снимок открытых PR, пересоберите снимок командой snapshot"
+    prs = q.snap.get("prs")
+    expected = q.snap.get("open_pr_counts")
+    numbers_by_repo: dict[str, set[int]] = {repo: set() for repo in q.cfg["repos"].values()}
+    if not isinstance(prs, list) or not isinstance(expected, dict) or expected.keys() != numbers_by_repo.keys():
+        raise QueueError(error)
+    if any(type(count) is not int for count in expected.values()):
+        raise QueueError(error)
+    for pr in prs:
+        if not isinstance(pr, dict):
+            raise QueueError(error)
+        repo, number = pr.get("repo"), pr.get("number")
+        if not isinstance(repo, str) or repo not in numbers_by_repo or type(number) is not int:
+            raise QueueError(error)
+        if number in numbers_by_repo[repo] or not isinstance(pr.get("body"), str):
+            raise QueueError(error)
+        numbers_by_repo[repo].add(number)
+    if expected != {repo: len(numbers) for repo, numbers in numbers_by_repo.items()}:
+        raise QueueError(error)
+    queue_repo = q.snap.get("queue_repo") or q.cfg["queue_repo"]
+    return {n for pr in prs for n in linked_issues(pr["body"], pr["repo"], queue_repo, include_refs=True)}
+
+
 def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     problems: list[dict] = []
-    queue_repo = q.snap.get("queue_repo") or q.cfg["queue_repo"]
-    # В `prs` снимка входят только открытые PR из обоих репозиториев.
-    open_pr_issues = {n for pr in q.prs
-                      for n in linked_issues(pr.get("body"), pr.get("repo", ""), queue_repo, include_refs=True)}
+    open_pr_issues: set[int] | None = None
     for ident, nums in sorted(q.open_duplicates.items()):
         problems.append({"type": "duplicate_id", "id": ident, "issues": nums})
     graph = {ident: q.depends_on(n) for ident, n in q.index.items()}
@@ -1485,8 +1523,11 @@ def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             problems.append({"type": "no_status", **ref})
         if "status:claimed" in statuses and n not in q.claims:
             problems.append({"type": "claimed_without_claim", **ref})
-        if "status:in-review" in statuses and n not in open_pr_issues:
-            problems.append({"type": "in_review_without_pr", **ref})
+        if "status:in-review" in statuses:
+            if open_pr_issues is None:
+                open_pr_issues = open_pr_issue_numbers(q)
+            if n not in open_pr_issues:
+                problems.append({"type": "in_review_without_pr", **ref})
         if q.unity_editor(n) and not q.files(n):
             problems.append({"type": "unity_without_files", **ref})
     for n, claim in sorted(q.claims.items()):
