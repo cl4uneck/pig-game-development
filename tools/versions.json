@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "updated": "2026-12-09",
+  "notes": "Roadmap task 1.3. match: exact | min (version >= expected) | prefix. required_for: lead = lead's machine, all = every team machine, ci = hosted CI. detect.cmd runs without a shell; '{python}' is the running interpreter and 'dotnet' is resolved via PATH, $DOTNET_ROOT, ~/.dotnet. detect.regex captures the version; every match in the output is tried.",
+  "tools": [
+    {
+      "id": "blender",
+      "name": "Blender",
+      "expected": "5.2.",
+      "match": "prefix",
+      "required_for": ["lead"],
+      "detect": { "cmd": ["blender", "--version"], "regex": "Blender (\\d+\\.\\d+\\.\\d+)" },
+      "note": "5.2 LTS, latest patch (ADR-005)"
+    },
+    {
+      "id": "t3code",
+      "name": "T3 Code",
+      "expected": "0.1.15",
+      "match": "min",
+      "required_for": ["all"],
+      "detect": { "cmd": ["t3", "--version"], "regex": "v?(\\d+\\.\\d+\\.\\d+)" }
+    },
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "expected": "2.1.0",
+      "match": "min",
+      "required_for": ["lead"],
+      "detect": { "cmd": ["claude", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" },
+      "note": "Lead needs both vendors for cross-vendor review (ADR-007)"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI",
+      "expected": "0.116.0",
+      "match": "min",
+      "required_for": ["lead"],
+      "detect": { "cmd": ["codex", "--version"], "regex": "codex-cli (\\d+\\.\\d+\\.\\d+)" },
+      "note": "Lead needs both vendors for cross-vendor review (ADR-007)"
+    },
+    {
+      "id": "git-lfs",
+      "name": "Git LFS",
+      "expected": "3.8.1",
+      "match": "exact",
+      "required_for": ["all"],
+      "detect": { "cmd": ["git", "lfs", "version"], "regex": "git-lfs/(\\d+\\.\\d+\\.\\d+)" }
+    },
+    {
+      "id": "gh",
+      "name": "GitHub CLI",
+      "expected": "2.106.0",
+      "match": "min",
+      "required_for": ["all"],
+      "detect": { "cmd": ["gh", "--version"], "regex": "gh version (\\d+\\.\\d+\\.\\d+)" }
+    },
+    {
+      "id": "unity-cli",
+      "name": "Unity CLI",
+      "expected": "1.3.0",
+      "match": "exact",
+      "required_for": ["all"],
+      "detect": { "cmd": ["unity", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" }
+    },
+    {
+      "id": "unity-editor",
+      "name": "Unity Editor",
+      "expected": "6000.3.30f1",
+      "changeset": "2fdaaa454674",
+      "match": "exact",
+      "required_for": ["all"],
+      "detect": {
+        "cmd": ["unity", "editors", "--installed", "--format", "json"],
+        "regex": "\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+[abfp]\\d+)\""
+      }
+    },
+    {
+      "id": "dotnet-sdk",
+      "name": ".NET SDK",
+      "expected": "10.0.",
+      "match": "prefix",
+      "required_for": ["all", "ci"],
+      "detect": { "cmd": ["dotnet", "--version"], "regex": "^(\\d+\\.\\d+\\.\\d+)" },
+      "note": "global.json pins 10.0.405 with rollForward latestFeature"
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "expected": "3.12",
+      "match": "min",
+      "required_for": ["all", "ci"],
+      "detect": { "cmd": ["{python}", "--version"], "regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+    }
+  ],
+  "human_steps": {
+    "unity": {
+      "detect": ["unity", "preflight", "--format", "json"],
+      "note": "auth, license and terms are done by a human (roadmap 1.9); agents never run them"
+    }
+  }
+}
