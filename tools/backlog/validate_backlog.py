@@ -190,7 +190,7 @@ def command_parser(description: str) -> argparse.ArgumentParser:
 def main() -> int:
     args = command_parser(__doc__).parse_args()
     report, _ = validate(args.backlog, args.kb)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(report, ensure_ascii=True, indent=2))
     return 0 if report["ok"] else 1
 
 

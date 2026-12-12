@@ -15,7 +15,7 @@ def main() -> int:
     args = parser.parse_args()
     report, data = validate(args.backlog, args.kb)
     if data is None:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps(report, ensure_ascii=True, indent=2))
         return 1
 
     tasks, excluded = [], []
@@ -34,7 +34,7 @@ def main() -> int:
         "tasks": tasks,
         "excluded": excluded,
     }
-    print(json.dumps(plan, ensure_ascii=False, indent=2))
+    print(json.dumps(plan, ensure_ascii=True, indent=2))
     return 0
 
 

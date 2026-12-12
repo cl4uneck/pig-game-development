@@ -1,6 +1,7 @@
 """Проверки CLI бэклога и совместимости плана с seed роя."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -104,6 +105,34 @@ class BacklogTests(unittest.TestCase):
         source.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
         report = self.validate("--kb", checkout)
         self.assertIn("цикл зависимостей через снимок очереди", " ".join(report["errors"]))
+
+    def test_cp1251_json_output(self):
+        env = os.environ.copy()
+        env.pop("PYTHONUTF8", None)
+        env["PYTHONIOENCODING"] = "cp1251"
+        for script, args in (
+            ("backlog/produce.py", ("--dry-run", "--json")),
+            ("backlog/validate_backlog.py", ("--json",)),
+        ):
+            with self.subTest(script=script):
+                expected = self.run_cli(script, *args)
+                actual = self.run_cli(script, *args, env=env, encoding="ascii")
+                self.assertEqual(actual, expected)
+                if script.endswith("produce.py"):
+                    cards = actual["tasks"] + actual["excluded"]
+                    self.assertEqual({card["id"]: card for card in cards},
+                                     {card["id"]: card for card in self.data["tasks"]})
+                    self.assertIn("→", json.dumps(actual, ensure_ascii=False))
+
+        self.card("B0")["depends_on"].append("неизвестная→зависимость")
+        self.backlog.write_text(yaml.safe_dump(self.data, allow_unicode=True), encoding="utf-8")
+        for script in ("backlog/produce.py", "backlog/validate_backlog.py"):
+            with self.subTest(script=script, invalid=True):
+                args = (self.backlog, "--json")
+                expected = self.run_cli(script, *args, expected=1)
+                actual = self.run_cli(script, *args, expected=1, env=env, encoding="ascii")
+                self.assertEqual(actual, expected)
+                self.assertIn("неизвестная→зависимость", " ".join(actual["errors"]))
 
     def test_dry_run_seed(self):
         plan = self.run_cli("backlog/produce.py", "--dry-run", "--json")
