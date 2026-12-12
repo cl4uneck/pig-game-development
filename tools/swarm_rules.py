@@ -311,7 +311,9 @@ def merge_state(pr: dict, cfg: dict, humans: Iterable[str], default_branch: str 
             "changes_requested_by": back, "human_gate": gate}
 
 
-def merge_command(pr: dict) -> str:
-    """Команда слияния S1 (squash; если репозиторий запрещает squash — `--merge`)."""
-    return (f"gh pr merge {pr.get('number')} --repo {pr.get('repo')} --squash --delete-branch "
+def merge_command(pr: dict, cfg: dict | None = None) -> str:
+    """Команда слияния S1. Способ — `merge_method` конфига по репозиторию (`squash` по умолчанию;
+    в `pig-game-development` squash запрещён настройкой репозитория — там `merge`)."""
+    method = ((cfg or {}).get("merge_method") or {}).get(str(pr.get("repo")), "squash")
+    return (f"gh pr merge {pr.get('number')} --repo {pr.get('repo')} --{method} --delete-branch "
             f"--match-head-commit {pr.get('head')}")

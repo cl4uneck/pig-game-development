@@ -577,7 +577,7 @@ def cmd_mine(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         ok, ev = q.ready(pr)
         if ok:
             items.append({"priority": 4, "kind": "ready_to_merge", **q.pr_row(pr, ev),
-                          "merge_command": rules.merge_command(pr)})
+                          "merge_command": rules.merge_command(pr, q.cfg)})
     for n in sorted(q.issues):
         if q.is_open(n) and q.needs_human(n) and q.for_letter(n) in (None, letter):
             items.append({"priority": 5, "kind": "needs_human", **_issue_ref(q, n), "for": q.for_letter(n)})
@@ -628,7 +628,7 @@ def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         ev = q.ev(pr)
         if ev["ok"]:
             rows.append({**q.pr_row(pr, ev), "approved_by": ev["approved_by"],
-                         "merge_command": rules.merge_command(pr)})
+                         "merge_command": rules.merge_command(pr, q.cfg)})
         elif ev["reasons"] == ["human_gate"]:
             gated.append({**q.pr_row(pr, ev), "approved_by": ev["approved_by"]})
     key = lambda r: (r["repo"], r["pr"])  # noqa: E731
