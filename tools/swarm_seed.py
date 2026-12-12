@@ -654,8 +654,10 @@ class Seeder:
     def __init__(self, gh: Any, cfg: dict, objs: list[dict], apply: bool, limit: int | None = None,
                  only: list[str] | None = None, pause: float = 1.5, handle: str = "swarm-seed",
                  machine: str | None = None, allow_missing: bool = False,
-                 label_set: set[str] | None = None, session_log: str | None = None) -> None:
+                 label_set: set[str] | None = None, session_log: str | None = None,
+                 narrow_active: list[str] | None = None) -> None:
         self.session_log = session_log
+        self.narrow_active = set(narrow_active or [])
         self.gh, self.cfg, self.objs, self.apply = gh, cfg, objs, apply
         self.repo = cfg["queue_repo"]
         self.base_url = f"https://github.com/{cfg['repos']['base']}/blob/{cfg.get('default_branch', 'main')}/"
@@ -774,7 +776,8 @@ class Seeder:
     def _zone_patch(self, obj: dict, view: dict,
                     active: dict[int, tuple[str, list[str]]]) -> tuple[dict | None, str | None, str | None]:
         """Подготовить отчёт, новое тело и причину отказа по текущему снимку."""
-        if obj["type"] == "human" or parse_marker(view["body"], "seed", "last") is None:
+        seed = parse_marker(view["body"], "seed", "last")
+        if obj["type"] == "human" or seed is None:
             return None, None, None
         meta = parse_marker(view["body"], "task") or {}
         if not isinstance(meta.get("files"), list):
@@ -784,6 +787,10 @@ class Seeder:
         verdict = zone_verdict(old, new)
         if verdict == "zone_same":
             return None, None, None
+        if obj["id"] not in self.narrow_active:
+            return None, None, "зона расходится с seed, нужен --narrow-active"
+        if seed.get("hash") == object_hash(obj):
+            return None, None, "seed не менялся, расхождение зоны внёс держатель"
         if verdict is not None:
             return None, None, ZONE_REFUSALS[verdict]
         repo = target_repo(meta, view["labels"])
@@ -1112,6 +1119,8 @@ def build_parser() -> argparse.ArgumentParser:
         s = sub.add_parser(name, help=help_)
         s.add_argument("--seed", required=True)
         s.add_argument("--only", help="ID через запятую")
+        s.add_argument("--narrow-active", action="append", default=[], metavar="ID[,ID]",
+                       help="явно разрешить сужение активных зон для ID; флаг можно повторять")
         s.add_argument("--limit", type=int, help="создать не больше N issues за запуск")
         s.add_argument("--allow-missing-deps", action="store_true")
         s.add_argument("--handle", default="swarm-seed", help="актор для событий лога")
@@ -1156,12 +1165,22 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
             return EXIT_INVALID, {"ok": False, "errors": structural, "warnings": check["warnings"],
                                   "counts": check["counts"]}
         objs = normalize([o for o in raw_objs if isinstance(o, dict)])
+        narrow_active = []
+        seed_ids = {o["id"] for o in objs}
+        for value in args.narrow_active:
+            ids = [part.strip() for part in value.split(",")]
+            if not all(ids):
+                raise SeedError("--narrow-active: ожидается непустой список ID через запятую")
+            for oid in ids:
+                if oid not in seed_ids:
+                    raise SeedError(f"--narrow-active: ID {oid} нет в seed")
+            narrow_active.extend(ids)
         gh = gh or GitHub(repo)
         only = [x.strip() for x in args.only.split(",") if x.strip()] if args.only else None
         seeder = Seeder(gh, cfg, objs, apply=args.cmd == "apply", limit=args.limit, only=only,
                         pause=getattr(args, "sleep", 0.0), handle=args.handle, machine=args.machine,
                         allow_missing=args.allow_missing_deps, label_set=label_set,
-                        session_log=getattr(args, "session_log", None))
+                        session_log=getattr(args, "session_log", None), narrow_active=narrow_active)
         result = seeder.run()
         net = any(e.startswith(("GitHub:", "запись:")) for e in result["errors"])
         return (EXIT_NETWORK if net else EXIT_INVALID if result["errors"] else EXIT_OK), result
