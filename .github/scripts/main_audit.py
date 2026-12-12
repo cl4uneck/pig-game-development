@@ -357,7 +357,7 @@ def is_log_pr(pr, repo, humans, pattern):
     return True
 
 
-def review_requests_revision(body):
+def review_marker(body):
     """Use the first unquoted agent-review marker with a named SHA, as in tools/merge."""
     unquoted = "\n".join(line for line in (body or "").splitlines()
                          if not line.lstrip().startswith(">"))
@@ -370,13 +370,13 @@ def review_requests_revision(body):
             attrs[key[1].lower()] = raw[key.end():end].strip().strip('"').strip()
         if attrs.get("sha"):
             verdict = re.sub(r"[\s_-]+", " ", attrs.get("verdict", "")).upper().strip()
-            return verdict == "RETURN FOR REVISION"
-    return False
+            return attrs["sha"], verdict
+    return None
 
 
 def log_review_problem(number, repo, reviews, comments):
     """Check all reviewers and SHAs for active returns on the zero-approval path."""
-    approvals, requests, returns = {}, {}, {}
+    markers, formal = {}, {}
     dismissals = set()
     if any(row.get("state") == "DISMISSED" for row in reviews):
         pages = gh_json("audit-timeline", ["api", f"repos/{repo}/issues/{number}/timeline",
@@ -388,27 +388,30 @@ def log_review_problem(number, repo, reviews, comments):
 
     entries = [(row, row.get("submitted_at"), row.get("state")) for row in reviews]
     entries += [(row, row.get("created_at"), None) for row in comments]
-    for row, timestamp, state in entries:
-        returned = review_requests_revision(row.get("body"))
-        if not returned and state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+    # Match tools/merge.evaluate_reviews: markers are scoped to a SHA; formal states are not.
+    for row, timestamp, state in sorted(entries, key=lambda entry: entry[1] or ""):
+        marker = review_marker(row.get("body"))
+        if marker is None and state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             continue
         who, when = login_of(row), parse_time(timestamp)
         if not who or when is None or when.tzinfo is None:
             raise GhError("у ревью или маркера agent-review нет автора либо времени")
-        if state == "APPROVED":
-            approvals[who] = max(approvals.get(who, when), when)
-        elif state in ("CHANGES_REQUESTED", "DISMISSED"):
+        if marker is not None:
+            sha, verdict = marker
+            markers[who, sha] = verdict
+        if state == "DISMISSED":
             review_id = row.get("id")
-            if state != "DISMISSED" or review_id is None or (who, str(review_id)) not in dismissals:
-                requests[who] = max(requests.get(who, when), when)
-        if returned:
-            returns[who] = max(returns.get(who, when), when)
+            if review_id not in (None, "") and (who, str(review_id)) in dismissals:
+                continue
+            state = "CHANGES_REQUESTED"
+        if state in ("APPROVED", "CHANGES_REQUESTED"):
+            formal[who] = state
 
-    for who, when in requests.items():
-        if approvals.get(who, when) <= when:
+    for who, state in formal.items():
+        if state == "CHANGES_REQUESTED":
             return f"{who}: CHANGES_REQUESTED"
-    for who, when in returns.items():
-        if approvals.get(who, when) <= when:
+    for (who, _), verdict in markers.items():
+        if verdict == "RETURN FOR REVISION":
             return f"{who}: RETURN_FOR_REVISION"
     return None
 
@@ -416,8 +419,8 @@ def log_review_problem(number, repo, reviews, comments):
 def approval_problem(pr, repo, humans, log_pattern, comments):
     """None when the PR has enough APPROVED reviews on its head.
 
-    K0-log requires zero approvals and no active blocks. Other PRs require
-    one participant other than the author.
+    A PR with an active K0-log block uses the ordinary requirement of one
+    approval from a participant other than the author.
     """
     need = 1
     number = pr.get("number")
@@ -425,9 +428,12 @@ def approval_problem(pr, repo, humans, log_pattern, comments):
     author = login_of(pr)
     pages = gh_json("audit-reviews", ["api", f"repos/{repo}/pulls/{number}/reviews",
                                       "--paginate", "--slurp"])
+    log_block = None
     if is_log_pr(pr, repo, humans, log_pattern):
-        return log_review_problem(number, repo, paginated_rows(pages, "ревью PR"),
-                                  paginated_rows(comments, "комментариев PR"))
+        log_block = log_review_problem(number, repo, paginated_rows(pages, "ревью PR"),
+                                       paginated_rows(comments, "комментариев PR"))
+        if log_block is None:
+            return None
     approvers = set()
     for page in pages or []:
         for review in page if isinstance(page, list) else [page]:
@@ -438,8 +444,9 @@ def approval_problem(pr, repo, humans, log_pattern, comments):
                 approvers.add(login)
     if len(approvers) >= need:
         return None
-    return (f"нет одобрения участника, не автора PR, на голове PR ({(head or '?')[:7]}): "
-            f"нужно {need}, есть {len(approvers)}")
+    problem = (f"нет одобрения участника, не автора PR, на голове PR ({(head or '?')[:7]}): "
+               f"нужно {need}, есть {len(approvers)}")
+    return f"{problem}; K0-log: {log_block}" if log_block else problem
 
 
 def merger_of(pr, repo):

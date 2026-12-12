@@ -163,6 +163,8 @@ class MainAuditTest(unittest.TestCase):
     PR_MARKER = ('<!-- swarm:pr {"session":"sw-1","author_model":"codex/gpt-6.2-sol",'
                  '"author_vendor":"codex"} -->')
     RETURN = f"<!-- agent-review sha={HEAD} verdict=RETURN_FOR_REVISION -->"
+    RECOMMEND = (f"<!-- agent-review sha={HEAD} verdict=RECOMMEND_MERGE "
+                 "reviewer_model=openai/gpt-6.3-astra reviewer_vendor=openai -->")
 
     def log_audit(self, *, files=None, changed_files=1, repo=DEV, author="o-e-lytvynskyi",
                   policy=True, body=PR_MARKER, reviews=(), comments=(), event_extra=None):
@@ -306,10 +308,23 @@ class MainAuditTest(unittest.TestCase):
     def test_k0_log_blocks_changes_requested_by_any_reviewer(self):
         request = dict(self.approval("stranger", commit="8" * 40, state="CHANGES_REQUESTED"),
                        submitted_at="2026-12-10T09:00:00Z")
-        approval = dict(self.approval(), submitted_at="2026-12-10T09:30:00Z")
-        out = self.log_audit(reviews=[request, approval])
+        out = self.log_audit(reviews=[request])
         self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
         self.assertIn("CHANGES_REQUESTED", out.stdout)
+
+    def test_k0_log_block_falls_back_to_independent_head_approval(self):
+        request = dict(self.approval("stranger", commit="8" * 40, state="CHANGES_REQUESTED"),
+                       submitted_at="2026-12-10T09:00:00Z")
+        for login, commit, code in (("cl4uneck", self.HEAD, 0),
+                                    ("cl4uneck", "8" * 40, 1),
+                                    ("o-e-lytvynskyi", self.HEAD, 1)):
+            with self.subTest(login=login, commit=commit):
+                approval = dict(self.approval(login, commit), body=self.RECOMMEND,
+                                submitted_at="2026-12-10T09:30:00Z")
+                out = self.log_audit(reviews=[request, approval])
+                self.assertEqual(out.returncode, code, out.stderr + out.stdout)
+                if code:
+                    self.assertIn("нужно 1, есть 0", out.stdout)
 
     def test_k0_log_blocks_return_in_reviews_and_comments(self):
         review = dict(self.approval("stranger", state="COMMENTED"), body=self.RETURN,
@@ -321,12 +336,32 @@ class MainAuditTest(unittest.TestCase):
                 self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
                 self.assertIn("RETURN_FOR_REVISION", out.stdout)
 
-    def test_k0_log_later_approval_clears_same_reviewers_block(self):
-        blocker = dict(self.approval("stranger", state="CHANGES_REQUESTED"), body=self.RETURN,
+    def test_k0_log_later_approval_clears_formal_request(self):
+        blocker = dict(self.approval("stranger", state="CHANGES_REQUESTED"),
                        submitted_at="2026-12-10T09:00:00Z")
         approval = dict(self.approval("STRANGER"), submitted_at="2026-12-10T09:30:00Z")
         out = self.log_audit(reviews=[approval, blocker])
         self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+
+    def test_k0_log_unmarked_approval_does_not_clear_return(self):
+        blocker = dict(self.approval("stranger", state="CHANGES_REQUESTED"), body=self.RETURN,
+                       submitted_at="2026-12-10T09:00:00Z")
+        approval = dict(self.approval("STRANGER"), submitted_at="2026-12-10T09:30:00Z")
+        out = self.log_audit(reviews=[approval, blocker])
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("RETURN_FOR_REVISION", out.stdout)
+        self.assertNotIn("CHANGES_REQUESTED", out.stdout)
+
+    def test_k0_log_later_approval_on_another_sha_does_not_clear_return(self):
+        old_head = "8" * 40
+        blocker = dict(self.approval("cl4uneck", state="COMMENTED"), body=self.RETURN,
+                       submitted_at="2026-12-10T09:00:00Z")
+        approval = dict(self.approval("CL4UNECK", old_head),
+                        body=self.RECOMMEND.replace(self.HEAD, old_head),
+                        submitted_at="2026-12-10T09:30:00Z")
+        out = self.log_audit(reviews=[approval, blocker])
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("RETURN_FOR_REVISION", out.stdout)
 
     def test_k0_log_approval_older_than_return_does_not_clear_it(self):
         approval = dict(self.approval("stranger"), submitted_at="2026-12-10T09:00:00Z")
@@ -336,16 +371,27 @@ class MainAuditTest(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
         self.assertIn("RETURN_FOR_REVISION", out.stdout)
 
-    def test_k0_log_later_comment_without_approval_does_not_clear_return(self):
+    def test_k0_log_later_unmarked_comment_does_not_clear_return(self):
         comments = [
             {"user": {"login": "stranger"}, "body": self.RETURN,
              "created_at": "2026-12-10T09:00:00Z"},
-            {"user": {"login": "stranger"}, "body": self.RETURN.replace("RETURN_FOR_REVISION", "UNKNOWN"),
+            {"user": {"login": "stranger"}, "body": "Reviewed again",
              "created_at": "2026-12-10T09:30:00Z"},
         ]
         out = self.log_audit(comments=comments)
         self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
         self.assertIn("RETURN_FOR_REVISION", out.stdout)
+
+    def test_k0_log_later_marker_in_comment_replaces_return_on_same_sha(self):
+        first = {"user": {"login": "stranger"}, "body": self.RETURN,
+                 "created_at": "2026-12-10T09:00:00Z"}
+        for body in (self.RECOMMEND, self.RECOMMEND.replace("RECOMMEND_MERGE", "UNKNOWN")):
+            with self.subTest(body=body):
+                second = {"user": {"login": "STRANGER"}, "body": body,
+                          "created_at": "2026-12-10T09:30:00Z"}
+                out = self.log_audit(comments=[second, first])
+                self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+                self.assertEqual(self.calls("issue-create"), [])
 
     def test_k0_log_only_accepts_self_dismissal_of_same_review(self):
         review = dict(self.approval("stranger", state="DISMISSED"), id=42,
