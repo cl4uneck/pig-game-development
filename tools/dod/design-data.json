@@ -1,0 +1,93 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "design-data",
+  "version": 3,
+  "title": "Данные геймдизайна (черты, события, tunables, профили ИИ)",
+  "dod_owner": "C",
+  "applies_to": [
+    "content/traits/**",
+    "content/events/**",
+    "content/tunables/**",
+    "content/ai/**",
+    "content/design/**",
+    "content/known_ids.json"
+  ],
+  "sources": [
+    "readiness-review.md 6а «Геймдизайн и уровни»",
+    "ADR-003 §3"
+  ],
+  "checks": [
+    {
+      "id": "content.lint",
+      "title": "JSON Schema черт, модулей и событий (content/schemas, одна схема событий и для content/narrative), уникальные id, ссылки между файлами, ключи строк существуют; весь контент, не только изменённый",
+      "impl": "ready",
+      "lane": "content",
+      "red_test": "tools/tests/cases.json: lint_content red",
+      "cmd": [
+        "{tools_python}",
+        "{tools}/content/lint_content.py",
+        "--schemas",
+        "{repo}/content/schemas",
+        "--known-ids",
+        "{repo}/content/known_ids.json",
+        "--loc",
+        "{repo}/content/loc",
+        "--out",
+        "{evidence}/lint_content.json",
+        "{inputs}"
+      ],
+      "inputs": {
+        "globs": [
+          "content/**/*.trait.json",
+          "content/**/*.event.json",
+          "content/**/*.module.json"
+        ],
+        "changed_only": false,
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "lint_content.json"
+      ]
+    },
+    {
+      "id": "design.check_bands",
+      "title": "Метрики модели и ботов в полосах bands.json для 1–4 игроков",
+      "impl": "planned",
+      "lane": "t0-dotnet",
+      "planned_in": "M2 2.15"
+    },
+    {
+      "id": "design.bots_t0",
+      "title": "Бот проходит ≥ 95% из 200 сидов",
+      "impl": "planned",
+      "lane": "t0-dotnet",
+      "planned_in": "M2 2.2"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "decision.md",
+      "title": "Решение D-NNN: 2–3 варианта, цена, выбранный",
+      "who": "agent",
+      "required": false
+    },
+    {
+      "path": "review.json",
+      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
+      "who": "other-vendor",
+      "required": true
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "S"
+    ],
+    "checklist": [
+      "Числа совпадают с решением D-NNN",
+      "Вне рамок — голос всех"
+    ],
+    "label": "accepted",
+    "batch": "раз в неделю, review_pack.py"
+  },
+  "notes": "v3 (wf3 fix-residual-tools): content/schemas/** belongs to tooling (schemas define the gate); a new field in a schema runs --type design-data,tooling."
+}

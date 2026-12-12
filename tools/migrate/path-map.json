@@ -1,0 +1,240 @@
+{
+ "version": 1,
+ "about": "Where every toolkit file goes in the game repo (ADR-007 layout, contract C4 of the run 2026-12-09-autonomy-readiness). Rules are tried in order; the first whose 'from' matches wins. Globs: ** = any path (also empty), * = one path segment. 'to' uses {1}, {2} ... for the wildcards of 'from' in order; null = not migrated; a list = copied to every target. mode merge-json = deep-merged into an existing JSON file (hook arrays are appended without duplicates).",
+ "source": "toolkit/ in project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit",
+ "external_about": "external: toolkit-relative path -> real file, relative to toolkit/. check_cards.py lives in tools/toolkit/ of the research repo (trusted dir of the guard hook, SI-05). After the move into the game repo the path points outside the repo and is dropped as missing (expected) and is mapped here as if it were templates/check_cards.py",
+ "citation_prefix": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/",
+ "sources": {
+  "codex_skills": "https://developers.openai.com/codex/skills (Codex scans .agents/skills from the cwd up to the repo root; checked 2026-12-09)",
+  "codex_hooks": "https://developers.openai.com/codex/hooks (user layer $CODEX_HOME/hooks.json and project layer .codex/hooks.json; checked 2026-12-09). The project layer is not used: it is silently ignored inside a git worktree, https://github.com/openai/codex/issues/27133 (open on 2026-12-09). tools/harness/codex-hooks.json stays a template that a human copies into $CODEX_HOME/hooks.json",
+  "claude_skills": "https://code.claude.com/docs/en/skills (project skills in .claude/skills/<name>/SKILL.md)",
+  "claude_hooks": "https://code.claude.com/docs/en/hooks (project hooks in .claude/settings.json)"
+ },
+ "external": {
+  "templates/check_cards.py": "../../../../tools/toolkit/check_cards.py"
+ },
+ "rules": [
+  {
+   "from": ".venv/**",
+   "to": null,
+   "why": "local Python venv"
+  },
+  {
+   "from": "**/__pycache__/**",
+   "to": null,
+   "why": "bytecode"
+  },
+  {
+   "from": "**/.DS_Store",
+   "to": null,
+   "why": "macOS metadata"
+  },
+  {
+   "from": "**/node_modules/**",
+   "to": null,
+   "why": "installed by npm ci from tools/package-lock.json"
+  },
+  {
+   "from": "evidence/**",
+   "to": null,
+   "why": "ADR-007: evidence is not committed; it stays in the research repo and is cited"
+  },
+  {
+   "from": "check_all.sh",
+   "to": null,
+   "why": "run-folder runner of the research toolkit; in the game repo CI calls the suites directly"
+  },
+  {
+   "from": "check_all_e2e.py",
+   "to": null,
+   "why": "end-to-end scenarios of check_all.sh in a scratch game repo; research run only"
+  },
+  {
+   "from": "blender/RUN-IN-PLACE.md",
+   "to": null,
+   "why": "research-only note: how to run the scripts in the run folder before the migration"
+  },
+  {
+   "from": "README.md",
+   "to": null,
+   "why": "research run index of the toolkit (evidence paths, statuses); the game repo has AGENTS.md and tools/README.md"
+  },
+  {
+   "from": "blender/anim/**",
+   "to": "tools/anim/{1}"
+  },
+  {
+   "from": "blender/**",
+   "to": "tools/assets/{1}"
+  },
+  {
+   "from": "checks/*.py",
+   "to": "tools/assets/checks/{1}.py"
+  },
+  {
+   "from": "checks/*.js",
+   "to": "tools/assets/checks/{1}.js"
+  },
+  {
+   "from": "checks/*.md",
+   "to": "docs/checks/{1}.md"
+  },
+  {
+   "from": "tools/migrate/game.gitignore",
+   "to": ".gitignore",
+   "why": "ADR-007: .evidence/ is not committed; venv and node_modules stay local (wf3 verify-tools must_fix 1)"
+  },
+  {
+   "from": "tools/content/schemas/**",
+   "to": "content/schemas/{1}"
+  },
+  {
+   "from": "tools/harness/claude-settings.json",
+   "to": ".claude/settings.json",
+   "mode": "merge-json"
+  },
+  {
+   "from": "tools/**",
+   "to": "tools/{1}"
+  },
+  {
+   "from": "skills/*/SKILL.md",
+   "to": [
+    ".claude/skills/{1}/SKILL.md",
+    ".agents/skills/{1}/SKILL.md"
+   ]
+  },
+  {
+   "from": "skills/narrative-event/*.py",
+   "to": "tools/narrative/{1}.py"
+  },
+  {
+   "from": "skills/narrative-event/examples/**",
+   "to": "tools/narrative/examples/{1}"
+  },
+  {
+   "from": "skills/narrative-event/examples-red/**",
+   "to": "tools/narrative/examples-red/{1}"
+  },
+  {
+   "from": "skills/localization/*.py",
+   "to": "tools/loc/{1}.py"
+  },
+  {
+   "from": "skills/localization/examples/**",
+   "to": "tools/loc/examples/{1}"
+  },
+  {
+   "from": "skills/localization/examples-red/**",
+   "to": "tools/loc/examples-red/{1}"
+  },
+  {
+   "from": "skills/death-clip/*.py",
+   "to": "tools/anim/deathclip/{1}.py"
+  },
+  {
+   "from": "skills/death-clip/*.json",
+   "to": "tools/anim/deathclip/{1}.json"
+  },
+  {
+   "from": "skills/death-clip/examples/**",
+   "to": "tools/anim/deathclip/examples/{1}"
+  },
+  {
+   "from": "skills/death-clip/examples-red/**",
+   "to": "tools/anim/deathclip/examples-red/{1}"
+  },
+  {
+   "from": "cards/**",
+   "to": "docs/cards/{1}"
+  },
+  {
+   "from": "templates/issue-*.md",
+   "to": ".github/ISSUE_TEMPLATE/issue-{1}.md"
+  },
+  {
+   "from": "templates/check_cards.py",
+   "to": "tools/cards/check_cards.py"
+  },
+  {
+   "from": "templates/tests/**",
+   "to": "tools/cards/tests/{1}"
+  },
+  {
+   "from": "templates/**",
+   "to": "docs/templates/{1}"
+  }
+ ],
+ "rewrite": {
+  "about": "Shipped text files get toolkit paths rewritten to game-repo paths. A path counts when it starts with 'toolkit/' or, without that prefix, with one of bare_roots (toolkit-relative roots that do not exist in the game repo). toolkit/evidence/... becomes a citation of the research repo.",
+  "shipped": [
+   "**/*.md",
+   "tools/dod/*.json",
+   ".claude/settings.json",
+   "tools/harness/codex-hooks.json"
+  ],
+  "bare_roots": [
+   "skills/",
+   "blender/",
+   "checks/",
+   "cards/",
+   "templates/",
+   "tools/content/schemas/",
+   "tools/harness/claude-settings.json"
+  ]
+ },
+ "check": {
+  "about": "--check: every path in a shipped file that starts with one of roots must exist in the target (file or directory); no 'toolkit/' path may remain outside a citation; relative Markdown links must resolve. 'planned' lists tools that cards and skills name on purpose before they exist; they are reported as planned, not as misses.",
+  "roots": [
+   "tools/",
+   "content/schemas/",
+   "docs/cards/",
+   "docs/templates/",
+   "docs/checks/",
+   ".claude/skills/",
+   ".agents/skills/",
+   ".github/ISSUE_TEMPLATE/",
+   ".claude/settings.json"
+  ],
+  "setup": {
+   "tools/.venv": "created by setup: python3.13 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt",
+   "tools/node_modules": "created by setup: npm ci in tools/ (tools/package.json + tools/package-lock.json pin gltf-validator 2.0.0-dev.3.10, Apache-2.0; the asset and animation gates use tools/node_modules/gltf-validator)"
+  },
+  "planned": {
+   "tools/loc/coverage.py": "NR-02, M2 2.20",
+   "tools/loc/hardcoded_scan.py": "NR-02, M2 2.20",
+   "tools/loc/pseudo.py": "NR-02 (pseudo-locale is written by check_strings.py --pseudo-out today)",
+   "tools/loc/glyphs.py": "NR-02, M2 2.19",
+   "tools/loc/check_font.py": "M2 2.19",
+   "tools/narrative/fact_lint.py": "NR-02 (PR loc-gate), M2 2.20",
+   "tools/merge": "roadmap: merge tool that calls tools/harness/accept_check.py",
+   "tools/merge.py": "roadmap: merge tool that calls tools/harness/accept_check.py",
+   "tools/harness/claim.py": "roadmap: writes .task.json from the issue label",
+   "tools/digest": "PROD-S1, M1b 1.17 (digest builder; folder)",
+   "tools/digest/build.py": "PROD-S1, M1b 1.17",
+   "tools/registry/check_ids.py": "L-05",
+   "tools/legal/content_survey.py": "L-07",
+   "tools/legal/deps_notices.py": "L-17",
+   "tools/narrative/lint_bible.py": "NR-10",
+   "content/schemas/cast.schema.json": "NR-10",
+   "content/schemas/session-log.schema.json": "PROD-C2",
+   "content/schemas/journal.schema.json": "NR-07",
+   "tools/loc/stats.py": "NR-08 (first user, M3); NR-09 reuses it",
+   "tools/release/steam_strings.py": "NR-09",
+   "content/schemas/tunables.schema.json": "GD-00",
+   "content/schemas/acceptance.schema.json": "GD-00",
+   "tools/design/model/core_loop.py": "GD-02",
+   "tools/balance/check_bands.py": "GD-04",
+   "tools/design/spec_coverage.py": "GD-05, M2 1.19",
+   "tools/design/review_pack.py": "GD-07, written in M1b 1.17 with the digest",
+   "content/schemas/player-journal.schema.json": "GD-15",
+   "tools/playtest/ingest.py": "PROD-C2",
+   "tools/metrics/weekly.py": "PROD-C3, M1b 1.12",
+   "tools/release/devlog.py": "PROD-C4",
+   "tools/backlog/backlog.schema.json": "PROD-L1",
+   "tools/backlog/graph.py": "PROD-L1",
+   "tools/backlog/sync.py": "PROD-L1",
+   "tools/privacy/pii_scan.py": "C-02 (minimal scan at M1b), PROD-L2 rules from M2"
+  }
+ }
+}

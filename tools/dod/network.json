@@ -1,0 +1,76 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "network",
+  "version": 1,
+  "title": "Сеть и кооп",
+  "dod_owner": "C",
+  "applies_to": [
+    "game/Assets/Scripts/Net/**",
+    "sim/**/Net/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «Кооп-QA по сети»",
+    "ADR-002",
+    "ADR-008"
+  ],
+  "checks": [
+    {
+      "id": "net.loopback_profiles",
+      "title": "Петля с профилями P0–P3 (задержка, потери): G1–G3 зелёные",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M1a 1.7 / M2 2.1"
+    },
+    {
+      "id": "net.protocol_version",
+      "title": "Клиент со старой версией протокола получает отказ",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M2 2.1"
+    },
+    {
+      "id": "net.guest_presentation",
+      "title": "Звуковые события и презентация доходят до гостя",
+      "impl": "planned",
+      "lane": "unity-gui",
+      "planned_in": "M2 2.1"
+    },
+    {
+      "id": "net.t3_session",
+      "title": "Сессия Steam T3: логи обеих сторон, блок network (RTT, потери, ретранслятор)",
+      "impl": "planned",
+      "lane": "steam-human",
+      "planned_in": "M1b 1.14"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "t3/host.log",
+      "title": "Лог хоста Steam",
+      "who": "human",
+      "required": false
+    },
+    {
+      "path": "t3/client.log",
+      "title": "Лог клиента Steam",
+      "who": "human",
+      "required": false
+    },
+    {
+      "path": "review.json",
+      "title": "Ревью другого вендора: пересчёт чисел своим скриптом и вердикт",
+      "who": "other-vendor",
+      "required": true
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "C"
+    ],
+    "checklist": [
+      "Логи сторон совпадают по сессии",
+      "Шлюз B в M4: 4 машины"
+    ],
+    "label": "accepted"
+  }
+}
