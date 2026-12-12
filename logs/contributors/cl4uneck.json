@@ -3,15 +3,24 @@
   "handle": "cl4uneck",
   "display_name": "cl4uneck",
   "created_at": "2026-12-09",
-  "updated_at": "2026-12-09",
-  "sessions_count": 0,
-  "tasks_completed": 0,
-  "milestones": [],
-  "active_time_sec": 0,
-  "top_model": null,
-  "top_effort": null,
+  "updated_at": "2026-12-12",
+  "sessions_count": 5,
+  "tasks_completed": 20,
+  "milestones": [
+    "swarm"
+  ],
+  "active_time_sec": 6117,
+  "top_model": "openai/gpt-6.1-terra",
+  "top_effort": "medium",
   "estimated_api_cost_usd": 0.0,
-  "models_breakdown": {},
+  "models_breakdown": {
+    "openai/gpt-6.1-terra (medium)": 6,
+    "openai/gpt-6.2-sol (medium)": 5,
+    "openai/gpt-6.2-sol (high)": 4,
+    "anthropic/claude-sonnet-5-5 (medium)": 3,
+    "google/gemini-4-hydrogen (low)": 1,
+    "openrouter/meta/muse-ember-1.1:free (default)": 1
+  },
   "tokens": {
     "input": 0,
     "cached_input": 0,
