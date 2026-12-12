@@ -5,9 +5,12 @@ Sources, in order:
   1. T3 Code provider cache ~/.t3/caches/claudeAgent.json (block usageLimits),
      refreshed by T3 every few minutes. Same logic as
      pig-game-development/tools/t3_limits.py.
-  2. ~/.claude/state/rate-limits.json, written by statusline_rate_limits.py
+  2. Anthropic usage endpoint via t3_limits.py (Claude Code OAuth token, no
+     model call, cached and throttled there). T3 refreshes its cache only while
+     a T3 window is in front, so this is the usual source in autonomous runs.
+  3. ~/.claude/state/rate-limits.json, written by statusline_rate_limits.py
      (terminal Claude Code sessions only; T3 does not run the status line).
-  3. <run>/limits-manual.json, written by the orchestrator when the user reports
+  4. <run>/limits-manual.json, written by the orchestrator when the user reports
      a number: {"remaining_pct": 35, "window": "five_hour", "at": <unix seconds>}.
 Prints one JSON object. Exit code: 0 continue, 10 stop, 20 unknown.
 
@@ -17,6 +20,7 @@ import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
 import json
+import math
 import os
 import time
 from datetime import datetime
@@ -33,29 +37,71 @@ def load(path):
         return None
 
 
-def iso_to_unix(ts):
+def valid_pct(value):
+    """A percentage: a real number (not bool), finite, within 0..100. Checked before any conversion."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
     try:
-        return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
-    except (AttributeError, ValueError):
-        return None
+        return 0 <= value <= 100 and math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
-def t3_windows(provider, now, max_age):
-    """Windows from the T3 Code provider cache, or ({}, None) when missing or stale."""
-    limits = (load(T3_CACHE.format(provider)) or {}).get("usageLimits") or {}
-    checked = iso_to_unix(limits.get("checkedAt"))
-    if checked is None or now - checked > max_age:
-        return {}, None
+def window_map(raw, now):
+    """Valid windows keyed by id; broken percentages are dropped, already reset windows skipped."""
     windows = {}
-    for w in limits.get("windows") or []:
-        used = w.get("usedPercent")
-        if not isinstance(used, (int, float)):
+    for w in raw if isinstance(raw, list) else []:
+        if not isinstance(w, dict) or not valid_pct(w.get("usedPercent")):
             continue
         resets = iso_to_unix(w.get("resetsAt"))
         if resets is not None and resets <= now:
             continue  # window already refilled; the cached percentage is outdated
-        windows[w.get("id") or w.get("label")] = {"remaining_pct": round(100 - used, 1), "resets_at": resets}
-    return windows, now - checked
+        windows[str(w.get("id") or w.get("label"))] = {"remaining_pct": round(100 - w["usedPercent"], 1), "resets_at": resets}
+    return windows
+
+
+def iso_to_unix(ts):
+    try:
+        return int(datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def t3_windows(provider, now, max_age):
+    """Valid windows from the T3 Code provider cache, or ({}, None) when missing, stale or all broken."""
+    data = load(T3_CACHE.format(provider))
+    limits = data.get("usageLimits") if isinstance(data, dict) else None
+    limits = limits if isinstance(limits, dict) else {}
+    checked = iso_to_unix(limits.get("checkedAt"))
+    if checked is None or now - checked > max_age:
+        return {}, None
+    windows = window_map(limits.get("windows"), now)
+    return (windows, now - checked) if windows else ({}, None)
+
+
+def api_windows(provider, now, max_age):
+    """Windows from the Anthropic usage endpoint (through tools/t3_limits.py), or ({}, None)."""
+    if provider != "claudeAgent":
+        return {}, None
+    tools = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "..", "tools")
+    try:
+        sys.path.insert(0, os.path.abspath(tools))
+        import t3_limits  # noqa: E402  (pig-game-development/tools)
+    except Exception:
+        return {}, None
+    finally:
+        sys.path.pop(0)
+    from pathlib import Path
+    try:
+        limits = t3_limits.api_usage_limits(Path(os.path.dirname(T3_CACHE.format(provider))), 300)
+    except Exception:  # a broken fallback must not stop the research run
+        return {}, None
+    limits = limits if isinstance(limits, dict) else {}
+    checked = iso_to_unix(limits.get("checkedAt"))
+    if checked is None or now - checked > max_age:
+        return {}, None
+    windows = window_map(limits.get("windows"), now)
+    return (windows, now - checked) if windows else ({}, None)
 
 
 def main():
@@ -64,6 +110,7 @@ def main():
     ap.add_argument("--threshold", type=float, default=None, help="stop when remaining %% <= this (default: run policy or 20)")
     ap.add_argument("--max-age", type=int, default=900, help="seconds a T3 cache or status-line snapshot stays fresh")
     ap.add_argument("--t3-provider", default="claudeAgent", help="T3 Code provider instance whose cache to read")
+    ap.add_argument("--no-api", action="store_true", help="do not ask the Anthropic usage endpoint when the T3 cache is stale")
     ap.add_argument("--manual-max-age", type=int, default=1800, help="seconds a user-reported number stays fresh")
     a = ap.parse_args()
     now = int(time.time())
@@ -72,14 +119,19 @@ def main():
     threshold = a.threshold if a.threshold is not None else float(policy.get("stop_at_remaining_pct", 20))
     out = {"threshold_remaining_pct": threshold, "checked_at": now, "windows": {}, "source": None}
 
+    # No valid T3 window (missing, stale, or every percentage broken) means: ask the API next.
     windows, age = t3_windows(a.t3_provider, now, a.max_age)
     if windows:
         out["windows"], out["source"], out["age_s"] = windows, "t3-cache", age
+    elif not a.no_api:
+        windows, age = api_windows(a.t3_provider, now, a.max_age)
+        if windows:
+            out["windows"], out["source"], out["age_s"] = windows, "anthropic-api", age
 
     snap = None if out["windows"] else load(SNAP)
     if snap and now - int(snap.get("captured_at", 0)) <= a.max_age:
         for key, w in (snap.get("rate_limits") or {}).items():
-            if not isinstance(w, dict) or not isinstance(w.get("used_percentage"), (int, float)):
+            if not isinstance(w, dict) or not valid_pct(w.get("used_percentage")):
                 continue
             if w.get("resets_at") and int(w["resets_at"]) <= now:
                 continue
@@ -90,7 +142,7 @@ def main():
 
     if not out["windows"]:
         man = load(os.path.join(a.run, "limits-manual.json"))
-        if man and now - int(man.get("at", 0)) <= a.manual_max_age:
+        if man and valid_pct(man.get("remaining_pct")) and now - int(man.get("at", 0)) <= a.manual_max_age:
             out["windows"][man.get("window", "five_hour")] = {"remaining_pct": float(man["remaining_pct"])}
             out["source"] = "user"
             out["age_s"] = now - int(man["at"])
