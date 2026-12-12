@@ -482,7 +482,7 @@ class TestPrQueues(unittest.TestCase):
         self.assertTrue(res["prs"][3]["self_merge"])
         self.assertEqual(res["prs"][3]["approved_by"], [])
         self.assertEqual(res["prs"][0]["merge_command"],
-                         f"gh pr merge 1 --repo cl4uneck/pig-game-development --squash --delete-branch "
+                         f"gh pr merge 1 --repo cl4uneck/pig-game-development --merge --delete-branch "  # merge_method: squash запрещён
                          f"--match-head-commit {sha}")
         self.assertEqual([p["pr"] for p in res["human_gate"]], [7])
         self.assertNotIn("waiting", res)

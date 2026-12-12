@@ -36,6 +36,10 @@
     "ram_reserve_gb": 8,
     "ram_per_editor_gb": 8
   },
+  "merge_method": {
+    "cl4uneck/pig-game-development": "merge",
+    "cl4uneck/pig-game-base": "squash"
+  },
   "self_merge": {
     "cl4uneck/pig-game-development": {
       "allow": [
