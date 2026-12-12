@@ -43,8 +43,9 @@ audit of the same push.
   starts with `#` at the line start or after whitespace) lists PRs of this repository
   that were merged by hand as a one-time exception (see docs/team/audit-exceptions.txt);
   the audit accepts the commit of such a PR and says so in the output. The file is
-  read from the same tree as humans.txt: the previous audit checkpoint, the trusted
-  commit before the push, or, in the first-push fallback only, the pushed commit (see
+  read from the same tree as humans.txt: the previous audit checkpoint, the parent
+  of the checkpoint protocol installation during rollout, or the trusted pre-push
+  commit. The first-push fallback can use the pushed commit (see
   .github/workflows/main-audit.yml). A broken line is an audit error (exit 2), a
   missing file is an empty list.
 
@@ -174,8 +175,9 @@ def checkpoint_attempt(run, repo):
                  gh_json("audit-attempt", ["api", f"{endpoint}/{attempt}"]))
         if state["status"] != "completed" or state["conclusion"] not in {"success", "failure"}:
             continue
-        jobs = gh_json("audit-jobs", ["api", f"{endpoint}/{attempt}/jobs?per_page=100"])
-        for job in jobs["jobs"]:
+        pages = gh_json("audit-jobs", ["api", f"{endpoint}/{attempt}/jobs?per_page=100",
+                                      "--paginate", "--slurp"])
+        for job in (job for page in pages for job in page["jobs"]):
             if (job["name"] == "audit" and job["head_sha"] == sha
                     and job["status"] == "completed" and job["conclusion"] == state["conclusion"]):
                 if any(step["name"] == CHECKPOINT_STEP and step["conclusion"] == "success"
@@ -413,8 +415,13 @@ def audit(event, repo):
     if history:
         shas, range_problems, notes, base, checkpoint = checkpoint_range(event, repo, history)
         problems.extend(range_problems)
-        humans, exempt = checkpoint_policy(event, repo, history, checkpoint,
-                                           initial_install=checkpoint is None and base == event["before"])
+        before = event["before"]
+        policy_checkpoint = checkpoint or base
+        if (checkpoint is None and base and base != before
+                and not git(history, "ls-tree", base, "--", "docs/team/humans.txt")):
+            raise GhError(f"Audit migration base {base} is missing docs/team/humans.txt")
+        humans, exempt = checkpoint_policy(event, repo, history, policy_checkpoint,
+                                           initial_install=(checkpoint is None and base == before))
         if base != event["before"]:
             notes.append(f"диапазон аудита: {base or 'корень истории'}..{event['after']}")
     else:

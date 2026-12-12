@@ -78,7 +78,7 @@ class MainAuditTest(unittest.TestCase):
         self.git("commit", "--quiet", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def checkpoint_history(self):
+    def checkpoint_history(self, with_humans=True):
         self.history = self.tmp / "history"
         self.history.mkdir()
         self.git("init", "--quiet", "-b", "main")
@@ -87,7 +87,8 @@ class MainAuditTest(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         team = self.history / "docs/team"
         team.mkdir(parents=True)
-        shutil.copy(REPO / "docs/team/humans.txt", team)
+        if with_humans:
+            shutil.copy(REPO / "docs/team/humans.txt", team)
         self.floor = self.commit("before checkpoint protocol")
         workflow = self.history / ".github/workflows/main-audit.yml"
         workflow.parent.mkdir(parents=True)
@@ -103,9 +104,9 @@ class MainAuditTest(unittest.TestCase):
                 "status": "completed", "conclusion": conclusion}
 
     def job_record(self, sha, conclusion="success", completed=True):
-        return {"jobs": [{"name": "audit", "head_sha": sha, "status": "completed",
-                          "conclusion": conclusion, "steps": [{"name": "Record completed audit",
-                          "conclusion": "success" if completed else "skipped"}]}]}
+        return [{"jobs": [{"name": "audit", "head_sha": sha, "status": "completed",
+                           "conclusion": conclusion, "steps": [{"name": "Record completed audit",
+                           "conclusion": "success" if completed else "skipped"}]}]}]
 
     def audit_range(self, number, before, after, **event):
         self.output.write_text("")
@@ -192,6 +193,69 @@ class MainAuditTest(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertEqual(json.loads(out.stdout)["checked"], [self.first, head])
         self.assertIn("нет завершённого аудита", self.issue_text())
+
+    def audit_after_cancelled_rollout_push(self):
+        middle = self.commit("policy change, run cancelled")
+        head = self.commit("push after two cancelled runs")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(2, middle, "cancelled"),
+                                                 self.run_record(1, self.first, "cancelled")]})
+        self.put("commit-pulls.1", self.merged(sha=self.first, number=3))
+        self.put("commit-pulls.2", self.merged(sha=middle, number=2))
+        self.put("audit-comments.1", [[self.marker(pr=3, sha=self.first)]])
+        out = self.audit_range(3, middle, head)
+        return out, middle, head
+
+    def test_cancelled_rollout_push_cannot_exempt_its_own_pr(self):
+        self.checkpoint_history()
+        (self.history / "docs/team/audit-exceptions.txt").write_text("o/r#2\n")
+
+        out, middle, head = self.audit_after_cancelled_rollout_push()
+        self.assertEqual(out.returncode, 1, out.stderr)
+        report = json.loads(out.stdout)
+        self.assertEqual(report["checked"], [self.first, middle, head])
+        self.assertEqual(len(report["problems"]), 1)
+        self.assertIn(f"PR #2 ({middle[:7]})", self.issue_text())
+        self.assertIn("swarm:merge", self.issue_text())
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+
+    def test_cancelled_rollout_push_cannot_authorize_its_merger(self):
+        self.checkpoint_history()
+        with (self.history / "docs/team/humans.txt").open("a", encoding="utf-8") as humans:
+            humans.write("\nstranger\n")
+        self.put("pull", {"merged_by": {"login": "stranger"}})
+
+        out, middle, head = self.audit_after_cancelled_rollout_push()
+        self.assertEqual(out.returncode, 1, out.stderr)
+        report = json.loads(out.stdout)
+        self.assertEqual(report["checked"], [self.first, middle, head])
+        self.assertEqual(len(report["problems"]), 1)
+        self.assertIn(f"PR #2 ({middle[:7]})", self.issue_text())
+        self.assertIn("(stranger)", self.issue_text())
+        self.assertEqual(self.calls("human-merge-comment"), [])
+        self.assertEqual(self.output.read_text(), "completed=true\n")
+
+    def test_missing_humans_at_rollout_boundary_fails_closed(self):
+        self.checkpoint_history(with_humans=False)
+        shutil.copy(REPO / "docs/team/humans.txt", self.history / "docs/team")
+        out, _, _ = self.audit_after_cancelled_rollout_push()
+        self.assertEqual(out.returncode, 2, out.stderr)
+        self.assertIn(self.floor, out.stderr)
+        self.assertEqual(self.calls("commit-pulls"), [])
+        self.assertEqual(self.calls("issue-create"), [])
+        self.assertEqual(self.output.read_text(), "")
+
+    def test_checkpoint_job_on_later_page(self):
+        self.checkpoint_history()
+        head = self.commit("push after checkpoint")
+        self.put("audit-runs", {"workflow_runs": [self.run_record(1, self.first)]})
+        pages = self.job_record(self.first)
+        other_job = {**pages[0]["jobs"][0], "name": "other job"}
+        self.put("audit-jobs", [{"jobs": [other_job]}, *pages])
+
+        out = self.audit_range(2, self.first, head)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["checked"], [head])
+        self.assertEqual(self.calls("audit-jobs")[0]["args"][2:], ["--paginate", "--slurp"])
 
     def test_first_push_to_main_audits_from_root(self):
         self.checkpoint_history()

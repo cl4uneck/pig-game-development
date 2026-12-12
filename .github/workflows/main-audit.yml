@@ -14,8 +14,9 @@ run-name: main-audit checkpoint-v1 ${{ github.sha }}
 # rule of tools/merge was kept. If the job fails on an API error (main goes red), rerun
 # it: `gh run rerun <run id>` (allowed); do not open a fix-main PR for it.
 # The audited range and trusted policy come from Git history. Prefer the last
-# completed checkpoint for docs/team, then the pre-push commit. The bootstrap
-# fallback for a first push can use the policy in the pushed commit.
+# completed checkpoint for docs/team. During rollout use the parent of the
+# protocol installation. The pre-push commit remains the fallback outside
+# rollout, and the first-push bootstrap can use the pushed tree.
 # The workflow pins the auditor it invokes, including when a rollout or force
 # push requires taking the executable from the pushed tree.
 # GitHub runs this workflow file itself from the pushed commit. There is NO
@@ -45,7 +46,7 @@ jobs:
     env:
       GIT_LFS_SKIP_SMUDGE: "1"
       # SHA-256 of the LF Git blob. Update when main_audit.py changes.
-      AUDIT_SCRIPT_SHA256: "0f6bebf83da5ff29510691cb6a9c1736350d4ba5e054fdb6fcec25dd884e6b3b"
+      AUDIT_SCRIPT_SHA256: "dbeb3eb8756f38a7dda8c276168c69260d08e040523a83e84645283c5f107042"
     steps:
       - id: trusted
         if: github.event.before != '0000000000000000000000000000000000000000'
