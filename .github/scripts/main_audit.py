@@ -6,13 +6,12 @@ PR into main, and the merge must be provable:
   written by tools/merge: author of the comment is a login from
   docs/team/humans.txt, created_at >= merged_at of the PR, marker.sha ==
   merge_commit_sha of the PR;
-- the audit does not trust the marker alone: it rechecks on the server that any
-  PR has an APPROVED review on the head sha from a participant who is not the
-  PR author.
+- the audit rechecks that a participant other than the author approved the PR head,
+  or that the PR qualifies for zero approvals under the trusted K0-log policy.
 The audit opens an issue with the labels guard-change and prio:1 for: a direct push
 without a PR; a merge by a login not in humans.txt (bot, stranger, unknown); an invalid
 marker together with a merger who is not a human; a valid swarm:merge marker without an
-approval on the PR head; a force push.
+approval on the PR head or a valid K0-log exemption; a force push.
 Residual risk: a merge under a human's login without the marker (button, API or a local
 `git merge` with push) is accepted as a merge by a human; only the agent hooks tell it
 apart (decision of Oleksandr 11.12.2026, retro).
@@ -32,9 +31,8 @@ PR itself is checked once, by its merge commit; its own commits give only a note
 
 What the audit proves, and what not: it catches a merge that went AROUND
 tools/merge (no marker, a forged marker, approvals missing on the head). It does
-NOT prove that every rule of tools/merge was kept (review verdicts, other-model
-rule, local gates, accepted label): a clean audit is not a
-review of the merge.
+NOT prove that every rule of tools/merge was kept (other-model rule, local gates,
+accepted label): a clean audit is not a review of the merge.
 When the audit fails on an API error (exit 2, main goes red): run
 `gh run rerun <run id>` (allowed; it is not a `fix-main` PR). A rerun repeats the
 audit of the same push.
@@ -58,6 +56,7 @@ marker is retried the same way.
 Tests: GH_FAKE_DIR=<dir> replaces `gh`: each call is logged to calls.jsonl as
 {"key", "args"} and answered from <key>.json (or <key>.error to fail).
 """
+import base64
 import json
 import os
 import re
@@ -70,6 +69,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HUMANS = ROOT / "docs/team/humans.txt"
 EXCEPTIONS = ROOT / "docs/team/audit-exceptions.txt"
+POLICY_PATH = "tools/merge_policy.json"
+PR_MARKER_RE = re.compile(r"^\s*<!--\s*swarm:pr\s+(\{.*\})\s*-->\s*$")
+FENCE_RE = re.compile(r"^\s{0,3}(```|~~~)")
+REVIEW_RE = re.compile(r"<!--\s*agent-review:?\s+(.*?)-->", re.DOTALL)
+REVIEW_KEY_RE = re.compile(r"(?<![\w])(\w+)=")
 # `owner/repo#N`, then optionally whitespace and a `# comment`; `#` right after the repo is the number.
 EXCEPTION_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#([0-9]+)(?:\s+#.*)?$")
 MARKER_RE = re.compile(r"<!--\s*swarm:merge\s+(\{.*?\})\s*-->", re.DOTALL)
@@ -204,11 +208,12 @@ def merged_pr_of(sha, repo, shas=()):
 
 
 def marker_problem(pr, repo, humans):
-    """Why no swarm:merge comment of the PR counts, or None when one does."""
+    """Return (problem or None, comment pages) for the PR's swarm:merge marker."""
     number, merged_at = pr.get("number"), parse_time(pr.get("merged_at"))
     attempts = int(os.environ.get("PIG_AUDIT_PULLS_ATTEMPTS") or 3)
     delay = float(os.environ.get("PIG_AUDIT_RETRY_DELAY") or 10)
     why = "нет комментария с маркером swarm:merge"
+    pages = []
     for attempt in range(attempts):
         pages = gh_json("audit-comments", ["api", f"repos/{repo}/issues/{number}/comments",
                                            "--paginate", "--slurp"]) or []
@@ -231,28 +236,203 @@ def marker_problem(pr, repo, humans):
                     elif marker.get("sha") != pr.get("merge_commit_sha"):
                         why = "sha в маркере swarm:merge не равен merge_commit_sha PR"
                     else:
-                        return None
+                        return None, pages
         if attempt + 1 < attempts:
             time.sleep(delay)
-    return why
+    return why, pages
 
 
-def approval_problem(pr, repo, humans):
+def load_merge_policy(event, repo, audit_dir, api_get=None):
+    """Load policy from the trusted checkout or the same commit via Contents API."""
+    before = event.get("before")
+    # The unchanged workflow points AUDIT_DIR at 'pushed' if the trusted checkout failed.
+    if (event.get("forced") or os.environ.get("AUDIT_DIR") == "pushed"
+            or not isinstance(before, str) or before == ZERO
+            or not re.fullmatch(r"[0-9a-fA-F]{40}", before)):
+        return None
+    try:
+        return json.loads((audit_dir / POLICY_PATH).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass  # The workflow's sparse checkout omits tools/.
+    except (OSError, ValueError, RecursionError):
+        return None
+
+    if api_get is None and not (os.environ.get("GH_TOKEN") or os.environ.get("GH_FAKE_DIR")):
+        return None
+    endpoint = f"repos/{repo}/contents/{POLICY_PATH}?ref={before}"
+    try:
+        response = gh_json("merge-policy", ["api", endpoint]) if api_get is None else api_get(endpoint)
+        if not isinstance(response, dict) or response.get("encoding") != "base64":
+            return None
+        content = response.get("content")
+        if not isinstance(content, str):
+            return None
+        decoded = base64.b64decode(content.replace("\n", ""), validate=True)
+        return json.loads(decoded.decode("utf-8"))
+    except (GhError, OSError, ValueError, RecursionError):
+        return None
+
+
+def log_path_pattern(repo, policy):
+    """Enable zero approvals only for the development repo in the trusted policy."""
+    try:
+        config = policy["log_automerge"]
+        pattern = config["path_pattern"]
+        if (repo != policy["default_repo"] or policy["repos"][repo]["kind"] != "development"
+                or config["enabled"] is not True or type(config["approvals"]) is not int
+                or config["approvals"] != 0 or not isinstance(pattern, str) or not pattern.strip()):
+            return None
+        compiled = re.compile(pattern)
+        return compiled if "handle" in compiled.groupindex else None
+    except (ValueError, KeyError, TypeError, re.error):
+        return None
+
+
+def valid_pr_marker(body):
+    """Match tools/merge: the last parsed marker on its own line outside quotes and code."""
+    data = {}
+    fence = None
+    for line in (body or "").replace("\r\n", "\n").split("\n"):
+        match = FENCE_RE.match(line)
+        if match:
+            fence = None if fence == match[1] else (fence or match[1])
+            continue
+        if fence or line.startswith(("    ", "\t")) or line.lstrip().startswith(">"):
+            continue
+        match = PR_MARKER_RE.fullmatch(line)
+        if match:
+            try:
+                marker = json.loads(match[1])
+            except ValueError:
+                continue
+            if isinstance(marker, dict):
+                data = marker
+    session, model, vendor = (str(data.get(key) or "").strip().lower()
+                              for key in ("session", "author_model", "author_vendor"))
+    prefix, sep, _ = model.partition("/")
+    return bool(session and model and vendor and (not sep or not prefix or prefix == vendor))
+
+
+def paginated_rows(pages, what):
+    """Validate the shape produced by gh api --paginate --slurp."""
+    if not isinstance(pages, list) or not pages or any(not isinstance(page, list) for page in pages):
+        raise GhError(f"неожиданный ответ gh для {what}: ожидался список страниц")
+    rows = [row for page in pages for row in page]
+    if any(not isinstance(row, dict) for row in rows):
+        raise GhError(f"неожиданный ответ gh для {what}: ожидались объекты")
+    return rows
+
+
+def login_of(row):
+    return ((row.get("user") or {}).get("login") or "").lower()
+
+
+def is_log_pr(pr, repo, humans, pattern):
+    author = login_of(pr)
+    head = (pr.get("head") or {}).get("sha")
+    if (pattern is None or not head or author not in humans
+            or "[bot]" in author or author.startswith("app/")):
+        return False
+    endpoint = f"repos/{repo}/pulls/{pr['number']}"
+    details = gh_json("pull", ["api", endpoint])
+    if (login_of(details) != author or (details.get("head") or {}).get("sha") != head
+            or details.get("merge_commit_sha") != pr.get("merge_commit_sha")
+            or not valid_pr_marker(details.get("body"))):
+        return False
+    changed = details.get("changed_files")
+    if type(changed) is not int or changed < 1:
+        return False
+    pages = gh_json("audit-files", ["api", f"{endpoint}/files?per_page=100", "--paginate", "--slurp"])
+    files = paginated_rows(pages, "файлов PR")
+    if len(files) != changed:
+        return False
+    seen = set()
+    for row in files:
+        filename = row.get("filename") or ""
+        match = pattern.fullmatch(filename)
+        if (row.get("status") != "added" or row.get("previous_filename") or filename in seen
+                or not match or (match["handle"] or "").lower() != author):
+            return False
+        seen.add(filename)
+    return True
+
+
+def review_requests_revision(body):
+    """Use the first unquoted agent-review marker with a named SHA, as in tools/merge."""
+    unquoted = "\n".join(line for line in (body or "").splitlines()
+                         if not line.lstrip().startswith(">"))
+    for match in REVIEW_RE.finditer(unquoted):
+        raw = match[1]
+        keys = list(REVIEW_KEY_RE.finditer(raw))
+        attrs = {}
+        for i, key in enumerate(keys):
+            end = keys[i + 1].start() if i + 1 < len(keys) else len(raw)
+            attrs[key[1].lower()] = raw[key.end():end].strip().strip('"').strip()
+        if attrs.get("sha"):
+            verdict = re.sub(r"[\s_-]+", " ", attrs.get("verdict", "")).upper().strip()
+            return verdict == "RETURN FOR REVISION"
+    return False
+
+
+def log_review_problem(number, repo, reviews, comments):
+    """Check all reviewers and SHAs for active returns on the zero-approval path."""
+    approvals, requests, returns = {}, {}, {}
+    dismissals = set()
+    if any(row.get("state") == "DISMISSED" for row in reviews):
+        pages = gh_json("audit-timeline", ["api", f"repos/{repo}/issues/{number}/timeline",
+                                         "--paginate", "--slurp"])
+        dismissals = {(((row.get("actor") or {}).get("login") or "").lower(),
+                       str((row.get("dismissed_review") or {}).get("review_id")))
+                      for row in paginated_rows(pages, "таймлайна PR")
+                      if row.get("event") == "review_dismissed"}
+
+    entries = [(row, row.get("submitted_at"), row.get("state")) for row in reviews]
+    entries += [(row, row.get("created_at"), None) for row in comments]
+    for row, timestamp, state in entries:
+        returned = review_requests_revision(row.get("body"))
+        if not returned and state not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            continue
+        who, when = login_of(row), parse_time(timestamp)
+        if not who or when is None or when.tzinfo is None:
+            raise GhError("у ревью или маркера agent-review нет автора либо времени")
+        if state == "APPROVED":
+            approvals[who] = max(approvals.get(who, when), when)
+        elif state in ("CHANGES_REQUESTED", "DISMISSED"):
+            review_id = row.get("id")
+            if state != "DISMISSED" or review_id is None or (who, str(review_id)) not in dismissals:
+                requests[who] = max(requests.get(who, when), when)
+        if returned:
+            returns[who] = max(returns.get(who, when), when)
+
+    for who, when in requests.items():
+        if approvals.get(who, when) <= when:
+            return f"{who}: CHANGES_REQUESTED"
+    for who, when in returns.items():
+        if approvals.get(who, when) <= when:
+            return f"{who}: RETURN_FOR_REVISION"
+    return None
+
+
+def approval_problem(pr, repo, humans, log_pattern, comments):
     """None when the PR has enough APPROVED reviews on its head.
 
-    One participant other than the author, for any PR.
+    K0-log requires zero approvals and no active blocks. Other PRs require
+    one participant other than the author.
     """
     need = 1
     number = pr.get("number")
     head = (pr.get("head") or {}).get("sha")
-    author = ((pr.get("user") or {}).get("login") or "").lower()
+    author = login_of(pr)
     pages = gh_json("audit-reviews", ["api", f"repos/{repo}/pulls/{number}/reviews",
-                                      "--paginate", "--slurp"]) or []
+                                      "--paginate", "--slurp"])
+    if is_log_pr(pr, repo, humans, log_pattern):
+        return log_review_problem(number, repo, paginated_rows(pages, "ревью PR"),
+                                  paginated_rows(comments, "комментариев PR"))
     approvers = set()
-    for page in pages:
+    for page in pages or []:
         for review in page if isinstance(page, list) else [page]:
             review = review or {}
-            login = ((review.get("user") or {}).get("login") or "").lower()
+            login = login_of(review)
             if (review.get("state") == "APPROVED" and head and review.get("commit_id") == head
                     and login in humans and login != author):
                 approvers.add(login)
@@ -291,7 +471,7 @@ def write_human_merge_comment(pr, repo, login):
     return True
 
 
-def audit(event, repo):
+def audit(event, repo, api_get=None):
     """Returns (problems, checked shas, notes)."""
     problems = []
     if event.get("deleted"):
@@ -300,6 +480,7 @@ def audit(event, repo):
         problems.append(f"force push в main: {event.get('before')} -> {event.get('after')}")
     humans = participants()
     exempt = exceptions(repo)
+    log_pattern = log_path_pattern(repo, load_merge_policy(event, repo, ROOT, api_get))
     shas, notes = pushed_shas(event, repo)
     checked = set()
     for sha in shas:
@@ -324,9 +505,9 @@ def audit(event, repo):
             print(f"main-audit: {note}", file=sys.stderr)
             notes.append(note)
             continue
-        why = marker_problem(pr, repo, humans)
+        why, comments = marker_problem(pr, repo, humans)
         if why is None:
-            why = approval_problem(pr, repo, humans)
+            why = approval_problem(pr, repo, humans, log_pattern, comments)
             if why:
                 problems.append(f"{tag} слит в обход tools/merge: {why}")
             continue

@@ -1,4 +1,5 @@
 """Tests for .github/scripts/main_audit.py (marker swarm:merge) and the workflow."""
+import base64
 import json
 import os
 import shutil
@@ -19,6 +20,7 @@ class MainAuditTest(unittest.TestCase):
         self.fake.mkdir()
         self.env = dict(os.environ, GH_FAKE_DIR=str(self.fake), GH_REPO="o/r",
                         PIG_AUDIT_RETRY_DELAY="0", PIG_AUDIT_PULLS_ATTEMPTS="1")
+        self.env.pop("AUDIT_DIR", None)
         self.script = SCRIPT
 
     def tearDown(self):
@@ -154,6 +156,206 @@ class MainAuditTest(unittest.TestCase):
         out = self.audit(self.merged(author="cl4uneck"), [self.marker()],
                          [self.approval("cl4uneck")])
         self.assertEqual(out.returncode, 1, out.stderr)
+
+    DEV = "cl4uneck/pig-game-development"
+    LOG = {"status": "added",
+           "filename": "logs/sessions/2026-12-11_o-e-lytvynskyi_swarm_31e791.json"}
+    PR_MARKER = ('<!-- swarm:pr {"session":"sw-1","author_model":"codex/gpt-6.2-sol",'
+                 '"author_vendor":"codex"} -->')
+    RETURN = f"<!-- agent-review sha={HEAD} verdict=RETURN_FOR_REVISION -->"
+
+    def log_audit(self, *, files=None, changed_files=1, repo=DEV, author="o-e-lytvynskyi",
+                  policy=True, body=PR_MARKER, reviews=(), comments=(), event_extra=None):
+        self.tree(name=f"root-{len(list(self.tmp.glob('root-*')))}")
+        self.env["GH_REPO"] = repo
+        if policy is not None:
+            policy_text = (REPO / "tools/merge_policy.json").read_text()
+            if isinstance(policy, dict):
+                config = json.loads(policy_text)
+                config["log_automerge"].update(policy)
+                policy_text = json.dumps(config)
+            elif isinstance(policy, str):
+                policy_text = policy
+            policy_path = self.script.parents[2] / "tools/merge_policy.json"
+            policy_path.parent.mkdir()
+            policy_path.write_text(policy_text)
+        pulls = self.merged(author=author)
+        self.put("pull", dict(pulls[0], body=body, changed_files=changed_files))
+        self.put("audit-files", [[self.LOG]] if files is None else files)
+        return self.audit(pulls, [self.marker(), *comments], list(reviews), event_extra=event_extra)
+
+    def api_policy(self, data=None):
+        if data is None:
+            data = (REPO / "tools/merge_policy.json").read_bytes()
+        return {"encoding": "base64", "content": base64.encodebytes(data).decode("ascii")}
+
+    def test_k0_log_reads_missing_local_policy_at_before(self):
+        self.put("merge-policy", self.api_policy())
+        before = "a" * 40
+        out = self.log_audit(policy=None, event_extra={"before": before})
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertEqual(self.calls("merge-policy"), [{
+            "key": "merge-policy",
+            "args": ["api", f"repos/{self.DEV}/contents/tools/merge_policy.json?ref={before}"],
+        }])
+        self.assertEqual(self.calls("issue-create"), [])
+
+    def test_k0_log_requires_approval_when_policy_api_fails(self):
+        for error, response in (
+            ("HTTP 404", None),
+            ("network error", None),
+            (None, self.api_policy(b"{")),
+            (None, {"encoding": "base64", "content": "not!base64"}),
+        ):
+            with self.subTest(error=error, response=response):
+                error_path = self.fake / "merge-policy.error"
+                if error:
+                    error_path.write_text(error)
+                else:
+                    error_path.unlink(missing_ok=True)
+                    self.put("merge-policy", response)
+                previous_calls = len(self.calls("merge-policy"))
+                out = self.log_audit(policy=None)
+                self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+                self.assertIn("нужно 1, есть 0", out.stdout)
+                self.assertEqual(len(self.calls("merge-policy")), previous_calls + 1)
+
+    def test_k0_log_requires_approval_without_trusted_before(self):
+        self.put("merge-policy", self.api_policy())
+        for event_extra in (
+            {"before": "0" * 40}, {"before": ""}, {"before": None}, {"before": "main"},
+            {"forced": True},
+        ):
+            with self.subTest(event_extra=event_extra):
+                out = self.log_audit(event_extra=event_extra)
+                self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+                self.assertIn("нужно 1, есть 0", out.stdout)
+                self.assertEqual(self.calls("merge-policy"), [])
+                self.assertEqual(self.calls("audit-files"), [])
+
+    def test_k0_log_ignores_policy_in_pushed_workflow_fallback(self):
+        self.env["AUDIT_DIR"] = "pushed"
+        self.put("merge-policy", self.api_policy())
+        out = self.log_audit()
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("нужно 1, есть 0", out.stdout)
+        self.assertEqual(self.calls("merge-policy"), [])
+
+    def test_k0_log_uses_local_policy_without_api_fallback(self):
+        self.put("merge-policy", self.api_policy())
+        out = self.log_audit(policy="{")
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("нужно 1, есть 0", out.stdout)
+        self.assertEqual(self.calls("merge-policy"), [])
+
+    def test_k0_log_with_zero_approvals_passes(self):
+        out = self.log_audit(author="O-E-LYTVYNSKYI")
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertEqual(self.calls("issue-create"), [])
+
+    def test_k0_log_uses_all_file_pages(self):
+        second = dict(self.LOG, filename=self.LOG["filename"].replace("31e791", "other"))
+        out = self.log_audit(files=[[self.LOG], [second]], changed_files=2)
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertEqual(self.calls("audit-files")[0]["args"], [
+            "api", f"repos/{self.DEV}/pulls/1/files?per_page=100", "--paginate", "--slurp",
+        ])
+
+    def test_k0_log_exemption_requires_policy_marker_and_complete_own_additions(self):
+        for case in (
+            {"files": [[dict(self.LOG, status="modified")]]},
+            {"files": [[dict(self.LOG, status="removed")]]},
+            {"files": [[dict(self.LOG, status="renamed")]]},
+            {"files": [[dict(self.LOG, previous_filename="old")]]},
+            {"files": [[dict(self.LOG, filename=self.LOG["filename"].replace("o-e-lytvynskyi", "cl4uneck"))]]},
+            {"files": [[self.LOG], [{"filename": "README.md", "status": "added"}]], "changed_files": 2},
+            {"files": [[self.LOG], [self.LOG]], "changed_files": 2},
+            {"repo": "cl4uneck/pig-game-base"},
+            {"policy": None},
+            {"policy": "{"},
+            {"policy": {"enabled": False}},
+            {"policy": {"approvals": False}},
+            {"policy": {"approvals": 1}},
+            {"policy": {"path_pattern": ""}},
+            {"policy": {"path_pattern": "["}},
+            {"changed_files": 2},
+            {"changed_files": 0, "files": [[]]},
+            {"author": "stranger"},
+            {"body": ""},
+            {"body": "> " + self.PR_MARKER},
+            {"body": "~~~\n" + self.PR_MARKER + "\n~~~"},
+            {"body": self.PR_MARKER.replace('"author_vendor":"codex"', '"author_vendor":"other"')},
+            {"body": self.PR_MARKER + '\n<!-- swarm:pr {"session":"sw-2"} -->'},
+        ):
+            with self.subTest(case=case):
+                out = self.log_audit(**case)
+                self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+
+    def test_k0_log_rejects_non_newline_pr_marker_separators(self):
+        for separator in ("\u2028", "\x0c"):
+            with self.subTest(separator=repr(separator)):
+                out = self.log_audit(body="x" + separator + self.PR_MARKER)
+                self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+
+    def test_k0_log_file_api_failure_fails_audit(self):
+        (self.fake / "audit-files.error").write_text("HTTP 500")
+        out = self.log_audit()
+        self.assertEqual(out.returncode, 2, out.stderr + out.stdout)
+        self.assertIn("HTTP 500", out.stderr)
+
+    def test_k0_log_blocks_changes_requested_by_any_reviewer(self):
+        request = dict(self.approval("stranger", commit="8" * 40, state="CHANGES_REQUESTED"),
+                       submitted_at="2026-12-10T09:00:00Z")
+        approval = dict(self.approval(), submitted_at="2026-12-10T09:30:00Z")
+        out = self.log_audit(reviews=[request, approval])
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("CHANGES_REQUESTED", out.stdout)
+
+    def test_k0_log_blocks_return_in_reviews_and_comments(self):
+        review = dict(self.approval("stranger", state="COMMENTED"), body=self.RETURN,
+                      submitted_at="2026-12-10T09:00:00Z")
+        comment = {"user": review["user"], "body": self.RETURN, "created_at": review["submitted_at"]}
+        for inputs in ({"reviews": [review]}, {"comments": [comment]}):
+            with self.subTest(inputs=inputs):
+                out = self.log_audit(**inputs)
+                self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+                self.assertIn("RETURN_FOR_REVISION", out.stdout)
+
+    def test_k0_log_later_approval_clears_same_reviewers_block(self):
+        blocker = dict(self.approval("stranger", state="CHANGES_REQUESTED"), body=self.RETURN,
+                       submitted_at="2026-12-10T09:00:00Z")
+        approval = dict(self.approval("STRANGER"), submitted_at="2026-12-10T09:30:00Z")
+        out = self.log_audit(reviews=[approval, blocker])
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+
+    def test_k0_log_approval_older_than_return_does_not_clear_it(self):
+        approval = dict(self.approval("stranger"), submitted_at="2026-12-10T09:00:00Z")
+        comment = {"user": approval["user"], "body": self.RETURN.replace(self.HEAD, "8" * 40),
+                   "created_at": "2026-12-10T09:30:00Z"}
+        out = self.log_audit(reviews=[approval], comments=[comment])
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("RETURN_FOR_REVISION", out.stdout)
+
+    def test_k0_log_later_comment_without_approval_does_not_clear_return(self):
+        comments = [
+            {"user": {"login": "stranger"}, "body": self.RETURN,
+             "created_at": "2026-12-10T09:00:00Z"},
+            {"user": {"login": "stranger"}, "body": self.RETURN.replace("RETURN_FOR_REVISION", "UNKNOWN"),
+             "created_at": "2026-12-10T09:30:00Z"},
+        ]
+        out = self.log_audit(comments=comments)
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("RETURN_FOR_REVISION", out.stdout)
+
+    def test_k0_log_only_accepts_self_dismissal_of_same_review(self):
+        review = dict(self.approval("stranger", state="DISMISSED"), id=42,
+                      submitted_at="2026-12-10T09:00:00Z")
+        dismissal = {"event": "review_dismissed", "dismissed_review": {"review_id": 42}}
+        for actor, code in (("cl4uneck", 1), ("STRANGER", 0)):
+            with self.subTest(actor=actor):
+                self.put("audit-timeline", [[dict(dismissal, actor={"login": actor})]])
+                out = self.log_audit(reviews=[review])
+                self.assertEqual(out.returncode, code, out.stderr + out.stdout)
 
     def test_docs_say_how_to_rerun_and_what_audit_proves(self):
         text = SCRIPT.read_text(encoding="utf-8")
