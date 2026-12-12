@@ -40,10 +40,36 @@ public class CommandQueueTests
     {
         var queue = new CommandQueue();
         Assert.True(queue.TryEnqueue(new SimCommand(3, 1, 7, 1)));
+        Assert.False(queue.TryEnqueue(new SimCommand(3, 1, 7, 1)));
         Assert.False(queue.TryEnqueue(new SimCommand(3, 1, 7, 2)));
         queue.DrainThrough(3, new List<SimCommand>());
         Assert.False(queue.TryEnqueue(new SimCommand(3, 2, 0, 1)));
         Assert.True(queue.TryEnqueue(new SimCommand(4, 2, 0, 1)));
+    }
+
+    [Theory]
+    [InlineData(2, -10, -10)]
+    [InlineData(1, 2, -10)]
+    [InlineData(1, 1, 2)]
+    public void Drain_ResolvesConflictingPayloadsInEitherArrivalOrder(int kind, int arg0, int arg1)
+    {
+        var preferred = new SimCommand(3, 1, 7, kind: 1, arg0: 1, arg1: 1);
+        var conflicting = new SimCommand(3, 1, 7, kind, arg0, arg1);
+        var firstClient = new CommandQueue();
+        var secondClient = new CommandQueue();
+
+        Assert.True(firstClient.TryEnqueue(preferred));
+        firstClient.TryEnqueue(conflicting);
+        Assert.True(secondClient.TryEnqueue(conflicting));
+        secondClient.TryEnqueue(preferred);
+
+        var firstOutput = new List<SimCommand>();
+        var secondOutput = new List<SimCommand>();
+        Assert.Equal(1, firstClient.DrainThrough(3, firstOutput));
+        Assert.Equal(1, secondClient.DrainThrough(3, secondOutput));
+        Assert.Equal(preferred, Assert.Single(firstOutput));
+        Assert.Equal(firstOutput, secondOutput);
+        Assert.False(secondClient.TryEnqueue(new SimCommand(3, 1, 7, kind: 0)));
     }
 
     [Fact]
