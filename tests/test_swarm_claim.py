@@ -980,8 +980,75 @@ class TestSessionOwnership(SwarmTestCase):
             self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.labels(), ["status:in-review"])
-        code, out = self.run_cmd(args("release", session="UNKNOWN", to="ready"))  # неизвестная сессия: починка меток
+        for dry in (False, True):  # неизвестная сессия при надгробии чужой сессии: отказ, метки не трогаем
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("release", session="UNKNOWN", to="ready", **kw))
+            self.assertEqual((code, out["reason"]), (4, "not_session_owner"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.gh.issues[12]["assignees"], ["alice"])
+
+    def test_late_release_without_session_after_tombstone_keeps_review(self):
+        """P1-2: запоздалый release --to ready без сессии не возвращает задачу из ревью в очередь."""
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        before = self.snapshot()
+        self.assertEqual((before[1], before[2]), (["status:in-review"], ["alice"]))
+        env = {k: v for k, v in os.environ.items() if k != "PIG_SESSION_LOG"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            for dry in (False, True):
+                kw = {"dry_run": True} if dry else {}
+                code, out = self.run_cmd(args("release", session=None, to="ready", **kw))
+                self.assertEqual((code, out["reason"]), (4, "session_required"), out)
+        code, out = self.run_cmd(args("release", handle="bob", session="B1", to="ready"))  # чужой holder
+        self.assertEqual(code, 4, out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_repeat_release_by_same_session_and_no_ref_still_work(self):
+        """Повтор release той же сессией над своим надгробием и release задачи без ref — код 0."""
+        code, out = self.run_cmd(args("release", session=None, to="ready"))  # нет ref: починка меток
         self.assertEqual((code, out["result"]), (0, "no_claim"))
+        self.run_cmd(args("claim", session="S1"))
+        self.assertEqual(self.run_cmd(args("release", session="S1", to="in-review"))[0], 0)
+        code, out = self.run_cmd(args("release", session="S1", to="in-review"))
+        self.assertEqual((code, out["result"]), (0, "no_claim"), out)
+        self.assertEqual(self.labels(), ["status:in-review"])
+
+    def test_service_lock_claimed_and_released_by_different_sessions_over_time(self):
+        """Служебный замок (SW-SLICE и т. п.): каждая сессия берёт и снимает его сама, в том числе прежняя."""
+        self.gh.issues[12]["labels"] = ["lock", "status:ready"]
+        for s in ("S1", "S2", "S1"):
+            code, out = self.run_cmd(args("claim", session=s))
+            self.assertEqual((code, out["result"]), (0, "claimed"), out)
+            self.assertEqual(self.run_cmd(args("heartbeat", session=s, machine="m1"))[0], 0)
+            self.assertEqual(self.run_cmd(args("release", session=s, to="ready"))[0], 0)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_late_heartbeat_of_released_session_cannot_steal_revision_claim(self):
+        """P1-1: OLD сняла клейм в ревью, NEW взяла доработку; запоздалый heartbeat OLD — код 4."""
+        self.run_cmd(args("claim", session="OLD"))
+        self.run_cmd(args("release", session="OLD", to="in-review"))
+        code, out = self.run_cmd(args("claim", session="NEW", kind="revision"))
+        self.assertEqual(code, 0, out)
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"], d["prior_release_sessions"]),
+                         ("NEW", 2, [], ["OLD"]))
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("heartbeat", session="OLD", machine="m1", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.gh.advance(minutes=45)  # и после простоя тоже
+        self.assertEqual(self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[0], 4)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["session"], "NEW")
+        code, out = self.run_cmd(args("heartbeat", session="NEW", machine="m1"))
+        self.assertEqual((code, out["result"]), (0, "heartbeat"), out)
+        self.assertEqual(self.ref_data()["prior_release_sessions"], ["OLD"])  # heartbeat переносит список
+        code, out = self.run_cmd(args("release", session="NEW", to="in-review"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.ref_data()["prior_release_sessions"], ["OLD"])  # и надгробие тоже
 
     def test_denial_hints_do_not_advise_foreign_session(self):
         self.run_cmd(args("claim", session="OLD"))

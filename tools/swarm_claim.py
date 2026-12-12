@@ -32,14 +32,17 @@
   `epoch` пишется для диагностики и НЕ сверяется: защита держится на уникальности `session_id`
   (id не секрет: подставить чужой — обход, тулза от него не защищает, подсказки его не советуют).
   Надгробие хранит `epoch`/`superseded`; `claim` того же holder поверх надгробия продолжает историю
-  (`epoch+1`) и отклоняет вытесненную сессию (код 4); `release` вытесненной сессии после надгробия
-  метки не трогает (код 4). Клейм другого участника поверх надгробия начинает историю заново.
+  (`epoch+1`) и отклоняет вытесненную сессию (код 4); снявшую сессию он запоминает в
+  `prior_release_sessions`: она не возобновляет клейм `heartbeat` (код 4, до проверки машины и возраста),
+  но явный `claim` на свободном клейме ей доступен. `release` поверх надгробия проходит только от
+  сессии, снявшей клейм (повтор), и того же holder; без сессии, от чужой или вытесненной — код 4,
+  метки не трогаются. Клейм другого участника поверх надгробия начинает историю заново.
   Ограничение: `checkpoint` без `--session` и без лога проходит как раньше (меняет только комментарий).
 - `takeover` собственного клейма (тот же handle) отклоняется (код 4, подсказка: heartbeat).
 - `claim` проверяет состояние issue: `kind=claim` — только `status:ready`; `kind=revision` —
   только `status:in-review`; `lock`-задачи — при любом статусе; `needs-human`,
   `status:blocked`, закрытые, PR — код 4.
-- `release` без клейма: код 0, `result: no_claim`, метки всё равно выставляются.
+- `release` без ref клейма: код 0, `result: no_claim`, метки всё равно выставляются (сессия не нужна).
 - `checkpoint`: учитываются только комментарии, начинающиеся с маркера, от участника из
   `participants`, у которого `marker.holder == автор`. Публикация без клейма — только
   последним держателем или автором PR задачи.
@@ -130,6 +133,19 @@ def superseded_sessions(claim: dict) -> list[str]:
     out: list[str] = []
     raw = claim.get("superseded")
     for s in (raw if isinstance(raw, list) else []) + [claim.get("from_session")]:
+        if isinstance(s, str) and s and s not in out:
+            out.append(s)
+    return out
+
+
+def prior_release_sessions(claim: dict) -> list[str]:
+    """Сессии того же holder, чьи клеймы сняты (`release`) до нового `claim` поверх надгробия.
+
+    Они не возобновляют клейм через `heartbeat` (код 4), но явный `claim` на свободном клейме им доступен
+    (служебные замки берут и снимают разные сессии)."""
+    raw = claim.get("prior_release_sessions")
+    out: list[str] = []
+    for s in raw if isinstance(raw, list) else []:
         if isinstance(s, str) and s and s not in out:
             out.append(s)
     return out
@@ -263,7 +279,7 @@ def read_claim(ctx: Ctx, issue: int, sha_hint: str | None = None) -> dict | None
 def public_claim(claim: dict) -> dict:
     keys = ("issue", "task_id", "holder", "letter", "session", "from_session", "machine", "vendor", "kind",
             "repo", "branch", "at", "committed_at", "age_hours", "state", "sha", "epoch", "superseded",
-            "handoff_reason")
+            "handoff_reason", "prior_release_sessions")
     return {k: claim[k] for k in keys if k in claim}
 
 
@@ -512,6 +528,9 @@ def cmd_claim(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
                        hint=DENIAL_HINTS["session_superseded"])
         payload["epoch"] = claim_epoch(raw) + 1
         payload["superseded"] = superseded_sessions(raw)
+        prior = prior_release_sessions(raw) + [raw.get("session")]  # снявшая сессия не возобновит клейм
+        payload["prior_release_sessions"] = [s for i, s in enumerate(prior)
+                                             if isinstance(s, str) and s and s != a.session and s not in prior[:i]]
     if existing is None:
         denial = issue_state_denial(lib.label_names(issue), a.kind)
         if denial:
@@ -566,7 +585,8 @@ def base_data(claim: dict) -> dict:
 
 
 def ownership(claim: dict) -> dict:
-    return {"epoch": claim_epoch(claim), "superseded": superseded_sessions(claim)}
+    return {"epoch": claim_epoch(claim), "superseded": superseded_sessions(claim),
+            "prior_release_sessions": prior_release_sessions(claim)}
 
 
 def cmd_heartbeat(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
@@ -578,6 +598,11 @@ def cmd_heartbeat(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
         if a.session in superseded_sessions(claim):
             _, text = session_denial(claim, a.session)
             raise fail(EXIT_DENIED, text, issue=a.issue, reason="session_superseded", claim=public_claim(claim),
+                       hint=DENIAL_HINTS["session_superseded"])
+        if a.session in prior_release_sessions(claim):  # до проверки машины и возраста
+            raise fail(EXIT_DENIED, f"сессия `{a.session}` сняла клейм, задачу заново взяла сессия "
+                                    f"`{claim.get('session')}`: возобновление запрещено", issue=a.issue,
+                       reason="session_superseded", claim=public_claim(claim),
                        hint=DENIAL_HINTS["session_superseded"])
         ok, why = resume_decision(claim["age_minutes"], claim.get("machine"), a.machine,
                                   ctx.resume_min_age_minutes)
@@ -655,18 +680,18 @@ def release_ops(ctx: Ctx, issue: int, to: str, holder: str | None) -> list[tuple
 def cmd_release(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
     raw = read_raw(ctx, a.issue)
     claim = None if raw is None or raw["tombstone"] else raw
-    if claim is not None and claim.get("holder") != a.handle:
-        raise fail(EXIT_DENIED, "клейм принадлежит другому держателю", issue=a.issue, claim=public_claim(claim))
+    # Любой существующий ref (живой клейм или надгробие) меняет только сессия-владелец его holder:
+    # иначе запоздалый release вернул бы задачу из ревью в очередь. Задача без ref — починка меток.
+    if raw is not None and raw.get("holder") != a.handle:
+        raise fail(EXIT_DENIED, "клейм принадлежит другому держателю" + ("" if claim else ": метки не трогаю"),
+                   issue=a.issue, claim=public_claim(raw))
     session = resolve_session(ctx, a)
-    if claim is not None:
-        denial = session_denial(claim, session)
+    if raw is not None:
+        denial = session_denial(raw, session)
         if denial:
-            raise fail(EXIT_DENIED, denial[1], issue=a.issue, reason=denial[0], claim=public_claim(claim),
+            text = denial[1] if claim else f"{denial[1]}; клейм уже снят: метки не трогаю"
+            raise fail(EXIT_DENIED, text, issue=a.issue, reason=denial[0], claim=public_claim(raw),
                        hint=DENIAL_HINTS[denial[0]])
-    elif raw is not None and session and session in superseded_sessions(raw):
-        raise fail(EXIT_DENIED, f"сессия `{session}` вытеснена, клейм уже снят сессией `{raw.get('session')}`: "
-                                "метки не трогаю", issue=a.issue, reason="session_superseded",
-                   claim=public_claim(raw), hint=DENIAL_HINTS["session_superseded"])
     if a.dry_run:
         return EXIT_OK, {"ok": True, "dry_run": True, "issue": a.issue, "to": a.to,
                          "result": "would_release" if claim else "would_fix_labels"}
