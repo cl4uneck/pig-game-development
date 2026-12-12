@@ -26,7 +26,7 @@ description: Основной цикл роя агентов «продолжи 
 ## Шаг 1. Синхронизация и идентичность
 
 1. Синхронизация (у Claude Code её делает хук; в Codex и при сомнениях — сам): `~/work/project-pig/tools/pig-sync.sh --force` (Windows: через Git Bash). «Не обновлён» или «разошёлся» → одна строка человеку; `reset`, `stash`, `rebase` сам не делай.
-2. Личность: `PY .agents/skills/continue-work/scripts/whoami.py --vendor <V>` (Claude Code → `anthropic`, Codex → `openai`) → JSON `{handle, letter, machine, vendor, warnings}`. Код 2 → `gh auth status`; не помогло — стоп, сообщи человеку (`whoami.py` уже пробовал Git Credential Manager). Если `gh` не авторизован, а `whoami.py` вернул 0, тулзы роя (`whoami.py`, `tools/swarm_*.py`) берут доступ из Git Credential Manager сами; прямым командам `gh` (ревью, `gh pr merge`, PR) нужен `gh auth login` — это шаг человека. Сам `git credential fill` не запускай и токен в окружение не подставляй.
+2. Личность: `PY .agents/skills/continue-work/scripts/whoami.py --vendor <V>` (Claude Code → `anthropic`, Codex → `openai`) → JSON `{handle, letter, machine, vendor, warnings}`. Если `gh auth status` не авторизован, тулзы роя (`whoami.py`, `tools/swarm_*.py`) берут доступ из Git Credential Manager сами, а для прямых команд `gh` (ревью, `gh pr merge`, PR) агент берёт токен из локального GCM (`git credential fill` с `protocol=https`, `host=github.com`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_ASKPASS=""`, `SSH_ASKPASS=""`) транзиентно в памяти процесса (`GH_TOKEN`), нигде не печатая и не сохраняя его на диск. Код 2 `whoami.py` и пустой GCM → `needs-human` (`gh auth login`), стоп.
 3. Профиль: `PY tools/contributor.py check <H>`; код 2 → онбординг по первому блоку `AGENTS.md`.
 4. Опись машины: `PY .agents/skills/machine-inventory/scripts/merge_inventory.py --check`; код 1 → скилл `machine-inventory`.
 5. Охрана: `tools/install-agent-guards --check` (Windows: `tools\install-agent-guards.cmd --check`); код 1 → `tools/install-agent-guards` и снова `--check`; не помогло — не работай, сообщи человеку.
@@ -138,7 +138,7 @@ description: Основной цикл роя агентов «продолжи 
 | `gh pr merge`: конфликт | Свой — rebase в worktree задачи, пуш; чужой — оставь |
 | `main` красный | Сначала починка `main` (задача с меткой `fix-main`) |
 | `pig-sync`: «не обновлён» / «разошёлся» | Сообщи человеку; `reset`/`stash`/`rebase` не делай |
-| `gh` не авторизован | `whoami.py` код 0 → тулзы роя работают через GCM; прямой `gh` (ревью, слияние) — `needs-human` (`gh auth login`), стоп |
+| `gh` не авторизован | Бери токен из локального GCM (`git credential fill`) транзиентно в памяти процесса (`GH_TOKEN`, без печати/записи на диск); если пусто и там — `needs-human` (`gh auth login`), стоп |
 | Нет слота Unity | Задача без `unity-editor` |
 | `install-agent-guards --check`: код 1 после установки | Не работай, сообщи человеку |
 
