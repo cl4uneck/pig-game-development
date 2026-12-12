@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "no-such-tool",
+      "expected": "1.0.0",
+      "match": "exact",
+      "required_for": ["all"],
+      "detect": { "cmd": ["pig-no-such-tool-xyz", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" }
+    }
+  ]
+}

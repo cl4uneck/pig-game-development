@@ -5,8 +5,10 @@ One probe per form of each bypass, plus commands that must stay allowed.
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -172,14 +174,14 @@ class GuardCr3Test(unittest.TestCase):
                    GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.invalid",
                    GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.invalid")
         run = lambda *a: subprocess.run(["git", *a], cwd=cls.repo, env=env, check=True,  # noqa: E731
-                                        capture_output=True, text=True)
+                                        capture_output=True, encoding="utf-8")
         run("init", "-q", "-b", "task/1")
-        (cls.repo / "README.md").write_text("x\n")
+        (cls.repo / "README.md").write_text("x\n", encoding="utf-8")
         (cls.repo / "tools").mkdir()
-        (cls.repo / "tools/merge.py").write_text("x = 'gh pr merge'\n")
+        (cls.repo / "tools/merge.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "init")
-        w = lambda name, text: (cls.repo / name).write_text(text)  # noqa: E731
+        w = lambda name, text: (cls.repo / name).write_text(text, encoding="utf-8")  # noqa: E731
         w("EVIL_SH", "#!/bin/sh\ngh pr merge 12\n")
         w("EVIL_PY", "#!/usr/bin/env python3\nimport os\nos.system('gh pr merge 12')\n")
         w("FINE_SH", "#!/bin/sh\necho hello\n")
@@ -189,7 +191,7 @@ class GuardCr3Test(unittest.TestCase):
         w("fine.patch", "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n")
         for name in ("EVIL_SH", "EVIL_PY", "FINE_SH"):
             (cls.repo / name).chmod(0o755)
-        cls.abs_evil = str(cls.repo / "EVIL_SH")
+        cls.abs_evil = shlex.quote((cls.repo / "EVIL_SH").as_posix())
 
     @classmethod
     def tearDownClass(cls):
@@ -231,11 +233,11 @@ class GuardCr3Test(unittest.TestCase):
 
     def test_hook_exit_code_for_swarm_tools_is_zero(self):
         # the whole hook protocol, not just evaluate(): tools of the repository run with code 0
-        env = dict(os.environ, PIG_GUARD_FORCE="1")
+        env = dict(os.environ, PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8")
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
                               "tool_input": {"command": "python3 tools/merge.py 12 --dry-run"}})
-        out = subprocess.run(["python3", str(GUARD)], input=payload, env=env, text=True,
-                             capture_output=True)
+        out = subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
+                             capture_output=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
 
 
