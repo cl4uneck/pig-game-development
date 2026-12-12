@@ -40,6 +40,7 @@ import http.client
 import math
 import os
 import re
+import stat
 import subprocess
 import tempfile
 import time
@@ -54,6 +55,9 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 KEYCHAIN_SERVICE = "Claude Code-credentials"
 DEFAULT_CLI_VERSION = "2.1.0"
 MIN_API_INTERVAL = 300  # seconds; the endpoint is asked at most once per 5 minutes, in every mode
+HTTP_TIMEOUT = 10.0
+# Legacy origin/main holds its file through Keychain lookup (10 s) and HTTP (10 s).
+LEGACY_LOCK_STALE_SECONDS = max(120, HTTP_TIMEOUT * 3)
 CLAUDE_FAMILIES = {"fable", "haiku", "opus", "sonnet"}
 
 # Unknown identifiers may name a shared pool. Only exclude windows with a known selector.
@@ -240,7 +244,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch_usage(token: str, version: str, timeout: float = 10.0) -> dict | None:
+def fetch_usage(token: str, version: str, timeout: float = HTTP_TIMEOUT) -> dict | None:
     req = urllib.request.Request(USAGE_URL, headers={
         "Authorization": f"Bearer {token}",
         "anthropic-beta": "oauth-2025-04-20",
@@ -422,6 +426,31 @@ def _unlock(fd: int) -> None:
         os.close(fd)
 
 
+def _try_legacy_gate(lock: Path) -> bool:
+    """Exclude legacy clients at their O_EXCL path while holding the OS lock."""
+    try:
+        try:
+            lock.mkdir(mode=0o700)
+        except FileExistsError:
+            try:
+                previous = lock.lstat()
+                if stat.S_ISDIR(previous.st_mode):
+                    return True  # adopt the directory left by a previous OS-lock holder
+                if not stat.S_ISREG(previous.st_mode) or time.time() - previous.st_mtime <= LEGACY_LOCK_STALE_SECONDS:
+                    return False
+                # Legacy clients can also reap this file. Check for replacement before unlinking.
+                current = lock.lstat()
+                if not os.path.samestat(previous, current) or current.st_mtime_ns != previous.st_mtime_ns:
+                    return False
+                lock.unlink()
+            except FileNotFoundError:
+                pass  # the file disappeared before we could reap it
+            lock.mkdir(mode=0o700)  # a directory also survives the legacy client's unlink()
+        return True
+    except OSError:
+        return False
+
+
 def _recovery_path(path: Path) -> Path:
     return path.with_name(path.name + ".recovery")
 
@@ -464,15 +493,7 @@ def api_usage_limits(directory: Path, min_interval: int = MIN_API_INTERVAL) -> d
         return _read_api_result(path)
     release_gate = False
     try:
-        # Legacy origin/main uses O_EXCL at this path, and unlink() to reap
-        # stale files. A directory excludes it even if the holder is paused.
-        # The OS lock serializes new clients, including adoption after a crash.
-        try:
-            lock.mkdir(mode=0o700)
-        except FileExistsError:
-            if not lock.is_dir():
-                return _read_api_result(path)  # may be an active legacy holder
-        except OSError:
+        if not _try_legacy_gate(lock):
             return _read_api_result(path)
 
         now = utcnow()

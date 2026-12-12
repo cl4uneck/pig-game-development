@@ -247,16 +247,42 @@ class Fallback(unittest.TestCase):
         finally:
             t3._unlock(handle)
 
-    def test_regular_legacy_lock_is_never_evicted(self):
+    def test_fresh_legacy_lock_blocks_api_fallback(self):
         lock = self.dir / "api.json.lock"
         lock.write_text("")
-        old = time.time() - 3600
+        now = int(time.time())
+        # Cover an in-flight legacy request and the extra grace period.
+        for age in (5, 90, 120):
+            with self.subTest(age=age):
+                os.utime(lock, (now - age, now - age))
+                before = lock.stat()
+                with mock.patch.object(t3.time, "time", return_value=now):
+                    out, fetch, token = self.run_fallback()
+                self.assertEqual(out, [])
+                fetch.assert_not_called()
+                token.assert_not_called()
+                after = lock.stat()
+                self.assertTrue(os.path.samestat(before, after))
+                self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
+
+    def test_orphaned_legacy_lock_allows_api_fallback(self):
+        lock = self.dir / "api.json.lock"
+        lock.write_text("")
+        old = time.time() - 86400
         os.utime(lock, (old, old))
+
+        def fake_fetch(token, version):
+            self.assertTrue(lock.is_dir())
+            return API_ANSWER
+
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
-                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
-            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
-        fetch.assert_not_called()
-        self.assertTrue(lock.is_file())
+                mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch) as fetch:
+            providers = t3.with_api_fallback([], None, "auto", self.dir, NOW, 900, 300)
+            self.assertEqual([provider["source"] for provider in providers], ["anthropic-api"])
+            self.assertFalse(lock.exists())
+            self.assertEqual(t3.with_api_fallback([], None, "auto", self.dir, NOW, 900, 300), providers)
+        fetch.assert_called_once()
+        self.assertFalse(lock.exists())
 
     def test_nan_in_api_answer_gives_unknown(self):
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
