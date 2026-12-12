@@ -181,11 +181,12 @@ class SyncTests(unittest.TestCase):
         path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
         return path
 
-    def issue(self, number, sid, labels, state="open", state_reason=None, deps=None):
+    def issue(self, number, sid, labels, state="open", state_reason=None, deps=None, assignees=None):
         marker = json.dumps({"id": sid, "depends_on": deps or []}, ensure_ascii=False)
         body = f'<!-- swarm:task {marker} -->\n\n## Цель\nПроба {sid}.\n'
         return {"number": number, "title": f"[{sid}] проба", "body": body, "labels": labels,
                 "state": state, "state_reason": state_reason,
+                "assignees": [{"login": login} for login in assignees or []],
                 "created_at": "2026-12-12T00:00:00Z", "updated_at": "2026-12-12T00:00:00Z",
                 "closed_at": "2026-12-12T00:00:00Z" if state == "closed" else None}
 
@@ -324,6 +325,79 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(under["per_participant"], {"unassigned": 1, "C": 1, "S": 1})
         self.assertEqual(under["violators"], [])
 
+    def test_wip_assignee_without_claim(self):
+        """in-review без клейма: исполнитель берётся из `assignees`, иначе лимит WIP не ловится."""
+        snapshot = self.write_snapshot(
+            [
+                self.issue(20, "R1", ["M2", "status:in-review"], assignees=["cl4uneck"]),
+                self.issue(21, "R2", ["M2", "status:claimed"],
+                           assignees=["Serafym-lab"]),
+                self.issue(22, "R3", ["M2", "status:ready"]),
+            ],
+            claims=[{"issue": 21, "task_id": "R2", "holder": "Serafym-lab", "letter": "S",
+                     "state": "fresh"}],
+        )
+        report = self.run_json(("wip", "--snapshot", snapshot, "--json"))
+        self.assertEqual(report["total"], 2)
+        self.assertEqual(report["per_participant"], {"C": 1, "S": 1})
+        over = self.run_json(("wip", "--snapshot", snapshot, "--wip-limit", 1, "--json"), expected=1)
+        self.assertFalse(over["ok"])
+        self.assertEqual(over["total"], 2)
+        self.assertIn({"scope": "total", "participant": None, "count": 2, "limit": 1}, over["violators"])
+        under = self.run_json(("wip", "--snapshot", snapshot, "--wip-limit", 2, "--json"))
+        self.assertTrue(under["ok"])
+
+    def test_wip_assignee_two_tasks_same_participant(self):
+        """Задача в `in-review` без клейма + задача `C` с клеймом = 2 задачи на `C` (регресс ревью #373)."""
+        snapshot = self.write_snapshot(
+            [
+                self.issue(20, "R1", ["M2", "status:in-review"], assignees=["cl4uneck"]),
+                self.issue(21, "R2", ["M2", "status:claimed"], assignees=["cl4uneck"]),
+            ],
+            claims=[{"issue": 21, "task_id": "R2", "holder": "cl4uneck", "letter": "C",
+                     "state": "fresh"}],
+        )
+        report = self.run_json(("wip", "--snapshot", snapshot, "--json"))
+        self.assertEqual(report["total"], 2)
+        self.assertEqual(report["per_participant"], {"C": 2})
+        over = self.run_json(("wip", "--snapshot", snapshot, "--wip-limit", 1, "--json"), expected=1)
+        self.assertFalse(over["ok"])
+        self.assertIn("C", {v["participant"] for v in over["violators"] if v["scope"] == "participant"})
+
+    def test_wip_stale_claim_with_ready_label(self):
+        """Клейм `stale`/`expired` при отставшей метке `status:ready` остаётся в активном WIP."""
+        snapshot = self.write_snapshot(
+            [
+                self.issue(23, "T1", ["M2", "status:ready"]),
+                self.issue(24, "T2", ["M2", "status:ready"]),
+                self.issue(25, "T3", ["M2", "status:ready"]),
+            ],
+            claims=[
+                {"issue": 23, "task_id": "T1", "holder": "cl4uneck", "letter": "C", "state": "stale"},
+                {"issue": 24, "task_id": "T2", "holder": "Serafym-lab", "letter": "S", "state": "expired"},
+            ],
+        )
+        report = self.run_json(("wip", "--snapshot", snapshot, "--json"))
+        self.assertGreaterEqual(report["total"], 2)
+        self.assertEqual(report["per_participant"], {"C": 1, "S": 1})
+        self.assertEqual({item["claim_state"] for item in report["active"]}, {"stale", "expired"})
+
+    def test_wip_participant_normalization(self):
+        """Ник -> буква через `participants`, алиас буквы, неизвестный assignee -> unassigned."""
+        snapshot = self.write_snapshot(
+            [
+                self.issue(30, "N1", ["M2", "status:claimed"], assignees=["o-e-lytvynskyi"]),
+                self.issue(31, "N2", ["M2", "status:in-review"], assignees=["dependabot[bot]"]),
+                self.issue(32, "N3", ["M2", "status:in-review"],
+                           assignees=["dependabot[bot]", "cl4uneck"]),
+            ],
+            claims=[{"issue": 30, "task_id": "N1", "holder": "o-e-lytvynskyi", "letter": "L",
+                     "state": "fresh"}],
+        )
+        report = self.run_json(("wip", "--snapshot", snapshot, "--json"))
+        self.assertEqual(report["total"], 3)
+        self.assertEqual(report["per_participant"], {"O": 1, "unassigned": 1, "C": 1})
+
     def test_sync_mode_wip_limit(self):
         backlog = self.write_backlog([{"id": "A", "status": "ready", "depends_on": []}])
         snapshot = self.write_snapshot(
@@ -336,10 +410,47 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(under["ok"])
         self.assertTrue(under["wip"]["ok"])
 
+    def test_cli_snapshot_source_required(self):
+        """Ровно один источник снимка: без флага, с обоими флагами и `graph --live` — код 2 без сети."""
+        snapshot = self.write_snapshot([self.issue(1, "A", ["M2", "status:ready"])])
+        env = self.utf8_env()
+        cases = {
+            ("wip", "--json"): "ровно один источник",
+            ("wip", "--snapshot", snapshot, "--live", "--json"): "ровно один источник",
+            ("--backlog", self.real_backlog, "--json"): "ровно один источник",
+            ("--backlog", self.real_backlog, "--snapshot", snapshot, "--live", "--json"): "ровно один источник",
+            ("graph", "--backlog", self.real_backlog, "--live", "--json"): "graph",
+        }
+        for args, needle in cases.items():
+            with self.subTest(args=args):
+                result = self.run_sync(args, expected=2, env=env)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(needle, result.stderr)
+                self.assertNotIn("github.com", result.stderr)
+
+    def test_missing_snapshot_exit_2(self):
+        missing = self.temp / "нет-такого-файла.json"
+        report = self.run_json(("wip", "--snapshot", missing, "--json"), expected=2)
+        self.assertFalse(report["ok"])
+        self.assertIn("снимок не прочитан", " ".join(report["errors"]))
+        backlog = self.write_backlog([{"id": "A", "status": "ready", "depends_on": []}])
+        self.run_json(("--backlog", backlog, "--snapshot", missing, "--json"), expected=2)
+
+    def test_malformed_snapshot_exit_1(self):
+        broken = self.temp / "broken.json"
+        broken.write_text('{"schema": 1, "now": "2026-12-12T00:00:00Z"}', encoding="utf-8")
+        report = self.run_json(("wip", "--snapshot", broken, "--json"), expected=1)
+        self.assertFalse(report["ok"])
+
     def clean_env(self):
         env = os.environ.copy()
         env.pop("PYTHONUTF8", None)
         env.pop("PYTHONIOENCODING", None)
+        return env
+
+    def utf8_env(self):
+        env = self.clean_env()
+        env["PYTHONIOENCODING"] = "utf-8"
         return env
 
     def test_graph_formats(self):
@@ -367,6 +478,9 @@ class SyncTests(unittest.TestCase):
         text = self.run_sync(graph_args, env=self.clean_env()).stdout
         cp_text = self.run_sync(graph_args, env=env, encoding="cp1251").stdout
         self.assertEqual(cp_text, text)
+        # ошибка CLI под cp1251: сообщение в stderr кодируется без падения
+        result = self.run_sync(("wip", "--json"), expected=2, env=env, encoding="cp1251")
+        self.assertIn("ровно один источник", result.stderr)
 
 
 if __name__ == "__main__":

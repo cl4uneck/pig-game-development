@@ -6,10 +6,12 @@
   graph [--backlog F] [--kb F] [--snapshot F] [--format json|text|mermaid|dot]
   wip (--snapshot F | --live) [--wip-limit N]
 
-`sync.py` только читает: GitHub не мутирует ни один режим. `--live` собирает свежий снимок
-через `tools/swarm_queue.py snapshot` (тоже только чтение); `--snapshot` читает готовый файл
-(офлайн-режим для тестов и CI). Коды возврата: 0 — успех, 1 — расхождение с лимитом WIP или
-ошибка графа/валидации бэклога, 2 — ошибка сети или файла.
+`sync.py` только читает: GitHub не мутирует ни один режим. Для `sync` и `wip` нужен ровно один
+источник снимка: `--snapshot` читает готовый файл (офлайн-режим для тестов и CI), `--live` собирает
+свежий снимок через `tools/swarm_queue.py snapshot` во временный уникальный каталог. `graph`
+обращается к GitHub не умеет и принимает только `--snapshot` (или ни одного флага).
+Коды возврата: 0 — успех, 1 — расхождение с лимитом WIP или ошибка графа/валидации бэклога,
+2 — ошибка сети, файла снимка или неверные флаги CLI.
 
 Весь JSON печатается с `ensure_ascii=True`, все файлы читаются как UTF-8: вывод не падает
 при `PYTHONIOENCODING=cp1251` (урок ревью #94 / PR #366).
@@ -41,20 +43,28 @@ TITLE_ID = re.compile(r"^\[([^\]\s]+)\]")
 
 
 class SyncError(Exception):
-    """Ошибка данных или файла (код 1)."""
+    """Ошибка данных снимка или бэклога (код 1)."""
 
 
 class NetworkError(Exception):
-    """Ошибка сети или GH-механизма (код 2)."""
+    """Ошибка сети, файла снимка или флагов CLI (код 2)."""
+
+
+class CliError(NetworkError):
+    """Неверное сочетание флагов CLI: снимок не читается и GitHub не трогается (код 2)."""
 
 
 # --------------------------------------------------------------------------- снимок
 
 def load_snapshot(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SyncError(f"снимок не прочитан: {exc}") from exc
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise NetworkError(f"снимок не прочитан: {exc}") from exc
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SyncError(f"{path}: снимок не разобран как JSON: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("issues"), list):
         raise SyncError(f"{path}: файл не похож на снимок очереди (нет списка issues)")
     return data
@@ -161,23 +171,45 @@ def cmd_sync(backlog: Path, snapshot: dict, wip_limit: int | None) -> dict:
 
 # --------------------------------------------------------------------------- WIP
 
+def participant_of(issue: dict, claim: dict | None, cfg: dict) -> str:
+    """Буква исполнителя: клейм (`letter` → `holder`) → известный assignee → `unassigned`."""
+    participants = cfg.get("participants") or {}
+    if claim:
+        letter = swarm_lib.normalize_letter(claim.get("letter"), cfg)
+        if isinstance(letter, str) and letter:
+            return letter
+        holder = claim.get("holder")
+        if isinstance(holder, str) and holder:
+            return participants.get(holder, holder)
+    for login in swarm_lib.assignee_logins(issue):
+        if login in participants:
+            return participants[login]
+    return "unassigned"
+
+
 def active_wip(snapshot: dict) -> tuple[dict[str, int], list[dict]]:
-    """(счёт по участникам, список активных issue). Активны: метки claimed/in-review или живой клейм."""
-    claims = {c["issue"]: c for c in snapshot.get("claims") or [] if c.get("state") == "fresh"}
+    """(счёт по участникам, список активных issue).
+
+    Активны: метки claimed/in-review ИЛИ запись в `claims` любого состояния (`fresh`/`stale`/
+    `expired`) — как `swarm_queue.Queue.active_zone_issues`: при `release --to in-review` ref
+    клейма снимается, а при отставшей метке `status:ready` клейм переживает метку.
+    """
+    claims = {c["issue"]: c for c in snapshot.get("claims") or [] if c.get("issue") is not None}
+    cfg = swarm_lib.load_config()
     counts: dict[str, int] = {}
     active: list[dict] = []
     for issue in snapshot["issues"]:
         number = issue.get("number")
         if issue.get("state") != "open" or "pull_request" in issue:
             continue
-        labels = swarm_lib.label_names(issue)
-        if not ({*ACTIVE_LABELS} & set(labels)) and number not in claims:
-            continue
         claim = claims.get(number)
-        participant = str(claim.get("letter") or claim.get("holder") or "unassigned") if claim else "unassigned"
+        labels = swarm_lib.label_names(issue)
+        if not ({*ACTIVE_LABELS} & set(labels)) and claim is None:
+            continue
+        participant = participant_of(issue, claim, cfg)
         counts[participant] = counts.get(participant, 0) + 1
         active.append({"issue": number, "id": issue_id(issue), "participant": participant,
-                       "status": github_status(issue)})
+                       "status": github_status(issue), "claim_state": (claim or {}).get("state")})
     return counts, active
 
 
@@ -309,9 +341,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sync.py", description=__doc__.split("\n")[0])
     parser.add_argument("command", nargs="?", choices=("sync", "graph", "wip"), default="sync")
     parser.add_argument("--backlog", type=Path, default=DEFAULT_BACKLOG, help="бэклог M<n>.yaml")
-    parser.add_argument("--snapshot", type=Path, help="файл снимка очереди (офлайн)")
+    parser.add_argument("--snapshot", type=Path,
+                        help="файл снимка очереди (офлайн); для sync/wip — ровно один источник с "
+                             "--live, для graph — единственный")
     parser.add_argument("--live", action="store_true",
-                        help="собрать свежий снимок через tools/swarm_queue.py snapshot (только чтение)")
+                        help="собрать свежий снимок через tools/swarm_queue.py snapshot (только чтение); "
+                             "ровно один источник с --snapshot")
     parser.add_argument("--kb", type=Path, help="checkout pig-game-base для валидации графа")
     parser.add_argument("--wip-limit", type=int, help="лимит WIP: суммарно и на участника")
     parser.add_argument("--format", choices=("json", "text", "mermaid", "dot"), default="json")
@@ -319,28 +354,46 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def live_snapshot() -> Path:
-    path = Path(tempfile.gettempdir()) / "pig-backlog-live-snapshot.json"
-    result = subprocess.run([sys.executable, str(TOOLS / "swarm_queue.py"), "snapshot", "--out", str(path)],
-                            capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise NetworkError(f"swarm_queue snapshot: rc={result.returncode}: {(result.stderr or result.stdout).strip()[:300]}")
-    return path
+def fetch_live_snapshot() -> dict:
+    """Свежий снимок через `swarm_queue.py snapshot` в уникальный временный каталог (убирается сам)."""
+    with tempfile.TemporaryDirectory(prefix="pig-backlog-sync-") as tmp:
+        path = Path(tmp) / "snapshot.json"
+        result = subprocess.run(
+            [sys.executable, str(TOOLS / "swarm_queue.py"), "snapshot", "--out", str(path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()[:300]
+            raise NetworkError(f"swarm_queue snapshot: rc={result.returncode}: {detail}")
+        return load_snapshot(path)
+
+
+def snapshot_source(args: argparse.Namespace) -> str | None:
+    """Проверяет флаги источника: `graph` без `--live`, для `sync`/`wip` ровно один из двух."""
+    if args.command == "graph":
+        if args.live:
+            raise CliError("graph не обращается к GitHub: снимок передавай флагом --snapshot FILE, "
+                           "флаг --live убери")
+        return "snapshot" if args.snapshot is not None else None
+    if args.snapshot is not None and args.live:
+        raise CliError("--snapshot и --live взаимно исключаются: нужен ровно один источник снимка")
+    if args.snapshot is None and not args.live:
+        raise CliError("нужен ровно один источник снимка: --snapshot FILE (офлайн) "
+                       "или --live (свежий снимок через swarm_queue.py, только чтение)")
+    return "live" if args.live else "snapshot"
 
 
 def main() -> int:
     args = build_parser().parse_args()
     try:
-        if args.command == "wip":
-            snapshot = load_snapshot(args.snapshot or live_snapshot())
-            report = cmd_wip(snapshot, args.wip_limit)
-            code = EXIT_OK if report["ok"] else EXIT_INVALID
-        elif args.command == "graph":
-            snapshot = load_snapshot(args.snapshot) if args.snapshot else None
+        source = snapshot_source(args)
+        if args.command == "graph":
+            snapshot = load_snapshot(args.snapshot) if source else None
             report, code = cmd_graph(args.backlog, args.kb, snapshot)
         else:
-            snapshot = load_snapshot(args.snapshot or live_snapshot())
-            report = cmd_sync(args.backlog, snapshot, args.wip_limit)
+            snapshot = fetch_live_snapshot() if source == "live" else load_snapshot(args.snapshot)
+            report = (cmd_wip(snapshot, args.wip_limit) if args.command == "wip"
+                      else cmd_sync(args.backlog, snapshot, args.wip_limit))
             code = EXIT_OK if report["ok"] else EXIT_INVALID
         if args.command == "graph" and code == EXIT_OK and not args.json and args.format != "json":
             data = read_yaml(args.backlog)
@@ -354,6 +407,9 @@ def main() -> int:
             return code
         print(json.dumps(report, ensure_ascii=True, indent=2))
         return code
+    except CliError as exc:
+        print(f"sync.py: error: {exc}", file=sys.stderr)
+        return EXIT_NETWORK
     except (SyncError, ValueError) as exc:
         print(json.dumps({"ok": False, "errors": [str(exc)]}, ensure_ascii=True, indent=2))
         return EXIT_INVALID
