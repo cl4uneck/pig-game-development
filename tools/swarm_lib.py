@@ -364,7 +364,7 @@ Runner = Callable[[list, "str | None"], "tuple[int, str, str]"]
 def local_git_github_token(timeout: float = 10.0) -> str | None:
     """Read the GitHub HTTPS password without prompting or changing the environment."""
     env = os.environ.copy()
-    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="", SSH_ASKPASS="")
     try:
         proc = subprocess.run(["git", "credential", "fill"],
                               input="protocol=https\nhost=github.com\n\n",
@@ -384,7 +384,6 @@ def is_gh_auth_error(text: str) -> bool:
     text = text.lower()
     return any(marker in text for marker in (
         "gh auth login", "not logged into any github hosts", "to get started with github cli",
-        "authentication required", "bad credentials", "http 401", "requires authentication",
     ))
 
 
@@ -398,7 +397,8 @@ def run_gh(args: list[str], input_text: str | None = None,
         proc = subprocess.run(["gh", *args], **kwargs)
         stdout, stderr = proc.stdout or "", proc.stderr or ""
         if (proc.returncode and not os.environ.get("GH_TOKEN") and
-                not os.environ.get("GITHUB_TOKEN") and is_gh_auth_error(stderr + "\n" + stdout)):
+                not os.environ.get("GITHUB_TOKEN") and
+                (proc.returncode == 4 or is_gh_auth_error(stderr + "\n" + stdout))):
             token = local_git_github_token()
             if token:
                 env = os.environ.copy()

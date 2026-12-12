@@ -1,4 +1,4 @@
-﻿import importlib.util
+import importlib.util
 import json
 import os
 import subprocess
@@ -46,7 +46,8 @@ class LocalAuth(unittest.TestCase):
             args, kw = run.call_args_list[1]
             self.assertEqual(args[0], ['git', 'credential', 'fill'])
             self.assertEqual(kw['input'], 'protocol=https\nhost=github.com\n\n')
-            self.assertEqual((kw['env']['GIT_TERMINAL_PROMPT'], kw['env']['GCM_INTERACTIVE']), ('0', 'never'))
+            self.assertEqual((kw['env']['GIT_TERMINAL_PROMPT'], kw['env']['GCM_INTERACTIVE'],
+                              kw['env']['GIT_ASKPASS'], kw['env']['SSH_ASKPASS']), ('0', 'never', '', ''))
             self.assertEqual(run.call_args_list[2].kwargs['env']['GH_TOKEN'], 'secret')
             self.assertNotIn('GH_TOKEN', os.environ)
 
@@ -56,17 +57,31 @@ class LocalAuth(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
         for credential in (result(1), result(0, 'username=x\n'), OSError(), subprocess.TimeoutExpired('git', 10)):
             with self.subTest(credential=type(credential).__name__), mock.patch.object(
-                    swarm_lib.subprocess, 'run', side_effect=[result(1, err='HTTP 401'), credential]):
-                self.assertEqual(swarm_lib.run_gh(['api', 'user']), (1, '', 'HTTP 401'))
+                    swarm_lib.subprocess, 'run', side_effect=[result(1, err='gh auth login'), credential]):
+                self.assertEqual(swarm_lib.run_gh(['api', 'user']), (1, '', 'gh auth login'))
 
     def test_auth_markers(self):
-        for marker in ('gh auth login', 'not logged into any GitHub hosts', 'To get started with GitHub CLI',
-                       'authentication required', 'Bad credentials', 'HTTP 401', 'requires authentication'):
+        for marker in ('gh auth login', 'not logged into any GitHub hosts', 'To get started with GitHub CLI'):
             self.assertTrue(swarm_lib.is_gh_auth_error(marker))
+        for marker in ('authentication required', 'Bad credentials', 'HTTP 401', 'requires authentication'):
+            self.assertFalse(swarm_lib.is_gh_auth_error(marker))
+
+    def test_revoked_credentials_do_not_fallback(self):
+        for error in ('HTTP 401', 'Bad credentials'):
+            with self.subTest(error=error), mock.patch.object(
+                    swarm_lib.subprocess, 'run', return_value=result(1, err=error)) as run:
+                self.assertEqual(swarm_lib.run_gh(['api', 'user']), (1, '', error))
+                self.assertEqual(run.call_count, 1)
+
+    def test_exit_code_four_falls_back(self):
+        with mock.patch.object(swarm_lib.subprocess, 'run', side_effect=[
+                result(4), result(0, 'password=secret\n'), result(0, 'ok')]) as run:
+            self.assertEqual(swarm_lib.run_gh(['api', 'user']), (0, 'ok', ''))
+            self.assertEqual(run.call_count, 3)
 
     def test_whoami_fallback_and_failure(self):
         def responses(success):
-            return [result(1, err='HTTP 401'), result(0, 'password=secret\n' if success else '')] + (
+            return [result(1, err='gh auth login'), result(0, 'password=secret\n' if success else '')] + (
                 [result(0, 'cl4uneck\n')] if success else [])
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
