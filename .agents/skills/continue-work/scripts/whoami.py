@@ -3,8 +3,8 @@
 
   python3 whoami.py [--handle H] [--vendor V] [--repo-root DIR]
 Вывод: один JSON {handle, letter, machine, vendor, vendor_source, warnings[]}.
-Код 0 — участник определён и есть в swarm_config.json; 2 — не определён (gh не авторизован
-или ник не из `participants`): работать нельзя, сообщить человеку.
+Код 0 — участник определён и есть в swarm_config.json; 2 — не определён.
+Авторизация проверяет gh и локальный Git Credential Manager до обращения к человеку.
 
 Источники:
   handle  — `gh api user --jq .login` (или --handle);
@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: см. tests/test_no_bytecode.py
 import argparse
 import json
 import os
@@ -25,6 +25,8 @@ import subprocess
 from pathlib import Path
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(DEFAULT_ROOT / "tools"))
+from swarm_lib import GitHubError, run_gh
 
 
 def marker_path(env: dict | None = None, nt: bool | None = None) -> Path:
@@ -61,11 +63,11 @@ def detect_vendor(env: dict | None = None, override: str | None = None) -> tuple
 
 def gh_login() -> str | None:
     try:
-        out = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
+        code, stdout, _ = run_gh(["api", "user", "--jq", ".login"], timeout=30)
+    except (GitHubError, OSError, subprocess.SubprocessError):
         return None
-    login = out.stdout.strip()
-    return login if out.returncode == 0 and login else None
+    login = stdout.strip()
+    return login if code == 0 and login else None
 
 
 def resolve(root: Path, handle: str | None, vendor: str | None, env: dict | None = None,
@@ -76,7 +78,7 @@ def resolve(root: Path, handle: str | None, vendor: str | None, env: dict | None
     result: dict = {"handle": handle, "letter": None, "machine": machine_label(label_path)}
     result["vendor"], result["vendor_source"] = detect_vendor(env, vendor)
     if not handle:
-        warnings.append("gh не авторизован: выполни gh auth status и сообщи человеку")
+        warnings.append("не удалось определить участника: проверь gh auth status и локальный Git Credential Manager, затем сообщи человеку")
     else:
         result["letter"] = cfg.get("participants", {}).get(handle)
         if result["letter"] is None:

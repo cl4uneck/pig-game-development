@@ -8,7 +8,7 @@ never aborts or forces a rerun of unrelated passing suites.
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import codecs
 import concurrent.futures
@@ -56,7 +56,7 @@ sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 PARALLEL_SAFE = frozenset({
     "test_continue_work_commands", "test_continue_work_scripts", "test_docs_commands",
     "test_guard_copies", "test_guard_cr3", "test_guard_main", "test_guard_review_fixes",
-    "test_install_agent_guards", "test_kb_lookup", "test_machine_inventory", "test_merge",
+    "test_install_agent_guards", "test_kb_lookup", "test_machine_inventory",
     "test_merge_audit", "test_no_bytecode", "test_parallel_runner", "test_parallel_test_runner",
     "test_swarm_board", "test_swarm_claim", "test_swarm_github_setup", "test_swarm_lib",
     "test_swarm_queue", "test_swarm_queue_review", "test_swarm_seed", "test_swarm_self_improve",
@@ -143,7 +143,7 @@ def select_affected_suites(suites: list[dict], files: list[str], test_dir: Path)
         if path.parent == test_dir and path.suffix == ".py" and stem.startswith("test_"):
             stem = stem.removeprefix("test_")
         elif path.parent == repo_dir / "tools" and path.suffix == ".py":
-            if stem in {"swarm_lib", "merge"}:
+            if stem in {"swarm_lib", "swarm_rules"}:
                 return suites
         else:
             return suites
@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=300, help="Per-suite timeout in seconds.")
     parser.add_argument("--json-out", help="Optional path to save full JSON report.")
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--full-gate", action="store_true", help="Run all discovered suites for tools/merge.")
+    selection.add_argument("--full-gate", action="store_true", help="Run all discovered suites (full check before merging a PR).")
     selection.add_argument("--only", help="Comma-separated suite names to run.")
     selection.add_argument("--rerun-failed", type=Path, help="Run failed suites from a JSON report.")
     selection.add_argument("--changed-files", help="Comma-separated changed paths from the repo root.")

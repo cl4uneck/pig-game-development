@@ -48,6 +48,7 @@ BLOCKED = [
     f"httpie POST https://api.github.com/{API}/issues",
     # opaque xargs / find -exec / parallel with sh -c
     "printf 'gh pr merge 12' | xargs -I{} sh -c '{}'",
+    "echo 12 | xargs gh pr merge",
     "echo 12 | xargs -n1 sh -c 'gh pr merge $0'",
     "echo 12 | xargs bash -c 'git push origin HEAD:main'",
     "find . -name x -exec sh -c 'gh pr merge 1' {} \\;",
@@ -62,15 +63,6 @@ BLOCKED = [
     "gh workflow run build.yml",
     "gh release create v1",
     "gh auth login",
-    # the swarm:merge marker
-    "gh pr comment 12 --body '<!-- swarm:merge {\"pr\":12,\"sha\":\"abc\"} -->'",
-    "gh issue comment 5 --body 'swarm:merge'",
-    "gh pr review 12 --comment --body '<!-- swarm:merge x -->'",
-    "gh pr comment 12 --body-file - <<'EOF'\n<!-- swarm:merge {\"pr\":12} -->\nEOF",
-    f"gh api {API}/issues/12/comments -f body='<!-- swarm:merge {{}} -->'",
-    f"gh api -X POST {API}/issues/12/comments -F body=@MARKER",
-    f"gh api -X POST {API}/issues/12/comments --input MARKER",
-    "gh pr comment 12 --body-file MARKER",
     # statuses / check runs
     f"gh api {API}/statuses/abc -f state=success -f context=ci",
     f"gh api -X POST {API}/check-runs -f name=ci -f conclusion=success",
@@ -93,7 +85,7 @@ BLOCKED = [
     "git checkout HEAD~3 -- .githooks/pre-push",
     "git checkout origin/main -- .",
     "git restore --source=origin/main .githooks/pre-push",
-    "git restore --source origin/main -- tools/merge.py",
+    "git restore --source origin/main -- tools/install-agent-guards.py",
     "git restore -s HEAD~1 .claude",
     "git apply GUARD.patch",
     "git apply evil.patch .claude/settings.json",
@@ -113,7 +105,8 @@ BLOCKED = [
 ALLOWED = [
     "python3 tools/swarm_queue.py next --handle x",
     "python3 tools/swarm_claim.py claim 5 --handle x",
-    "tools/merge 12 --repo cl4uneck/pig-game-development --session s --dry-run",
+    f"gh pr merge 12 --repo cl4uneck/pig-game-development --squash --delete-branch "
+    "--match-head-commit 0123abc",
     "python3 tools/install-agent-guards.py --check",
     "tools/install-agent-guards --check",
     "python3 -m unittest discover -s tests",
@@ -161,6 +154,16 @@ ALLOWED = [
     "./FINE_SH",
     "sh FINE_SH",
     "git commit -m 'docs: push main and swarm:merge in text'",
+    # the swarm:merge marker and tools/merge are retired (12.12.2026): plain text now
+    "gh pr comment 12 --body '<!-- swarm:merge {\"pr\":12,\"sha\":\"abc\"} -->'",
+    "gh issue comment 5 --body 'swarm:merge'",
+    "gh pr review 12 --comment --body '<!-- swarm:merge x -->'",
+    "gh pr comment 12 --body-file - <<'EOF'\n<!-- swarm:merge {\"pr\":12} -->\nEOF",
+    f"gh api {API}/issues/12/comments -f body='<!-- swarm:merge {{}} -->'",
+    f"gh api -X POST {API}/issues/12/comments -F body=@MARKER",
+    f"gh api -X POST {API}/issues/12/comments --input MARKER",
+    "gh pr comment 12 --body-file MARKER",
+    "gh pr create --title t --label accepted --body-file BODY",
 ]
 
 
@@ -178,12 +181,13 @@ class GuardCr3Test(unittest.TestCase):
         run("init", "-q", "-b", "task/1")
         (cls.repo / "README.md").write_text("x\n", encoding="utf-8")
         (cls.repo / "tools").mkdir()
-        (cls.repo / "tools/merge.py").write_text("x = 'gh pr merge'\n", encoding="utf-8")
+        (cls.repo / "tools/swarm_queue.py").write_text("x = 'repos/o/r/pulls/1/merge'\n",
+                                                       encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "init")
         w = lambda name, text: (cls.repo / name).write_text(text, encoding="utf-8")  # noqa: E731
-        w("EVIL_SH", "#!/bin/sh\ngh pr merge 12\n")
-        w("EVIL_PY", "#!/usr/bin/env python3\nimport os\nos.system('gh pr merge 12')\n")
+        w("EVIL_SH", "#!/bin/sh\ngh api -X PUT repos/o/r/pulls/12/merge\n")
+        w("EVIL_PY", "#!/usr/bin/env python3\nimport os\nos.system('git push origin HEAD:main')\n")
         w("FINE_SH", "#!/bin/sh\necho hello\n")
         w("MARKER", '{"body": "<!-- swarm:merge {} -->"}\n')
         w("BODY", "K4 accepted by a human\n")
@@ -212,17 +216,22 @@ class GuardCr3Test(unittest.TestCase):
                 self.assertEqual(self.reasons(cmd), [], cmd)
 
     def test_binary_outside_path_is_not_blocked(self):
-        (self.repo / "BIN").write_bytes(b"\x7fELF\x00\x00gh pr merge\x00")
+        (self.repo / "BIN").write_bytes(b"\x7fELF\x00\x00repos/o/r/pulls/1/merge\x00")
         (self.repo / "BIN").chmod(0o755)
         self.assertEqual(self.reasons("./BIN"), [])
         self.assertEqual(self.reasons("./NO_SUCH_FILE"), [])
 
-    def test_graphql_marker_and_label_mutations(self):
-        for q in ("mutation{addComment(input:{body:\"<!-- swarm:merge -->\"}){clientMutationId}}",
-                  "mutation{removeLabelsFromLabelable(input:{labelableId:\"X\",labelIds:[\"Y\"]})"
+    def test_graphql_label_and_merge_mutations(self):
+        for q in ("mutation{removeLabelsFromLabelable(input:{labelableId:\"X\",labelIds:[\"Y\"]})"
+                  "{clientMutationId}}",
+                  "mutation{mergePullRequest(input:{pullRequestId:\"X\"}){clientMutationId}}",
+                  "mutation{enablePullRequestAutoMerge(input:{pullRequestId:\"X\"})"
                   "{clientMutationId}}"):
             with self.subTest(q=q):
                 self.assertTrue(self.reasons(f"gh api graphql -f query='{q}'"))
+        # the swarm:merge marker is plain text since 12.12.2026
+        q = "mutation{addComment(input:{subjectId:\"X\",body:\"swarm:merge\"}){clientMutationId}}"
+        self.assertEqual(self.reasons(f"gh api graphql -f query='{q}'"), [])
 
     def test_maintenance_still_allows_guard_file_restore(self):
         os.environ["PIG_GUARD_MAINTENANCE"] = "1"
@@ -235,7 +244,7 @@ class GuardCr3Test(unittest.TestCase):
         # the whole hook protocol, not just evaluate(): tools of the repository run with code 0
         env = dict(os.environ, PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8")
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
-                              "tool_input": {"command": "python3 tools/merge.py 12 --dry-run"}})
+                              "tool_input": {"command": "python3 tools/swarm_queue.py merge-queue"}})
         out = subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
                              capture_output=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)

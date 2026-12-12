@@ -1,5 +1,7 @@
 """tools/t3_limits.py: разбор ответа /api/oauth/usage и выбор источника (без сети и без Keychain)."""
 
+from __future__ import annotations
+
 import contextlib
 import http.client
 import importlib.util
@@ -9,10 +11,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,6 +51,169 @@ def write_t3_cache(directory, checked_at, used=50):
             {"id": "five_hour", "label": "Session", "kind": "session", "usedPercent": used,
              "resetsAt": "2026-12-11T03:40:00Z"}]},
     }), encoding="utf-8")
+
+
+class CacheDirectoryAndUnavailable(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.env = mock.patch.dict(os.environ, {}, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        home = mock.patch.object(t3.Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
+
+    def config(self, value):
+        path = self.home / ".config" / "pig-game" / "t3-limits.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_explicit_priority(self):
+        self.config({"cache_dir": "config"})
+        os.environ.update(PIG_T3_CACHE_DIR="env cache", T3_HOME="t3 home")
+        self.assertEqual(t3.cache_dir("cli cache"), Path("cli cache"))
+        self.assertEqual(t3.cache_dir(None), Path("env cache"))
+        del os.environ["PIG_T3_CACHE_DIR"]
+        self.assertEqual(t3.cache_dir(None), Path("t3 home/caches"))
+        del os.environ["T3_HOME"]
+        self.assertEqual(t3.cache_dir(None), Path("config"))
+
+    def test_custom_utf8_config(self):
+        path = self.root / "настройки с пробелами.json"
+        path.write_text(json.dumps({"cache_dir": str(self.root / "т3коде/caches")},
+                                  ensure_ascii=False), encoding="utf-8")
+        os.environ["PIG_T3_LIMITS_CONFIG"] = str(path)
+        self.assertEqual(t3.cache_dir(None), self.root / "т3коде/caches")
+
+    def test_windows_drive_and_unc_overrides_preserve_unicode(self):
+        for value in (r"D:\т3коде\caches", r"\\сервер\общая папка\caches"):
+            with self.subTest(value=value):
+                os.environ["PIG_T3_CACHE_DIR"] = value
+                self.assertEqual(str(t3.cache_dir(None)), str(Path(value)))
+                self.assertTrue(PureWindowsPath(str(t3.cache_dir(None))).is_absolute())
+                self.assertEqual(t3.cache_dir(value), Path(value))
+
+    def test_env_and_config_cli_directory(self):
+        directory = self.root / "т3коде с пробелами" / "caches"
+        directory.mkdir(parents=True)
+        write_t3_cache(directory, datetime.now(timezone.utc), used=25)
+        cache_path = directory / "claudeAgent.json"
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        cache["usageLimits"]["windows"][0]["resetsAt"] = iso(datetime.now(timezone.utc) + timedelta(hours=5))
+        cache_path.write_text(json.dumps(cache), encoding="utf-8")
+        for source in ("env", "config"):
+            with self.subTest(source=source):
+                if source == "env":
+                    os.environ["PIG_T3_CACHE_DIR"] = str(directory)
+                else:
+                    del os.environ["PIG_T3_CACHE_DIR"]
+                    os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.config({"cache_dir": str(directory)}))
+                result = subprocess.run(
+                    [sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
+                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["cache_dir"], str(directory))
+                self.assertEqual(data["lowest_remaining_pct"], 75)
+
+    def test_config_ignores_unrelated_fields(self):
+        self.config({"other": "unused"})
+        self.assertEqual(t3.cache_dir(None), self.home / ".t3/caches")
+
+    def test_bad_config_reports_clear_error(self):
+        path = self.config({})
+        for raw in (b"{", b"\xff", b"[]", b'{"cache_dir": 42}', b'{"cache_dir": ""}'):
+            with self.subTest(raw=raw):
+                path.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, "T3 limits config"):
+                    t3.cache_dir(None)
+                # A higher-priority explicit path bypasses the broken config.
+                self.assertEqual(t3.cache_dir("explicit"), Path("explicit"))
+
+    def test_windows_standard_directories(self):
+        for variable in ("APPDATA", "LOCALAPPDATA"):
+            with self.subTest(variable=variable):
+                base = self.root / variable / "с пробелами"
+                target = base / "t3/caches"
+                target.mkdir(parents=True)
+                with mock.patch.dict(os.environ, {variable: str(base)}, clear=True):
+                    self.assertEqual(t3.cache_dir(None), target)
+
+    def test_home_standard_precedes_windows_directories(self):
+        target = self.home / ".t3/caches"
+        target.mkdir(parents=True)
+        os.environ["APPDATA"] = str(self.root)
+        (self.root / "t3/caches").mkdir(parents=True)
+        self.assertEqual(t3.cache_dir(None), target)
+
+    def run_cli(self, cache, *options):
+        directory = self.root / "т3коде с пробелами" / "caches"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "antigravity.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
+                                 "--cache-dir", str(directory), "--api", "never", *options],
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.stderr, "")
+        return result
+
+    def test_cyrillic_cli_directory(self):
+        result = self.run_cli({"usageLimits": {"checkedAt": iso(datetime.now(timezone.utc)),
+                                               "windows": [{"id": "session", "usedPercent": 25}]}}, "--json")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["decision"], "continue")
+
+    def test_missing_and_unsupported_limits(self):
+        for cache, reason in (({}, "no_usage_limits"), ({"usageLimits": None}, "no_usage_limits"),
+                              ({"usageLimits": {"unavailable": {"reason": "unsupported"}}}, "unsupported"),
+                              ({"usageLimits": {"unavailable": "unsupported"}}, "unsupported"),
+                              ({"usageLimits": {}}, "no_usage_limits")):
+            with self.subTest(cache=cache):
+                result = self.run_cli(cache, "--provider", "antigravity", "--json")
+                self.assertEqual(result.returncode, 20)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["decision"], "unknown")
+                self.assertEqual(data["providers"][0]["reason"], reason)
+                result = self.run_cli(cache, "--provider", "antigravity")
+                self.assertEqual(result.returncode, 20)
+                self.assertIn("limits unavailable: " + reason, result.stdout)
+                self.assertIn("decision: unknown", result.stdout)
+
+    def test_api_snapshot_is_not_a_provider(self):
+        path = self.root / "api.json"
+        path.write_text('{"windows": []}', encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PIG_CLAUDE_USAGE_CACHE": str(path)}):
+            self.assertEqual(t3.read_providers(self.root, None, 900, NOW), [])
+
+    def test_api_fallback_clears_missing_limits_reason(self):
+        entry = t3.build_entry({"checkedAt": iso(NOW), "windows": [{"usedPercent": 10}]},
+                               NOW, 900, {"reason": "no_usage_limits", "unavailable": "no_usage_limits"})
+        self.assertNotIn("reason", entry)
+        self.assertNotIn("unavailable", entry)
+
+    def test_missing_custom_config_is_an_error(self):
+        os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.root / "missing.json")
+        with self.assertRaisesRegex(ValueError, "T3 limits config not found"):
+            t3.cache_dir(None)
+
+    def test_invalid_config_cli_has_no_traceback(self):
+        path = self.config([])
+        result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/t3_limits.py")],
+                                env={**os.environ, "PIG_T3_LIMITS_CONFIG": str(path)},
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("T3 limits config must be a JSON object", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_disabled_provider_selection(self):
+        result = self.run_cli({"enabled": False}, "--json")
+        self.assertEqual(json.loads(result.stdout)["providers"], [])
+        result = self.run_cli({"enabled": False}, "--provider", "antigravity", "--json")
+        self.assertEqual(json.loads(result.stdout)["providers"][0]["reason"], "no_usage_limits")
 
 
 class ParseUsage(unittest.TestCase):
@@ -211,10 +377,11 @@ class Fallback(unittest.TestCase):
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
             t3.api_usage_limits(self.dir, 300)
         self.assertIn("lastAttemptAt", seen["cache"])
-        self.assertFalse((self.dir / "api.json.lock").exists())  # lock released
+        handle = t3._try_lock(self.dir / "api.json.lock.os")
+        self.assertIsNotNone(handle)  # persistent lock file, ownership released
+        t3._unlock(handle)
 
     def test_concurrent_runs_make_one_request(self):
-        import threading
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
         calls, barrier = [], threading.Barrier(2)
 
@@ -236,20 +403,51 @@ class Fallback(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_lock_held_means_no_request(self):
-        (self.dir / "api.json.lock").write_text("")
-        with mock.patch.object(t3, "fetch_usage") as fetch:
-            self.assertIsNone(t3.api_usage_limits(self.dir, 300))
-        fetch.assert_not_called()
+        handle = t3._try_lock(self.dir / "api.json.lock.os")
+        self.assertIsNotNone(handle)
+        try:
+            with mock.patch.object(t3, "fetch_usage") as fetch:
+                self.assertIsNone(t3.api_usage_limits(self.dir, 300))
+            fetch.assert_not_called()
+        finally:
+            t3._unlock(handle)
 
-    def test_stale_lock_is_taken_over(self):
+    def test_fresh_legacy_lock_blocks_api_fallback(self):
         lock = self.dir / "api.json.lock"
         lock.write_text("")
-        old = time.time() - 3600
+        now = int(time.time())
+        # Cover an in-flight legacy request and the extra grace period.
+        for age in (5, 90, 120):
+            with self.subTest(age=age):
+                os.utime(lock, (now - age, now - age))
+                before = lock.stat()
+                with mock.patch.object(t3.time, "time", return_value=now):
+                    out, fetch, token = self.run_fallback()
+                self.assertEqual(out, [])
+                fetch.assert_not_called()
+                token.assert_not_called()
+                after = lock.stat()
+                self.assertTrue(os.path.samestat(before, after))
+                self.assertEqual(after.st_mtime_ns, before.st_mtime_ns)
+
+    def test_orphaned_legacy_lock_allows_api_fallback(self):
+        lock = self.dir / "api.json.lock"
+        lock.write_text("")
+        old = time.time() - 86400
         os.utime(lock, (old, old))
+
+        def fake_fetch(token, version):
+            self.assertTrue(lock.is_dir())
+            return API_ANSWER
+
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
-                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
-            self.assertIsNotNone(t3.api_usage_limits(self.dir, 300))
+                mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch) as fetch:
+            providers = t3.with_api_fallback([], None, "auto", self.dir, NOW, 900, 300)
+            self.assertEqual([provider["source"] for provider in providers], ["anthropic-api"])
+            self.assertFalse(lock.exists())
+            self.assertEqual(t3.with_api_fallback([], None, "auto", self.dir, NOW, 900, 300), providers)
         fetch.assert_called_once()
+        self.assertFalse(lock.exists())
 
     def test_nan_in_api_answer_gives_unknown(self):
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
@@ -507,6 +705,344 @@ class ReviewTwo(unittest.TestCase):
                 mock.patch.object(t3, "fetch_usage", return_value=answer) as fetch:
             code = t3.main()
         return code, json.loads(out.getvalue()), fetch
+
+    def test_delayed_keychain_preserves_full_request_interval(self):
+        for answer in (API_ANSWER, None):
+            with self.subTest(success=answer is not None):
+                self.api.unlink(missing_ok=True)
+                clock = [NOW + timedelta(microseconds=750000)]
+                starts = []
+
+                def token():
+                    clock[0] += timedelta(seconds=8)
+                    return "tok"
+
+                def fetch(*args):
+                    starts.append(clock[0])
+                    return answer
+
+                with mock.patch.object(t3, "utcnow", side_effect=lambda: clock[0]), \
+                        mock.patch.object(t3, "read_oauth_token", side_effect=token), \
+                        mock.patch.object(t3, "fetch_usage", side_effect=fetch):
+                    t3.api_usage_limits(self.dir)
+                    clock[0] = NOW + timedelta(seconds=300)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(starts, [NOW + timedelta(seconds=8, microseconds=750000)])
+                    clock[0] = NOW + timedelta(seconds=308, microseconds=749999)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(len(starts), 1)
+                    clock[0] = NOW + timedelta(seconds=308, microseconds=750000)
+                    t3.api_usage_limits(self.dir)
+                    self.assertEqual(len(starts), 2)
+                    self.assertGreaterEqual((starts[1] - starts[0]).total_seconds(), 300)
+
+    def test_failed_dispatch_stamp_write_prevents_http(self):
+        save = t3.save_api_cache
+        calls = []
+
+        def fail_second_write(path, snapshot):
+            calls.append(snapshot)
+            return save(path, snapshot) if len(calls) == 1 else False
+
+        with mock.patch.object(t3, "save_api_cache", side_effect=fail_second_write), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage") as fetch:
+            self.assertIsNone(t3.api_usage_limits(self.dir))
+        self.assertEqual(len(calls), 2)
+        fetch.assert_not_called()
+
+    def test_invalid_newer_t3_preserves_cached_stop(self):
+        for wid, kind, used in (("five_hour", "session", 80), ("seven_day", "weekly", 95),
+                                ("seven_day", "weekly", 99)):
+            with self.subTest(window=wid):
+                write_t3_cache(self.dir, NOW, used=float("nan"))
+                self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=1)),
+                                               "windows": [window(wid, kind, 100 - used)]}))
+                code, result, fetch = self.run_main("--weekly-threshold", "5")
+                fetch.assert_not_called()
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual(result["providers"][0]["source"], "anthropic-api")
+
+    def test_partial_t3_preserves_weekly_stop_from_api_in_both_modes(self):
+        windows = [window("five_hour", "session", 50), window("seven_day_fable", "weekly", float("nan"))]
+        (self.dir / "claudeAgent.json").write_text(json.dumps({
+            "usageLimits": {"checkedAt": iso(NOW), "windows": windows},
+        }))
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(seconds=60)), "windows": [
+            window("five_hour", "session", 1), window("seven_day_claude-fable-5", "weekly", 1),
+        ]}))
+        for mode in ("auto", "always"):
+            with self.subTest(mode=mode):
+                code, result, fetch = self.run_main("--api", mode, "--weekly-threshold", "5", "--model", "fable")
+                fetch.assert_not_called()
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual(result["lowest_session_remaining_pct"], 50)
+                self.assertEqual(result["lowest_weekly_remaining_pct"], 1)
+                self.assertEqual([r["id"] for r in result["stop_reasons"]], ["seven_day_fable"])
+
+    def test_mixed_model_id_without_display_name_does_not_apply_to_sonnet(self):
+        answer = {
+            "five_hour": {"utilization": 50},
+            "seven_day_fable": {"utilization": 40},
+            "limits": [{"kind": "weekly_scoped", "percent": 96,
+                        "scope": {"model": {"id": "claude-fable-5"}}}],
+        }
+        code, result, _ = self.run_main("--weekly-threshold", "5", "--model", "sonnet", answer=answer)
+        self.assertEqual((code, result["decision"]), (0, "continue"))
+        windows = result["providers"][0]["windows"]
+        self.assertEqual({w["id"]: w["remaining_pct"] for w in windows}, {"five_hour": 50, "seven_day_fable": 4})
+        code, result, fetch = self.run_main("--weekly-threshold", "5", "--model", "fable")
+        fetch.assert_not_called()
+        self.assertEqual((code, result["decision"]), (10, "stop"))
+
+    def test_slow_reservation_and_failed_http_use_completion_for_throttle(self):
+        save = t3.save_api_cache
+        clock, starts, saves = [NOW], [], []
+
+        def delayed_save(path, snapshot):
+            saves.append(snapshot)
+            if len(saves) == 2:
+                clock[0] += timedelta(seconds=8)
+            return save(path, snapshot)
+
+        def fetch(*args):
+            starts.append(clock[0])
+            clock[0] += timedelta(seconds=3)
+            return None
+
+        with mock.patch.object(t3, "utcnow", side_effect=lambda: clock[0]), \
+                mock.patch.object(t3, "save_api_cache", side_effect=delayed_save), \
+                mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", side_effect=fetch):
+            t3.api_usage_limits(self.dir)
+            for elapsed in (300, 308, 310.999999, 311):
+                clock[0] = NOW + timedelta(seconds=elapsed)
+                t3.api_usage_limits(self.dir)
+                expected = [NOW + timedelta(seconds=8)]
+                if elapsed == 311:
+                    expected.append(clock[0] - timedelta(seconds=3))
+                self.assertEqual(starts, expected)
+
+    def test_failed_publication_preserves_stop_for_later_calls(self):
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=10)), "windows": [
+            window("seven_day_fable", "weekly", 50),
+        ]}))
+        replace = os.replace
+        calls = []
+
+        def fail_final_replace(src, dest):
+            if dest == self.api:
+                calls.append(dest)
+                if len(calls) >= 3:
+                    raise PermissionError("cache is open without delete sharing")
+            return replace(src, dest)
+
+        with mock.patch.object(t3.os, "replace", side_effect=fail_final_replace):
+            options = ("--weekly-threshold", "5", "--model", "fable")
+            first, data, fetch = self.run_main(*options, answer={"seven_day_fable": {"utilization": 99}})
+            fetch.assert_called_once()
+            self.assertEqual((first, data["decision"]), (10, "stop"))
+            second, data, fetch = self.run_main(*options)
+            fetch.assert_not_called()
+            self.assertEqual((second, data["decision"], data["lowest_weekly_remaining_pct"]), (10, "stop", 1))
+
+    def test_publication_retries_while_a_concurrent_reader_has_the_cache_open(self):
+        replace = os.replace
+        reader_open, allow_close, reader_closed = threading.Event(), threading.Event(), threading.Event()
+        conflicts, reads = [], []
+
+        def read_cache():
+            try:
+                with self.api.open(encoding="utf-8") as reader:
+                    reads.append(json.load(reader))
+                    reader_open.set()
+                    allow_close.wait(timeout=5)
+            finally:
+                reader_closed.set()
+
+        reader = threading.Thread(target=read_cache)
+
+        def replace_with_reader(src, dest):
+            candidate = json.loads(Path(src).read_text(encoding="utf-8"))
+            if dest == self.api and candidate.get("checkedAt"):
+                if reader.ident is None:
+                    reader.start()
+                    self.assertTrue(reader_open.wait(timeout=5))
+                if not reader_closed.is_set():
+                    conflicts.append(dest)
+                    if os.name != "nt":
+                        raise PermissionError("simulate Windows reader without delete sharing")
+            return replace(src, dest)
+
+        def release_reader(_delay):
+            allow_close.set()
+            self.assertTrue(reader_closed.wait(timeout=5))
+
+        try:
+            with mock.patch.object(t3.os, "replace", side_effect=replace_with_reader), \
+                    mock.patch.object(time, "sleep", side_effect=release_reader):
+                code, result, fetch = self.run_main("--weekly-threshold", "5", "--model", "fable",
+                                                    answer={"seven_day_fable": {"utilization": 99}})
+            fetch.assert_called_once()
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            self.assertEqual(conflicts, [self.api])
+            self.assertIn("lastAttemptAt", reads[0])
+            self.assertEqual(t3.load_api_cache(self.api)["windows"][0]["usedPercent"], 99)
+        finally:
+            allow_close.set()
+            if reader.ident is not None:
+                reader.join(timeout=5)
+
+    def test_unwritable_cache_after_http_fences_old_result_until_safe_retry(self):
+        write_t3_cache(self.dir, NOW, used=50)
+        self.api.write_text(json.dumps({"checkedAt": iso(NOW - timedelta(minutes=10)), "windows": [
+            window("seven_day_fable", "weekly", 50),
+        ]}))
+        replace = os.replace
+        replacements = []
+
+        def fail_completion_and_recovery(src, dest):
+            replacements.append(dest)
+            if len(replacements) > 2:
+                raise OSError("no space left")
+            return replace(src, dest)
+
+        options = ("--weekly-threshold", "5", "--model", "fable")
+        answer = {"seven_day_fable": {"utilization": 99}}
+        with mock.patch.object(t3.os, "replace", side_effect=fail_completion_and_recovery):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            fetch.assert_called_once()
+            code, result, fetch = self.run_main(*options)
+            self.assertEqual((code, result["decision"]), (20, "unknown"))
+            fetch.assert_not_called()
+
+        # A late observer cannot know when the interrupted request was sent.
+        with mock.patch.object(t3, "utcnow", return_value=NOW + timedelta(seconds=350)):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (20, "unknown"))
+            fetch.assert_not_called()
+        with mock.patch.object(t3, "utcnow", return_value=NOW + timedelta(seconds=650)):
+            code, result, fetch = self.run_main("--api", "always", *options, answer=answer)
+            self.assertEqual((code, result["decision"]), (10, "stop"))
+            fetch.assert_called_once()
+
+    def test_cache_write_closes_raw_fd_when_fdopen_fails(self):
+        captured = []
+
+        def fail_fdopen(fd, *args, **kwargs):
+            captured.append(fd)
+            raise OSError("fdopen failed")
+
+        with mock.patch.object(t3.os, "fdopen", side_effect=fail_fdopen):
+            self.assertFalse(t3.save_api_cache(self.api, {"windows": []}))
+        self.assertEqual(len(captured), 1)
+        with self.assertRaises(OSError):
+            os.fstat(captured[0])
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_windows_unlock_seeks_before_unlock_and_closes_even_on_failure(self):
+        windows = mock.Mock(LK_UNLCK=1)
+        calls = mock.Mock()
+        calls.attach_mock(windows.locking, "locking")
+        for error in (None, OSError("unlock failed")):
+            with self.subTest(error=error):
+                calls.reset_mock()
+                windows.locking.side_effect = error
+                with mock.patch.object(t3.os, "name", "nt"), mock.patch.dict(sys.modules, {"msvcrt": windows}), \
+                        mock.patch.object(t3.os, "lseek", calls.lseek), mock.patch.object(t3.os, "close", calls.close):
+                    if error:
+                        with self.assertRaises(OSError):
+                            t3._unlock(42)
+                    else:
+                        t3._unlock(42)
+                self.assertEqual(calls.mock_calls, [
+                    mock.call.lseek(42, 0, os.SEEK_SET), mock.call.locking(42, windows.LK_UNLCK, 1),
+                    mock.call.close(42),
+                ])
+
+    def test_old_and_mixed_model_windows_stop_without_duplicates(self):
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                self.api.unlink(missing_ok=True)
+                answer = {"five_hour": {"utilization": 50}, "seven_day_fable": {"utilization": 96}}
+                if mixed:
+                    answer["limits"] = [{"kind": "session", "percent": 50}]
+                code, result, _ = self.run_main("--weekly-threshold", "5", "--model", "fable", answer=answer)
+                self.assertEqual((code, result["decision"]), (10, "stop"))
+                self.assertEqual([w["id"] for w in result["providers"][0]["windows"]],
+                                 ["five_hour", "seven_day_fable"])
+
+    def test_process_lock_survives_old_mtime_and_holder_exit(self):
+        lock = self.api.with_name("api.json.lock")
+        ready = self.dir / "ready"
+        worker = """
+import importlib.util, sys
+from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
+spec = importlib.util.spec_from_file_location('limits', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+def now():
+    Path(sys.argv[2]).touch()
+    sys.stdin.readline()
+    return datetime.now(timezone.utc)
+m.utcnow = now
+m.read_oauth_token = lambda: None
+m.api_usage_limits(Path(sys.argv[2]).parent)
+"""
+        # Freeze the origin/main lock protocol (2ffcabeb) so shallow checkouts
+        # can exercise the old stale-lock reaper in an independent process.
+        legacy = """
+import os, sys, time
+from pathlib import Path, PureWindowsPath
+lock = Path(sys.argv[1])
+for _ in range(2):
+    try:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        print('would send HTTP', flush=True)
+        lock.unlink()
+        break
+    except FileExistsError:
+        try:
+            if time.time() - lock.stat().st_mtime <= 60:
+                break
+            lock.unlink()
+        except OSError:
+            break
+    except OSError:
+        break
+"""
+        proc = subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPT), str(ready)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if not ready.exists():
+                proc.kill()
+                stdout, stderr = proc.communicate(timeout=10)
+                self.fail(f"Holder did not acquire the lock. stdout={stdout!r}; stderr={stderr!r}")
+            old = time.time() - 3600
+            os.utime(lock, (old, old))
+            result = subprocess.run([sys.executable, "-B", "-c", legacy, str(lock)],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "", result.stderr)
+            self.assertTrue(lock.exists())
+            with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                    mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+                self.assertIsNone(t3.api_usage_limits(self.dir))
+                fetch.assert_not_called()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.communicate(timeout=10)
+        with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
+                mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
+            self.assertIsNotNone(t3.api_usage_limits(self.dir))
+            fetch.assert_called_once()
 
     # P1-1: интервал запросов к API
 

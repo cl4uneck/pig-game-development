@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: см. tests/test_no_bytecode.py
 import argparse
 import datetime as dt
 import json
