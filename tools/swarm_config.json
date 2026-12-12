@@ -35,5 +35,45 @@
   "unity": {
     "ram_reserve_gb": 8,
     "ram_per_editor_gb": 8
+  },
+  "self_merge": {
+    "cl4uneck/pig-game-development": {
+      "allow": [
+        "logs/**",
+        "docs/**",
+        "**/*.md",
+        "*.md"
+      ],
+      "deny": [
+        "AGENTS.md",
+        "**/AGENTS.md",
+        "CLAUDE.md",
+        "**/CLAUDE.md",
+        ".agents/**",
+        ".claude/**",
+        ".codex/**",
+        ".github/**",
+        ".githooks/**",
+        "docs/team/humans.txt"
+      ]
+    },
+    "cl4uneck/pig-game-base": {
+      "allow": [
+        "**"
+      ],
+      "deny": [
+        "decisions/**",
+        "AGENTS.md",
+        "**/AGENTS.md",
+        "CLAUDE.md",
+        "**/CLAUDE.md",
+        ".claude/**",
+        ".codex/**",
+        ".github/**",
+        ".githooks/**",
+        "tools/**",
+        "docs/team/humans.txt"
+      ]
+    }
   }
 }

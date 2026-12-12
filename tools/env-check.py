@@ -10,7 +10,7 @@ The report holds no host name, user name or install paths.
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge (ЗР-01)
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py) (ЗР-01)
 import argparse
 import json
 import platform
