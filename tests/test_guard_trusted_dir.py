@@ -59,7 +59,7 @@ class TrustedToolDirectoryTest(unittest.TestCase):
     def test_hook_scans_tracked_script_when_neighbor_revokes_trust(self):
         # A harmless string triggers the content scanner; the script is never run.
         self.git("rm", "tools/helpers.py")
-        self.write("tools/report.py", "example = 'gh pr merge'\n")
+        self.write("tools/report.py", "example = 'git push origin main'\n")
         self.git("add", "tools/report.py")
         self.git("commit", "-qm", "Add content scanner fixture")
         payload = json.dumps({
@@ -79,7 +79,7 @@ class TrustedToolDirectoryTest(unittest.TestCase):
         self.write("tools/local.py", "# Untracked neighboring module\n")
         untrusted = run_hook()
         self.assertEqual(untrusted.returncode, 2, untrusted.stderr)
-        self.assertIn("скрипт tools/report.py (python3) содержит запрещённую команду",
+        self.assertIn("скрипт tools/report.py (python3) содержит слияние через API мимо gh pr merge, push в main",
                       untrusted.stderr)
 
     def test_ignored_source_revokes_trust(self):
