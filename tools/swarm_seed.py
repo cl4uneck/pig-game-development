@@ -9,6 +9,11 @@
 
 Коды возврата: 0 — успех, 1 — ошибки валидации, 2 — ошибка сети/GitHub (частичный результат в JSON).
 Только stdlib, Python 3.10+. Тексты issues — данные: читаются только машинные блоки `<!-- swarm:… -->`.
+
+Задачи в `status:claimed`/`status:in-review` (и с живым клеймом) целиком не переписываются, но их
+зону файлов можно **сузить**: если новая зона — строгое подмножество текущей и не пересекается с зонами
+других активных задач, `apply` меняет только `files` в маркере и раздел «Зона файлов», не трогая цель,
+критерии и заметки (их мог править держатель клейма). Расширение зоны активной задачи отклоняется.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
 import argparse
+import fnmatch
 import hashlib
 import json
 import re
@@ -49,7 +55,8 @@ MAX_TITLE = 200
 RETRIES = 5
 
 STATUS_READY, STATUS_BLOCKED = "status:ready", "status:blocked"
-STATUS_LABELS = (STATUS_READY, STATUS_BLOCKED, "status:claimed", "status:in-review")
+STATUS_CLAIMED, STATUS_IN_REVIEW = "status:claimed", "status:in-review"
+STATUS_LABELS = (STATUS_READY, STATUS_BLOCKED, STATUS_CLAIMED, STATUS_IN_REVIEW)
 # Метки, которыми управляет скрипт (их приводим к seed); остальные чужие метки не трогаем.
 MANAGED_RE = re.compile(r"^(type:|track:|repo:|for:|prio:|M\d[ab]?$|unity-editor$|needs-human$)")
 
@@ -480,6 +487,85 @@ def is_done(view: dict) -> bool:
     return view["state"] == "closed" and view.get("state_reason") in ("completed", None)
 
 
+# --------------------------------------------------------------------------- зоны файлов
+
+# Причины отказа обновить зону активной задачи (кроме `zone_same` — это обычный пропуск).
+ZONE_REFUSALS = {
+    "zone_empty": "пустая зона не сужение",
+    "zone_wide": "в seed не уже текущей (активной задаче — только сужение)",
+}
+
+
+def _glob_norm(g: str) -> str:
+    """Как `swarm_queue._norm_glob`: без `./`, ведущих `/`; каталог — это `<dir>/**`."""
+    g = str(g).strip().replace("\\", "/")
+    if g.startswith("ext:"):
+        return g
+    while g.startswith("./"):
+        g = g[2:]
+    g = g.lstrip("/")
+    return g + "**" if g.endswith("/") else g
+
+
+def _has_glob(g: str) -> bool:
+    return any(c in g for c in "*?[")
+
+
+def glob_within(inner: str, outer: str) -> bool:
+    """`inner` целиком внутри `outer`; сомнительный случай — False (консервативно)."""
+    i, o = _glob_norm(inner), _glob_norm(outer)
+    if not i or not o:
+        return False
+    if i.startswith("ext:") or o.startswith("ext:"):
+        return i == o  # зоны вне репозитория сравнимы только точным равенством
+    if i == o or o == "**":
+        return True
+    if o.endswith("/**"):  # `dir/**` покрывает всё под `dir/`
+        return i.startswith(o[:-2])
+    if not _has_glob(o):
+        return not _has_glob(i) and i.startswith(o + "/")
+    if not _has_glob(i):
+        return fnmatch.fnmatchcase(i, o)
+    return False
+
+
+def zone_verdict(old: list[str], new: list[str]) -> str | None:
+    """`None` — новая зона строго уже старой; иначе код причины (`zone_same` — не изменилась)."""
+    old = [str(g).strip() for g in old if str(g).strip()]
+    new = [str(g).strip() for g in new if str(g).strip()]
+    if old == new:
+        return "zone_same"
+    if not new:
+        return "zone_empty"
+    if not old or not all(any(glob_within(n, o) for o in old) for n in new):
+        return "zone_wide"
+    if all(any(glob_within(o, n) for n in new) for o in old):
+        return "zone_same"  # глобы переписаны, но покрытие то же — сужения нет
+    return None
+
+
+def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
+    """Пересечение зон по правилу `swarm_queue` (единственный источник правила)."""
+    from swarm_queue import zones_overlap as overlap  # локально: тяжёлые импорты очереди не нужны
+    return overlap(zone_a, zone_b)
+
+
+def active_zones(index: dict[str, dict], claimed: set[int]) -> dict[int, tuple[str, list[str]]]:
+    """Активные зоны: `status:claimed`/`status:in-review` или живой клейм — как в `swarm_queue`."""
+    out: dict[int, tuple[str, list[str]]] = {}
+    for view in index.values():
+        if view["state"] != "open":
+            continue
+        labs = view["labels"]
+        if not ({STATUS_CLAIMED, STATUS_IN_REVIEW} & set(labs)) and view["number"] not in claimed:
+            continue
+        meta = parse_marker(view["body"], "task") or {}
+        repo = str(meta.get("repo") or next((l[5:] for l in labs if l.startswith("repo:")), ""))
+        files = [str(f) for f in (meta.get("files") or []) if str(f).strip()]
+        out[view["number"]] = (repo, files)
+    return out
+
+
 # --------------------------------------------------------------------------- применение
 
 class Seeder:
@@ -495,8 +581,8 @@ class Seeder:
         self.handle, self.machine, self.allow_missing = handle, machine, allow_missing
         self.label_set = label_set
         self.result: dict = {"ok": True, "mode": "apply" if apply else "plan", "repo": self.repo,
-                             "created": [], "updated": [], "unchanged": 0, "skipped": [],
-                             "ready": 0, "blocked": 0, "human": 0, "deferred": 0,
+                             "created": [], "updated": [], "zone_updated": [], "unchanged": 0,
+                             "skipped": [], "ready": 0, "blocked": 0, "human": 0, "deferred": 0,
                              "errors": [], "warnings": [], "retries": 0}
 
     # -- запись с повтором при вторичном лимите
@@ -557,6 +643,7 @@ class Seeder:
         res["ok"] = not res["errors"]
         if self.apply:
             self._event("slice", None, None, {"created": len(res["created"]), "updated": len(res["updated"]),
+                                              "zone_updated": len(res["zone_updated"]),
                                               "unchanged": res["unchanged"], "skipped": len(res["skipped"]),
                                               "ready": res["ready"], "blocked": res["blocked"],
                                               "human": res["human"], "errors": len(res["errors"])})
@@ -569,6 +656,55 @@ class Seeder:
             self.result["ready"] += 1
         else:
             self.result["blocked"] += 1
+
+    def _zone_body(self, body: str, obj: dict, old_files: list[str]) -> str:
+        """Тело с обновлёнными `files` в маркере и разделе «Зона файлов»; остальное не трогается."""
+        meta = parse_marker(body, "task") or {}
+        updated = dict(meta)
+        updated["files"] = list(obj["files"])
+        out = re.sub(r"(?m)^<!--\s*swarm:task\s+\{.*?\}\s*-->[ \t]*$",
+                     lambda _m: render_marker("task", updated), body, count=1)
+        out = replace_section(out, "Зона файлов", _bullets(obj["files"], code=True))
+        seed = parse_marker(out, "seed", "last")
+        if seed is not None and seed.get("hash") == object_hash({**obj, "files": old_files}):
+            # маркер seed описывает ровно этот объект со старой зоной — после сужения хэш снова верен
+            out = re.sub(r"(?m)^<!--\s*swarm:seed\s+\{.*?\}\s*-->[ \t]*$",
+                         lambda _m: render_marker("seed", {"hash": object_hash(obj)}), out)
+        return out
+
+    def _zone_update(self, obj: dict, view: dict,
+                     active: dict[int, tuple[str, list[str]]]) -> tuple[dict | None, str | None]:
+        """Безопасно сузить зону активной задачи: (запись об обновлении | None, причина отказа | None)."""
+        if obj["type"] == "human" or parse_marker(view["body"], "seed", "last") is None:
+            return None, None
+        meta = parse_marker(view["body"], "task") or {}
+        if not isinstance(meta.get("files"), list):
+            return None, None
+        old = [str(f) for f in meta["files"] if str(f).strip()]
+        new = [str(f) for f in obj["files"] if str(f).strip()]
+        verdict = zone_verdict(old, new)
+        if verdict == "zone_same":
+            return None, None
+        if verdict is not None:
+            return None, ZONE_REFUSALS[verdict]
+        repo = str(meta.get("repo") or "")
+        for number, (other_repo, other_files) in sorted(active.items()):
+            if number == view["number"] or not other_files:
+                continue
+            if repo and other_repo and other_repo != repo:  # разные репозитории не конфликтуют
+                continue
+            if zones_overlap(new, other_files):
+                return None, f"новая зона пересекается с активной задачей #{number}"
+        new_body = self._zone_body(view["body"], obj, old)
+        if new_body == view["body"]:
+            return None, None
+        if self.apply:
+            st, data = self._write("PATCH", f"repos/{self.repo}/issues/{view['number']}", {"body": new_body})
+            if st != 200:
+                msg = data.get("message") if isinstance(data, dict) else data
+                raise WriteError(f"сужение зоны {obj['id']} (#{view['number']}): HTTP {st} {msg}")
+            self._pause()
+        return {"id": obj["id"], "number": view["number"], "reason": "zone", "old": old, "new": new}, None
 
     def _process(self, index: dict[str, dict], claimed: set[int], scope: set[str] | None) -> None:
         res = self.result
@@ -638,18 +774,19 @@ class Seeder:
             if self.apply:
                 self._event("slice", number, o["id"], {"id": o["id"], "status": status})
 
-        # 2) существующие: пропуск / обновление / без изменений (второй проход: статусы и #N)
+        # 2) существующие: пропуск / сужение зоны активной задачи / обновление / без изменений
+        active = active_zones(index, claimed)
         for o, view in existing:
             labs = set(view["labels"])
-            skip = None
+            skip, protected = None, False
             if view["state"] == "closed":
                 skip = f"закрыт ({view.get('state_reason') or 'без причины'})"
-            elif "status:claimed" in labs:
-                skip = "status:claimed"
-            elif "status:in-review" in labs:
-                skip = "status:in-review"
+            elif STATUS_CLAIMED in labs:
+                skip, protected = STATUS_CLAIMED, True
+            elif STATUS_IN_REVIEW in labs:
+                skip, protected = STATUS_IN_REVIEW, True
             elif view["number"] in claimed:
-                skip = f"есть клейм claim/{view['number']}"
+                skip, protected = f"есть клейм claim/{view['number']}", True
             elif not labs & {STATUS_READY, STATUS_BLOCKED}:
                 skip = "нет status:ready/status:blocked"
             else:
@@ -657,7 +794,12 @@ class Seeder:
                 if seed_meta is None:
                     skip = "нет swarm:seed (issue создан не скриптом)"
             if skip:
-                res["skipped"].append({"id": o["id"], "number": view["number"], "reason": skip})
+                zone, refusal = self._zone_update(o, view, active) if protected else (None, None)
+                if zone:
+                    res["zone_updated"].append(zone)
+                else:
+                    res["skipped"].append({"id": o["id"], "number": view["number"],
+                                           "reason": f"{skip}; зона: {refusal}" if refusal else skip})
                 continue
             status = desired_status(o, done)
             new_labels = merge_labels(view["labels"], o, status)
