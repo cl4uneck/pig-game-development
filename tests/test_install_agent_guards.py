@@ -3,13 +3,15 @@
 Everything runs in temporary directories (CODEX_HOME and CLAUDE_CONFIG_DIR are
 redirected); the real ~/.codex, ~/.claude and git config are never touched.
 """
+import importlib.util
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,6 +21,36 @@ DEV_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pr
              ".claude/hooks/guard.sh", ".claude/hooks/guard_bash.py",
              "tools/install-agent-guards.py")
 BASE_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push")
+
+
+class HookLauncherTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "install_agent_guards", REPO / "tools/install-agent-guards.py")
+        self.installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.installer)
+
+    def test_windows_main_checkout_uses_forward_slashes_in_shell_argv(self):
+        main_checkout = PureWindowsPath(r"C:\x y\repo")
+        result = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with patch.object(self.installer, "main_checkout", return_value=main_checkout), \
+                patch.object(self.installer.subprocess, "run", return_value=result) as run:
+            ok, error = self.installer.launcher_ok(Path("worktree"))
+
+        self.assertTrue(ok, error)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0],
+                         ["sh", "C:/x y/repo/.claude/hooks/guard.sh"])
+
+    def test_hook_exit_two_is_reported_as_failure(self):
+        result = subprocess.CompletedProcess([], 2, stdout="", stderr="hook rejected request\n")
+        with patch.object(self.installer, "main_checkout", return_value=Path("repo")), \
+                patch.object(self.installer.subprocess, "run", return_value=result) as run:
+            ok, error = self.installer.launcher_ok(Path("worktree"))
+
+        run.assert_called_once()
+        self.assertFalse(ok)
+        self.assertEqual(error, "hook rejected request")
 
 
 class InstallAgentGuardsTest(unittest.TestCase):
