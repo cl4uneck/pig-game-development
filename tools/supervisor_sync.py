@@ -486,10 +486,9 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     avg_time = (
         format_duration(round(ts["completed_time_sec"] / timed_n)) if timed_n > 0 else "н/д"
     )
-    full_n = cs["full_cost_tasks"]
-    avg_cost = format_usd(cs["full_cost_total_usd"] / full_n) if full_n > 0 else "н/д"
     runs_total = cs["runs_total"]
     known_runs = cs["runs_exact"] + cs["runs_estimated"]
+    avg_cost = format_usd(total_cost / known_runs) if known_runs else "н/д"
     known_pct = f"{known_runs / runs_total * 100:.0f}%" if runs_total > 0 else "—"
     snapshot = summary.get("snapshot_date", "—")
     ms_text = (
@@ -549,8 +548,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     )
     lines.append(
         f"- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `{format_usd(total_cost)}` "
-        f"*(средняя стоимость завершённой записи: `{avg_cost}`"
-        f"{f' по {full_n} записям, где стоимость известна для всех запусков' if full_n > 0 else ', нет записей с полностью известной стоимостью'}; "
+        f"*(средняя стоимость запуска с известной стоимостью: `{avg_cost}`; "
         f"стоимость известна у `{known_runs}` из `{runs_total}` запусков (`{known_pct}`): "
         f"точных `{cs['runs_exact']}`, оценочных `{cs['runs_estimated']}`, нет данных `{cs['runs_unknown']}`; "
         f"тарифы: `tools/pricing.json`)*"

@@ -459,6 +459,19 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("$1.50+ (1/2)", dave_row)
         self.assertIn("/ $1.50+ (1/2)", text)
 
+    def test_stats_average_cost_per_known_cost_run(self) -> None:
+        # P1 (#307): среднее считается по запускам с известной стоимостью, а не по записям
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(2.0), self._run(4.0)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(16.0), self._run(None, acc="n/a")]},
+            {"task_id": "T-3", "status": "cancelled", "runs": [self._run(6.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("средняя стоимость запуска с известной стоимостью: `$7.00`", text)  # (2+4+16+6)/4
+        self.assertNotIn("`$6.00`", text)
+        self.assertIn("`4` из `5` запусков", text)
+
     def test_stats_average_time_counts_only_measured(self) -> None:
         self._write_session("a", "alice", [
             {"task_id": "T-1", "status": "done", "runs": [self._run(1.0, sec=600)]},
