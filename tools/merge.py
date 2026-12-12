@@ -7,6 +7,8 @@ tools/merge_policy.json (guard paths, K0 paths, local gates, approval counts, lo
 The class of a change is derived by this script from the diff paths, PR labels and the
 linked queue issue (never from the author's word):
   K0 documents and logs        1 approval
+  K0-log new own session logs  0 approvals, same session allowed, mandatory supervisor and
+                               secret scan on the exact head
   K1 task (code, tools, tests) 1 approval
   K2 contract-change           K1 + head contains main + merge lock branch (with TTL)
   K3 guard files               a PR of guard files only; one approval of another
@@ -21,7 +23,8 @@ Time of the last push of the head is the SERVER time of the push record in
 No record: `accepted` counts as stale. `human-gate` is sticky: K4 when
 the label is on the PR or on a queue issue now or was ever put there (timeline `labeled`).
 
-Every class also needs: open PR to main without conflicts; independent review (an APPROVED
+Every class needs an open PR to main without conflicts. Except for K0-log, merge needs
+independent review (an APPROVED
 GitHub review on the current head by a participant of docs/team/humans.txt read from
 origin/main, who is neither the PR author nor an author of a PR commit, with the marker
 `<!-- agent-review sha=<head> verdict=RECOMMEND_MERGE reviewer_model=<m> reviewer_vendor=<v> -->`
@@ -30,8 +33,9 @@ marker); no RETURN_FOR_REVISION marker (reviews and comments) and no CHANGES_REQ
 the current head or after the push of the head (also a dismissed one, unless the reviewer
 dismissed it himself); an older one only when a valid approval on the head names its
 reviewer in `supersedes=` of its own marker (K3: any CHANGES_REQUESTED blocks); the
-merging session differs from the session of the PR (`--session` or PIG_SESSION_ID is
-required); head checks and commit statuses green (or the local gates of the policy, run on
+merging session differs from the session of the PR. K0-log requires no active veto and still
+requires a valid PR marker. All classes require `--session` or PIG_SESSION_ID, green
+head checks and commit statuses (or the local gates of the policy, run on
 the head in a temporary worktree with a clean environment, when there are no checks); main
 is green unless the PR has the label `fix-main`.
 
@@ -102,6 +106,19 @@ CHECK_OK = {"success", "skipped", "neutral"}
 CHECK_RED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure", "stale"}
 SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
               "GH_FAKE_DIR", "PIG_ALLOW_MAIN_PUSH")
+LOG_SECRET_RE = re.compile(
+    r"(?<!\w)(?:gho_|ghp_|github_pat_|sk-|AIza)[A-Za-z0-9_-]+"
+    r"|\bBearer\s+|\bAuthorization\s*:"
+    r"|\bAKIA[0-9A-Z]{16}\b|\bxox[bpars]-[A-Za-z0-9-]+"
+    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|(?<![\w-])['\"]?(?:password|secret|token|api[_-]?key|access[_-]?token)"
+    r"['\"]?\s*[:=]\s*(?:\"[^\"]*[^\"\s][^\"]*\"|'[^']*[^'\s][^']*'|"
+    r"(?!null\b|true\b|false\b|[\d.+-])[^\s,}\]'\"]+)"
+    r"|\.ulf\b", re.IGNORECASE)
+LOG_SECRET_KEY_RE = re.compile(r"(?:password|secret|token|api[_-]?key|access[_-]?token)\Z",
+                               re.IGNORECASE)
+EMAIL_LOCAL_CHARS = r"[\w.!#$%&'*+/=?^`{|}~-]"
+LOG_EMAIL_RE = re.compile(rf"(?<!{EMAIL_LOCAL_CHARS}){EMAIL_LOCAL_CHARS}+@([\w-]+(?:\.[\w-]+)+)")
 
 
 # --------------------------------------------------------------------------- helpers
@@ -298,6 +315,21 @@ def is_participant(who, humans):
 
 # --------------------------------------------------------------------------- classification
 
+def is_log_only_pr(repo, files, pr_author, humans, pol):
+    """Check added paths; the caller also verifies the local diff and review state."""
+    config = pol.get("log_automerge") or {}
+    if (not config.get("enabled") or repo != pol["default_repo"] or not files
+            or not is_participant(pr_author.lower(), humans)):
+        return False
+    pattern = re.compile(config["path_pattern"])
+    for row in files:
+        match = pattern.fullmatch(row.get("filename") or "")
+        if row.get("status") != "added" or row.get("previous_filename") or not match \
+                or match["handle"].lower() != pr_author.lower():
+            return False
+    return True
+
+
 def classify(files, labels, repo_pol, pol, contracts, inherited_human=False, bootstrap=False):
     """Returns (class, flags, problems). All path matching ignores case.
 
@@ -377,12 +409,12 @@ def pr_marker(body):
 
 
 def review_marker(body, head):
-    """(attrs, why-not). The marker must name the head sha; the verdict is normalised."""
+    """(attrs, why-not). Match the given head sha, or any named sha if head is None."""
     text = unquoted(body)
     seen_other = False
     for m in REVIEW_RE.finditer(text):
         attrs = parse_attrs(m.group(1))
-        if attrs.get("sha") != head:
+        if not attrs.get("sha") or (head is not None and attrs["sha"] != head):
             seen_other = True
             continue
         verdict = norm_verdict(attrs.get("verdict"))
@@ -392,8 +424,8 @@ def review_marker(body, head):
         attrs["vendor"] = (attrs.get("reviewer_vendor") or attrs.get("vendor") or "").lower()
         attrs["model_raw"] = attrs.get("reviewer_model") or ""
         return attrs, None
-    return None, (f"маркер agent-review есть, но не на head {head[:7]}…" if seen_other
-                  else f"нет маркера agent-review sha={head[:7]}…")
+    return None, (f"маркер agent-review есть, но не на head {head[:7]}…" if seen_other and head
+                  else "нет маркера agent-review" + (f" sha={head[:7]}…" if head else ""))
 
 
 def dismissed_by(timeline, who, review_id):
@@ -475,21 +507,22 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
     def reject(who, why):
         rejected.append({"login": who, "why": why})
 
-    # latest `agent-review` marker of every login on this head, reviews and comments together
+    # For K0-log keep the latest verdict per reviewer and head, including older heads.
     markers = {}
     entries = [(r.get("submittedAt"), r) for r in pr.get("reviews") or [] if isinstance(r, dict)]
     entries += [(c.get("createdAt"), c) for c in pr.get("comments") or [] if isinstance(c, dict)]
     for when, obj in sorted(entries, key=lambda e: e[0] or ""):
-        attrs, _ = review_marker(obj.get("body"), head)
+        attrs, _ = review_marker(obj.get("body"), None if cls == "K0-log" else head)
         if attrs:
-            markers[login(obj.get("author"))] = attrs
+            markers[(login(obj.get("author")), attrs["sha"])] = attrs
 
     def counts(who):
-        return is_participant(who, humans) and who != author
+        return cls == "K0-log" or (is_participant(who, humans) and who != author)
 
-    for who, attrs in markers.items():
+    for (who, _), attrs in markers.items():
         if counts(who) and attrs["verdict_n"] in RETURN_VERDICTS:
-            reasons.append(f"{who}: RETURN_FOR_REVISION на текущей голове")
+            scope = "" if cls == "K0-log" else " на текущей голове"
+            reasons.append(f"{who}: RETURN_FOR_REVISION{scope}")
 
     formal = {}
     for r in sorted((r for r in pr.get("reviews") or [] if isinstance(r, dict)),
@@ -508,7 +541,8 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
             continue
         oid = (r.get("commit") or {}).get("oid")
         when = ts(r.get("submittedAt"))
-        if cls != "K3" and oid and oid != head and last_push and when and when < last_push:
+        if cls not in ("K3", "K0-log") and oid and oid != head and last_push \
+                and when and when < last_push:
             stale.append(who)
             continue
         reasons.append(f"{who} запросил изменения (CHANGES_REQUESTED"
@@ -561,16 +595,17 @@ def evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol, last_push
                          for w, a in approved.items()]
     other_vendor = [w for w, a in approved.items() if a["vendor"] and a["vendor"] != author_vendor]
     n = len(approved)
+    need = (pol["log_automerge"]["approvals"] if cls == "K0-log"
+            else pol["approvals"].get(cls, 1))
     if cls == "K3":
         k3 = pol.get("k3", {})
-        need = pol["approvals"].get("K3", 1)
         if n < need or (k3.get("require_other_vendor", False) and not other_vendor):
             why = f"K3: нужно одобрений {need}, есть {n}"
             if k3.get("require_other_vendor", False) and not other_vendor:
                 why += "; нужно одобрение модели другого вендора"
             reasons.append(why)
-    elif n < pol["approvals"].get(cls, 1):
-        reasons.append(f"нужно одобрений: {pol['approvals'].get(cls, 1)}, есть валидных: {n}")
+    elif n < need:
+        reasons.append(f"нужно одобрений: {need}, есть валидных: {n}")
     if reasons and rejected:
         reasons.append("отклонённые ревью: " + "; ".join(f"{x['login']}: {x['why']}"
                                                           for x in rejected))
@@ -612,7 +647,7 @@ def head_checks(repo, head):
     return items
 
 
-def run_gates(gates, head):
+def run_gates(gates, head, supervisor_report=False):
     """Run local gates on the PR head in a temporary worktree with a clean environment."""
     tmp = cfg = None
     try:
@@ -627,10 +662,23 @@ def run_gates(gates, head):
             cmd = [sys.executable if gate[0] == "python3" else gate[0], *gate[1:]]
             res = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, env=env,
                                  encoding="utf-8", timeout=1800)
+            if supervisor_report:
+                if res.returncode:
+                    return False, f"supervisor_sync.py --dry-run -> {res.returncode}"
+                try:
+                    report = json.loads(res.stdout)
+                except ValueError:
+                    return False, "supervisor_sync.py не вернул отчёт JSON"
+                if not isinstance(report, dict) or report.get("policy_violations") != []:
+                    return False, "в отчёте supervisor_sync.py есть нарушения или нет policy_violations"
             if res.returncode:
                 tail = "\n".join((res.stdout + res.stderr).strip().splitlines()[-15:])
                 return False, f"гейт `{' '.join(gate)}` -> {res.returncode}\n{tail}"
         return True, ""
+    except UnicodeError:
+        if supervisor_report:
+            return False, "supervisor_sync.py вернул отчёт не в UTF-8"
+        raise
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"гейт не запустился: {exc}"
     finally:
@@ -639,6 +687,75 @@ def run_gates(gates, head):
             shutil.rmtree(tmp, ignore_errors=True)
         if cfg:
             shutil.rmtree(cfg, ignore_errors=True)
+
+
+def log_contains_secret(text):
+    return bool(
+        LOG_SECRET_RE.search(text)
+        or any("BEGIN" in line.rpartition(" PRIVATE KEY")[0]
+               for line in text.upper().splitlines())
+        or any(match[1].lower() != "users.noreply.github.com"
+               for match in LOG_EMAIL_RE.finditer(text)))
+
+
+def reject_log_constant(name):
+    raise ValueError(f"invalid JSON constant: {name}")
+
+
+def log_json_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def check_session_logs(files, head, author, checks):
+    """Read regular blobs from the exact head and keep log content out of diagnostics."""
+    code, entries = git("ls-tree", "-r", "-z", head, "--", *files, raw=True)
+    regular = {entry.partition("\t")[2] for entry in entries.split("\0")
+               if entry.startswith(("100644 blob ", "100755 blob "))}
+    if code or regular != set(files):
+        checks.add("log-schema", False, "новые логи должны быть обычными файлами Git")
+        return
+    for path in files:
+        try:
+            text = show(head, path)
+            if text is None:
+                checks.add("log-schema", False, f"не удалось прочитать {path} на голове PR")
+                return
+            if log_contains_secret(text):
+                checks.add("log-secrets", False, f"в {path} найден секрет или личные данные")
+                return
+            data = json.loads(text, object_pairs_hook=log_json_object,
+                              parse_constant=reject_log_constant)
+        except (ValueError, RecursionError):
+            checks.add("log-schema", False, f"{path}: некорректный JSON в UTF-8")
+            return
+        if (not isinstance(data, dict) or not isinstance(data.get("contributor"), str)
+                or data["contributor"].lower() != author):
+            checks.add("log-schema", False, f"{path}: contributor должен совпадать с автором PR")
+            return
+        # Scan decoded keys and values as well, including JSON-escaped credentials and email.
+        pending = [data]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                if any(LOG_SECRET_KEY_RE.fullmatch(key) and isinstance(item, str) and item.strip()
+                       for key, item in value.items()):
+                    checks.add("log-secrets", False, f"в {path} найден секрет или личные данные")
+                    return
+                pending.extend(value)
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+            elif isinstance(value, str) and log_contains_secret(value):
+                checks.add("log-secrets", False, f"в {path} найден секрет или личные данные")
+                return
+    checks.add("log-secrets", True)
+    ok, reason = run_gates(
+        [["python3", "-E", "-X", "utf8", "-B", "tools/supervisor_sync.py", "--dry-run"]],
+        head, supervisor_report=True)
+    checks.add("log-schema", ok, reason)
 
 
 # --------------------------------------------------------------------------- decision
@@ -723,15 +840,19 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
     changed = pr.get("changedFiles")
     checks.add("files-complete", isinstance(changed, int) and len(files_raw) >= changed,
                f"получено файлов PR: {len(files_raw)}, в PR: {changed} (список обрезан)")
-    code, diff = git("diff", "--name-only", "--no-renames", "-z", f"{MAIN_REF}...{PR_REF}",
+    code, diff = git("diff", "--name-status", "--no-renames", "-z", f"{MAIN_REF}...{fetched}",
                      raw=True)
+    local_status = {}
     if code == 0:
-        files += [p for p in diff.split("\0") if p]
+        fields = diff.split("\0")
+        local_status = dict(zip(fields[1::2], fields[::2]))
+        files += local_status
     else:
         checks.add("files-complete", False, f"git diff головы PR не удался: {diff}")
     files = list(dict.fromkeys(files))
-    _, tree = git("ls-tree", "-r", "--name-only", "-z", MAIN_REF, raw=True)
-    bad = collisions(files, [p for p in tree.split("\0") if p])
+    tree_code, tree = git("ls-tree", "-r", "--name-only", "-z", MAIN_REF, raw=True)
+    main_paths = set(tree.split("\0"))
+    bad = collisions(files, main_paths)
     checks.add("path-collision", not bad,
                "пути отличаются только регистром или пробелами в конце (небезопасно на "
                "macOS/Windows): " + "; ".join(" | ".join(g) for g in bad[:3]))
@@ -763,6 +884,16 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
     humans = load_humans(ref) if own else load_humans(f"origin/{branch}")
     last_push = server_push_time(repo, pr.get("headRefName"), head)
     head_push = server_push_time(repo, pr.get("headRefName"), head, exact=True)
+    info = {}
+    if (cls == "K0" and meta is not None and head and tree_code == 0
+            and is_log_only_pr(repo, files_raw, author, humans, pol)
+            and len(files_raw) == len(local_status)
+            and local_status == {row["filename"]: "A" for row in files_raw}
+            and main_paths.isdisjoint(local_status)):
+        info, reasons = evaluate_reviews(pr, head, author, commit_authors, meta, "K0-log", pol,
+                                         head_push, humans, timeline)
+        if not reasons:
+            cls = "K0-log"
 
     if opts.bootstrap:
         _, local = git("rev-parse", "HEAD")
@@ -783,12 +914,14 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
     checks.add("swarm:pr", meta is not None, why or "")
 
     me = login(expect(gh_json("me", ["api", "user"]), dict, "api user"))
+    allow_same_session = cls == "K0-log" and pol["log_automerge"]["allow_same_session"]
     checks.add("session", bool(str(session or "").strip())
-               and str(session) != str((meta or {}).get("session")),
+               and (allow_same_session or str(session) != str((meta or {}).get("session"))),
                "сессия не указана или совпадает с сессией, написавшей PR")
 
-    info = {}
-    if meta is not None and head:
+    if cls == "K0-log":
+        checks.add("review", True)
+    elif meta is not None and head:
         info, reasons = evaluate_reviews(pr, head, author, commit_authors, meta, cls, pol,
                                          head_push, humans, timeline)
         checks.add("review", not reasons, "; ".join(reasons))
@@ -849,9 +982,16 @@ def decide(repo, number, pol, session, opts, first=None, gates_done=False, locke
                        "проверки ещё идут: " + ", ".join(pending) if pending else "",
                        "проверки не прошли: " + ", ".join(failed) if failed else "",
                        "нет обязательных проверок: " + ", ".join(missing) if missing else ""])))
-    # no required checks configured: the local gates always run (checks and statuses of the
-    # head are anyone's to create and never cancel them); with required checks they replace gates
-    if not required and gates:
+    # K0-log always requires its gates. Other classes use local gates unless required checks
+    # are configured. A green optional check never replaces a local gate.
+    if cls == "K0-log":
+        if checks.all_ok():
+            if gates_done and first is not None and first["class"] == cls and first["head"] == head:
+                checks.add("log-secrets", True, "уже пройдено на этой голове")
+                checks.add("log-schema", True, "уже пройдено на этой голове")
+            else:
+                check_session_logs(files, head, author, checks)
+    elif not required and gates:
         if not checks.all_ok():
             checks.add("local-gates", True, "пропущены: другие проверки не прошли")
         elif gates_done:

@@ -9,11 +9,12 @@ so this script is the way to check the limit from inside a session.
 
   python3 tools/t3_limits.py                       # table for every provider
   python3 tools/t3_limits.py --provider claudeAgent --threshold 20
+  python3 tools/t3_limits.py --provider claudeAgent --weekly-threshold 5 --model claude-sonnet --model claude-opus
   python3 tools/t3_limits.py --json
 
-Exit code: 0 ok, 10 some window is at or below --threshold remaining,
+Exit code: 0 ok, 10 an applicable window is at or below its threshold,
 20 no fresh data (cache missing, stale or provider reports no limits).
-Without --threshold the exit code is 0 or 20.
+Without a threshold the exit code is 0 or 20.
 Only limit fields are read; account fields (email, workspace) are never printed.
 """
 from __future__ import annotations
@@ -23,8 +24,20 @@ sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/:
 import argparse
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+# Unknown identifiers may name a shared pool. Only exclude windows with a known selector.
+WEEKLY_MODEL_TOKENS = {
+    "seven_day_fable": {"fable"},
+    "seven_day_haiku": {"haiku"},
+    "seven_day_opus": {"opus"},
+    "seven_day_sonnet": {"sonnet"},
+    "gemini-weekly": {"gemini"},
+    "3p-weekly": {"3p", "claude", "anthropic"},
+}
 
 
 def parse_iso(ts: str | None) -> datetime | None:
@@ -106,24 +119,81 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
     return providers
 
 
+def window_kind(window: dict) -> str:
+    kind = window.get("kind")
+    return kind if kind in ("session", "weekly") else "unknown"
+
+
+def applies_to_models(window: dict, model_tokens: set[str]) -> bool:
+    if not model_tokens or window_kind(window) != "weekly":
+        return True
+    selector = WEEKLY_MODEL_TOKENS.get(window["id"])
+    return selector is None or bool(selector & model_tokens)
+
+
+def split_limits(fresh: list[tuple[dict, dict]], session: float, weekly: float, weekly_finish_only: float) -> dict:
+    lowest = {"session": None, "weekly": None}
+    reasons = []
+    for provider, window in fresh:
+        kind = window_kind(window)
+        remaining = window["remaining_pct"]
+        threshold_kind = "weekly" if kind == "weekly" else "session"
+        threshold = weekly if threshold_kind == "weekly" else session
+        if lowest[threshold_kind] is None or remaining < lowest[threshold_kind]:
+            lowest[threshold_kind] = remaining
+        if remaining <= threshold:
+            reasons.append({"provider": provider["provider"], "id": window["id"], "kind": kind,
+                            "remaining_pct": remaining, "threshold_remaining_pct": threshold})
+    minimum = min((w["remaining_pct"] for _, w in fresh), default=None)
+    weekly_left = lowest["weekly"]
+    finish_only = not reasons and weekly_left is not None and weekly_left < weekly_finish_only
+    return {
+        "session_threshold_remaining_pct": session,
+        "weekly_threshold_remaining_pct": weekly,
+        "lowest_session_remaining_pct": lowest["session"],
+        "lowest_weekly_remaining_pct": lowest["weekly"],
+        "stop_reasons": reasons,
+        "finish_only": finish_only,
+        "economy": not reasons and not finish_only and minimum is not None and minimum <= 50,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--provider", action="append", help="T3 instance id (claudeAgent, opencode, ...); repeatable. Default: all enabled")
     ap.add_argument("--threshold", type=float, help="exit 10 when any fresh window has remaining %% <= this")
+    ap.add_argument("--session-threshold", type=float, help="session and unknown window threshold (split default: 20)")
+    ap.add_argument("--weekly-threshold", type=float, help="weekly window threshold (split default: 5)")
+    ap.add_argument("--weekly-finish-only-threshold", type=float,
+                    help="weekly remainder below which new claims are blocked (minimum and default: 20)")
+    ap.add_argument("--model", action="append", default=[],
+                    help="model used by the orchestrator or a planned subagent; repeatable")
     ap.add_argument("--max-age", type=int, default=900, help="seconds after which cached data counts as stale (default 900)")
     ap.add_argument("--cache-dir", help="override ~/.t3/caches (or $T3_HOME/caches)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     a = ap.parse_args()
+    split = any(value is not None for value in
+                (a.session_threshold, a.weekly_threshold, a.weekly_finish_only_threshold))
+    if split and a.threshold is not None:
+        ap.error("--threshold cannot be combined with split thresholds")
 
     now = datetime.now(timezone.utc)
     directory = cache_dir(a.cache_dir)
     providers = read_providers(directory, a.provider, a.max_age, now) if directory.is_dir() else []
 
-    fresh = [(p, w) for p in providers if not p["stale"] for w in p["windows"]]
+    model_tokens = {token for model in a.model for token in re.findall(r"[a-z0-9]+", model.lower())}
+    fresh = [(p, w) for p in providers if not p["stale"] for w in p["windows"]
+             if applies_to_models(w, model_tokens)]
     lowest = min((w["remaining_pct"] for _, w in fresh), default=None)
+    details = split_limits(
+        fresh,
+        20 if a.session_threshold is None else a.session_threshold,
+        5 if a.weekly_threshold is None else a.weekly_threshold,
+        max(20, a.weekly_finish_only_threshold or 0),
+    ) if split else {}
     if not fresh:
         decision = "unknown"
-    elif a.threshold is not None and lowest <= a.threshold:
+    elif details.get("stop_reasons") or (a.threshold is not None and lowest <= a.threshold):
         decision = "stop"
     else:
         decision = "continue"
@@ -136,6 +206,7 @@ def main() -> int:
             "lowest_remaining_pct": lowest,
             "decision": decision,
             "providers": providers,
+            **details,
         }, ensure_ascii=False, indent=2))
     else:
         if not providers:
@@ -153,7 +224,14 @@ def main() -> int:
                 else:
                     tail = f"resets in {human_delta(w['resets_in_s'])}" if w["resets_in_s"] is not None else "reset time unknown"
                 print(f"  {w['label']:<18} used {w['used_pct']:>5.1f}%  left {w['remaining_pct']:>5.1f}%  {tail}")
-        if a.threshold is not None or decision == "unknown":
+        if split:
+            mode = ""
+            if details["finish_only"]:
+                mode = " (finish only)"
+            elif details["economy"]:
+                mode = " (economy)"
+            print(f"decision: {decision}{mode}")
+        elif a.threshold is not None or decision == "unknown":
             print(f"decision: {decision}" + (f" (lowest left {lowest}%, threshold {a.threshold}%)" if lowest is not None and a.threshold is not None else ""))
 
     if decision == "unknown":
