@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Lint events content/narrative/**/*.event.json against the one event schema (needs the tools venv: jsonschema).
+
+  <tools venv python> tools/narrative/lint_event.py content/narrative [--schema content/schemas/event.schema.json]
+                      [--strings content/loc] [--report out.json]
+
+Schema: content/schemas/event.schema.json (event v2 = ADR-003 §3 fields + narrative fields; merged 2026-12-09,
+wf3 fix-tools-b). Without --schema the tool looks for it next to the game repo layout
+(<repo>/content/schemas/) and then in the toolkit layout (toolkit/tools/content/schemas/).
+The schema carries every rule it can express: id = <stage>.<name> with the right stage, cutscene length per
+format, third_person_cut skippable, random events need weight > 0 and cooldownRuns >= 1, lore evidence S/E/D
+only (never U), S/E need sourceIds, seed from the 11 environmental_event_seeds or null, textKeys are keys,
+humorSource not blank.
+This tool adds what a schema cannot: every textKeys/textKey exists in the string tables (--strings),
+ids are unique, the file name is <id>.event.json.
+Codes in the report: json_parse, schema, loc_missing, duplicate_id, file_name.
+Exit 0 = green (also: no event files, reported as 0 events), 1 = rule broken, 2 = tool error (no schema, no jsonschema).
+"""
+import argparse
+import csv
+import json
+import os
+import sys
+from collections import Counter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_CANDIDATES = [
+    os.path.join(HERE, "..", "..", "content", "schemas", "event.schema.json"),          # game repo: tools/narrative/
+    os.path.join(HERE, "..", "..", "tools", "content", "schemas", "event.schema.json"),  # toolkit: skills/narrative-event/
+]
+
+
+def load_keys(d):
+    keys = set()
+    files = [d] if os.path.isfile(d) else [os.path.join(d, fn) for fn in sorted(os.listdir(d))
+                                             if fn.endswith(".csv") and fn != "glossary.csv"]
+    for fn in files:
+        with open(fn, encoding="utf-8-sig", newline="") as fh:
+            for r in csv.DictReader(fh):
+                keys.add((r.get("key") or "").strip())
+    return keys
+
+
+def text_keys(ev):
+    out = list(ev.get("textKeys") or []) if isinstance(ev.get("textKeys"), list) else []
+    for ef in ev.get("effects") or []:
+        if isinstance(ef, dict) and isinstance(ef.get("textKey"), str):
+            out.append(ef["textKey"])
+    return [k for k in out if isinstance(k, str)]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dir", help="content/narrative (searched recursively for *.event.json)")
+    ap.add_argument("--schema", help="event.schema.json (default: content/schemas/event.schema.json of this layout)")
+    ap.add_argument("--strings", help="content/loc dir (or one CSV): every text key must exist there")
+    ap.add_argument("--report", help="write the JSON report here")
+    a = ap.parse_args()
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        print("tool error: jsonschema not installed; run with the tools venv (tools/requirements.txt)", file=sys.stderr)
+        return 2
+    schema_path = a.schema or next((os.path.normpath(p) for p in SCHEMA_CANDIDATES if os.path.isfile(p)), None)
+    if not schema_path or not os.path.isfile(schema_path):
+        print("tool error: event schema not found (give --schema content/schemas/event.schema.json)", file=sys.stderr)
+        return 2
+    try:
+        schema = json.load(open(schema_path, encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        keys = load_keys(a.strings) if a.strings else None
+        files = []
+        for root, _, fns in os.walk(a.dir):
+            files += [os.path.join(root, f) for f in fns if f.endswith(".json")]
+        files.sort()
+    except Exception as exc:  # noqa: BLE001 - any setup failure is a tool error
+        print(f"tool error: {exc}", file=sys.stderr)
+        return 2
+    if not files:  # no events yet (e.g. a loc-only change): nothing to check is a pass, said out loud
+        print(f"note: no *.json under {a.dir}; 0 events checked")
+    v = Draft202012Validator(schema)
+    problems, ids = [], {}
+
+    def add(code, rel, ptr, msg):
+        problems.append({"code": code, "file": rel, "pointer": ptr, "error": msg})
+
+    for p in files:
+        rel = os.path.relpath(p, a.dir)
+        try:
+            ev = json.load(open(p, encoding="utf-8"))
+        except ValueError as exc:
+            add("json_parse", rel, "", f"bad JSON: {exc}")
+            continue
+        for e in sorted(v.iter_errors(ev), key=lambda e: list(e.absolute_path)):
+            add("schema", rel, "/" + "/".join(str(x) for x in e.absolute_path), e.message[:160])
+        if not isinstance(ev, dict):
+            continue
+        eid = ev.get("id")
+        if isinstance(eid, str):
+            if os.path.basename(p) != eid + ".event.json":
+                add("file_name", rel, "/id", f"file must be named {eid}.event.json (both gates find events by this name)")
+            if eid in ids:
+                add("duplicate_id", rel, "/id", f"duplicate id (first in {ids[eid]})")
+            ids.setdefault(eid, rel)
+        if keys is not None:
+            for k in text_keys(ev):
+                if k not in keys:
+                    add("loc_missing", rel, "", f"text key '{k}' is missing in the string tables")
+    codes = Counter(x["code"] for x in problems)
+    report = {"tool": "lint_event", "schema": schema_path, "files": len(files), "summary": {"codes": dict(codes)},
+              "problems": problems, "result": "PASS" if not problems else "FAIL"}
+    if a.report:
+        with open(a.report, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2)
+    for x in problems:
+        print(f"FAIL {x['file']} {x['pointer']} [{x['code']}] {x['error']}")
+    print(f"{report['result']}: {len(files)} events, {len(problems)} problems, codes {dict(codes)}")
+    return 0 if not problems else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
