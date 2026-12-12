@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://180-days.invalid/content/schemas/breed.schema.json",
+  "title": "Breed definitions",
+  "description": "content/data/breeds.json (ADR-003 section 3). Conventions checked by Sim.Core.Tests: every item has a unique 'id'; properties ending in 'Id'/'Ids' reference content ids; properties ending in 'Key' reference keys in content/loc/strings.csv.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "items"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "../schemas/breed.schema.json"
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/breed"
+      }
+    }
+  },
+  "$defs": {
+    "contentId": {
+      "type": "string",
+      "pattern": "^[a-z]+(\\.[a-z0-9_]+)+$"
+    },
+    "breed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "nameKey",
+        "sizeClass",
+        "baseStats",
+        "permissionTags",
+        "scoreMult"
+      ],
+      "properties": {
+        "id": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/contentId"
+            },
+            {
+              "pattern": "^breed\\."
+            }
+          ]
+        },
+        "nameKey": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.]+$"
+        },
+        "sizeClass": {
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ]
+        },
+        "baseStats": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "speed",
+            "stamina",
+            "strength",
+            "stealth"
+          ],
+          "properties": {
+            "speed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "stamina": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "strength": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "stealth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            }
+          }
+        },
+        "permissionTags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/contentId"
+          }
+        },
+        "skillTreeId": {
+          "$ref": "#/$defs/contentId"
+        },
+        "scoreMult": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5
+        }
+      }
+    }
+  }
+}
