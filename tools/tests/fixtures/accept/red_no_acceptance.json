@@ -1,0 +1,53 @@
+{
+  "pr": {
+    "number": 42,
+    "user": {
+      "login": "pig-agent"
+    },
+    "head": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": "task/42-tag-strings"
+    },
+    "state": "open"
+  },
+  "timeline": [
+    {
+      "event": "committed",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "committer": {
+        "name": "pig-agent",
+        "date": "2026-12-09T09:00:00Z"
+      }
+    },
+    {
+      "event": "committed",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committer": {
+        "name": "pig-agent",
+        "date": "2026-12-09T10:00:00Z"
+      }
+    },
+    {
+      "event": "labeled",
+      "actor": {
+        "login": "pig-agent"
+      },
+      "label": {
+        "name": "type:text-loc",
+        "color": "0e8a16"
+      },
+      "created_at": "2026-12-09T10:01:00Z"
+    }
+  ],
+  "reviews": [
+    {
+      "id": 1,
+      "user": {
+        "login": "s-human"
+      },
+      "state": "COMMENTED",
+      "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "submitted_at": "2026-12-09T11:00:00Z"
+    }
+  ]
+}

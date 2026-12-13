@@ -1,0 +1,65 @@
+{
+  "$schema": "../../../dod/dod.schema.json",
+  "type": "code",
+  "version": 1,
+  "title": "Код: мини-DoD для теста политики ошибок Unity CLI (фальшивый unity в PATH, настоящий Unity не запускается)",
+  "dod_owner": "C",
+  "applies_to": [
+    "game/**",
+    "sim/**"
+  ],
+  "sources": [
+    "AGENTS.md: коды 12, 17, 18",
+    "architecture-docs/unity/toolchain.md «Коды возврата»"
+  ],
+  "checks": [
+    {
+      "id": "unity.recompile_strict",
+      "title": "unity recompile --strict (фальшивый)",
+      "impl": "ready",
+      "lane": "unity-batch",
+      "cmd": [
+        "unity",
+        "recompile",
+        "--strict",
+        "--project-path",
+        "{repo}/game",
+        "--format",
+        "json"
+      ],
+      "on_error_code": {
+        "3": "needs_human",
+        "4": "needs_human",
+        "18": "needs_human",
+        "OPEN_BLOCKED_BY_DIALOG*": "needs_human",
+        "7": "retry",
+        "12": "retry",
+        "17": "retry"
+      },
+      "retry_max": 2,
+      "until_ready_cmd": [
+        "unity",
+        "status",
+        "--until-ready",
+        "--project-path",
+        "{repo}/game",
+        "--format",
+        "json",
+        "--timeout",
+        "300"
+      ],
+      "timeout_s": 60,
+      "red_test": "tools/tests/test_harness.py: fake unity exits 18, 12, 17, 6+OPEN_BLOCKED_BY_DIALOG, 8"
+    }
+  ],
+  "attachments": [],
+  "human_acceptance": {
+    "who": [
+      "C"
+    ],
+    "checklist": [
+      "тест"
+    ],
+    "label": "accepted"
+  }
+}
