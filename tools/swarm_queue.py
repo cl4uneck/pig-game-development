@@ -28,6 +28,9 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
+  Для настроенного индекса пересечение допустимо, если обе задачи явно добавляют
+  только новые записи и указывают непересекающиеся ключи в `swarm:task`, например
+  `"index_appends": {"decisions/README.md": ["ADR-020"]}`.
 - `check` сообщает о карточках `status:in-review` без открытого PR, если числа в `open_pr_counts`
   подтверждают полноту списка PR для всех репозиториев конфигурации. Старый или неполный снимок
   нужно пересобрать. Строка `Refs` связывает открытый PR с карточкой для этой диагностики
@@ -51,6 +54,7 @@ import os
 import platform
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -309,9 +313,24 @@ def _has_glob(g: str) -> bool:
     return any(c in g for c in "*?[")
 
 
+@lru_cache(maxsize=512)
+def _zone_glob_re(pattern: str) -> re.Pattern[str]:
+    """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
+    parts = []
+    start = 0
+    # Класс символов целиком принадлежит fnmatch, даже если содержит "*".
+    for token in re.finditer(r"(\*\*/)|\[!?\]?[^\]]*\]", pattern):
+        if token.group(1):
+            parts.append(pattern[start:token.start()])
+            start = token.end()
+    parts.append(pattern[start:])
+    # translate оборачивает выражение в (?s:...) и добавляет конечный якорь.
+    bodies = [fnmatch.translate(part)[4:].rsplit(")", 1)[0] for part in parts]
+    return re.compile(r"(?s:" + r"(?:.*/)?".join(bodies) + ")")
+
+
 def _matches_zone_path(path: str, pattern: str) -> bool:
-    return (fnmatch.fnmatchcase(path, pattern)
-            or ("**/" in pattern and rules.glob_re(pattern).fullmatch(path) is not None))
+    return _zone_glob_re(pattern).fullmatch(path) is not None
 
 
 def _literal_vs_glob(lit: str, g: str) -> bool:
@@ -336,7 +355,7 @@ def globs_overlap(a: str, b: str) -> bool:
         return _literal_vs_glob(a, b)
     if not gb:
         return _literal_vs_glob(b, a)
-    if fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a):
+    if _matches_zone_path(a, b) or _matches_zone_path(b, a):
         return True
     da, db = glob_dir(a), glob_dir(b)
     return da.startswith(db) or db.startswith(da)
@@ -349,19 +368,28 @@ def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
     return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
 
 
-def _append_only_overlap(a: str, b: str, indexes: list[str]) -> bool:
-    """Исключение требует конкретного общего файла. Два глоба могут делить и другие файлы."""
-    path, other = (_norm_glob(a), _norm_glob(b))
+def _index_append_keys(additions: object, path: str) -> set[str]:
+    """`swarm:task.index_appends`: {нормализованный путь: [ключи только новых записей]}."""
+    keys = additions.get(path) if isinstance(additions, dict) else None
+    if not isinstance(keys, list) or any(not isinstance(key, str) or not key.strip() for key in keys):
+        return set()
+    return {key.strip().casefold() for key in keys}
+
+
+def _append_only_overlap(a: str, b: str, indexes: list[str], additions_a: object, additions_b: object) -> bool:
+    """Исключение только для явно объявленных добавлений в конкретный общий файл."""
+    path, other = _norm_glob(a), _norm_glob(b)
     if _has_glob(path):
         path, other = other, path
     if not indexes or _has_glob(path) or path.startswith(EXT_PREFIX):
         return False
     if path.lower().endswith((".unity", ".prefab", ".asset")) or "projectsettings" in path.lower().split("/"):
         return False
-    # Совпадение по префиксу каталога само по себе не доказывает общий файл.
-    return _matches_zone_path(path, other) and any(
-        rules.glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes
-    )
+    keys_a = _index_append_keys(additions_a, path)
+    keys_b = _index_append_keys(additions_b, path)
+    return (bool(keys_a and keys_b) and keys_a.isdisjoint(keys_b)
+            and _matches_zone_path(path, other)
+            and any(rules.glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes))
 
 
 # --------------------------------------------------------------------------- ревью и слияние
@@ -539,14 +567,17 @@ class Queue:
         repo = self.target_repo(n)
         repo = repos.get(repo, repo).lower()
         indexes = self.cfg.get("append_only_index_paths", {}).get(repo, [])
+        additions = self.meta[n].get("index_appends")
         for m in blockers:
             target = self.target_repo(m)
             if n == m or repos.get(target, target).lower() != repo:
                 continue
+            active_additions = self.meta[m].get("index_appends")
             for active_path in self.files(m):
                 for candidate_path in zone:
                     if (globs_overlap(candidate_path, active_path)
-                            and not _append_only_overlap(candidate_path, active_path, indexes)):
+                            and not _append_only_overlap(candidate_path, active_path, indexes,
+                                                         additions, active_additions)):
                         return {"issue": m, "candidate_path": candidate_path, "active_path": active_path}
         return None
 

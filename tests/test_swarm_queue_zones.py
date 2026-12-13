@@ -79,31 +79,60 @@ class TestQueueZones(unittest.TestCase):
 
     def test_append_only_index_allowed_against_active_and_within_batch(self):
         issues = [
-            issue(1, "ACTIVE", status="status:in-review", repo=BASE, files=["decisions/a.md", INDEX]),
-            issue(2, "READY", repo="base", files=["decisions/b.md", r".\decisions\README.md"]),
-            issue(3, "ALSO_READY", repo="base", files=["decisions/c.md", INDEX]),
+            issue(1, "ACTIVE", status="status:in-review", repo=BASE, files=["decisions/a.md", INDEX],
+                  index_appends={INDEX: ["ADR-020"]}),
+            issue(2, "READY", repo="base", files=["decisions/b.md", r".\decisions\README.md"],
+                  index_appends={INDEX: ["ADR-021"]}),
+            issue(3, "ALSO_READY", repo="base", files=["decisions/c.md", INDEX],
+                  index_appends={INDEX: ["ADR-022"]}),
         ]
         result = self.next_tasks(issues, "--parallel-slots", "2")
         self.assertEqual(cand(result), [2, 3])
         self.assertNotIn("file_zone_conflict", codes(refused(result, 1)))
 
-    def test_broad_zone_overlaps_only_explicit_paths(self):
+    def test_index_edits_and_overlapping_append_keys_block(self):
+        for first_keys, second_keys in (
+            (None, None),
+            ({INDEX: ["ADR-020"]}, None),
+            (None, {INDEX: ["ADR-021"]}),
+            ({INDEX: ["ADR-020", "ADR-021"]}, {INDEX: [" adr-021 ", "ADR-022"]}),
+            ({INDEX: ["ADR-020"]}, {INDEX: "ADR-021"}),
+            ({INDEX: ["ADR-020"]}, {INDEX: [" "]}),
+        ):
+            for active in (True, False):
+                with self.subTest(first_keys=first_keys, second_keys=second_keys, active=active):
+                    issues = [
+                        issue(1, "FIRST", status="status:in-review" if active else "status:ready",
+                              repo="base", files=[INDEX, "decisions/a.md"], index_appends=first_keys),
+                        issue(2, "SECOND", repo="base", files=[INDEX, "decisions/b.md"],
+                              index_appends=second_keys),
+                    ]
+                    args = () if active else ("--parallel-slots", "2")
+                    result = self.next_tasks(issues, *args)
+                    self.assertEqual(cand(result), [] if active else [1])
+                    self.assert_conflict(result, 2, 1, INDEX, INDEX)
+
+    def test_broad_zone_without_append_keys_blocks_index(self):
         issues = [
             issue(1, "DECISIONS", status="status:claimed", repo="base", files=["decisions/**"]),
-            issue(2, "INDEX_ONLY", repo="base", files=[INDEX, "design/other.md"]),
-            issue(3, "SHARED", repo="base", files=[INDEX, "./decisions/new.md"]),
+            issue(2, "INDEX_ONLY", repo="base", files=[INDEX, "design/other.md"],
+                  index_appends={INDEX: ["ADR-021"]}),
+            issue(3, "SHARED", repo="base", files=["./decisions/new.md", INDEX]),
             issue(4, "DEVELOPMENT", files=["decisions/new.md"]),
             issue(5, "GLOB", repo="base", files=["decisions/*.md"]),
         ]
         result = self.next_tasks(issues, "--parallel-slots", "3")
-        self.assertEqual(cand(result), [2, 4])
+        self.assertEqual(cand(result), [4])
+        self.assert_conflict(result, 2, 1, INDEX, "decisions/**")
         self.assert_conflict(result, 3, 1, "./decisions/new.md", "decisions/**")
         self.assert_conflict(result, 5, 1, "decisions/*.md", "decisions/**")
 
     def test_same_main_file_still_blocks_after_shared_index(self):
         issues = [
-            issue(1, "FIRST", repo="base", files=[INDEX, "design/shared.md"]),
-            issue(2, "SAME_MAIN", repo="base", files=[INDEX, "design/shared.md"]),
+            issue(1, "FIRST", repo="base", files=[INDEX, "design/shared.md"],
+                  index_appends={INDEX: ["ADR-020"]}),
+            issue(2, "SAME_MAIN", repo="base", files=[INDEX, "design/shared.md"],
+                  index_appends={INDEX: ["ADR-021"]}),
         ]
         result = self.next_tasks(issues, "--parallel-slots", "2")
         self.assertEqual(cand(result), [1])
@@ -114,8 +143,9 @@ class TestQueueZones(unittest.TestCase):
         for repo, cfg in (("base", legacy_cfg), ("development", CFG)):
             with self.subTest(repo=repo):
                 issues = [
-                    issue(1, "ACTIVE", status="status:claimed", repo=repo, files=[INDEX]),
-                    issue(2, "READY", repo=repo, files=[INDEX]),
+                    issue(1, "ACTIVE", status="status:claimed", repo=repo, files=[INDEX],
+                          index_appends={INDEX: ["ADR-020"]}),
+                    issue(2, "READY", repo=repo, files=[INDEX], index_appends={INDEX: ["ADR-021"]}),
                 ]
                 result = self.next_tasks(issues, cfg=cfg)
                 self.assertEqual(cand(result), [])
@@ -132,13 +162,31 @@ class TestQueueZones(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 issues = [
-                    issue(1, "ACTIVE", status="status:in-review", files=[pattern]),
-                    issue(2, "UNITY", files=[path]),
-                    issue(3, "INDEX", files=["Assets/README.md"]),
+                    issue(1, "ACTIVE", status="status:in-review", files=[pattern, "Assets/**"],
+                          index_appends={path.removeprefix(".\\").replace("\\", "/"): ["a"],
+                                         "Assets/README.md": ["a"]}),
+                    issue(2, "UNITY", files=[path],
+                          index_appends={path.removeprefix(".\\").replace("\\", "/"): ["b"]}),
+                    issue(3, "INDEX", files=["Assets/README.md"], index_appends={"Assets/README.md": ["b"]}),
                 ]
                 result = self.next_tasks(issues, "--parallel-slots", "2", cfg=cfg)
                 self.assertEqual(cand(result), [3])
                 self.assert_conflict(result, 2, 1, path, pattern)
+
+    def test_recursive_glob_with_character_class_blocks_direct_and_nested_scenes(self):
+        pattern = "game/Assets/**/[LS]evel.unity"
+        direct = "game/Assets/Level.unity"
+        nested = "game/Assets/Scenes/Level.unity"
+        issues = [
+            issue(1, "FIRST", files=[pattern]),
+            issue(2, "DIRECT", files=[direct]),
+            issue(3, "NESTED", files=[nested]),
+            issue(4, "UNRELATED", files=["game/Assets/Other.unity"]),
+        ]
+        result = self.next_tasks(issues, "--parallel-slots", "3")
+        self.assertEqual(cand(result), [1, 4])
+        self.assert_conflict(result, 2, 1, direct, pattern)
+        self.assert_conflict(result, 3, 1, nested, pattern)
 
 
 if __name__ == "__main__":
