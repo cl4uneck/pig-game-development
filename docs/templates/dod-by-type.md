@@ -4,42 +4,41 @@
 
 ## Как читать
 
-- **Источник правды — машинный файл.** Машинное «готово» лежит в `tools/dod/<type>.json` (схема `tools/dod/dod.schema.json`). Это JSON, не YAML. Этот файл пересказывает их для людей. Если они расходятся, прав машинный файл, а этот файл исправляем.
+- **Источник правды — машинный файл.** Машинное «готово» лежит в `tools/dod/<type>.yaml` (схема `tools/dod/dod.schema.json`). Здесь приведена сводка для людей. При расхождении сверяйтесь с машинным файлом.
 - **Тип задачи** стоит в issue меткой `type:<type>`. Продюсер ставит его при разборе майлстоуна (PROD-L1).
 - **Агент не говорит «готово»**, пока Stop-хук (`stop_gate.py`) не увидел в манифесте `.evidence/<issue>/manifest.json` все обязательные проверки зелёными.
 - **Красный, потом зелёный.** У каждой новой проверки есть прогон на подложенной ошибке. Без него проверка не считается.
-- **Ревью другого вендора** пересчитывает числа своим скриптом. ВЛМ (модель, которая смотрит картинки) только сортирует, но не судит.
+- **Ревью PR** вне зоны самослияния выполняет один агент другого участника по [AGENTS.md §8](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). Менеджер публикует `APPROVE` или `REQUEST_CHANGES` на проверенном SHA.
 - **Приёмка человека** — пакетом в дайджесте (PROD-S1): не больше 3 итераций, ответ одной строкой.
 
 ## Общее для всех типов
 
 | Что | Где | Кто проверяет |
 |---|---|---|
-| Манифест доказательств: команды, коды возврата, пути к отчётам, sha256, красный и зелёный прогон | `.evidence/<issue>/manifest.json` | `stop_gate.py`, `tools/merge` |
-| Сырой вывод проверок, а не пересказ | `.evidence/<issue>/*.log`, `*.json` | агент другого вендора |
-| Ссылка на issue и карточку | описание PR | `tools/merge` |
-| Ревью другого вендора | комментарий в PR | человек видит, что оно есть |
-| Метка `accepted` или Approve из личного аккаунта S/O/C (не машинного, не автора PR) | PR | `tools/merge` |
+| Манифест доказательств: команды, коды возврата, пути к отчётам, sha256, красный и зелёный прогон | `.evidence/<issue>/manifest.json` | `stop_gate.py` |
+| Сырой вывод проверок, а не пересказ | `.evidence/<issue>/*.log`, `*.json` | ревьюер PR, если ревью нужно |
+| Ссылка на issue и карточку | описание PR | автор PR |
+| Вердикт ревью на проверенном SHA, если PR вне зоны самослияния | ревью в GitHub | менеджер сессии |
 | Запись в `progress.md`, если задача меняет план | `progress.md` | агент |
 
 ## Сводная таблица
 
 | Тип (`type:`) | Задачи этого типа | Машинный файл | Кто принимает | Главное доказательство |
 |---|---|---|---|---|
-| `code` | Код игры (`game/Assets/**/*.cs`, `*.asmdef`, `game/Packages`, `game/ProjectSettings`), симуляция `sim/` | `tools/dod/code.json` | только видимое игроку: S | `recompile --strict`, EditMode, T0, тест на баг |
-| `asset-3d` | Модели, предметы, модули кита | `tools/dod/asset-3d.json` | S (золотые), C (выборочно предметы) | Лист 4 видов, линт, glTF-Validator, `geo_hash` |
-| `animation` | Риги, клипы, ролики смерти, катсцены | `tools/dod/animation.json` | S | Лист и ролик ≤ 30 с, `anim_check.py`, 5 подложенных дефектов |
-| `level-module` | Модули уровня, скелет стадии | `tools/dod/level-module.json` | S пачками по 10 | Снимки 4 ракурсов, граф проходов, валидатор 1–3, бот 95% |
-| `design-data` | Решения, механики, числа, полосы | `tools/dod/design-data.json` | S, голос всех | `lint_content.py`, модель 2.15, `check_bands.py` |
-| `text-loc` | Сюжет, тексты, переводы, строки UI | `tools/dod/text-loc.json` | S пакетом ≤ 2000 слов | `check_strings.py`, рубрика другого вендора, `fact_lint.py` |
-| `audio` | Банки звуков, музыка, микс | `tools/dod/audio.json` | S (голоса, музыка), C (шумы, UI) | `audio_analyze.py`, `coverage.py`, ролик банка |
-| `ui` | Экраны, меню, шрифты, 2D, иконки | `tools/dod/ui.json` | S | FlowTests с геймпадом, LayoutTests en/ru/псевдо, листы экранов |
-| `release` | Магазин, капсулы, трейлер, ачивки, сборки в Steam | `tools/dod/release.json` | S выбирает, O сверяет и жмёт кнопки | `steam_assets_check.py`, ffprobe, чек-лист Valve |
-| `network` | Кооп, лобби, репликация, Steam P2P | `tools/dod/network.json` | C | Профили P0–P3, шлюзы G1–G3, логи двух сторон |
-| `vfx-lighting` | Шейдеры, материалы, свет, VFX | `tools/dod/vfx-lighting.json` | S | Компиляция Metal и D3D11, контраст ≥ 3:1, SetPass |
-| `perf` | Бюджеты кадра, памяти, сборки | `tools/dod/perf.json` | C | `perf.json`, `compare.py`, подложенная задержка 10 мс |
-| `legal` | Лицензии, реестр, раскрытие ИИ, приватность | `tools/dod/legal.json` | O | `provenance.jsonl`, снимки условий, `deps_notices.py` |
-| `tooling` | Инструменты `tools/`, «готово», хуки, скиллы, схемы контента, `.gitignore`, `AGENTS.md` | `tools/dod/tooling.json` | C | `tools/tests/run_all.sh`, `migrate_toolkit.py --check-only`, наборы Blender при правке генераторов |
+| `code` | Код игры (`game/Assets/**/*.cs`, `*.asmdef`, `game/Packages`, `game/ProjectSettings`), симуляция `sim/` | `tools/dod/code.yaml` | только видимое игроку: S | `recompile --strict`, EditMode, T0, тест на баг |
+| `asset-3d` | Модели, предметы, модули кита | `tools/dod/asset-3d.yaml` | S (золотые), C (выборочно предметы) | Лист 4 видов, линт, glTF-Validator, `geo_hash` |
+| `animation` | Риги, клипы, ролики смерти, катсцены | `tools/dod/animation.yaml` | S | Лист и ролик ≤ 30 с, `anim_check.py`, 5 подложенных дефектов |
+| `level-module` | Модули уровня, скелет стадии | `tools/dod/level-module.yaml` | S пачками по 10 | Снимки 4 ракурсов, граф проходов, валидатор 1–3, бот 95% |
+| `design-data` | Решения, механики, числа, полосы | `tools/dod/design-data.yaml` | S, голос всех | `lint_content.py`, модель 2.15, `check_bands.py` |
+| `text-loc` | Сюжет, тексты, переводы, строки UI | `tools/dod/text-loc.yaml` | S пакетом ≤ 2000 слов | `check_strings.py`, оценка по рубрике, `fact_lint.py` |
+| `audio` | Банки звуков, музыка, микс | `tools/dod/audio.yaml` | S (голоса, музыка), C (шумы, UI) | `audio_analyze.py`, `coverage.py`, ролик банка |
+| `ui` | Экраны, меню, шрифты, 2D, иконки | `tools/dod/ui.yaml` | S | FlowTests с геймпадом, LayoutTests en/ru/псевдо, листы экранов |
+| `release` | Магазин, капсулы, трейлер, ачивки, сборки в Steam | `tools/dod/release.yaml` | S выбирает, O сверяет и жмёт кнопки | `steam_assets_check.py`, ffprobe, чек-лист Valve |
+| `network` | Кооп, лобби, репликация, Steam P2P | `tools/dod/network.yaml` | C | Профили P0–P3, шлюзы G1–G3, логи двух сторон |
+| `vfx-lighting` | Шейдеры, материалы, свет, VFX | `tools/dod/vfx-lighting.yaml` | S | Компиляция Metal и D3D11, контраст ≥ 3:1, SetPass |
+| `perf` | Бюджеты кадра, памяти, сборки | `tools/dod/perf.yaml` | C | `perf.json`, `compare.py`, подложенная задержка 10 мс |
+| `legal` | Лицензии, реестр, раскрытие ИИ, приватность | `tools/dod/legal.yaml` | O | `provenance.jsonl`, снимки условий, `deps_notices.py` |
+| `tooling` | Инструменты `tools/`, «готово», хуки, скиллы, схемы контента, `.gitignore`, `AGENTS.md` | `tools/dod/tooling.yaml` | C | `tools/parallel_test_runner.py --full-gate`, `migrate_toolkit.py --check-only`, наборы Blender при правке генераторов |
 
 Типы из задания `toolkit-tasks` и их метки:
 
@@ -59,7 +58,7 @@
 
 ## Проверки в машинном «готово» на 9 декабря 2026
 
-Таблица собрана скриптом из `tools/dod/*.json` (поле `impl`, пересобрана 9 декабря 2026). `ready` — инструмент есть и прогнан, `planned` — запланирован. Имена инструментов ниже в этом файле — из тех же JSON.
+Исторический снимок от 9 декабря 2026. Актуальные наборы и статусы проверок указаны в `tools/dod/*.yaml`. `ready` означает, что инструмент был прогнан, `planned` обозначает запланированную проверку.
 
 | Тип | Владелец «готово» | Проверки (`id` [статус]) | Кто принимает |
 |---|---|---|---|
@@ -84,7 +83,7 @@
 
 ## code
 
-**Машинное «готово»:** `tools/dod/code.json`.
+**Машинное «готово»:** `tools/dod/code.yaml`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -95,14 +94,14 @@
 | Сценарный плейтест Game Test API, если меняется поведение | Отчёт ADR-008 без `error` | — |
 | Скриншот или видео, если меняется видимое игроку | Снят командой движка, sha256 в манифесте | — |
 
-- **Ревью:** агент другого вендора читает diff и пересчитывает тесты.
+- **Ревью:** агент другого участника читает дифф и проверяет результаты тестов.
 - **Человек:** только если меняется видимое игроку (S по дайджесту).
 - **Не готово:** «тесты проходят у меня» без лога; тест, который не падает на старом коде; правка YAML сцены руками.
 - **Пока нет ответа на тикет 0.3:** Unity-шаги помечены «заблокировано», гейт — только `dotnet test` (задача 1.11).
 
 ## asset-3d
 
-**Машинное «готово»:** `tools/dod/asset-3d.json`. Скиллы: `.claude/skills/model-prop`, `model-pig`, `model-character`. Проверки: `docs/checks/asset-checks.md`.
+**Машинное «готово»:** `tools/dod/asset-3d.yaml`. Скиллы: `.agents/skills/model-prop`, `model-pig`, `model-character`. Проверки: `docs/checks/asset-checks.md`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -121,7 +120,7 @@
 
 ## animation
 
-**Машинное «готово»:** `tools/dod/animation.json`. Скиллы: `.claude/skills/rig-quadruped`, `anim-clips`, `death-clip`. Проверки: `docs/checks/anim-checks.md`.
+**Машинное «готово»:** `tools/dod/animation.yaml`. Скиллы: `.agents/skills/rig-quadruped`, `anim-clips`, `death-clip`. Проверки: `docs/checks/anim-checks.md`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -137,7 +136,7 @@
 
 ## level-module
 
-**Машинное «готово»:** `tools/dod/level-module.json`. Скилл `author-module` пока не написан (обзор, раздел 9).
+**Машинное «готово»:** `tools/dod/level-module.yaml`. Скилл `author-module` пока не написан (обзор, раздел 9).
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -152,7 +151,7 @@
 
 ## design-data
 
-**Машинное «готово»:** `tools/dod/design-data.json`.
+**Машинное «готово»:** `tools/dod/design-data.yaml`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -167,7 +166,7 @@
 
 ## text-loc
 
-**Машинное «готово»:** `tools/dod/text-loc.json`. Скиллы: `.claude/skills/narrative-event`, `.claude/skills/localization`. Карточки: `docs/cards/S-narrative.md`.
+**Машинное «готово»:** `tools/dod/text-loc.yaml`. Скиллы: `.agents/skills/narrative-event`, `.agents/skills/localization`. Карточки: `docs/cards/S-narrative.md`.
 
 **Подтип `narrative`** (сюжет, события, журнал, титры):
 
@@ -176,7 +175,7 @@
 | Данные `content/narrative/**/*.json` | `lint_event.py` (схема, ключи строк, ссылки на факты библии, вес, катсцена ≤ 8 с) | Событие с ключом, которого нет в CSV |
 | `tools/narrative/fact_lint.py` (пишет NR-02) | Только факты [S] и [E] в тексте для игрока; [U] нет | Запись со ссылкой на [U] |
 | Пакет `digest/<дата>/<партия>.md` | Ключ — ru — en — обратный перевод — оценка рубрики | — |
-| `review.json` другого вендора | Каждая строка выше порога рубрики | 3 подложенные плохие строки ниже порога |
+| Отчёт оценки по рубрике | Каждая строка выше порога рубрики | 3 подложенные плохие строки ниже порога |
 
 **Подтип `loc`** (строки, переводы, UI-тексты):
 
@@ -192,7 +191,7 @@
 
 ## audio
 
-**Машинное «готово»:** `tools/dod/audio.json`. Карточки: `docs/cards/audio-ui.md`.
+**Машинное «готово»:** `tools/dod/audio.yaml`. Карточки: `docs/cards/audio-ui.md`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -207,7 +206,7 @@
 
 ## ui
 
-**Машинное «готово»:** `tools/dod/ui.json`. Карточка: AUI-S3, AUI-S4.
+**Машинное «готово»:** `tools/dod/ui.yaml`. Карточка: AUI-S3, AUI-S4.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -223,7 +222,7 @@
 
 ## release
 
-**Машинное «готово»:** `tools/dod/release.json`. Подтипы: `marketing` (капсулы, скриншоты, трейлер, тексты магазина), `steam` (сборки, ачивки, Cloud).
+**Машинное «готово»:** `tools/dod/release.yaml`. Подтипы: `marketing` (капсулы, скриншоты, трейлер, тексты магазина), `steam` (сборки, ачивки, Cloud).
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -238,7 +237,7 @@
 
 ## network
 
-**Машинное «готово»:** `tools/dod/network.json`. Карточки: `docs/cards/C-coop-qa.md`.
+**Машинное «готово»:** `tools/dod/network.yaml`. Карточки: `docs/cards/C-coop-qa.md`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -252,7 +251,7 @@
 
 ## vfx-lighting
 
-**Машинное «готово»:** `tools/dod/vfx-lighting.json`.
+**Машинное «готово»:** `tools/dod/vfx-lighting.yaml`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -266,7 +265,7 @@
 
 ## perf
 
-**Машинное «готово»:** `tools/dod/perf.json`.
+**Машинное «готово»:** `tools/dod/perf.yaml`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -278,7 +277,7 @@
 
 ## legal
 
-**Машинное «готово»:** `tools/dod/legal.json`. Карточки: `docs/cards/L-steam-legal.md`, PROD-L2, AUI-L1.
+**Машинное «готово»:** `tools/dod/legal.yaml`. Карточки: `docs/cards/L-steam-legal.md`, PROD-L2, AUI-L1.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
@@ -295,14 +294,14 @@
 
 ## tooling
 
-**Машинное «готово»:** `tools/dod/tooling.json`. Кто меняет инструменты, «готово», хуки, скиллы или схемы — идёт этим типом. Задача, которая меняет и генератор, и спеку, — `--type asset-3d,tooling`. Первый PR с переносом инструментария (C-00) — `--type tooling,asset-3d`.
+**Машинное «готово»:** `tools/dod/tooling.yaml`. Кто меняет инструменты, «готово», хуки, скиллы или схемы — идёт этим типом. Задача, которая меняет и генератор, и спеку, — `--type asset-3d,tooling`. Первый PR с переносом инструментария (C-00) — `--type tooling,asset-3d`.
 
 | Обязательно приложить | Проверка | Красный прогон |
 |---|---|---|
-| Лог `sh tools/tests/run_all.sh` | redgreen, `test_harness`, `test_accept` — 0 неожиданных | Внутри наборов: каждый красный случай остаётся красным |
+| Лог `python3.12 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` | Полный набор тестов, код 0 | Внутри наборов: каждый красный случай остаётся красным |
 | Лог `python3 tools/migrate/migrate_toolkit.py --target . --check-only` | `misses: 0` | Удалённый файл, на который ссылается карточка, — код 1 |
 | Полный прогон `tools/assets/build_models.py` и `tools/anim/run_all.sh`, если менялся код `tools/assets` или `tools/anim` | Все зелёные прошли, все красные пойманы | Подложенные дефекты и падения в наборах |
-| `review.json` другого вендора | Схема `tools/harness/review.schema.json`, коммит и отпечаток совпали | — |
+| Лог `python3.12 tools/harness/test_gate.py` | Валидация DoD и красный и зелёный прогоны харнесса | Подложенный дефект манифеста |
 
 - **Хозяин файлов:** `tooling` владеет `tools/**`, `budgets.json`, палитрами, `content/schemas/**`, `.claude`, `.agents`, `.codex`, `.github`, `.gitignore`, `AGENTS.md`, `CLAUDE.md`. Ослабить пороги внутри задачи другого типа нельзя: `gate.scope` красный.
 - **Человек:** C (красные прогоны остались красными, пороги не ослаблены).
@@ -312,8 +311,10 @@
 
 - Пересказ вместо сырого вывода.
 - Проверка, у которой нет красного прогона.
-- Метка `accepted` не из личного аккаунта S, O или C (машинный аккаунт, автор PR): `accept_check.py` даёт код 1.
-- Слияние в обход `tools/merge`.
+
+## Слияние PR
+
+Менеджер сливает PR через `gh pr merge` с `--match-head-commit <SHA>` по условиям [AGENTS.md §8, п. 4–6](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). PR с `human-gate` сливает человек кнопкой GitHub.
 
 ## Открытые вопросы
 
@@ -321,4 +322,4 @@
 - Пока нет ответа на 0.3, все Unity-строки таблиц — условные.
 - Статус «принято с замечаниями» вводится голосованием ALL-02.
 - **Статус строк — одно слово:** `draft`, `review`, `accepted` в гейте, в скилле и карточках.
-- **Один гейт строк.** Четыре правила черновика скилла (глоссарий, `origin_*`, префикс ключа по имени таблицы, неизменность строк `legal-locked` без подписи O) перенесены в `tools/loc/check_strings.py`; отдельного `lint_strings.py` больше нет. Пометка `legal-approved:O` — только заявка: её подтверждает `tools/harness/accept_check.py --require-role O`. Прогоны: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/gates/check_strings.log`.
+- **Один гейт строк.** Четыре правила черновика скилла (глоссарий, `origin_*`, префикс ключа по имени таблицы, неизменность строк `legal-locked` без подписи O) перенесены в `tools/loc/check_strings.py`; отдельного `lint_strings.py` больше нет. Юридические изменения подтверждает O. Прогоны: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/gates/check_strings.log`.

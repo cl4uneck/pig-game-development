@@ -62,7 +62,7 @@ description: Сгенерировать или поправить блочног
 | Палитра | ΔE2000 ≤ 3 | то же |
 | Валидатор, geo_hash, лист | как у предметов | то же |
 
-Гейт задачи: `python3 tools/harness/run_gate.py --type asset-3d` (собирает только изменённые спеки, требует `models/sheets/<id>.png` каждого изменённого ассета и `review.json` от агента другого вендора). Если менял `gen_character.py` или общий код `tools/assets/` — `--type asset-3d,tooling`.
+Гейт задачи: `python3 tools/harness/run_gate.py --type asset-3d` (собирает только изменённые спеки, требует `models/sheets/<id>.png` каждого изменённого ассета). Если менял `gen_character.py` или общий код `tools/assets/` — `--type asset-3d,tooling`.
 
 ## Сбои
 

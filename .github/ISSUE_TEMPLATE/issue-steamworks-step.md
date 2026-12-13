@@ -10,7 +10,7 @@ assignees: []
 
 - Карточка: <L-08 | L-09 | L-10 | L-11 | PROD-L3 | PROD-L4>
 - Что сделать в кабинете: <…>
-- Срок Valve на проверку: <рабочих дней, по `project-pig/architecture-docs/steam/steam-release.md`>
+- Срок Valve на проверку: <рабочих дней, по `pig-game-base/production/steam/steam-release.md`>
 - Крайняя дата подачи: <дата> (= нужная дата − срок проверки − запас 5 рабочих дней)
 
 ## Что подготовил агент

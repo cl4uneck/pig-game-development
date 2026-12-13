@@ -50,7 +50,7 @@ description: Build or change a deform rig and skinned body for a pig, dog or oth
    ```
 4. Открой `run-summary.tsv`. Все строки `ok`: зелёные шаги с кодом 0 и со своими выходными файлами, заложенные дефекты пойманы (код 1), заложенные падения (`raise_*`) дали ненулевой код и не оставили файла.
 5. Посмотри `render/strip_*.png` сам (Read). Лист рисуется тем же TOON, что листы моделей. Проверь: силуэт читается, ноги не перекрещиваются, копыта на полу, уши и хвост не торчат из тела. Исправь спеку и повтори. Не больше 3 итераций, потом зови человека с листом и списком проблем.
-6. Гейт задачи: `python3 tools/harness/run_gate.py --type animation` (нужен `review.json` от агента другого вендора). Он запускает то же, что: `python3 tools/anim/anim_gate.py --content content/anim --out .evidence/<task>/anim --validator tools/node_modules/gltf-validator --reel-out .evidence/<task>/anim_reel.mp4 --repo . --report .evidence/<task>/anim/anim_gate.json`.
+6. Гейт задачи: `python3 tools/harness/run_gate.py --type animation`. Он запускает то же, что: `python3 tools/anim/anim_gate.py --content content/anim --out .evidence/<task>/anim --validator tools/node_modules/gltf-validator --reel-out .evidence/<task>/anim_reel.mp4 --repo . --report .evidence/<task>/anim/anim_gate.json`.
 7. Приложи к PR: спеку, `*.build-report.json`, `*.check.{glb,fbx,blend}.json`, `*.lint.json`, `run-summary.tsv`, `render/sheet.png`, `anim_reel.mp4`.
 
 ## Готово, когда
@@ -62,7 +62,7 @@ description: Build or change a deform rig and skinned body for a pig, dog or oth
 - [ ] Свинья: `shape_keys` в `*.check.glb.json` и `*.check.fbx.json` = `{"thin": 0, "fat": 0}`; `lint_glb` зелёный.
 - [ ] Имена костей совпадают с базовым ригом вида (`bone_names` в `build-report.json`).
 - [ ] Агент посмотрел лист и записал в PR, что поправил по итерациям.
-- [ ] Для арта (M4+) — метка `accepted` от S по карточке `ANIM-S1`/`ANIM-S3`. Для серого контента M3 приёмки S нет.
+- [ ] Для арта (M4+) приложен ответ S по карточке `ANIM-S1`/`ANIM-S3`. Если PR утверждает визуальный стиль, ставится `human-gate`, и PR сливает человек кнопкой GitHub. Для серого контента M3 приёмки S нет.
 
 ## Известные ловушки
 

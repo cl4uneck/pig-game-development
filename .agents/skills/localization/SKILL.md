@@ -15,7 +15,7 @@ description: Write, translate and check player-facing strings for 180 DAYS in co
 
 | Файл | Что это |
 |---|---|
-| `tools/loc/check_strings.py` | Гейт `text-loc`, проверка `loc.check_strings` (`tools/dod/text-loc.json`) |
+| `tools/loc/check_strings.py` | Гейт `text-loc`, проверка `loc.check_strings` (`tools/dod/text-loc.yaml`) |
 | `tools/loc/examples/*.csv` | 4 таблицы образца (`tutorial`, `tag`, `death`, `legal`) и `glossary.csv` |
 | `tools/loc/examples/input_actions.json` | Пример списка действий ввода (решение L-12) |
 | `tools/loc/examples-red/*.csv` | Строки с заложенными дефектами и изменённая юридическая строка |
@@ -48,7 +48,7 @@ Unity Localization 1.5 переводит формы в Smart String `{n:plural:
 - **Глоссарий** (`content/glossary.csv`): `forbidden_ru` и `forbidden_en` через `|`. Пример: «кабан» вместо «хряк» — ошибка. Пока файла нет, гейт пишет предупреждение `no_glossary`.
 - **Язык-источник** — по решению NR-00. Второй язык — адаптация, а не дословный перевод.
 - **Юридические строки** (`legal.csv`, `notes=legal-locked`) агент не переписывает. Гейт сравнивает с базовой веткой (`--baseline-ref`). Красный гейт, если текст изменён, метка снята или строка удалена без `legal-approved:O` (PROD-L2).
-- **`legal-approved:O` агент не ставит сам.** Эту пометку пишет O или агент по прямому поручению O. Гейт выводит каждую такую строку как `legal_approval_claimed`. Такой PR принимает только O: `python3 tools/harness/accept_check.py --repo <owner/name> --pr <N> --require-role O`.
+- **`legal-approved:O` агент не ставит сам.** Эту пометку пишет O или агент по прямому поручению O. Гейт выводит каждую такую строку как `legal_approval_claimed`. Приложи подтверждение O в PR. Ревью и слияние проходят по [AGENTS.md §8](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main).
 - **Факты о свиньях** — только [S] и [E] из библии этологии (`tools/narrative/fact_lint.py`, NR-07, ещё не написан).
 
 ## Порядок работы агента
@@ -70,7 +70,7 @@ python3 tools/loc/check_strings.py content/loc --actions content/input/actions.j
 ```
 
 5. Подложи ошибку (буквальная клавиша, пустой `ru_many`) и покажи красный прогон. Верни как было.
-6. Собери `review/<партия>.md`: ключ — ru — en — обратный перевод — оценка рубрики. Ревью другого вендора — `.evidence/<задача>/review.json`.
+6. Собери `review/<партия>.md`: ключ — ru — en — обратный перевод — оценка рубрики. Приложи отчёт оценки по рубрике к PR.
 7. После ответа S поставь `status=accepted` только по строкам, которые он принял. Где S переписал сам — `origin=ai_edited_by_human`.
 
 ## Что ещё войдёт в гейт `text-loc`

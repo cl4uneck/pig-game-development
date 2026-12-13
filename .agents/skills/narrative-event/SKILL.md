@@ -79,8 +79,8 @@ python3 tools/loc/check_strings.py content/loc --glossary content/glossary.csv -
 ```
 
 6. Подложи ошибку (ключ, которого нет; `U` в `evidence`) и покажи красный прогон. Верни как было.
-7. Попроси ревью другого вендора по `rubric.yaml`. Положи `review.json` в `.evidence/<задача>/`.
-8. PR с манифестом. Принимает человек (S) меткой `accepted` со своего аккаунта. Не сливай сам.
+7. Приложи отчёт оценки по `rubric.yaml` к доказательствам в `.evidence/<задача>/`.
+8. Приложи манифест и ответ S к PR. Ревью и слияние проходят по [AGENTS.md §8](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main).
 
 `lint_event.py` нужен venv инструментов (`jsonschema`). Без него код 2, а не тихий зелёный.
 

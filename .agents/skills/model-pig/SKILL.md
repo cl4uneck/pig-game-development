@@ -86,7 +86,7 @@ description: Сгенерировать или поправить меш сви�
 
 Всё в `.evidence/<task>/models/`: `glb/`, `reports/<id>.report.json`, `reports/<id>.lint.json`, `sheets/<id>.png`, `lineups/lineup_pigs_breeds_stages.png`, `lineups/lineup_pig_weight.png`, `logs/`, `iterations.json`.
 
-Гейт задачи: `python3 tools/harness/run_gate.py --type asset-3d`. Он собирает только изменённые спеки, кладёт `models/contact_sheet.png` с ними и требует `models/sheets/<id>.png` каждого изменённого ассета и `review.json` от агента другого вендора. Если менял генератор или общий код `tools/assets/` — `--type asset-3d,tooling`: код инструментов принадлежит типу `tooling`, его принимает C. Бюджеты и палитры (`budgets.json`, `palettes/`) тоже `tooling`.
+Гейт задачи: `python3 tools/harness/run_gate.py --type asset-3d`. Он собирает только изменённые спеки, кладёт `models/contact_sheet.png` с ними и требует `models/sheets/<id>.png` каждого изменённого ассета. Если менял генератор или общий код `tools/assets/` — `--type asset-3d,tooling`: код инструментов принадлежит типу `tooling`, его принимает C. Бюджеты и палитры (`budgets.json`, `palettes/`) тоже `tooling`.
 
 ## Сбои
 
