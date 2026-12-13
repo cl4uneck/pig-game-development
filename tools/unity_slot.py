@@ -133,7 +133,7 @@ def shared_creation():
 def hold_run_lock(path: Path):
     flags = os.O_RDONLY | os.O_CREAT | os.O_EXCL
     if os.name == "nt":
-        # The file disappears when the last inherited handle closes.
+        # The file disappears when the monitor's handle closes.
         flags |= os.O_TEMPORARY
     with shared_creation():
         fd = os.open(path, flags, SHARED_FILE_MODE)
@@ -142,7 +142,7 @@ def hold_run_lock(path: Path):
             import fcntl
 
             fcntl.flock(fd, fcntl.LOCK_EX)
-        yield fd
+        yield
     finally:
         os.close(fd)
 
@@ -164,20 +164,6 @@ def run_lock_alive(path: Path) -> bool:
         return False
     path.unlink(missing_ok=True)
     return False
-
-
-def start_guarded(command: list[str], fd: int) -> subprocess.Popen:
-    if os.name != "nt":
-        return subprocess.Popen(command, pass_fds=(fd,))
-    import msvcrt
-
-    handle = msvcrt.get_osfhandle(fd)
-    startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]})
-    os.set_handle_inheritable(handle, True)
-    try:
-        return subprocess.Popen(command, startupinfo=startup)
-    finally:
-        os.set_handle_inheritable(handle, False)
 
 
 def canonical_path(path: str) -> str:
@@ -328,10 +314,9 @@ class SlotPool:
             return {**state, **observed, "exclusive": exclusive, "available": available}
 
     def acquire(self, request: dict, timeout: float | None, explicit_slots: int | None,
-                *, run_resources: ExitStack | None = None) -> tuple[dict, int | None]:
+                *, run_resources: ExitStack | None = None) -> dict:
         token = request["token"]
         granted = False
-        run_fd = None
         deadline = None if timeout is None else time.monotonic() + timeout
         try:
             with self.transaction() as state:
@@ -359,19 +344,19 @@ class SlotPool:
                             del lease["requester_pid"]
                             if run_resources is not None:
                                 # Publish a live lock before the command can start.
-                                run_fd = run_resources.enter_context(hold_run_lock(self.run_lock_path(token)))
+                                run_resources.enter_context(hold_run_lock(self.run_lock_path(token)))
                                 lease["run_lock"] = True
                             active.append(lease)
                     result = {"slots": state["slots"], **observed}
                 if lease is not None:
                     granted = True
-                    return {"event": "acquired", **lease, "slots": result["slots"]}, run_fd
+                    return {"event": "acquired", **lease, "slots": result["slots"]}
                 if deadline is None:
                     time.sleep(POLL_INTERVAL)
                 else:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        return {"event": "timeout", "exclusive": request["exclusive"], **result}, None
+                        return {"event": "timeout", "exclusive": request["exclusive"], **result}
                     time.sleep(min(POLL_INTERVAL, remaining))
         finally:
             if not granted:
@@ -397,11 +382,17 @@ def emit(event: dict, *, stderr: bool = False) -> None:
 
 
 def terminate(signum, _frame) -> None:
-    # Shut down the wrapper. A command that is still running keeps its lock.
     raise SystemExit(128 + signum)
 
 
-def main(argv: list[str] | None = None) -> int:
+def keep_monitor_alive(_signum, _frame) -> None:
+    # A terminal signal can reach the monitor and the job together. Keep waiting
+    # for the job and let it handle the signal with its normal disposition.
+    pass
+
+
+def main(argv: list[str] | None = None, *, requester_pid: int | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(prog="unity-slot", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--slots", type=positive, help="override the inventory limit for this pool")
@@ -447,15 +438,21 @@ def main(argv: list[str] | None = None) -> int:
             command = args.command[1:] if args.command[:1] == ["--"] else args.command
             if not command:
                 raise ValueError("run requires a foreground command after --")
+            if requester_pid is None:
+                # The monitor acquires the slot itself before it starts the job.
+                # Killing this client cannot close the monitor's lock.
+                return subprocess.Popen([
+                    sys.executable, str(Path(__file__).resolve()), "--run-monitor", str(os.getpid()), *argv,
+                ]).wait()
         request = {
             "token": uuid.uuid4().hex,
             "pid": os.getpid() if running else args.pid,
-            "requester_pid": os.getpid(),
+            "requester_pid": requester_pid if running else os.getpid(),
             "project_path": canonical_path(args.project_path) if args.project_path else None,
             "exclusive": args.exclusive,
         }
         with ExitStack() as run_resources:
-            event, run_fd = pool.acquire(
+            event = pool.acquire(
                 request, args.timeout, args.slots, run_resources=run_resources if running else None,
             )
             if event["event"] == "timeout":
@@ -464,14 +461,10 @@ def main(argv: list[str] | None = None) -> int:
             keep = False
             try:
                 emit(event, stderr=running)
-                if run_fd is not None:
-                    return start_guarded(command, run_fd).wait()
+                if running:
+                    return subprocess.Popen(command).wait()
                 keep = True
                 return 0
-            except (KeyboardInterrupt, SystemExit):
-                # If a child inherited the lock, it may still be running.
-                keep = running
-                raise
             finally:
                 if not keep:
                     removed = pool.remove(request["token"])
@@ -486,6 +479,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--run-monitor"]:
+        signal.signal(signal.SIGINT, keep_monitor_alive)
+        signal.signal(signal.SIGTERM, keep_monitor_alive)
+        if os.name != "nt":
+            signal.signal(signal.SIGHUP, keep_monitor_alive)
+        sys.exit(main(sys.argv[3:], requester_pid=int(sys.argv[2])))
     if os.name != "nt":
         signal.signal(signal.SIGTERM, terminate)
     sys.exit(main())

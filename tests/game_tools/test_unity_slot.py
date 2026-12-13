@@ -280,6 +280,7 @@ class UnitySlotTests(unittest.TestCase):
         stop = self.root / "child-stop"
         child_code = (
             "import sys, time; from pathlib import Path\n"
+            "import os; os.closerange(3, 256)\n"
             "Path(sys.argv[1]).touch()\n"
             "deadline = time.monotonic() + 20\n"
             "while not Path(sys.argv[2]).exists() and time.monotonic() < deadline:\n"
@@ -299,6 +300,9 @@ class UnitySlotTests(unittest.TestCase):
             self.stop(wrapper)
             blocked = self.call("acquire", "--exclusive", "--pid", str(os.getpid()), "--timeout", "0", code=1)
             self.assertEqual(blocked["event"], "timeout")
+            lease, = self.call("status")["active"]
+            self.assertNotEqual(lease["pid"], wrapper.pid)
+            self.assertTrue(unity_slot.pid_alive(lease["pid"]))
             waiting = self.wait_for_slot("--exclusive")
             self.queued(waiting)
         finally:
