@@ -578,7 +578,10 @@ namespace Sim.Core
                     "Unsupported future schemaVersion " + source.SchemaVersion + " for " + source.Kind + " (max " + targetSchemaVersion + ").");
             }
 
-            if (catalog != null && !catalog.IsCompatible(source.Kind, source.ContentVersion, _targetContentVersion))
+            // Only schema steps can transform the opaque payload and validate its references.
+            bool contentChanged = !string.Equals(source.ContentVersion, _targetContentVersion, StringComparison.Ordinal);
+            if (contentChanged && (source.SchemaVersion == targetSchemaVersion || catalog == null ||
+                !catalog.IsCompatible(source.Kind, source.ContentVersion, _targetContentVersion)))
             {
                 return SaveOperationResult<SaveEnvelope>.Failure(
                     SaveErrorCode.MissingContentCompatibility,
@@ -588,13 +591,7 @@ namespace Sim.Core
             var logs = new List<MigrationLogEntry>();
             if (source.SchemaVersion == targetSchemaVersion)
             {
-                if (string.Equals(source.ContentVersion, _targetContentVersion, StringComparison.Ordinal))
-                {
-                    return SaveOperationResult<SaveEnvelope>.Success(source, logs);
-                }
-
-                SaveEnvelope updatedContent = source.WithUpdatedState(targetSchemaVersion, _targetContentVersion, source.Payload);
-                return SaveOperationResult<SaveEnvelope>.Success(updatedContent, logs);
+                return SaveOperationResult<SaveEnvelope>.Success(source, logs);
             }
 
             string currentPayload = source.Payload;
@@ -770,7 +767,7 @@ namespace Sim.Core
             LastCompletedRunOrdinal = lastCompletedRunOrdinal;
             Observations = DeduplicateObservations(observations);
             Countermeasures = CopyList(countermeasures);
-            LastApplied = CopyList(lastApplied);
+            LastApplied = LatestById(lastApplied);
         }
 
         public static FarmMemoryState CreateDefault()
@@ -827,6 +824,27 @@ namespace Sim.Core
                 }
             }
             return list;
+        }
+
+        private static IReadOnlyList<AppliedCountermeasure> LatestById(IEnumerable<AppliedCountermeasure>? items)
+        {
+            var result = new List<AppliedCountermeasure>();
+            if (items == null) return result;
+            var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (AppliedCountermeasure item in items)
+            {
+                if (item == null) continue;
+                if (!positions.TryGetValue(item.Id, out int index))
+                {
+                    positions.Add(item.Id, result.Count);
+                    result.Add(item);
+                }
+                else if (item.RunOrdinal > result[index].RunOrdinal)
+                {
+                    result[index] = item;
+                }
+            }
+            return result;
         }
 
         private static IReadOnlyList<T> CopyList<T>(IEnumerable<T>? items)

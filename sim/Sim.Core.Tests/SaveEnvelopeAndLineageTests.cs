@@ -110,6 +110,30 @@ public class SaveEnvelopeAndLineageTests
         Assert.Equal(0, v0Env.SchemaVersion);
     }
 
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public void MigrationPipeline_RejectsContentChangeWithoutCatalogOrTransform(int schema, bool withCatalog)
+    {
+        var pipeline = new SaveMigrationPipeline("c2");
+        pipeline.SetTargetSchemaVersion(SaveKind.GuestJournal, 2);
+        var catalog = new ContentAliasCatalog();
+        catalog.AddTargetIds(new[] { "route:vent" });
+        catalog.AddAlias(new ContentAliasRule(SaveKind.GuestJournal, "c1", "c2", "route:old_vent", "route:vent"));
+        Assert.True(catalog.IsCompatible(SaveKind.GuestJournal, "c1", "c2"));
+        var source = MakeEnvelope(kind: SaveKind.GuestJournal, schemaVersion: schema,
+            contentVersion: "c1", payload: "route:old_vent");
+
+        var result = pipeline.Migrate(source, withCatalog ? catalog : null);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SaveErrorCode.MissingContentCompatibility, result.ErrorCode);
+        Assert.Equal("c1", source.ContentVersion);
+        Assert.Equal("route:old_vent", source.Payload);
+        Assert.True(source.Validate().IsSuccess);
+    }
+
     [Fact]
     public void MigrationPipeline_ContinuousChainV0ToV1ToV2_WithAliasTableAndIdempotence()
     {
@@ -211,6 +235,23 @@ public class SaveEnvelopeAndLineageTests
         Assert.Equal(SaveErrorCode.RequiredReferenceDropped, resDropped.ErrorCode);
         Assert.Single(resDropped.Logs);
         Assert.Equal(IdResolutionOutcome.DroppedUnknown, resDropped.Logs[0].Outcome);
+    }
+
+    [Fact]
+    public void FarmMemoryState_KeepsLatestApplicationPerIdAcrossRuns()
+    {
+        var initial = FarmMemoryState.CreateDefault();
+        var first = new AppliedCountermeasure("cm:a", 1);
+        var other = new AppliedCountermeasure("cm:b", 2);
+        var latest = new AppliedCountermeasure("cm:a", 3);
+        Assert.True(initial.TryFinalizeRun(1, null, null, new[] { first }, out var one));
+        Assert.True(one.TryFinalizeRun(2, null, null, new[] { other }, out var two));
+        Assert.True(two.TryFinalizeRun(3, null, null, new[] { latest }, out var three));
+
+        Assert.Equal(new[] { first, other }, two.LastApplied);
+        Assert.Equal(new[] { latest, other }, three.LastApplied);
+        var restored = new FarmMemoryState(3, Array.Empty<EscapeObservation>(), null, new[] { latest, other, first });
+        Assert.Equal(three.LastApplied, restored.LastApplied);
     }
 
     [Fact]
