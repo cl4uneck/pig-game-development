@@ -130,6 +130,7 @@ def map_changed(J, jobs_path, res, pal, bud, files):
         gen_of.setdefault(real(res(job["gen"])), set()).add(job["id"])
     data_dir = real(os.path.join(os.path.dirname(os.path.abspath(jobs_path))))
     all_ids = [j["id"] for j in J["green"]]
+    checks_dir = real(os.path.join(os.path.dirname(os.path.abspath(__file__)), "checks")) + os.sep
     ids, why, ignored, unmapped = set(), {}, [], []
     if not files:
         return {"files": [], "ids": []}, "--changed got no files"
@@ -142,7 +143,7 @@ def map_changed(J, jobs_path, res, pal, bud, files):
             hit, reason = spec_of[rf], "spec"
         elif rf in gen_of:
             hit, reason = gen_of[rf], "generator"
-        elif rf.endswith(".py"):
+        elif rf.endswith(".py") or rf.startswith(checks_dir):
             hit, reason = set(all_ids), "shared build code"
         elif rf.endswith(".json") and rf.startswith(data_dir + os.sep):
             unmapped.append(f)

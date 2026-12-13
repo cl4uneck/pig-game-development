@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
+import fnmatch
 import hashlib
 import json
 import os
@@ -19,9 +20,12 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
+
+from swarm_rules import glob_re
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "swarm_config.json"
 SESSION_LOG_ENV = "PIG_SESSION_LOG"
@@ -73,6 +77,151 @@ def normalize_letter(value: Any, cfg: dict | None = None) -> Any:
         return value
     aliases = (cfg or {}).get("letter_aliases", DEFAULT_LETTER_ALIASES)
     return aliases.get(value, value)
+
+
+def glob_dir(pattern: str) -> str:
+    """Каталожный префикс глоба: всё до последнего `/` перед первым спецсимволом."""
+    cut = len(pattern)
+    for i, ch in enumerate(pattern):
+        if ch in "*?[":
+            cut = i
+            break
+    head = pattern[:cut]
+    return head if cut == len(pattern) else head[:head.rfind("/") + 1]
+
+
+EXT_PREFIX = "ext:"
+
+
+def _norm_glob(g: str) -> str:
+    g = str(g).strip().replace("\\", "/")
+    if g.startswith(EXT_PREFIX):
+        return g
+    while g.startswith("./"):
+        g = g[2:]
+    g = g.lstrip("/")
+    if g.endswith("/"):
+        g += "**"
+    return g
+
+
+def _has_glob(g: str) -> bool:
+    return any(c in g for c in "*?[")
+
+
+@lru_cache(maxsize=512)
+def _zone_glob_re(pattern: str) -> re.Pattern[str]:
+    """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
+    parts = []
+    start = 0
+    # Класс символов целиком принадлежит fnmatch, даже если содержит "*".
+    for token in re.finditer(r"(\*\*/)|\[!?\]?[^\]]*\]", pattern):
+        if token.group(1):
+            parts.append(pattern[start:token.start()])
+            start = token.end()
+    parts.append(pattern[start:])
+    # translate оборачивает выражение в (?s:...) и добавляет конечный якорь.
+    bodies = [fnmatch.translate(part)[4:].rsplit(")", 1)[0] for part in parts]
+    return re.compile(r"(?s:" + r"(?:.*/)?".join(bodies) + ")")
+
+
+def _matches_zone_path(path: str, pattern: str) -> bool:
+    return _zone_glob_re(pattern).fullmatch(path) is not None
+
+
+def _literal_vs_glob(lit: str, g: str) -> bool:
+    if _matches_zone_path(lit, g):
+        return True
+    gd = glob_dir(g)
+    if not gd:
+        return g.startswith("**")
+    return (gd.rstrip("/") + "/").startswith(lit + "/")
+
+
+def globs_overlap(a: str, b: str) -> bool:
+    a, b = _norm_glob(a), _norm_glob(b)
+    if not a or not b:
+        return False
+    if a.startswith(EXT_PREFIX) or b.startswith(EXT_PREFIX):
+        return a == b  # зоны вне репозитория пересекаются только при точном равенстве
+    ga, gb = _has_glob(a), _has_glob(b)
+    if not ga and not gb:
+        return a == b or b.startswith(a + "/") or a.startswith(b + "/")
+    if not ga:
+        return _literal_vs_glob(a, b)
+    if not gb:
+        return _literal_vs_glob(b, a)
+    if _matches_zone_path(a, b) or _matches_zone_path(b, a):
+        return True
+    da, db = glob_dir(a), glob_dir(b)
+    return da.startswith(db) or db.startswith(da)
+
+
+def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
+    """Пустая зона никого не блокирует; иначе пересечение любой пары глобов."""
+    if not zone_a or not zone_b:
+        return False
+    return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
+
+
+def _index_append_keys(additions: object, path: str) -> set[str]:
+    """`swarm:task.index_appends`: {нормализованный путь: [ключи только новых записей]}."""
+    keys = additions.get(path) if isinstance(additions, dict) else None
+    if not isinstance(keys, list) or any(not isinstance(key, str) or not key.strip() for key in keys):
+        return set()
+    return {key.strip().casefold() for key in keys}
+
+
+def _append_only_overlap(a: str, b: str, indexes: list[str], additions_a: object, additions_b: object) -> bool:
+    """Исключение только для явно объявленных добавлений в конкретный общий файл."""
+    path, other = _norm_glob(a), _norm_glob(b)
+    if _has_glob(path):
+        path, other = other, path
+    if not indexes or _has_glob(path) or path.startswith(EXT_PREFIX):
+        return False
+    if path.lower().endswith((".unity", ".prefab", ".asset")) or "projectsettings" in path.lower().split("/"):
+        return False
+    keys_a = _index_append_keys(additions_a, path)
+    keys_b = _index_append_keys(additions_b, path)
+    return (bool(keys_a and keys_b) and keys_a.isdisjoint(keys_b)
+            and _matches_zone_path(path, other)
+            and any(glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes))
+
+
+def task_files(meta: dict) -> list[str]:
+    return [str(path) for path in (meta.get("files") or []) if str(path).strip()]
+
+
+def target_repo(meta: dict, labels: list[str]) -> str:
+    if meta.get("repo"):
+        return str(meta["repo"])
+    return next((label[5:] for label in labels if label.startswith("repo:")), "development")
+
+
+def normalize_repo(repo: str, cfg: dict) -> str:
+    key = repo.strip().rstrip("/").casefold()
+    for alias, name in cfg.get("repos", {}).items():
+        if alias.casefold() == key:
+            return name.strip().rstrip("/").casefold()
+    return key
+
+
+def file_zone_overlap(cfg: dict, candidate: dict, candidate_labels: list[str],
+                      active: dict, active_labels: list[str]) -> dict | None:
+    repo = normalize_repo(target_repo(candidate, candidate_labels), cfg)
+    if normalize_repo(target_repo(active, active_labels), cfg) != repo:
+        return None
+    indexes = cfg.get("append_only_index_paths", {}).get(repo, [])
+    additions = candidate.get("index_appends")
+    active_additions = active.get("index_appends")
+    zone = task_files(candidate)
+    for active_path in task_files(active):
+        for candidate_path in zone:
+            if (globs_overlap(candidate_path, active_path)
+                    and not _append_only_overlap(candidate_path, active_path, indexes,
+                                                 additions, active_additions)):
+                return {"candidate_path": candidate_path, "active_path": active_path}
+    return None
 
 
 # --------------------------------------------------------------------------- маркеры

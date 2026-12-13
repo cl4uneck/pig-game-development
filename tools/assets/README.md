@@ -63,6 +63,8 @@ python3 tools/assets/build_models.py --jobs tools/assets/data/jobs.models.json -
 
 Код возврата: 0 — все зелёные прошли и все красные пойманы; 1 — что-то красное; 2 — неизвестный id в `--only` или ноль зелёных задач. `--only id1,id2` пишет `summary.partial.json` (с фильтром), а не `summary.json`; линейка из `--only` сама добавляет свои модели.
 
+Проверка репозитория `tools/check` (имя `gltf-validate`, `tools/checks/gltf_validate.py`) гонит тот же валидатор по каждому `.glb`/`.gltf` в дереве; без `npm ci` локально пропускается, в `--ci` падает. JSON-отчёт: переменная `PIG_GLTF_REPORT=<файл>`. Замер 13 декабря 2026 на lead-mac (M-серия, Blender 5.2): полный прогон `build_models.py` 83 с, `--changed` одной спеки 27 с. Тесты: `tests/game_tools/test_gltf_pipeline.py`.
+
 Гейт `asset-3d` собирает только изменённое: `run_gate` передаёт изменённые файлы задачи в `--changed`.
 
 | Что изменилось | Что собирается |
