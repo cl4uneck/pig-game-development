@@ -339,8 +339,8 @@ class Route:
     breed_id: str | None = None
     native_ability: str | None = None
     ability_noise: float = 20.0
-    requires_small: bool = False
     temperature: str | None = None
+    allowed_sizes: tuple[str, ...] = ()
 
 
 # Two common paths remain available regardless of inheritance. The specialized
@@ -349,8 +349,8 @@ ROUTES = {
     "common": Route(),
     "detour": Route(),
     "latch": Route("large_white", "lever", 25.0),
-    "gate": Route("breed.mangalica", "brace", 25.0, temperature="cold"),
-    "small_gap": Route("pot_bellied", "squeeze", 10.0, requires_small=True),
+    "gate": Route("breed.mangalica", "brace", 25.0, temperature="cold", allowed_sizes=("medium", "large")),
+    "small_gap": Route("pot_bellied", "squeeze", 10.0, allowed_sizes=("small",)),
 }
 TRAITS = ("neutral", "T1", "T2", "T3")
 ABILITIES = ("A", "bait_call", "feign_sleep")
@@ -373,6 +373,18 @@ def _inherited_traits(
     return (sire_trait, ancestor_trait)
 
 
+@dataclass(frozen=True)
+class RouteTraversal:
+    seconds: float
+    noise: float
+    audible_noise: float
+    stationary_seconds: float
+    patrol_penalty: float
+    weight_kg: float
+    stamina: float
+    uses: int
+
+
 def _traverse_route(
     route: Route,
     route_name: str,
@@ -386,11 +398,15 @@ def _traverse_route(
     stamina: float,
     min_weight: float,
     stamina_cost: float,
+    freedom_seconds: float,
+    alert: int,
+    patrol_rolls: tuple[float, float],
     cfg: dict[str, Any],
-) -> tuple[float, float, float, float, int]:
+) -> RouteTraversal:
     """Resolve two route obstacles, with the second planned 45 s after the first."""
     path_seconds = 90.0 if route_name != "detour" else 102.0
-    route_noise = countermeasures * 20.0
+    route_noise = audible_noise = countermeasures * 20.0
+    patrol_penalty = tactical_delay = 0.0
     uses = 0
     ready_at = 0.0
     native_trait = "T1" in traits and route.breed_id == breed_id
@@ -403,14 +419,20 @@ def _traverse_route(
     if native_trait and route_name == "latch":
         noise_factor *= 1.25
 
-    for obstacle in range(2):
-        action_start = obstacle * 45.0
+    ordinary_action_seconds = 9.6 if quick_action else 12.0
+    ordinary_duration = path_seconds + countermeasures * 12.0 + 2 * ordinary_action_seconds * time_penalty
+    tactical_pause = {"bait_call": 2.0, "feign_sleep": 8.0}.get(ability, 0.0)
+    watch_chance = min(0.45, 0.15 + alert * 0.03 + countermeasures * 0.05)
+    for obstacle, patrol_roll in enumerate(patrol_rolls):
+        action_start = obstacle * 45.0 + tactical_delay
         if obstacle < countermeasures:
             # Preparation or bypass of the blocked object remains mandatory.
             path_seconds += 12.0
             action_start += 12.0
-        action_seconds = 9.6 if quick_action else 12.0
+        action_seconds = ordinary_action_seconds
         action_noise = 20.0
+        bait_noise = 0.0
+        evades_patrol = False
         cost_weight = cfg["skill_weight_cost_kg"]
         use_ability = (
             ability is not None
@@ -419,6 +441,10 @@ def _traverse_route(
             and stamina >= stamina_cost
             and weight_kg - cost_weight >= min_weight
             and (ability != "brace" or siblings_left > 1)
+            and (
+                not tactical_pause
+                or ordinary_duration + tactical_delay + tactical_pause * time_penalty <= freedom_seconds
+            )
         )
         if use_ability:
             if ability == route.native_ability and ability != "brace":
@@ -427,19 +453,33 @@ def _traverse_route(
             elif ability == "brace":
                 action_seconds += 8.0
                 action_noise += route.ability_noise
-            elif ability == "bait_call":
-                action_seconds += 2.0
-                action_noise += 40.0
-            elif ability == "feign_sleep":
-                action_seconds += 8.0
+            elif tactical_pause:
+                action_seconds += tactical_pause
+                tactical_delay += tactical_pause * time_penalty
+                if ability == "bait_call":
+                    bait_noise = 40.0
+                # Approximate patrol timing and line of sight per obstacle.
+                # A call can reach a worker outside the short pass-by window.
+                watching = patrol_roll < watch_chance
+                patrol_window = 0.90 if bait_noise else 0.85
+                evades_patrol = not watching and patrol_roll < patrol_window
+                if evades_patrol:
+                    patrol_penalty -= 0.06
+                elif watching and bait_noise:
+                    patrol_penalty += 0.06
             weight_kg -= cost_weight
             stamina -= stamina_cost
             uses += 1
             ready_at = action_start + action_seconds * time_penalty + cooldown_s
         path_seconds += action_seconds * time_penalty
-        route_noise += action_noise * noise_factor
+        route_noise += (action_noise + bait_noise) * noise_factor
+        if not evades_patrol:
+            audible_noise += action_noise * noise_factor
 
-    return path_seconds, route_noise, weight_kg, stamina, uses
+    return RouteTraversal(
+        path_seconds, route_noise, audible_noise, tactical_delay, patrol_penalty,
+        weight_kg, stamina, uses,
+    )
 
 
 def simulate_run(
@@ -476,7 +516,7 @@ def simulate_run(
     if route not in ROUTES or len(farm_memory) > 2 or any(path not in ROUTES for path in farm_memory):
         raise ValueError("Нужен известный маршрут и не более двух записей памяти фермы")
     route_spec = ROUTES[route]
-    if route_spec.requires_small and breed["size_class"] != "small":
+    if route_spec.allowed_sizes and breed["size_class"] not in route_spec.allowed_sizes:
         raise ValueError(f"Маршрут {route} недоступен для размера {breed['size_class']}")
 
     rng = random.Random(_derive_seed(seed, policy.name, breed["id"]))
@@ -520,11 +560,22 @@ def simulate_run(
     if not policy.sleep_enabled:
         after_cleaning = max(after_cleaning, cfg["no_sleep_observation_s"] - base_day_seconds)
     day_seconds = base_day_seconds + after_cleaning
+    before_freedom = phases["feeding"] + phases["inspection"]
+    before_freedom_fatigue = (phases["feeding"] * fpm["feeding"] + phases["inspection"] * fpm["inspection"]) / 60.0
+    sprint_seconds = min(policy.sprint_seconds_per_day, phases["freedom"])
     base_fatigue_gain = (
         sum(phases[phase] * fpm[phase] for phase in phases)
         + after_cleaning * fpm["after_cleaning"]
-        + min(policy.sprint_seconds_per_day, phases["freedom"]) * fpm["sprint_extra"]
     ) / 60.0
+    noise_multiplier = float(breed["noise_mult"]) * (1.15 - 0.3 * policy.stealth_focus)
+
+    def add_noise(rise: float) -> None:
+        nonlocal noise, peak_noise, alert
+        noise += rise * noise_multiplier
+        peak_noise = max(peak_noise, noise)
+        if noise >= float(cfg["noise_alert_threshold"]):
+            alert += 1
+            noise *= 0.65
 
     def finish(outcome: str, cause: str | None = None) -> RunResult:
         score = 0.0
@@ -575,6 +626,11 @@ def simulate_run(
             fatigue = 5.0 + 20.0 * fatigue_roll
             stamina = 90.0
 
+    # Fixed draws keep different policies for abilities and their control runs paired.
+    def draw_day_events() -> tuple[float, ...]:
+        return tuple(rng.random() for _ in range(9))
+
+    day_events = draw_day_events()
     for stage in STAGES:
         stage_days_count = int(cfg["playable_days_per_stage"][stage - 1])
         win_start, win_end = STAGE_DAY_WINDOWS[stage]
@@ -592,11 +648,8 @@ def simulate_run(
             last_day = day_idx == stage_days_count - 1
             attempt_escape = last_day and stage >= policy.first_attempt_stage
 
-            # Reserve the same draws for each event, including branches not taken.
-            noise_roll, hazard_roll, escape_roll, fail_roll, calendar_roll = (rng.random() for _ in range(5))
-            hazard_sibling, escape_sibling = (
-                (rng.random(), rng.random()) for _ in range(2)
-            )
+            noise_roll, hazard_roll, escape_roll, fail_roll = day_events[:4]
+            hazard_sibling, escape_sibling = day_events[5:7], day_events[7:9]
 
             weight_kg += per_day_target * 0.55 + policy.feed_portions_per_day * (
                 per_day_target * 0.48 + float(cfg["feed_weight_gain_kg"]) * 0.15 * weight_scale
@@ -617,9 +670,8 @@ def simulate_run(
                 peak_fatigue = max(peak_fatigue, fatigue)
                 return finish("slaughter", "weight_limit")
 
-            elapsed_seconds += day_seconds
-            fatigue = min(cfg["fatigue_max"], fatigue + base_fatigue_gain * fatigue_multiplier)
-            peak_fatigue = max(peak_fatigue, fatigue)
+            elapsed_seconds += before_freedom
+            fatigue = min(cfg["fatigue_max"], fatigue + before_freedom_fatigue * fatigue_multiplier)
             fat_mod = _fatigue_tier(fatigue, cfg)
             stamina = min(100.0, stamina + 35.0 * w_mod["regen"] * f_mod["regen"] * fat_mod["regen"])
             effective_cost = w_mod["cost"] * f_mod["cost"] * fat_mod["cost"]
@@ -637,34 +689,64 @@ def simulate_run(
                 skills_used += 1
             ordinary_skills_used += skills_used
 
-            day_route_noise = route_exposure_penalty = 0.0
+            base_noise = skills_used * 14.0 + (8.0 if w_tier == "heavy" else 0.0) + noise_roll * 10.0
+            freedom_elapsed = sprint_elapsed = stationary_seconds = 0.0
             if attempt_escape:
                 ability_cost = skill_s_cost
                 if "T1" in traits and route_spec.temperature == "cold" and breed["id"] == "breed.mangalica":
                     ability_cost *= 0.8
-                duration, day_route_noise, weight_kg, stamina, uses = _traverse_route(
+                patrol_rng = random.Random(_derive_seed(seed, f"{policy.name}:patrol:{stage}", breed["id"]))
+                traversal = _traverse_route(
                     route_spec, route, breed["id"], traits, route_ability, cooldown,
-                    countermeasures, siblings_left, weight_kg, stamina, min_weight, ability_cost, cfg,
+                    countermeasures, siblings_left, weight_kg, stamina, min_weight, ability_cost,
+                    phases["freedom"], alert, (patrol_rng.random(), patrol_rng.random()), cfg,
                 )
-                route_seconds += duration
-                route_noise += day_route_noise
-                ability_uses += uses
-                # The route occupies part of the freedom window. Exposure scales
-                # with its duration, including preparation or bypass time.
-                route_exposure_penalty = (duration - 114.0) / 600.0
+                if traversal.seconds <= phases["freedom"]:
+                    freedom_elapsed = traversal.seconds
+                    stationary_seconds = traversal.stationary_seconds
+                    sprint_elapsed = min(sprint_seconds, freedom_elapsed - stationary_seconds)
+                    route_seconds += freedom_elapsed
+                    route_noise += traversal.noise
+                    ability_uses += traversal.uses
+                    weight_kg, stamina = traversal.weight_kg, traversal.stamina
+                    elapsed_seconds += freedom_elapsed
+                    fatigue = min(
+                        cfg["fatigue_max"],
+                        fatigue + (freedom_elapsed * fpm["freedom"] + sprint_elapsed * fpm["sprint_extra"])
+                        / 60.0 * fatigue_multiplier,
+                    )
+                    peak_fatigue = max(peak_fatigue, fatigue)
+                    add_noise(base_noise + sprint_elapsed * 0.28 + traversal.audible_noise)
+                    base_noise = 0.0
+                    escape_attempts += 1
+                    fatigue_penalty = 0.06 if fatigue >= 70.0 else (0.02 if fatigue >= 40.0 else 0.0)
+                    route_exposure_penalty = (freedom_elapsed - 114.0) / 600.0 + traversal.patrol_penalty
+                    p_escape = _clamp(
+                        cfg["escape_success_prob"][stage - 1] - alert * cfg["alert_fail_penalty"]
+                        + breed["stealth_bonus"] - fatigue_penalty - route_exposure_penalty,
+                        0.05,
+                        0.98,
+                    )
+                    if escape_roll < p_escape:
+                        return finish("escape")
+                    if stage == STAGES[-1]:
+                        siblings_lost += 1
+                        return finish("death", "escape_failed")
+                    if fail_roll < cfg["fail_death_prob"][stage - 1]:
+                        lose_sibling(ref_weight, *escape_sibling)
+                        if not siblings_left:
+                            return finish("death", "escape_failed")
+                    alert += 1
 
-            day_noise = (
-                min(policy.sprint_seconds_per_day, phases["freedom"]) * 0.28
-                + skills_used * 14.0
-                + day_route_noise
-                + (8.0 if w_tier == "heavy" else 0.0)
-                + noise_roll * 10.0
-            ) * float(breed["noise_mult"]) * (1.15 - 0.3 * policy.stealth_focus)
-            noise += day_noise
-            peak_noise = max(peak_noise, noise)
-            if noise >= float(cfg["noise_alert_threshold"]):
-                alert += 1
-                noise *= 0.65
+            elapsed_seconds += day_seconds - before_freedom - freedom_elapsed
+            remaining_sprint = min(sprint_seconds, phases["freedom"] - stationary_seconds) - sprint_elapsed
+            remaining_fatigue = base_fatigue_gain - before_freedom_fatigue + (
+                remaining_sprint * fpm["sprint_extra"] - freedom_elapsed * fpm["freedom"]
+            ) / 60.0
+            fatigue = min(cfg["fatigue_max"], fatigue + remaining_fatigue * fatigue_multiplier)
+            peak_fatigue = max(peak_fatigue, fatigue)
+            if base_noise or remaining_sprint:
+                add_noise(base_noise + remaining_sprint * 0.28)
 
             overweight_risk = max(0.0, weight_kg / ref_weight - cfg["overweight_cull_ratio"]) * 0.28
             fatigue_risk = 0.04 if fatigue >= 70.0 else (0.015 if fatigue >= 40.0 else 0.0)
@@ -689,33 +771,19 @@ def simulate_run(
             days_slept += 1
             # The compressed calendar advances at sleep boundaries only.
             next_day = win_start + (day_idx + 1) * calendar_step
-            if stage == 4 and last_day:
-                next_day = max(next_day, win_end - 4 + int(calendar_roll * 7))
+            day_events = draw_day_events()
+            opens_final_day = (stage == 4 and day_idx == stage_days_count - 2) or (
+                stage == 3 and last_day and cfg["playable_days_per_stage"][-1] == 1
+            )
+            if opens_final_day:
+                # The final shift can open on the slaughter date. Use its
+                # reserved calendar draw before any actions in that shift.
+                next_day = max(next_day, STAGE_DAY_WINDOWS[4][1] - 4 + int(day_events[4] * 7))
             calendar_day = min(max_days, max(calendar_day + 1, next_day))
             if calendar_day >= max_days:
+                if opens_final_day:
+                    stage = STAGES[-1]
                 return finish("slaughter", "day_180_limit")
-
-            if not attempt_escape:
-                continue
-            escape_attempts += 1
-            fatigue_penalty = 0.06 if fatigue >= 70.0 else (0.02 if fatigue >= 40.0 else 0.0)
-            p_escape = _clamp(
-                cfg["escape_success_prob"][stage - 1]
-                - alert * cfg["alert_fail_penalty"]
-                + breed["stealth_bonus"] - fatigue_penalty - route_exposure_penalty,
-                0.05,
-                0.98,
-            )
-            if escape_roll < p_escape:
-                return finish("escape")
-            if stage == STAGES[-1]:
-                siblings_lost += 1
-                return finish("death", "escape_failed")
-            if fail_roll < cfg["fail_death_prob"][stage - 1]:
-                lose_sibling(ref_weight, *escape_sibling)
-                if not siblings_left:
-                    return finish("death", "escape_failed")
-            alert += 1
 
     # A policy that never attempts escape is still bounded by the model horizon.
     return finish("observation_end")

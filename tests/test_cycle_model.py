@@ -66,9 +66,16 @@ class CycleModelUnitTests(unittest.TestCase):
         cfg = dict(cycle_model.DEFAULT_CONFIG, base_death_prob=[0.0] * 4)
         breed = cycle_model.load_breeds()["breed.landrace"]
         early = cycle_model.POLICIES["P1_early_stage1"]
-        run = cycle_model.simulate_run(0, early, breed, cfg=cfg)
-        self.assertGreaterEqual(run.real_minutes, 17.0)
-        self.assertGreaterEqual(run.days_slept, 2)
+        run = cycle_model.simulate_run(0, early, breed)
+        self.assertEqual((run.outcome, run.death_cause, run.escape_attempts), ("death", "escape_failed", 1))
+        self.assertEqual((run.calendar_day, run.playable_days, run.days_slept), (14, 2, 1))
+        # One complete day, then feeding, inspection and the route in freedom.
+        self.assertEqual(run.real_minutes, (510 + 90 + 90 + 114) / 60)
+        self.assertEqual(run.final_fatigue, 18.79)
+
+        retry = cycle_model.simulate_run(5, early, breed)
+        self.assertEqual((retry.outcome, retry.escape_attempts, retry.end_stage), ("escape", 2, 2))
+        self.assertEqual((retry.playable_days, retry.days_slept), (4, 3))
 
         no_sleep = cycle_model.POLICIES["P7_skill_spam_nosleep"]
         run = cycle_model.simulate_run(7, no_sleep, breed, cfg=cfg)
@@ -132,13 +139,24 @@ class CycleModelUnitTests(unittest.TestCase):
         breed = cycle_model.load_breeds()["breed.landrace"]
         pol = cycle_model.POLICIES["P4_full_path_stage4"]
         cfg = dict(cycle_model.DEFAULT_CONFIG, base_death_prob=[0.0] * 4)
-        weight = cycle_model.simulate_run(0, pol, breed, litter_size=3, cfg=dict(cfg, slaughter_weight_kg=15.0))
+        tactical = {"generation": 3, "litter_size": 3, "ability": "feign_sleep"}
+        early = cycle_model.POLICIES["P1_early_stage1"]
+        weight = cycle_model.simulate_run(0, early, breed, **tactical, cfg=dict(cfg, slaughter_weight_kg=5.0))
         self.assertEqual((weight.outcome, weight.death_cause, weight.escape_attempts), ("slaughter", "weight_limit", 0))
-        self.assertGreaterEqual(weight.final_weight_kg, 15.0)
+        self.assertEqual((weight.route_seconds, weight.route_noise, weight.ability_uses), (0.0, 0.0, 0))
+        self.assertGreaterEqual(weight.final_weight_kg, 5.0)
+        self.assertEqual((weight.playable_days, weight.days_slept, weight.real_minutes), (2, 1, 10.0))
 
         calendar = cycle_model.simulate_run(0, pol, breed, litter_size=3, cfg=dict(cfg, max_days=120))
         self.assertEqual((calendar.outcome, calendar.death_cause, calendar.escape_attempts), ("slaughter", "day_180_limit", 0))
         self.assertEqual(calendar.calendar_day, 120)
+        for seed in (2, 18):
+            with self.subTest(seed=seed):
+                calendar = cycle_model.simulate_run(seed, pol, breed, **tactical)
+                self.assertEqual((calendar.outcome, calendar.death_cause), ("slaughter", "day_180_limit"))
+                self.assertEqual((calendar.end_stage, calendar.calendar_day, calendar.playable_days), (4, 180, 9))
+                self.assertEqual((calendar.escape_attempts, calendar.ability_uses), (0, 0))
+                self.assertEqual((calendar.route_seconds, calendar.route_noise), (0.0, 0.0))
 
         # Find a terminal attempt in the fixed seed range that fails with living siblings.
         attempts = [
@@ -153,6 +171,47 @@ class CycleModelUnitTests(unittest.TestCase):
             self.assertEqual((run.death_cause, run.escape_attempts), ("escape_failed", 1))
             self.assertLess(run.siblings_lost, 3)
             self.assertLess(run.calendar_day, cycle_model.MAX_FARM_DAYS)
+
+    def test_tactical_abilities_avoid_patrols_at_a_cost(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        pol = cycle_model.POLICIES["P1_early_stage1"]
+        baseline = cycle_model.simulate_run(6, pol, breed, generation=3, ability=None)
+        self.assertEqual((baseline.outcome, baseline.final_alert), ("death", 1))
+        for ability, pause, noise_per_use in (("bait_call", 2.0, 40.0), ("feign_sleep", 8.0, 0.0)):
+            with self.subTest(ability=ability):
+                run = cycle_model.simulate_run(6, pol, breed, generation=3, ability=ability)
+                self.assertEqual((run.outcome, run.escape_attempts, run.final_alert), ("escape", 1, 0))
+                self.assertGreater(run.ability_uses, 0)
+                self.assertEqual(run.route_seconds, baseline.route_seconds + pause * run.ability_uses)
+                self.assertEqual(run.route_noise, baseline.route_noise + noise_per_use * run.ability_uses)
+                self.assertGreater(run.final_fatigue, baseline.final_fatigue)
+                self.assertAlmostEqual(run.final_weight_kg, baseline.final_weight_kg - 0.5 * run.ability_uses)
+
+                cfg = dict(cycle_model.DEFAULT_CONFIG, phases_seconds=dict(
+                    cycle_model.DEFAULT_CONFIG["phases_seconds"], freedom=114.0,
+                ))
+                short_window = cycle_model.simulate_run(6, pol, breed, generation=3, ability=ability, cfg=cfg)
+                self.assertEqual((short_window.escape_attempts, short_window.ability_uses), (1, 0))
+                self.assertEqual(short_window.route_seconds, baseline.route_seconds)
+                self.assertEqual(short_window.route_noise, baseline.route_noise)
+
+    def test_tactical_abilities_do_not_break_direct_detection(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        pol = cycle_model.POLICIES["P4_full_path_stage4"]
+        opts = {"litter_size": 3, "generation": 3}
+        baseline = cycle_model.simulate_run(705, pol, breed, ability=None, **opts)
+        self.assertEqual(baseline.outcome, "escape")
+        for ability in ("bait_call", "feign_sleep"):
+            with self.subTest(ability=ability):
+                run = cycle_model.simulate_run(705, pol, breed, ability=ability, **opts)
+                self.assertGreater(run.ability_uses, 0)
+                self.assertEqual((run.outcome, run.death_cause), ("death", "escape_failed"))
+                self.assertEqual(run.final_alert, baseline.final_alert)
+
+        baseline = cycle_model.simulate_run(256, pol, breed, ability=None, **opts)
+        feign = cycle_model.simulate_run(256, pol, breed, ability="feign_sleep", **opts)
+        self.assertEqual((baseline.outcome, feign.outcome), ("escape", "escape"))
+        self.assertLess(feign.final_alert, baseline.final_alert)
 
     def test_litter_relay_improves_survival(self):
         single = cycle_model.run_benchmark(
@@ -195,6 +254,22 @@ class CycleModelCliTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("--seeds", proc.stdout)
+
+    def test_cli_rejects_gate_for_small_breed(self):
+        proc = subprocess.run(
+            [
+                sys.executable, "-B", str(TOOLS / "cycle_model.py"), "--seeds", "1",
+                "--base-seed", "0", "--policies", "P1_early_stage1", "--breeds", "pot_bellied",
+                "--generation", "3", "--meta-mode", "off", "--route", "gate",
+            ],
+            cwd=REPO,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(b"gate", proc.stderr)
+        self.assertIn(b"small", proc.stderr)
+        self.assertEqual(proc.stdout, b"")
 
     def test_cli_1000_seeds_json_within_budget(self):
         with tempfile.TemporaryDirectory() as td:
