@@ -42,10 +42,19 @@ class ModelCheckTests(unittest.TestCase):
             for role in roles:
                 with self.subTest(role=role, model=model):
                     decision = self.assert_decision(False, model, role=role)
-                    self.assertIn("ultra model", decision.reason.lower())
+                    if role != "3d-artist":
+                        self.assertIn("ultra model", decision.reason.lower())
                     self.assertEqual(decision.model_id, model)
             with self.subTest(role="orchestrator", model=model):
                 self.assert_decision(True, model, role="orchestrator")
+
+    def test_3d_artist_requires_codex_astra_high(self):
+        self.assert_decision(True, 'codex/gpt-6.3-astra', role='3d-artist', effort='high')
+        for model, effort in (('codex/gpt-6.3-astra', 'medium'),
+                              ('codex/gpt-6.2-astra', 'high'),
+                              ('openai/gpt-6.3-astra', 'high'),
+                              ('codex/gpt-6.1-terra', 'high')):
+            self.assert_decision(False, model, role='3d-artist', effort=effort)
 
     def test_aliases_of_ultra_models_are_denied(self):
         for alias, model_id in (

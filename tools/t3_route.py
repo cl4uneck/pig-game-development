@@ -36,7 +36,7 @@ POOL_EXPIRY = {'pi_packet': '2026-12-15T22:00:00Z',
 QUOTA_MAX_AGE = 900
 PACKET_MODEL = 'packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017'
 CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-sol'}
-AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-2-astra', 'claude-sonnet-5-5',
+AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-3-astra', 'gpt-6-2-astra', 'claude-sonnet-5-5',
     'claude-opus-5-5', 'claude-fable', 'gemini-4-neon', 'gemini-4-hydrogen',
     'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner'}
 
@@ -75,6 +75,12 @@ def known_pool(candidate):
 def admission(c, task, pool):
     model, options = c['model'], c['options']
     identity = model_identity(model)
+    if task == '3d_model':
+        if (pool != 'codex' or c['driverKind'] != 'codex'
+                or model != 'gpt-6.3-astra'
+                or options != {'reasoningEffort': 'high', 'serviceTier': 'default'}):
+            return '3d_model_requires_astra_high'
+        return None
     if pool == 'codex':
         if identity not in CODEX_MODELS or c['driverKind'] != 'codex':
             return 'model_not_admitted'
