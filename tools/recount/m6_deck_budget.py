@@ -315,8 +315,10 @@ def evaluate_frames(data: Any) -> dict[str, Any]:
 
     p95_values = [r.p95_ms for r in repeat_metrics]
     p95_spread: Decimal | None = None
-    spread_passed = True
-    if len(p95_values) >= 2:
+    spread_passed: bool | None = None
+    if len(p95_values) < 3:
+        unconfirmed_reasons.append(f"at least 3 repeats required, got {len(p95_values)}")
+    else:
         p95_min = min(p95_values)
         p95_max = max(p95_values)
         p95_spread = (p95_max - p95_min) / p95_min

@@ -40,6 +40,25 @@ def make_fonts_payload(elements, resolution="1280x800"):
 
 
 class FrameBudgetTests(unittest.TestCase):
+    def test_incomplete_series_is_unconfirmed_in_cli(self):
+        script = Path(budget.__file__).resolve()
+        for count in (1, 2):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "frames.json"
+                path.write_text(json.dumps(make_frames_payload(
+                    [{"frameTimesMs": [20]}] * count
+                )), encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(script), "frames", str(path), "--json"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, budget.EXIT_UNCONFIRMED)
+                report = json.loads(proc.stdout)
+                self.assertEqual(report["status"], budget.STATUS_UNCONFIRMED)
+                self.assertIsNone(report["spreadPassed"])
+                self.assertIsNone(report["p95Spread"])
+                self.assertTrue(any("at least 3 repeats" in r for r in report["unconfirmedReasons"]))
+
     def test_three_repeats_pass_within_budget_and_spread(self):
         payload = make_frames_payload([
             {"repeatIndex": 1, "frameTimesMs": [Decimal("20.0")] * 100},
@@ -57,7 +76,7 @@ class FrameBudgetTests(unittest.TestCase):
         # 90% at 15 ms + 10% at 90 ms -> avg = 22.5 ms (44.44 fps >= 30),
         # but p95 = 90 ms, 1% low = 11.11 fps, and 10% frames > 33.3 ms.
         trace = [Decimal("15")] * 90 + [Decimal("90")] * 10
-        payload = make_frames_payload([{"frameTimesMs": trace}])
+        payload = make_frames_payload([{"frameTimesMs": trace}] * 3)
         report = budget.evaluate_frames(payload)
         self.assertEqual(report["status"], budget.STATUS_FAIL)
         self.assertEqual(report["exitCode"], budget.EXIT_FAIL)
@@ -70,14 +89,14 @@ class FrameBudgetTests(unittest.TestCase):
         self.assertFalse(rep["passed"])
 
     def test_strict_33_34ms_threshold_without_rounding(self):
-        pass_payload = make_frames_payload([{"frameTimesMs": [Decimal("33.3")] * 100}])
+        pass_payload = make_frames_payload([{"frameTimesMs": [Decimal("33.3")] * 100}] * 3)
         pass_report = budget.evaluate_frames(pass_payload)
         self.assertEqual(pass_report["status"], budget.STATUS_PASS)
         self.assertEqual(pass_report["repeats"][0]["overBudgetCount"], 0)
 
         fail_payload = make_frames_payload([
             {"frameTimesMs": [Decimal("16.0")] * 99 + [Decimal("33.34")]}
-        ])
+        ] * 3)
         fail_report = budget.evaluate_frames(fail_payload)
         self.assertEqual(fail_report["status"], budget.STATUS_FAIL)
         self.assertEqual(fail_report["exitCode"], budget.EXIT_FAIL)
