@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Sim.Core.Bots;
+using Sim.Core.LevelGen;
+using Xunit;
+
+namespace Sim.Core.Tests;
+
+/// <summary>Stage 1 catalog from content/, built the same way Sim.Runner builds it.</summary>
+internal static class T0Content
+{
+    public const string StageId = "stage.farm_1";
+    private static readonly Lazy<T0Stage> Cached = new(() => Build());
+
+    public static T0Stage Stage => Cached.Value;
+
+    public static T0Stage Build(ILayoutValidator? validator = null)
+    {
+        string dir = Path.Combine(RepoPaths.Content, "data", "modules");
+        JsonElement Read(string name) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir, name)));
+        JsonElement skeleton = Read("stage1.skeleton.json");
+        var slots = skeleton.GetProperty("slots").EnumerateArray().Select(s => (
+            SlotId: s.GetProperty("slotId").GetString()!, Rotation: s.GetProperty("rotation").GetInt32(),
+            Allowed: s.GetProperty("allowedModuleIds").Deserialize<string[]>()!, Origin: s.GetProperty("originMm").Deserialize<int[]>()!)).ToArray();
+        var modules = new Dictionary<string, (string VariationId, int[] AllowedRotations)[]>(StringComparer.Ordinal);
+        var graphs = new Dictionary<(string ModuleId, string VariationId), ModuleGraph>();
+        foreach (string file in Directory.GetFiles(dir, "*.module.json").Order(StringComparer.Ordinal))
+        {
+            JsonElement m = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(file));
+            string id = m.GetProperty("id").GetString()!;
+            int[] min = m.GetProperty("footprint").GetProperty("minMm").Deserialize<int[]>()!;
+            int[] max = m.GetProperty("footprint").GetProperty("maxMm").Deserialize<int[]>()!;
+            var variations = new List<(string, int[])>();
+            foreach (JsonElement v in m.GetProperty("variations").EnumerateArray())
+            {
+                string variation = v.GetProperty("variationId").GetString()!;
+                variations.Add((variation, v.GetProperty("allowedRotations").Deserialize<int[]>()!));
+                JsonElement g = v.GetProperty("graph");
+                graphs.Add((id, variation), new ModuleGraph(id, variation, min[0], min[2], max[0], max[2],
+                    g.GetProperty("nodes").EnumerateArray().Select(n =>
+                    {
+                        int[] p = n.GetProperty("positionMm").Deserialize<int[]>()!;
+                        return new ModuleGraphNode(n.GetProperty("id").GetString()!, p[0], p[2]);
+                    }),
+                    g.GetProperty("edges").EnumerateArray().Select(e => new ModuleGraphEdge(e.GetProperty("from").GetString()!,
+                        e.GetProperty("to").GetString()!, e.GetProperty("clearanceMm").GetProperty("width").GetInt32())),
+                    v.GetProperty("keyPoints").EnumerateArray().Select(k => new ModuleKeyPoint(k.GetProperty("id").GetString()!,
+                        k.GetProperty("nodeId").GetString()!, k.GetProperty("type").GetString()!))));
+            }
+            modules.Add(id, variations.ToArray());
+        }
+        var reserve = Read("stage1-skeleton-example.layout.json").GetProperty("slots").EnumerateArray().Select(s => new SlotPlacement(
+            s.GetProperty("slotId").GetString()!, s.GetProperty("moduleId").GetString()!,
+            s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();
+        string version = new('a', 64);
+        string context = Convert.ToHexStringLower(SHA256.HashData("{\"players\":1}"u8));
+        var skeletonSlots = slots.Select(s => (s.SlotId, s.Rotation, s.Allowed)).ToArray();
+        return new T0Stage(StageId, version, context, LayoutGenerator.FromSkeleton(StageId, version, skeletonSlots, modules, reserve),
+            validator ?? new CatalogLayoutCheck(StageId, skeletonSlots, modules),
+            slots.ToDictionary(s => s.SlotId, s => (s.Origin[0], s.Origin[2]), StringComparer.Ordinal), graphs,
+            skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!);
+    }
+
+    public static T0Session Session(ulong seed, T0Config? config = null)
+    {
+        var session = new T0Session([Stage], config);
+        session.SetSeed(seed);
+        return session;
+    }
+
+    /// <summary>Rewind with a forage bot on every player slot; returns the minute checkpoint hashes.</summary>
+    public static ulong[] Rewind(ulong seed, T0Config config, int minutes = 15, string policy = T0Bot.Forage)
+    {
+        T0Session session = Session(seed, config);
+        T0World world = session.Load(StageId);
+        for (int slot = 1; slot <= config.Players; slot++) session.Bot(slot, policy);
+        var hashes = new List<ulong> { world.StateHash() };
+        for (int minute = 0; minute < minutes; minute++)
+        {
+            world.Step(60 * SimTick.Hz);
+            hashes.Add(world.StateHash());
+        }
+        Assert.Equal(0, world.UnreachableGoals);
+        return hashes.ToArray();
+    }
+}
+
+public class TestApiTests
+{
+    [Theory]
+    [InlineData(SiblingModel.Accumulator)]
+    [InlineData(SiblingModel.FullSimulation)]
+    public void FifteenMinuteRewindTenRepeatsGiveOneHash(SiblingModel model)
+    {
+        var config = new T0Config(siblings: 7, model: model);
+        for (ulong seed = 1; seed <= 4; seed++)
+        {
+            ulong[] baseline = T0Content.Rewind(seed, config);
+            Assert.Equal(16, baseline.Length);
+            var repeats = new ulong[9][];
+            Parallel.For(0, repeats.Length, i => repeats[i] = T0Content.Rewind(seed, config));
+            foreach (ulong[] repeat in repeats) Assert.Equal(baseline, repeat);
+        }
+    }
+
+    [Fact]
+    public void HashIsSensitiveToSeedConfigInputAndModel()
+    {
+        var config = new T0Config();
+        ulong Hash(ulong seed, T0Config c, Action<T0World>? act = null, int ticks = 600)
+        {
+            T0World world = T0Content.Session(seed, c).Load(T0Content.StageId);
+            act?.Invoke(world);
+            world.Step(ticks);
+            return world.StateHash();
+        }
+
+        ulong reference = Hash(7, config);
+        Assert.Equal(reference, Hash(7, config));
+        Assert.NotEqual(reference, Hash(8, config));
+        Assert.NotEqual(reference, Hash(7, config.With(model: SiblingModel.FullSimulation)));
+        Assert.NotEqual(reference, Hash(7, config.With(siblings: 6)));
+        Assert.NotEqual(reference, Hash(7, new T0Config(feedGainKg: 1.0001f)));
+        Assert.NotEqual(reference, Hash(7, new T0Config(eatCooldownTicks: 901)));
+        Assert.NotEqual(reference, Hash(7, config, ticks: 601));
+
+        // An applied command and a command still pending in the queue both change the hash.
+        T0KeyPoint feeder = T0Content.Session(7).Load(T0Content.StageId).Map.Feeders[0];
+        ulong moved = Hash(7, config, w => w.TryEnqueueInput(1, 10, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+        Assert.NotEqual(reference, moved);
+        Assert.Equal(moved, Hash(7, config, w => w.TryEnqueueInput(1, 10, T0CommandKind.MoveTo, feeder.X, feeder.Z)));
+        // While pending, the exact arguments count; once applied, both snap to the same feeder cell and path.
+        Assert.NotEqual(Hash(7, config, w => w.TryEnqueueInput(1, 10, T0CommandKind.MoveTo, feeder.X, feeder.Z), 5),
+            Hash(7, config, w => w.TryEnqueueInput(1, 10, T0CommandKind.MoveTo, feeder.X - 1, feeder.Z), 5));
+        Assert.Equal(moved, Hash(7, config, w => w.TryEnqueueInput(1, 10, T0CommandKind.MoveTo, feeder.X - 1, feeder.Z)));
+        Assert.NotEqual(reference, Hash(7, config, w => w.TryEnqueueInput(1, 5000, T0CommandKind.Stop)));
+
+        // A bot is controller state: the same pig position with another policy is another state.
+        Assert.NotEqual(Hash(7, config, w => w.SetController(1, new T0Bot(w, 1, T0Bot.Idle, null)), 0),
+            Hash(7, config, w => w.SetController(1, new T0Bot(w, 1, T0Bot.Wander, null)), 0));
+    }
+
+    [Fact]
+    public void InputIsAppliedAtItsTickAndPastOrUnknownSlotsAreRejected()
+    {
+        T0Session session = T0Content.Session(3);
+        T0World world = session.Load(T0Content.StageId);
+        T0KeyPoint feeder = world.Map.Feeders[0];
+        Assert.True(session.Input(1, 5, [(T0CommandKind.MoveTo, feeder.X, feeder.Z)]));
+        session.Step(4);
+        Assert.False(world.Pigs[0].IsMoving);
+        session.Step(1);
+        Assert.True(world.Pigs[0].IsMoving);
+
+        Assert.False(session.Input(1, 5, [(T0CommandKind.Stop, 0, 0)]));
+        Assert.False(session.Input(42, 10, [(T0CommandKind.Stop, 0, 0)]));
+        Assert.False(world.TryEnqueueInput(1, 10, 99));
+
+        session.Step(30 * 60);
+        T0Pig pig = world.Pigs[0];
+        Assert.Equal((feeder.X, feeder.Z), (pig.X, pig.Z));
+        float before = pig.WeightKg;
+        Assert.True(session.Input(1, world.Tick + 1, [(T0CommandKind.Eat, 0, 0)]));
+        session.Step(1);
+        Assert.Equal(before + 1f, pig.WeightKg);
+        Assert.Contains("feeder.feeder", world.Route);
+
+        // The cooldown rejects a second meal right away.
+        Assert.True(session.Input(1, world.Tick + 1, [(T0CommandKind.Eat, 0, 0)]));
+        session.Step(1);
+        Assert.Equal(before + 1f, pig.WeightKg);
+        Assert.Equal(1, world.RejectedCommands);
+    }
+
+    [Fact]
+    public void LoadValidatesLayoutAndValidatorIsReplaceable()
+    {
+        T0Session session = T0Content.Session(11);
+        T0World generated = session.Load(T0Content.StageId);
+        LayoutDescriptor layout = session.Layout!;
+        Assert.Null(session.Validate().Rejection);
+        Assert.Equal("catalog-stub", session.Validate().Validator);
+
+        // Loading the same descriptor gives the same world.
+        T0World reloaded = session.Load(layout);
+        Assert.Equal(generated.StateHash(), reloaded.StateHash());
+
+        // A wrong rotation fails the stand-in check and load refuses the layout.
+        var slots = layout.Slots.Select(s => s.SlotId == "lane_a" ? new SlotPlacement(s.SlotId, s.ModuleId, s.VariationId, 2) : s).ToArray();
+        LayoutDescriptor rotated = new LayoutGenerator(layout.StageId, layout.ContentVersion, slots, slots)
+            .Generate(layout.RunSeed, layout.GenerationContextHash, _ => null).Layout;
+        var rejection = session.Validate(rotated).Rejection;
+        Assert.NotNull(rejection);
+        Assert.Equal("lane_a", rejection!.SlotId);
+        Assert.Throws<ArgumentException>(() => session.Load(rotated));
+        Assert.Same(reloaded, session.World);
+
+        // The L1 validator plugs in through ILayoutValidator.
+        var stage = T0Content.Build(new RejectAll());
+        var strict = new T0Session([stage]);
+        Assert.Equal("reject-all", strict.Validate(layout).Validator);
+        Assert.Throws<LayoutGenerationException>(() => strict.Load(T0Content.StageId));
+    }
+
+    [Fact]
+    public void UnknownCommandsPoliciesAndStagesFail()
+    {
+        T0Session session = T0Content.Session(1);
+        Assert.Throws<InvalidOperationException>(() => session.Step(1));
+        Assert.Throws<ArgumentException>(() => session.Load("stage.unknown"));
+        session.Load(T0Content.StageId);
+        Assert.Throws<ArgumentException>(() => session.Bot(1, "teleport"));
+        Assert.Throws<ArgumentException>(() => session.Bot(100, T0Bot.Forage));
+        Assert.Throws<ArgumentException>(() => session.Bot(1, T0Bot.Forage, new Dictionary<string, string> { ["speed"] = "2" }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new T0Config(players: 5));
+    }
+
+    private sealed class RejectAll : ILayoutValidator
+    {
+        public string Name => "reject-all";
+        public LayoutRejection? Validate(LayoutDescriptor layout) => new("rejected by test");
+    }
+}
