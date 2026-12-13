@@ -1,6 +1,6 @@
 {
   "note": "Jobs for build_models.py. green = must pass every gate; red = a planted defect that a named rule must catch. Relative paths are looked up next to this jobs file, then in the folder of build_models.py (toolkit/blender in the run folder, tools/assets in the game repo), then in the cwd.",
-  "palette": "data/palettes/stage1.json",
+  "palette": "data/palettes/stage1-d1.json",
   "budgets": "data/budgets.json",
   "green": [
     {
@@ -28,6 +28,33 @@
       "args": [
         "--spec",
         "data/props/straw_bale.json"
+      ]
+    },
+    {
+      "id": "prop_feed_cart",
+      "class": "prop.feed_cart",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/feed_cart.json"
+      ]
+    },
+    {
+      "id": "prop_heat_lamp",
+      "class": "prop.heat_lamp",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/heat_lamp.json"
+      ]
+    },
+    {
+      "id": "prop_drum",
+      "class": "prop.drum",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/drum.json"
       ]
     },
     {
@@ -345,11 +372,14 @@
   "lineups": [
     {
       "id": "lineup_props",
-      "title": "props: gate, trough, bale",
+      "title": "D1 | pen and equipment",
       "glb": [
-        "prop_gate_latch",
         "prop_feeder_trough",
-        "prop_straw_bale"
+        "prop_gate_latch",
+        "prop_straw_bale",
+        "prop_feed_cart",
+        "prop_heat_lamp",
+        "prop_drum"
       ],
       "views": "front,persp"
     },
