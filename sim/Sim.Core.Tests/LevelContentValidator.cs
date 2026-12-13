@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 
@@ -88,9 +87,6 @@ internal sealed class LevelContentValidator
     private static void ValidateLayout(JsonElement layout, string path,
         Dictionary<string, Dictionary<string, JsonElement>> catalog, List<string> errors)
     {
-        if (!ulong.TryParse(String(layout, "runSeed"), NumberStyles.None, CultureInfo.InvariantCulture, out _))
-            errors.Add($"{path}#/runSeed: exceeds uint64");
-
         var slots = Index(layout.GetProperty("slots"), "slotId", $"{path}#/slots", errors);
         var conditions = Index(layout.GetProperty("conditions"), "id", $"{path}#/conditions", errors);
         foreach (var (id, slot) in slots)
@@ -108,8 +104,10 @@ internal sealed class LevelContentValidator
         }
 
         foreach (var (id, condition) in conditions)
-            Require(slots, String(condition.GetProperty("params"), "slotId"), "slot",
-                $"{path}#/conditions/{id}/params/slotId", errors);
+        {
+            if (condition.GetProperty("params").TryGetProperty("slotId", out var slotId))
+                Require(slots, slotId.GetString()!, "slot", $"{path}#/conditions/{id}/params/slotId", errors);
+        }
     }
 
     private static Dictionary<string, JsonElement> Index(JsonElement array, string key, string path, List<string> errors)

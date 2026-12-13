@@ -54,12 +54,36 @@ public class LevelContentTests
     }
 
     [Fact]
+    public void Layout_AcceptsStageConditionAndSlotCountermeasure()
+    {
+        var layout = JsonNode.Parse(ReadContent(Layout))!;
+        layout["conditions"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"countermeasure.welded_gap_v1","params":{"slotId":"yard"}}"""));
+
+        Assert.Empty(Validate(Layout, layout.ToJsonString()));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"unknown.unregistered","params":{"slotId":"yard"}}""")]
+    [InlineData("""{"id":"weather.rain","params":{"slotId":"yard"}}""")]
+    [InlineData("""{"id":"weather.rain","params":{"intensity":"2"}}""")]
+    [InlineData("""{"id":"countermeasure.welded_gap_v1","params":{"intensity":2}}""")]
+    public void Layout_RejectsUnknownConditionsAndIncorrectParameters(string condition)
+    {
+        var layout = JsonNode.Parse(ReadContent(Layout))!;
+        layout["conditions"] = new JsonArray(JsonNode.Parse(condition));
+
+        Assert.Contains(Validate(Layout, layout.ToJsonString()), error => error.Contains("/conditions/0"));
+    }
+
+    [Fact]
     public void Layout_RejectsUnknownVariationDisallowedRotationAndAbsentConditionSlot()
     {
         var layout = JsonNode.Parse(ReadContent(Layout))!;
         layout["slots"]![0]!["variationId"] = "missing";
         layout["slots"]![1]!["rotation"] = 1;
-        layout["conditions"]!.AsArray().Add(JsonNode.Parse("""{"id":"blocked_vent","params":{"slotId":"missing"}}"""));
+        layout["conditions"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"countermeasure.welded_gap_v1","params":{"slotId":"missing"}}"""));
 
         var errors = Validate(Layout, layout.ToJsonString());
         Assert.Contains(errors, error => error.Contains("/variationId: unknown variation 'missing'"));
