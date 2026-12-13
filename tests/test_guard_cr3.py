@@ -4,6 +4,7 @@ One probe per form of each bypass, plus commands that must stay allowed.
 """
 import importlib.util
 import json
+import ntpath
 import os
 import shlex
 import shutil
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 GUARD = REPO / ".claude/hooks/guard_bash.py"
@@ -232,6 +234,195 @@ class GuardCr3Test(unittest.TestCase):
         # the swarm:merge marker is plain text since 12.12.2026
         q = "mutation{addComment(input:{subjectId:\"X\",body:\"swarm:merge\"}){clientMutationId}}"
         self.assertEqual(self.reasons(f"gh api graphql -f query='{q}'"), [])
+
+    def test_gh_api_percent_encoded_routes_are_blocked(self):
+        blocked = [
+            f"gh api -X PUT {API}/pulls/1/%6derge",
+            f"gh api -X PUT {API}/pulls/1/%256derge",
+            f"gh api -X PUT {API}/pulls/1/reviews/5/%64ismissals",
+            f"gh api -X PUT {API}/git/refs/heads/%6dain",
+            f"gh api -X PATCH {API}/git/refs/heads%2Fmain",
+            f"gh api -X PUT {API}/git/refs/heads/claim%2f42",
+            f"gh api -X PUT {API}/branches/%6dain/protection",
+            f"gh api -X PUT repos/o/r/pulls/1/MERGE",
+        ]
+        for cmd in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+        allowed = [
+            f"gh api {API}/pulls/1",
+            f"gh api {API}/pulls/1/reviews",
+            f"gh api {API}/git/refs",
+            f"gh api {API}/issues?per_page=5",
+            f"gh api -X GET {API}/pulls/1/%6derge",  # GET ничего не пишет: путь не важен
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.reasons(cmd), [], cmd)
+
+    def test_gh_api_ref_fields_are_checked_on_their_routes(self):
+        for route, field, value in (
+            ("git/refs", "ref", "refs%2Fheads%2Fmain"),
+            ("git/refs", "ref", "refs%2Fheads%2Fclaim%2F1"),
+            ("git/refs/heads/topic", "sha", "refs%2Fheads%2Fmain"),
+            ("git/trees", "base_tree", "refs%2Fheads%2Fmain"),
+            ("pulls", "head", "refs%2Fheads%2Fmain"),
+            ("branches/topic%2Fexample/rename", "new_name", "%6dain"),
+            ("releases", "target_commitish", "refs%2Fheads%2Fmain"),
+            ("contents/example.txt", "branch", "%6dain"),
+        ):
+            with self.subTest(route=route, field=field, value=value):
+                self.assertTrue(self.reasons(f"gh api {API}/{route} -f {field}={value}"))
+
+    def test_gh_api_allows_encoded_ref_text(self):
+        for route in ("issues", "issues/1/comments", "pulls", "pulls/1/reviews"):
+            with self.subTest(route=route):
+                self.assertEqual(
+                    self.reasons(f"gh api repos/o/r/{route} -f body='See refs%2Fheads%2Fmain'"),
+                    [],
+                )
+        self.assertEqual(self.reasons(f"gh api {API}/pulls -f head=topic -f base=main"), [])
+        self.assertEqual(self.reasons(f"gh api {API}/git/refs -f ref=refs%2Fheads%2Fmain-topic"),
+                         [])
+
+    def make_reasons(self, command, cwd):
+        # Feed inert recipes to the guard with a policy stub. No Make or recipe runs.
+        with mock.patch.object(guard_bash, "check_git",
+                               side_effect=lambda args, *_: ["fixture rejection"]
+                               if args == ["status", "fixture-rejected"] else []):
+            return guard_bash.evaluate(command, str(cwd))
+
+    def test_make_inline_recipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Makefile").write_text(
+                "target: ; @echo allow; git status fixture-rejected\n"
+                "prefixed: ; @git status fixture-rejected\n"
+                "commented: # ; git status fixture-rejected\n"
+                "variable: VALUE = text; git status fixture-rejected\n", encoding="utf-8")
+            self.assertEqual(self.make_reasons("make commented", tmp), [])
+            self.assertEqual(self.make_reasons("make variable", tmp), [])
+            self.assertTrue(self.make_reasons("make target", tmp))
+            self.assertTrue(self.make_reasons("make prefixed", tmp))
+
+    def test_make_space_indented_rule_with_inline_recipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Makefile").write_text(
+                "  indented: ; @git status fixture-rejected\n"
+                "safe:\n"
+                "\t@echo allow\n", encoding="utf-8")
+            for command in ("make indented", "make"):
+                with self.subTest(command=command):
+                    self.assertTrue(self.make_reasons(command, tmp))
+            self.assertEqual(self.make_reasons("make safe", tmp), [])
+
+    def test_make_eval_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for command in (
+                "make --eval='target: ; @git status fixture-rejected' target",
+                "make --eval 'target: prerequisite\n"
+                "prerequisite:\n\tgit status fixture-rejected' target",
+                "make -E 'target: ; git status fixture-rejected' target",
+                "make -E'target: ; git status fixture-rejected' target",
+                "make --eval='target: ; @git status fixture-rejected'",
+            ):
+                with self.subTest(command=command):
+                    self.assertTrue(self.make_reasons(command, tmp))
+            self.assertEqual(self.make_reasons("make -E 'target: ; echo allow' target", tmp), [])
+
+    def test_make_combines_rules_from_all_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "first.mk").write_text(
+                "target: first\nfirst:\n\techo allow\n"
+                "double::\n\techo allow\n", encoding="utf-8")
+            (root / "second.mk").write_text(
+                "target: second\nsecond:\n\tgit status fixture-rejected\n"
+                "double::\n\tgit status fixture-rejected\n", encoding="utf-8")
+            for goal in ("target", "double"):
+                with self.subTest(goal=goal):
+                    self.assertTrue(self.make_reasons(f"make -f first.mk -f second.mk {goal}", tmp))
+                    self.assertEqual(self.make_reasons(f"make -f first.mk {goal}", tmp), [])
+            self.assertTrue(self.make_reasons("make -fsecond.mk target", tmp))
+
+    def test_make_applies_directories_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "outer dir"
+            nested = root / "inner dir"
+            nested.mkdir(parents=True)
+            (nested / "custom file.mk").write_text(
+                "target:\n\tgit status fixture-rejected\n", encoding="utf-8")
+            self.assertTrue(self.make_reasons(
+                'make -C "outer dir" --directory="inner dir" -f "custom file.mk" target', tmp))
+            self.assertTrue(self.make_reasons(
+                'make -C"outer dir" -C "inner dir" --file="custom file.mk" target', tmp))
+
+    def test_make_applies_windows_directories_in_order(self):
+        with mock.patch.object(guard_bash, "os", wraps=os) as win_os, \
+                mock.patch.object(guard_bash, "read_text_file") as read:
+            win_os.path = ntpath
+            expected = (r"D:\outer dir\inner dir", "custom file.mk")
+            read.side_effect = lambda *args: (
+                "target:\n\tgit status fixture-rejected\n" if args == expected else None)
+            self.assertTrue(self.make_reasons(
+                r'make -C "D:\outer dir" -C "inner dir" -f "custom file.mk" target',
+                r"C:\starting dir"))
+            read.assert_called_once_with(*expected)
+
+    def test_make_dangerous_recipes_are_blocked(self):
+        (self.repo / "Makefile").write_text(
+            "ship:\n\tgit push origin main\n\n"
+            "api:\n\tgh api -X PUT repos/o/r/pulls/1/merge\n\n"
+            "force:\n\tgit push --force origin task/1\n\n"
+            "nohook:\n\tgit commit -m x --no-verify\n\n"
+            "release: ship\n\n"
+            "test:\n\techo running tests\n", encoding="utf-8")
+        (self.repo / "mk").mkdir(exist_ok=True)
+        (self.repo / "mk/custom.mk").write_text(
+            "ship:\n\tgit push origin HEAD:main\n", encoding="utf-8")
+        blocked = [
+            "make ship",
+            "make api",
+            "make force",
+            "make nohook",
+            "make release",  # цель-предлок ship с git push
+            "make ship test",
+            "make -n ship",
+            "make -C mk -f custom.mk ship",
+            "make --eval='git push origin main'",
+            'make CMD="git push origin main"',
+            "make -f - <<'EOF'\nship:\n\tgit push origin main\nEOF",
+        ]
+        for cmd in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+
+    def test_make_default_goal_is_checked(self):
+        (self.repo / "Makefile").write_text(
+            "all:\n\tgit push origin main\n\ntest:\n\techo ok\n", encoding="utf-8")
+        for cmd in ("make", "gmake", "make -s"):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(self.reasons(cmd), cmd)
+
+    def test_make_safe_recipes_and_missing_makefile_are_allowed(self):
+        (self.repo / "Makefile").write_text(
+            "test:\n\tpython3 -m unittest\n\nbuild:\n\techo building\n\n"
+            "deploy:\n\tgit push origin main\n", encoding="utf-8")
+        allowed = [
+            "make test",
+            "make build",
+            "make",  # default goal test
+            "make -n test",
+            "make -j4 test",
+            'make CFLAGS="-O2"',
+            "make test build",
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.reasons(cmd), [], cmd)
+        self.assertTrue(self.reasons("make deploy"))
+        (self.repo / "Makefile").unlink()
+        self.assertEqual(self.reasons("make test"), [])
+        self.assertEqual(self.reasons("make -C mk -f missing.mk test"), [])
 
     def test_maintenance_still_allows_guard_file_restore(self):
         os.environ["PIG_GUARD_MAINTENANCE"] = "1"

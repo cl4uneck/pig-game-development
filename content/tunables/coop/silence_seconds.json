@@ -1,0 +1,8 @@
+{
+  "key": "vote.silence_seconds",
+  "unit": "seconds",
+  "value": 30,
+  "min": 10,
+  "max": 90,
+  "source": "RA-9, item 3, fourth bullet on the silence timeout; min and max are a tuning range (hypothesis), not a team decision."
+}
