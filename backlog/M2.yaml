@@ -640,7 +640,7 @@ tasks:
     track: "D"
     repo: "development"
     source: "production/roadmap/parallel-plan.md"
-    role: "tech-artist"
+    role: "3d-artist"
     size: "L"
     depends_on: ["ЗР-01", "ЗР-25", "A7"]
     files: ["assets/source/**", "tools/assets/data/**", "assets/provenance.jsonl"]
@@ -693,7 +693,7 @@ tasks:
     track: "D"
     repo: "development"
     source: "production/roadmap/parallel-plan.md"
-    role: "tech-artist"
+    role: "3d-artist"
     size: "L"
     depends_on: ["ЗР-01", "D1"]
     files: ["assets/source/pig/**"]
