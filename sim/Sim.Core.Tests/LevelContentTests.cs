@@ -115,7 +115,7 @@ public class LevelContentTests
 
     private static List<string> Validate(string changedPath, string json, bool singleFile = false)
     {
-        var schemas = new[] { "schemas/module.schema.json", "schemas/layout.schema.json" }
+        var schemas = new[] { "schemas/module.schema.json", "schemas/layout.schema.json", "schemas/skeleton.schema.json" }
             .ToDictionary(path => path, ReadContent);
         var data = singleFile
             ? new[] { new ContentValidator.DataFile(changedPath, json) }
