@@ -322,13 +322,11 @@ def merge_state(ctx, row):
     row["files"] = queue._pr_files(ctx.gh, repo, n)
     runs = queue._check_runs(ctx.gh, repo, head)
     status = github(ctx, f"repos/{repo}/commits/{head}/status")
-    row["checks"] = queue.summarize_checks(runs, status["state"])
+    row["checks"] = queue.summarize_checks(runs, status["state"], status.get("total_count", 0))
     labels = (lib.label_names(claim.read_issue(ctx, i))
               for i in queue.linked_issues(row["body"], repo, ctx.repo))
     gate = rules.human_gated(row, labels)
     result = rules.merge_state(row, ctx.cfg, rules.load_humans(), ctx.branch, gated=gate)
-    if status["state"] == "pending" and status.get("total_count") and "checks_pending" not in result["reasons"]:
-        result["reasons"].append("checks_pending")
     if any(run.get("conclusion") == "stale" for run in runs):
         result["reasons"].append("checks_stale")
     if row["mergeable"] == "UNKNOWN":
@@ -367,6 +365,8 @@ def land_review(ctx, args, row):
         return "already_merged"
     if pr["state"] != "open" or pr["base"]["ref"] != ctx.branch or pr["draft"]:
         refuse("review requires an open, non-draft PR into main")
+    if args.verdict == "APPROVE":
+        rules.required_checks(ctx.cfg, repo)
 
     body = body_text(args.body_file)
     review = review_state(ctx, repo, path, pr)

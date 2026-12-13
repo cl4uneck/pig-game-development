@@ -41,6 +41,14 @@
     "cl4uneck/pig-game-development": "merge",
     "cl4uneck/pig-game-base": "squash"
   },
+  "required_checks": {
+    "cl4uneck/pig-game-development": [
+      "checks / diff",
+      "checks / python",
+      "checks / dotnet"
+    ],
+    "cl4uneck/pig-game-base": []
+  },
   "append_only_index_paths": {
     "cl4uneck/pig-game-base": [
       "decisions/README.md"
