@@ -31,7 +31,8 @@
     {
       "variationId": "greybox",
       "allowedRotations": [
-        0
+        0,
+        1
       ],
       "geometryRef": "resource.feeder_room_mesh",
       "collisionRef": "resource.feeder_room_collision",

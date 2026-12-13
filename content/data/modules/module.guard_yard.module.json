@@ -41,7 +41,8 @@
     {
       "variationId": "greybox",
       "allowedRotations": [
-        0
+        0,
+        1
       ],
       "geometryRef": "resource.guard_yard_mesh",
       "collisionRef": "resource.guard_yard_collision",

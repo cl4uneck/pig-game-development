@@ -53,13 +53,13 @@
       "slotId": "guard",
       "moduleId": "module.guard_yard",
       "variationId": "greybox",
-      "rotation": 0
+      "rotation": 1
     },
     {
       "slotId": "feeder",
       "moduleId": "module.feeder_room",
       "variationId": "greybox",
-      "rotation": 0
+      "rotation": 1
     },
     {
       "slotId": "yard",
