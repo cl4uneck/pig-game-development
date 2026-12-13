@@ -19,7 +19,7 @@ from test_guard_main import git_env, make_repo  # noqa: E402
 
 DEV_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push",
              ".claude/hooks/guard.sh", ".claude/hooks/guard_bash.py",
-             "tools/install-agent-guards.py")
+             "tools/session_log_validator.py", "tools/install-agent-guards.py")
 BASE_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push")
 
 
@@ -87,6 +87,13 @@ class InstallAgentGuardsTest(unittest.TestCase):
 
     def claude_settings(self):
         return json.loads((self.claude / "settings.json").read_text())
+
+    def test_missing_validator_fails_check(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        (self.dev / "tools/session_log_validator.py").unlink()
+        result = self.run_tool("--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("session_log_validator", result.stdout)
 
     def test_install_both_repos_is_idempotent_and_leaves_claude_alone(self):
         original = (self.claude / "settings.json").read_bytes()

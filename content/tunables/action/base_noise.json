@@ -1,0 +1,8 @@
+{
+  "key": "action.base_noise",
+  "unit": "noise",
+  "value": 20,
+  "min": 5,
+  "max": 50,
+  "source": "ZR-12 (killtest-spec section 6, default column); min and max are a tuning range (hypothesis), not a team decision: the range is not set by any source, Q12."
+}

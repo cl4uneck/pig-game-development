@@ -87,6 +87,72 @@ class PrePushHookTest(unittest.TestCase):
         self.assertIn("push в main запрещён", out.stderr)
         return out
 
+    def test_log_only_exception(self):
+        url = "https://github.com/cl4uneck/pig-game-development.git"
+        self.git("remote", "set-url", "origin", url)
+        (self.work / "tools").mkdir()
+        validator = self.work / "tools/session_log_validator.py"
+        shutil.copy(REPO / "tools/session_log_validator.py", validator)
+        sid = "2026-12-13_c_M1_test"
+        path = f"logs/sessions/{sid}.json"
+        data = json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
+                               contributor="c", milestone="M1", swarm={"stop_reason": "done"}))
+
+        def git(*args):
+            result = self.git(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        base = git("rev-parse", "HEAD")
+
+        def commit(body=data, mode="100644", parent=base, extra=False, merge=False):
+            git("read-tree", parent)
+            if body is None:
+                git("update-index", "--force-remove", path)
+            else:
+                (self.work / "blob").write_text(body)
+                oid = git("hash-object", "-w", "blob")
+                git("update-index", "--add", "--cacheinfo", mode, oid, path)
+                if extra:
+                    git("update-index", "--add", "--cacheinfo", mode, oid, "extra")
+            return git("commit-tree", git("write-tree"), "-m", "log", "-p", parent,
+                       *(["-p", base] if merge else []))
+
+        good = commit()
+        # No network: LFS stub records the exact stdin forwarded by the hook.
+        stub = self.work / "git-lfs"
+        stub.write_bytes(b"#!/bin/sh\ncat >lfs-input\n")
+        stub.chmod(0o755)
+        env = dict(self.env, PATH=str(self.work) + os.pathsep + self.env["PATH"],
+                   GIT_EXEC_PATH=str(self.work))
+
+        def hook(new=good, old=base, remote="origin", target=url, count=1, ok=False):
+            update = f"HEAD {new} refs/heads/main {old}\n" * count
+            result = subprocess.run(["sh", str(HOOKS_DIR / "pre-push"), remote, target],
+                                    cwd=self.work, input=update, env=env, capture_output=True, encoding="utf-8")
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            if ok:
+                self.assertEqual((self.work / "lfs-input").read_text(), update)
+
+        hook(ok=True)
+        hook(remote="fork")
+        hook(target=url.replace("development", "base"))
+        hook(target=url + ".evil")
+        hook(count=2)
+        hook(old="0" * 40)
+        hook(new="0" * 40)
+        for bad in (commit(extra=True), commit(mode="120000"), commit(mode="100755"),
+                    commit("{"), commit(data.replace('"done"', '"quota-invalid"')),
+                    commit(data[:-1] + ', "note":"ghp_example"}'), commit(None, parent=good),
+                    commit(data + " ", parent=good)):
+            with self.subTest(bad=bad):
+                hook(bad, git("rev-parse", bad + "^"))
+        intermediate = git("commit-tree", git("rev-parse", "HEAD^{tree}"), "-p", base, "-m", "empty")
+        hook(commit(parent=intermediate))
+        hook(commit(parent=intermediate, merge=True))
+        validator.unlink()
+        hook()
+
     def test_feature_branch_push_succeeds(self):
         self.git("checkout", "-q", "-b", "feature/main-menu")
         out = self.git("push", "origin", "feature/main-menu")
@@ -366,6 +432,22 @@ class GuardBashTest(unittest.TestCase):
     def file_hook(self, tool, tool_input, env=None):
         return self.run_hook(json.dumps({"tool_name": tool, "cwd": str(REPO),
                                          "tool_input": tool_input}), env).returncode
+
+    def test_publish_and_manual_push(self):
+        # Trust requires clean, tracked tools, even when the developer checkout is dirty.
+        env = git_env(self.tmp)
+        repo = make_repo(self.tmp, "publisher", "task/682", env=env)
+        (repo / "tools").mkdir()
+        for filename in ("log_session.py", "session_log_validator.py"):
+            shutil.copy(REPO / "tools" / filename, repo / "tools" / filename)
+        for args in (["add", "tools"], ["commit", "-qm", "publisher"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+        payload = json.dumps({"tool_name": "Bash", "cwd": str(repo),
+                              "tool_input": {"command": "py -3 tools/log_session.py publish --session L"}})
+        result = self.run_hook(payload, env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.file_hook("Bash", {"command": "git push origin HEAD:refs/heads/main"}), 2)
+        self.assertEqual(self.file_hook("Edit", {"file_path": "tools/session_log_validator.py"}), 2)
 
     def test_file_tools_cannot_edit_guard_files(self):
         for path in (".githooks/pre-push", ".claude/hooks/guard_bash.py", ".claude/settings.json",

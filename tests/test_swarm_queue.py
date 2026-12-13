@@ -21,7 +21,7 @@ sq._HUMANS = frozenset({L.lower(), C.lower(), S.lower(), "alice", "bob", "carol"
 
 
 def task_body(ident, deps=(), files=(), repo="development", **extra):
-    meta = {"id": ident, "depends_on": list(deps), "files": list(files), "unity_editor": False,
+    meta = {"id": ident, "depends_on": list(deps), "files": list(files) if files else [f"test/{ident}/**"], "unity_editor": False,
             "repo": repo, "role": "gameplay-programmer", "size": "M", "for": None}
     meta.update(extra)
     return lib.render_marker("task", meta) + "\n## Цель\nтекст\n"
@@ -607,6 +607,19 @@ class TestUnblock(unittest.TestCase):
 
 
 class TestDepthHumansIndexCheck(unittest.TestCase):
+    def test_depth_reports_labelled_available_and_exclusions(self):
+        good = issue(1, "GOOD", files=["good/**"])
+        missing = issue(2, "BAD", files=[""])
+        missing["body"] = '<!-- swarm:task {"task_id":"BAD"} -->'
+        dependent = issue(3, "DEP", deps=["GOOD"], files=["dep/**"])
+        code, result = run(["depth"], snap([good, missing, dependent]))
+        self.assertEqual(code, 0)
+        self.assertEqual((result["ready_labelled"], result["available"]), (3, 1))
+        reasons = {r["issue"]: {x["code"] for x in r["reasons"]} for r in result["excluded"]}
+        self.assertEqual(reasons[2], {"no_task_marker", "no_files"})
+        self.assertIn("deps_unmet", reasons[3])
+        self.assertIn("no_files", {r["code"] for row in run(["next", "--handle", C], snap([missing]))[1]["refused"] for r in row["reasons"]})
+
     def test_depth_and_slicing_threshold(self):
         ready = [issue(i, f"R{i}", labels=["M0"], files=[f"d{i}/**"]) for i in range(1, 6)]
         ready.append(issue(6, "R6", labels=["for:S", "M1a"]))
@@ -772,7 +785,7 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
             issue(7, "S2", status="status:ready", labels=["status:blocked"]),      # два статуса
             issue(8, "C1", status="status:claimed"),                               # метка без клейма
             issue(9, "C2", status="status:ready"),                                 # клейм без метки
-            issue(10, "U1", labels=["unity-editor"]),                              # unity без files
+            issue(10, "U1", labels=["unity-editor"], files=[""]),                              # unity без files
         ], claims=[claim(9, C)])
         code, res = run(["check"], s)
         self.assertEqual(code, 1)
