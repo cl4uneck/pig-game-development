@@ -78,6 +78,18 @@ GH_ALLOWED_WORDS = {"api", "issue", "pr", "label", "run", "search", "status", "b
 GH_ALLOWED_PAIRS = {("auth", "status"), ("alias", "list"), ("repo", "view"), ("repo", "clone"), ("repo", "list"),
                     ("workflow", "view"), ("workflow", "list"), ("release", "view"),
                     ("release", "list"), ("gist", "view"), ("gist", "list")}
+# REST fields whose values identify a ref or Git object on the given repository route.
+GH_API_REF_FIELDS = (
+    (r"git/refs?(?:/.*)?", {"ref", "sha"}),
+    (r"git/trees", {"base_tree", "tree[][sha]"}),
+    (r"git/commits", {"tree", "parents[]"}),
+    (r"git/tags", {"object"}),
+    (r"pulls(?:/[^/]+)?", {"head", "base"}),
+    (r"pulls/[^/]+/update-branch", {"expected_head_sha"}),
+    (r"merge-upstream|contents/.+", {"branch"}),
+    (r"branches/.+/rename", {"new_name"}),
+    (r"releases(?:/[^/]+)?", {"target_commitish"}),
+)
 # git config keys that disable hooks, hide commands or redirect pushes.
 DANGEROUS_KEYS = re.compile(
     r"^(core\.hookspath|alias\..+|include\.path|includeif\..+|remote\..+\.push|"
@@ -123,7 +135,7 @@ MAKE_DIRECTIVE = re.compile(
     r"endef|vpath|override|\.[A-Z][A-Z0-9_]+)\b")
 MAKE_RULE = re.compile(
     r"^([A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*(?:[ \t]+[A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*)*)"
-    r"[ \t]*:(?!=(?!=))")
+    r"[ \t]*::?(?!=)")
 PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
     ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py",
@@ -773,6 +785,19 @@ def normalize_api_path(path):
     return re.sub(r"/{2,}", "/", text).lower()
 
 
+def gh_api_ref_values(path, fields):
+    """Return decoded values only for fields that carry refs on this route."""
+    route = re.split(r"(?:^|/)repos/[^/]+/[^/]+/", path, maxsplit=1)[-1]
+    names = next((keys for pattern, keys in GH_API_REF_FIELDS
+                  if re.fullmatch(pattern, route)), ())
+    refs = []
+    for field in fields:
+        name, sep, value = field.partition("=")
+        if sep and name in names:
+            refs.append((name, unquote_stable(value)))
+    return refs
+
+
 def check_gh(args, cwd, depth, opaque=False, raw=""):
     words = gh_words(args)
     if words[:1] == ["alias"] and words[1:2] and words[1] in ("set", "import"):
@@ -808,14 +833,12 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
     if words[:1] != ["api"]:
         return []
     endpoint, method, fields, hidden = gh_api_parts(args[args.index("api") + 1:])
-    blob = " ".join(fields)
     path = endpoint.split("?", 1)[0].strip("/")
-    norm = normalize_api_path(path)
+    norm = normalize_api_path(path).strip("/")
     if endpoint == "graphql" or norm == "graphql":
         return check_graphql(fields, hidden)
     if method == "GET":
         return []
-    blob_dec = unquote_stable(blob)
     if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", norm):
         return ["статусы и check-run на коммите ставит CI, агент их не пишет"]
     if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", norm, re.IGNORECASE)) or (
@@ -830,18 +853,22 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
         return [f"gh api {method} {endpoint}: путь с переменной не проверить"]
     if re.search(r"(^|/)pulls/[^/]+/merge$", norm) or re.search(r"(^|/)merges$", norm):
         return ["слияние PR через gh api запрещено: сливаем командой gh pr merge"]
-    if re.search(r"git/refs?/heads/main$", norm) or "refs/heads/main" in blob_dec:
+    refs = gh_api_ref_values(norm, fields)
+    if re.search(r"git/refs?/heads/main$", norm) or any(
+            value == "refs/heads/main" or (name in {"ref", "new_name"} and value in MAIN_REFS)
+            for name, value in refs):
         return ["запись в refs/heads/main через gh api запрещена"]
     if re.search(r"(^|/)branches/main(/|$)", norm):
         return ["изменение ветки main через gh api запрещено"]
     if re.search(r"(^|/)contents/", norm):
-        branch = [f.split("=", 1)[1] for f in fields if f.startswith("branch=")]
-        if not branch or branch[0] in MAIN_REFS:
+        branches = [value for name, value in refs if name == "branch"]
+        if not branches or any(branch in MAIN_REFS for branch in branches):
             return ["gh api contents без branch=<не main> пишет в main"]
     if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", norm):
         return ["снимать чужие ревью (dismissals) через gh api агенту нельзя"]
-    if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm)
-                                                      and re.search(r"claim/", blob_dec)):
+    if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm) and any(
+            name == "ref" and value.startswith(("refs/heads/claim/", "heads/claim/", "claim/"))
+            for name, value in refs)):
         return ["ветки-замки claim/* меняет только tools/swarm_claim.py, не напрямую"]
     return []
 
@@ -1026,18 +1053,18 @@ def http_reasons(prog, args):
 
 def make_opt_value(tok, nxt):
     """Value of a make option that takes one, and how many tokens it consumes."""
-    if "=" in tok:
+    if tok.startswith("--") and "=" in tok:
         return tok.split("=", 1)[1], 1
     if len(tok) > 2 and not tok.startswith("--"):
-        return tok[2:]
+        return tok[2:], 1
     return nxt, 2
 
 
 def makefile_rules(text):
     """Best-effort Makefile parse: ({target: (prereqs, recipe lines)}, rule order).
 
-    Recipes are the tab/space-indented lines under each rule; variable assignments,
-    directives and comments do not start recipes. Backslash continuations are joined.
+    Recipes can follow a semicolon on a rule or appear indented below it.
+    Backslash continuations are joined before reading the rule.
     """
     rules, order, cur = {}, [], []
     logical, buf, is_recipe = [], "", False
@@ -1063,12 +1090,19 @@ def makefile_rules(text):
         m = MAKE_RULE.match(line)
         if m:
             targets = m.group(1).split()
-            prereqs = [p for p in line[m.end():].split() if not re.search(r"[$()%]", p)]
+            tail = line[m.end():].lstrip()
+            if MAKE_VAR_ASSIGN.match(tail):
+                cur = []
+                continue
+            parts = re.split(r"(?<!\\)([;#])", tail, maxsplit=1)
+            prereqs = [p for p in parts[0].split() if not re.search(r"[$()%]", p)]
             for target in targets:
                 if target not in rules:
                     rules[target] = [[], []]
                     order.append(target)
                 rules[target][0] = list(dict.fromkeys(rules[target][0] + prereqs))
+                if parts[1:2] == [";"] and parts[2].strip():
+                    rules[target][1].append(parts[2])
             cur = targets
         else:
             cur = []
@@ -1090,7 +1124,7 @@ def make_goal_recipes(rules, goal):
 
 
 def check_make_recipe(line, goal, base, depth):
-    line = line.strip()
+    line = line.lstrip(" \t@+-")
     try:
         sub = check_command(line, base, depth + 1)
     except ValueError:  # unbalanced quotes in the recipe: the coarse scan decides
@@ -1107,22 +1141,26 @@ def check_make(args, cwd, depth):
     """`make` goals, inline variables and --eval code: recipes that push to main or
     write through the guarded API are checked like the commands themselves. A missing
     Makefile or an ordinary goal stays allowed."""
-    reasons, dir_arg, files, goals, values = [], ".", [], [], []
+    reasons, base = [], cwd
+    files, goals, values, evals = [], [], [], []
     i = 0
     while i < len(args):
         tok = args[i]
         nxt = args[i + 1] if i + 1 < len(args) else ""
-        if tok == "-C" or re.match(r"-C.", tok) or long_opt(tok, "--directory", "--dir"):
+        if tok.startswith("-C") or long_opt(tok, "--directory", "--dir"):
             dir_arg, step = make_opt_value(tok, nxt)
+            if dir_arg:
+                base = os.path.join(base, os.path.expanduser(dir_arg))
             i += step
-        elif tok == "-f" or re.match(r"-f.", tok) or long_opt(tok, "--file", "--fil") \
+        elif tok.startswith("-f") or long_opt(tok, "--file", "--fil") \
                 or long_opt(tok, "--makefile", "--mak"):
             val, step = make_opt_value(tok, nxt)
             files.append(val)
             i += step
-        elif long_opt(tok, "--eval", "--eval"):
-            values.append(tok.split("=", 1)[1] if "=" in tok else nxt)
-            i += 1 if "=" in tok else 2
+        elif tok.startswith("-E") or long_opt(tok, "--eval", "--ev"):
+            code, step = make_opt_value(tok, nxt)
+            evals.append(code)
+            i += step
         elif tok in ("-o", "-W", "-I", "--old-file", "--what-if", "--include-dir") \
                 or re.match(r"-[OWI].", tok) or long_opt(tok, "--old-file", "--old") \
                 or long_opt(tok, "--what-if", "--what") \
@@ -1139,32 +1177,38 @@ def check_make(args, cwd, depth):
         else:
             goals.append(tok)
             i += 1
-    base = os.path.join(cwd, os.path.expanduser(dir_arg)) if dir_arg else cwd
     for code in values:
         reasons += check_command(code, base, depth + 1)
     if "-" in files:
         reasons.append("makefile из stdin (make -f -) не проверить: запрещено")
         return reasons
-    bodies = []
+    bodies = [(code, True) for code in evals]  # Evaluated before reading the makefiles.
     if files:
-        bodies = [read_text_file(base, f) for f in files]
+        bodies.extend((read_text_file(base, name), False) for name in files)
     else:
         for name in ("GNUmakefile", "makefile", "Makefile"):
             body = read_text_file(base, name)
             if body is not None:
-                bodies = [body]
+                bodies.append((body, False))
                 break
-    bodies = [body for body in bodies if body is not None]
-    if bodies:
-        rules, order = {}, []
-        for body in bodies:
-            part, part_order = makefile_rules(body)
-            for target, value in part.items():
-                rules.setdefault(target, value)
-            order += [t for t in part_order if t not in order]
-        for goal in goals or order[:1]:  # no goal: make runs the default (first) rule
-            for line in make_goal_recipes(rules, goal):
-                reasons += check_make_recipe(line, goal, base, depth)
+    rules, order = {}, []
+    for body, is_eval in bodies:
+        if body is None:
+            continue
+        part, part_order = makefile_rules(body)
+        if is_eval and not part:
+            reasons += check_command(body, base, depth + 1)
+        for target in part_order:
+            if target not in rules:
+                rules[target] = [[], []]
+                order.append(target)
+            # Keep all recipe candidates and prerequisites for repeated rules.
+            prereqs, recipes = part[target]
+            rules[target][0].extend(prereqs)
+            rules[target][1].extend(recipes)
+    for goal in goals or order[:1]:  # no goal: make runs the default (first) rule
+        for line in make_goal_recipes(rules, goal):
+            reasons += check_make_recipe(line, goal, base, depth)
     return reasons
 
 
