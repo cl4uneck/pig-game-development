@@ -3,31 +3,52 @@
 python schema_check.py <schema> <dir> [<dir>...]
 
 Exit 0 = every file passes, 1 = at least one SCHEMA-FAIL (toolkit-fix 2026-12-09: it used to exit 0),
-2 = tool error (bad schema, unreadable JSON is a SCHEMA-FAIL, not a tool error).
+2 = tool error (missing args, missing dir, bad schema; unreadable JSON is a SCHEMA-FAIL, not a tool error).
 """
 import glob
 import json
+import os
 import sys
 
 if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
     print(__doc__)
     sys.exit(0)
 
+if len(sys.argv) < 3:
+    print("SCHEMA-ERROR usage: schema_check.py <schema> <dir> [<dir>...]")
+    sys.exit(2)
+
+schema_path = sys.argv[1]
+dirs = sys.argv[2:]
+if not os.path.isfile(schema_path):
+    print("SCHEMA-ERROR schema not found:", schema_path)
+    sys.exit(2)
+missing_dirs = [d for d in dirs if not os.path.isdir(d)]
+if missing_dirs:
+    print("SCHEMA-ERROR directory not found:", ", ".join(missing_dirs))
+    sys.exit(2)
+
 try:
     from jsonschema import Draft202012Validator
-    schema = json.load(open(sys.argv[1], encoding="utf-8"))
+    with open(schema_path, encoding="utf-8") as f:
+        schema = json.load(f)
     Draft202012Validator.check_schema(schema)
 except Exception as e:  # noqa: BLE001
     print("SCHEMA-ERROR", e)
     sys.exit(2)
 v = Draft202012Validator(schema)
 bad = 0
-for d in sys.argv[2:]:
-    for p in sorted(glob.glob(d + "/*.json")):
+for d in dirs:
+    for p in sorted(glob.glob(os.path.join(glob.escape(d), "*.json"))):
         try:
-            errs = sorted(v.iter_errors(json.load(open(p, encoding="utf-8"))), key=lambda e: list(e.path))
+            with open(p, encoding="utf-8") as f:
+                data = json.load(f)
+            errs = sorted(
+                v.iter_errors(data),
+                key=lambda e: [(0, x) if isinstance(x, int) else (1, str(x)) for x in e.path],
+            )
             msgs = [e.message[:90] for e in errs[:2]]
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             errs, msgs = [e], ["invalid JSON: %s" % e]
         bad += bool(errs)
         print(("SCHEMA-FAIL " if errs else "SCHEMA-OK   ") + p + ("" if not errs else "  -> " + "; ".join(msgs)))

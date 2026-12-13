@@ -9,6 +9,8 @@ One gate for the string tables (wf3 fix-tools-b, 2026-12-09): the four rules of 
 draft lint_strings.py (glossary, origin, table prefix, legal-locked) now live here; lint_strings.py is gone.
 CSV format: UTF-8 without BOM, RFC 4180, header row. Required columns: key, context, max_chars, en, ru,
 origin_en, origin_ru, status. Optional: slot, en_one, en_other, ru_one, ru_few, ru_many, ru_other, source_ref, notes.
+Compatibility: strings.csv (ADR-003 §4 / ADR-007 shared table) also accepts the core header
+(key, context, en, ru, ...) without max_chars/origin_en/origin_ru/status and allows cross-domain keys (e.g. breed.*).
 A directory argument means every *.csv in it (glossary.csv and *.pseudo.csv excluded).
 Key: <table>.<area>.<name>, table = the CSV file name (ui.csv -> ui.*).
 origin_en/origin_ru: human, ai_draft, ai_translated, ai_edited_by_human (AI disclosure, NR-09).
@@ -49,6 +51,8 @@ from collections import Counter
 
 VERSION = "0.2.0"
 REQUIRED = ("key", "context", "max_chars", "en", "ru", "origin_en", "origin_ru", "status")
+LEGACY_STRINGS_REQUIRED = ("key", "context", "en", "ru")
+EXTENDED_META = ("max_chars", "origin_en", "origin_ru", "status")
 ORIGINS = {"human", "ai_draft", "ai_translated", "ai_edited_by_human"}
 LANG_COLS = ("en", "ru") + ("en_one", "en_other", "ru_one", "ru_few", "ru_many", "ru_other")
 PLURAL_COLS = ("en_one", "en_other", "ru_one", "ru_few", "ru_many", "ru_other")
@@ -172,7 +176,10 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
     text = raw.decode("utf-8")
     reader = csv.DictReader(io.StringIO(text, newline=""))
     cols = reader.fieldnames or []
-    missing = [c for c in REQUIRED if c not in cols]
+    table = os.path.basename(path)[:-4]
+    legacy_strings = table == "strings" and not any(c in cols for c in EXTENDED_META)
+    req = LEGACY_STRINGS_REQUIRED if legacy_strings else REQUIRED
+    missing = [c for c in req if c not in cols]
     if missing:
         rep.add("error", "missing_column", path, 1, None, None, "missing columns: %s" % ", ".join(missing))
         return
@@ -190,16 +197,17 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
         if not g("context").strip():
             rep.add("warning", "missing_context", path, line, key, "context", "context helps translators and the reviewer")
         st = g("status").strip()
-        if "status" in cols and st and st not in STATUS:
-            rep.add("error", "bad_status", path, line, key, "status", "status must be one of %s" % sorted(STATUS))
-        if not st:
-            rep.add("error", "bad_status", path, line, key, "status", "status is empty; use one of %s" % sorted(STATUS))
-        table = os.path.basename(path)[:-4]
-        if KEY_RE.match(key) and key.split(".")[0] != table:
+        if "status" in cols:
+            if st and st not in STATUS:
+                rep.add("error", "bad_status", path, line, key, "status", "status must be one of %s" % sorted(STATUS))
+            if not st:
+                rep.add("error", "bad_status", path, line, key, "status", "status is empty; use one of %s" % sorted(STATUS))
+        if table != "strings" and KEY_RE.match(key) and key.split(".")[0] != table:
             rep.add("error", "key_table_mismatch", path, line, key, "key", "key must start with the table name '%s.'" % table)
-        for oc in ("origin_en", "origin_ru"):
-            if g(oc).strip() not in ORIGINS:
-                rep.add("error", "bad_origin", path, line, key, oc, "%s must be one of %s (AI disclosure, NR-09)" % (oc, sorted(ORIGINS)))
+        if not legacy_strings:
+            for oc in ("origin_en", "origin_ru"):
+                if g(oc).strip() not in ORIGINS:
+                    rep.add("error", "bad_origin", path, line, key, oc, "%s must be one of %s (AI disclosure, NR-09)" % (oc, sorted(ORIGINS)))
         notes = g("notes")
         if current is not None:
             current[key] = notes

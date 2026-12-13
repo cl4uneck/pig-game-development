@@ -64,6 +64,8 @@ def runs_above(mask, min_len):
 
 def measure(path, defaults, want_loop):
     data, rate = sf.read(path, always_2d=True, dtype="float64")
+    if not np.isfinite(data).all():
+        raise ValueError("audio contains non-finite samples (NaN or Inf)")
     n, ch = data.shape
     mono_abs = np.max(np.abs(data), axis=1) if n else np.zeros(0)
     thr = 10 ** (defaults["silence_dbfs"] / 20.0)
@@ -202,7 +204,7 @@ def main():
     rep = {"tool": "audio_analyze", "version": VERSION, "status": "fail" if failed else "pass",
            "summary": {"files": len(results), "failed": len(failed), "codes": dict(codes)},
            "profiles_file": a.profiles, "files": results}
-    js = json.dumps(rep, ensure_ascii=False, indent=2)
+    js = json.dumps(rep, ensure_ascii=False, indent=2, allow_nan=False)
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, "w", encoding="utf-8") as f:

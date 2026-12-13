@@ -87,21 +87,41 @@ def load_loc_keys(loc):
     return keys
 
 
+def _is_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
 def semantic(kind, data):
     errs = []
     if kind == "module" and isinstance(data, dict):
-        fp = data.get("footprint", {})
-        w, d = fp.get("w", 0), fp.get("d", 0)
-        sockets = {s.get("id") for s in data.get("sockets", []) if isinstance(s, dict)}
-        for i, p in enumerate(data.get("passages", [])):
-            for end in ("from", "to"):
-                if isinstance(p, dict) and p.get(end) not in sockets:
-                    errs.append(("/passages/%d/%s" % (i, end), "passage %s %r is not a socket of this module" % (end, p.get(end))))
-        for coll in ("keypoints", "kit"):
-            for i, k in enumerate(data.get(coll, [])):
-                c = k.get("cell") if isinstance(k, dict) else None
-                if isinstance(c, list) and len(c) == 2 and not (0 <= c[0] < w and 0 <= c[1] < d):
-                    errs.append(("/%s/%d/cell" % (coll, i), "cell %s outside footprint %dx%d" % (c, w, d)))
+        fp = data.get("footprint")
+        has_fp = isinstance(fp, dict) and _is_int(fp.get("w")) and _is_int(fp.get("d"))
+        w, d = (fp["w"], fp["d"]) if has_fp else (0, 0)
+        raw_sockets = data.get("sockets")
+        sockets = {
+            s.get("id")
+            for s in (raw_sockets if isinstance(raw_sockets, list) else [])
+            if isinstance(s, dict) and isinstance(s.get("id"), str)
+        }
+        raw_passages = data.get("passages")
+        if isinstance(raw_passages, list):
+            for i, p in enumerate(raw_passages):
+                if not isinstance(p, dict):
+                    continue
+                for end in ("from", "to"):
+                    val = p.get(end)
+                    if isinstance(val, str) and val not in sockets:
+                        errs.append(("/passages/%d/%s" % (i, end), "passage %s %r is not a socket of this module" % (end, val)))
+        if has_fp:
+            for coll in ("keypoints", "kit"):
+                raw_coll = data.get(coll)
+                if not isinstance(raw_coll, list):
+                    continue
+                for i, k in enumerate(raw_coll):
+                    c = k.get("cell") if isinstance(k, dict) else None
+                    if (isinstance(c, list) and len(c) == 2 and _is_int(c[0]) and _is_int(c[1])
+                            and not (0 <= c[0] < w and 0 <= c[1] < d)):
+                        errs.append(("/%s/%d/cell" % (coll, i), "cell %s outside footprint %dx%d" % (c, w, d)))
     return errs
 
 
@@ -148,7 +168,7 @@ def main():
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             add("error", "json_parse", path, "", str(e))
             continue
         kind = kind_of(path, data, schemas)
@@ -158,7 +178,10 @@ def main():
         per_kind[kind] += 1
         refs, locs = [], []
         v = make_validator_cls(refs, locs)(schemas[kind + ".schema.json"])
-        errs = sorted(v.iter_errors(data), key=lambda e: list(e.absolute_path))
+        errs = sorted(
+            v.iter_errors(data),
+            key=lambda e: [(0, x) if isinstance(x, int) else (1, str(x)) for x in e.absolute_path],
+        )
         for e in errs:
             add("error", "schema", path, pointer(e.absolute_path), e.message)
         for ptr, msg in semantic(kind, data):

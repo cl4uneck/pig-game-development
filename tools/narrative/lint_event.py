@@ -42,10 +42,13 @@ def load_keys(d):
 
 
 def text_keys(ev):
-    out = list(ev.get("textKeys") or []) if isinstance(ev.get("textKeys"), list) else []
-    for ef in ev.get("effects") or []:
-        if isinstance(ef, dict) and isinstance(ef.get("textKey"), str):
-            out.append(ef["textKey"])
+    raw_keys = ev.get("textKeys")
+    out = list(raw_keys) if isinstance(raw_keys, list) else []
+    effects = ev.get("effects")
+    if isinstance(effects, list):
+        for ef in effects:
+            if isinstance(ef, dict) and isinstance(ef.get("textKey"), str):
+                out.append(ef["textKey"])
     return [k for k in out if isinstance(k, str)]
 
 
@@ -65,8 +68,12 @@ def main():
     if not schema_path or not os.path.isfile(schema_path):
         print("tool error: event schema not found (give --schema content/schemas/event.schema.json)", file=sys.stderr)
         return 2
+    if not os.path.isdir(a.dir):
+        print(f"tool error: directory not found: {a.dir}", file=sys.stderr)
+        return 2
     try:
-        schema = json.load(open(schema_path, encoding="utf-8"))
+        with open(schema_path, encoding="utf-8") as fh:
+            schema = json.load(fh)
         Draft202012Validator.check_schema(schema)
         keys = load_keys(a.strings) if a.strings else None
         files = []
@@ -87,11 +94,12 @@ def main():
     for p in files:
         rel = os.path.relpath(p, a.dir)
         try:
-            ev = json.load(open(p, encoding="utf-8"))
-        except ValueError as exc:
+            with open(p, encoding="utf-8") as fh:
+                ev = json.load(fh)
+        except (ValueError, OSError) as exc:
             add("json_parse", rel, "", f"bad JSON: {exc}")
             continue
-        for e in sorted(v.iter_errors(ev), key=lambda e: list(e.absolute_path)):
+        for e in sorted(v.iter_errors(ev), key=lambda e: [(0, x) if isinstance(x, int) else (1, str(x)) for x in e.absolute_path]):
             add("schema", rel, "/" + "/".join(str(x) for x in e.absolute_path), e.message[:160])
         if not isinstance(ev, dict):
             continue
