@@ -513,26 +513,27 @@ def lost_claim(ctx: Ctx, a: argparse.Namespace, payload: dict, stage: str, curre
 
 def check_zone(ctx: Ctx, issue: dict, meta: dict) -> None:
     refs = dict(lib.claim_refs(ctx.gh, ctx.repo, ctx.prefix))
-    if not refs.keys() - {issue["number"]}:
-        return
     status, active_issues, _ = ctx.api("GET", "issues", {"state": "open"}, paginate=True)
     if status != 200 or not isinstance(active_issues, list):
         raise fail(EXIT_ERROR, f"не прочитан список открытых задач для проверки зон: HTTP {status}")
     for active in active_issues:
         number = active["number"]
-        if number == issue["number"] or number not in refs or "pull_request" in active:
+        if number == issue["number"] or "pull_request" in active:
+            continue
+        labels = lib.label_names(active)
+        blocker = read_claim(ctx, number, refs[number]) if number in refs else None
+        if blocker is None and not {"status:claimed", "status:in-review"}.intersection(labels):
             continue
         conflict = lib.file_zone_overlap(
             ctx.cfg, meta, lib.label_names(issue),
-            lib.parse_task_meta(active.get("body")) or {}, lib.label_names(active))
+            lib.parse_task_meta(active.get("body")) or {}, labels)
         if not conflict:
             continue
-        blocker = read_claim(ctx, number, refs[number])
-        if blocker is not None:
-            conflict.update(issue=number, holder=blocker.get("holder"))
-            raise fail(EXIT_LOST, f"зона файлов пересекается с задачей #{number} ({blocker.get('holder') or 'держатель неизвестен'}): "
-                                  f"{conflict['candidate_path']} и {conflict['active_path']}",
-                       issue=issue["number"], reason="file_zone_conflict", file_zone_conflict=conflict)
+        holder = (blocker or {}).get("holder")
+        conflict.update(issue=number, holder=holder)
+        raise fail(EXIT_LOST, f"зона файлов пересекается с задачей #{number} ({holder or 'держатель неизвестен'}): "
+                              f"{conflict['candidate_path']} и {conflict['active_path']}",
+                   issue=issue["number"], reason="file_zone_conflict", file_zone_conflict=conflict)
 
 
 def reserve_claim(ctx: Ctx, issue: int, payload: dict, raw: dict | None) -> tuple[str, str]:

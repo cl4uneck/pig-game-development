@@ -215,6 +215,25 @@ class TestClaimZones(SwarmTestCase):
         body = lib.render_marker("task", {"id": f"T{number}", "repo": repo, "files": files, **meta})
         self.gh.add_issue(number, body=body, labels=["status:ready"])
 
+    def test_in_review_tombstone_blocks_overlapping_claim(self):
+        self.task(12, ["Assets/Level.unity"])
+        self.task(13, ["Assets/Level.unity"])
+        self.assertEqual(self.run_cmd(args("claim", issue=12))[0], 0)
+        self.assertEqual(self.run_cmd(args("release", issue=12, to="in-review"))[0], 0)
+        code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+        self.assertEqual(code, sc.EXIT_LOST, result)
+        self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
+    def test_active_label_without_ref_blocks_overlapping_claim(self):
+        for label in ("status:claimed", "status:in-review"):
+            with self.subTest(label=label):
+                self.task(12, ["Assets/Level.unity"])
+                self.task(13, ["Assets/Level.unity"])
+                self.gh.issues[12]["labels"] = [label]
+                code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+                self.assertEqual(code, sc.EXIT_LOST, result)
+                self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
     def test_normalized_aliases_reproduce_audit_pair(self):
         self.task(247, ["AGENTS.md", ".agents/skills/continue-work/SKILL.md"],
                   " CL4UNECK/PIG-GAME-DEVELOPMENT/ ")
