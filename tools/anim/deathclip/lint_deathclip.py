@@ -11,7 +11,8 @@ required keys, id = <cause>.<gore_level>, duration 2..4 s, skippable, camera pre
 victim mode with its reference, step types, every step ends inside the clip,
 vfx gore rule (a 'cartoon' vfx never appears in a 'none' clip), caption key 'death.*',
 at least one caption and one sfx (the cause must read without sound and with sound).
-Cross-file: cause is in --causes, every cause has both gore levels, ids unique.
+Cross-file: cause is in --causes, every cause has every required gore level, ids unique.
+Required levels: optional "gore_levels" list in --causes-file (default none+cartoon; RA-5 content uses ["none"]).
 Exit 0 = green, 1 = rule broken, 2 = tool error.
 """
 import argparse
@@ -104,6 +105,12 @@ def main():
             print("DEATHCLIP_LINT ERROR --causes-file must hold a non-empty list of cause ids")
             sys.exit(2)
         causes = set(causes)
+        levels = data.get("gore_levels", ["none", "cartoon"]) if isinstance(data, dict) else ["none", "cartoon"]
+        if (not isinstance(levels, list) or not levels
+                or not all(l in ("none", "cartoon") for l in levels)):
+            print("DEATHCLIP_LINT ERROR gore_levels must be a non-empty list of none|cartoon")
+            sys.exit(2)
+        levels = set(levels)
     else:  # the cause list is game data, not a default in the tool
         print("DEATHCLIP_LINT ERROR --causes-file is required (content/sim/death_causes.json, generated from Sim.Core DeathCause)")
         sys.exit(2)
@@ -129,7 +136,7 @@ def main():
         pairs.setdefault(spec.get("cause"), set()).add(spec.get("gore_level"))
         report["files"][f] = errs
     for c in sorted(causes):
-        missing = {"none", "cartoon"} - pairs.get(c, set())
+        missing = levels - pairs.get(c, set())
         if missing:
             report["cross"].append(f"cause {c}: missing gore_level {sorted(missing)}")
     bad = sum(len(v) for v in report["files"].values()) + len(report["cross"])
