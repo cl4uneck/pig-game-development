@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Check Unity package license records and assemble build notices offline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import tempfile
+from pathlib import Path
+
+
+REPO = Path(__file__).resolve().parents[2]
+NOTICES = "THIRD_PARTY_NOTICES.md"
+
+
+def read_object(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return require_object(data, str(path))
+
+
+def require_object(data: object, label: str) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError(f"{label}: expected a JSON object")
+    return data
+
+
+def nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def collect_packages(manifest: Path, lock_file: Path) -> list[dict]:
+    direct = require_object(read_object(manifest).get("dependencies"), f"{manifest}: dependencies")
+    locked = require_object(read_object(lock_file).get("dependencies"), f"{lock_file}: dependencies")
+
+    packages = []
+    for name in sorted(direct.keys() | locked.keys()):
+        requested = direct.get(name)
+        if name in direct and not nonempty_text(requested):
+            raise ValueError(f"{manifest}: {name}: expected a nonempty version")
+
+        version, source = requested, "manifest"
+        if name in locked:
+            entry = require_object(locked[name], f"{lock_file}: {name}")
+            version = entry.get("version")
+            if not nonempty_text(version):
+                raise ValueError(f"{lock_file}: {name}: expected a nonempty version")
+            source = entry.get("source", "lock")
+            if not nonempty_text(source):
+                raise ValueError(f"{lock_file}: {name}: expected a nonempty source")
+
+        packages.append({"name": name, "version": version, "source": source, "direct": name in direct})
+    return packages
+
+
+def check_licenses(packages: list[dict], records: dict) -> tuple[list[str], list[str]]:
+    errors = []
+    sections = []
+    for package in packages:
+        name, version = package["name"], package["version"]
+        label = f"{name}@{version}"
+        versions = require_object(records.get(name, {}), f"license records for {name}")
+        record = require_object(versions.get(version, {}), f"license record for {label}")
+        license_name, notice = record.get("license"), record.get("notice")
+        if not nonempty_text(license_name) or not nonempty_text(notice):
+            package["license"] = None
+            errors.append(f"{label}: missing confirmed license or notice text")
+            continue
+        package["license"] = license_name.strip()
+        sections.append(f"### {label}\n\nLicense: {package['license']}\n\n{notice.strip()}")
+    return errors, sections
+
+
+def write_notices(output: Path, asset_notices: Path, sections: list[str], *, asset_required: bool) -> None:
+    if asset_notices.resolve() == output.resolve():
+        raise ValueError(f"{output}: asset notices and build output must use different paths")
+
+    try:
+        assets = asset_notices.read_text(encoding="utf-8").rstrip("\n")
+    except FileNotFoundError:
+        if asset_required:
+            raise
+        assets = ""
+    document = [assets or "# Third-party notices", "## Unity package notices"]
+    document.extend(sections or ["No Unity packages."])
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="\n", dir=output.parent, delete=False
+    ) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write("\n\n".join(document) + "\n")
+            handle.close()
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            'License JSON format: {"package-name": {"resolved-version": '
+            '{"license": "identifier", "notice": "reviewed notice text"}}}. '
+            "Add records only after confirming the terms for that package and version. "
+            "Lock entries supply resolved versions and sources, including builtin. "
+            "Manifest-only packages use the manifest version. The report is JSON on stdout."
+        ),
+    )
+    parser.add_argument("--manifest", type=Path, default=REPO / "game" / "Packages" / "manifest.json",
+                        help="Unity manifest.json (default: game/Packages/manifest.json)")
+    parser.add_argument("--lock", type=Path, help="Unity packages-lock.json (default: beside the manifest)")
+    parser.add_argument("--licenses", type=Path, required=True, help="JSON file of confirmed license records")
+    parser.add_argument("--asset-notices", type=Path, help=f"asset notices input (default: repo {NOTICES}, if present)")
+    parser.add_argument("--output-dir", type=Path, required=True, help=f"build directory for {NOTICES}")
+    args = parser.parse_args(argv)
+
+    packages = []
+    errors = []
+    try:
+        packages = collect_packages(args.manifest, args.lock or args.manifest.with_name("packages-lock.json"))
+        errors, sections = check_licenses(packages, read_object(args.licenses))
+        if not errors:
+            write_notices(
+                args.output_dir / NOTICES, args.asset_notices or REPO / NOTICES, sections,
+                asset_required=args.asset_notices is not None,
+            )
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+
+    print(json.dumps({"ok": not errors, "packages": packages, "errors": errors}, ensure_ascii=True, indent=2))
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

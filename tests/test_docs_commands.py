@@ -126,12 +126,22 @@ class DocCommandsPassGuardTest(unittest.TestCase):
         self.assertGreater(total, 30)
 
     def test_documented_merge_command_passes_the_guard(self):
-        merges = [c for c in command_spans("AGENTS.md") if c.startswith("gh pr merge")]
-        self.assertTrue(any("--match-head-commit" in c for c in merges),
-                        "AGENTS.md должен показывать полную команду слияния gh pr merge")
-        for cmd in merges:
-            with self.subTest(cmd=cmd):
-                self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [], cmd)
+        expected = {
+            ("cl4uneck/pig-game-development", "--merge"),
+            ("cl4uneck/pig-game-base", "--squash"),
+        }
+        for doc in ("AGENTS.md", ".agents/skills/continue-work/SKILL.md"):
+            methods = set()
+            for cmd in command_spans(doc):
+                if not cmd.startswith("gh pr merge "):
+                    continue
+                with self.subTest(doc=doc, cmd=cmd):
+                    self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [], cmd)
+                    argv = cmd.split()
+                    self.assertIn("--match-head-commit", argv)
+                    repo = argv[argv.index("--repo") + 1]
+                    methods.update((repo, flag) for flag in argv if flag in {"--merge", "--squash", "--rebase"})
+            self.assertEqual(methods, expected, doc)
 
     def test_install_agent_guards_check_passes(self):
         self.assertEqual(guard_bash.evaluate("tools/install-agent-guards --check",
