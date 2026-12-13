@@ -116,6 +116,17 @@ class LintUxmlTests(unittest.TestCase):
         self.assertEqual(report["counts"]["empty_name"], 2)
         self.assertEqual([item["line"] for item in report["findings"]], [2, 4])
 
+    def test_explicit_focusable_overrides_interactive_default(self):
+        uxml = self.write("screen.uxml", """<UXML>
+    <Button focusable="false" text="breed.landrace.name" />
+    <Button focusable="true" />
+    <Button />
+</UXML>
+""")
+        report = self.run_lint(uxml, 1)
+        self.assertEqual(report["counts"]["empty_name"], 2)
+        self.assertEqual([item["line"] for item in report["findings"]], [3, 4])
+
     def test_invalid_xml_reports_parse_line(self):
         uxml = self.write("screen.uxml", "<UXML>\n<Label>\n</UXML>\n")
         report = self.run_lint(uxml, 1)

@@ -220,7 +220,8 @@ def lint(path, keys, actions, report):
                 report.add(path, line, "duplicate_name", f"name {name!r} first appears at line {names[name]}")
             else:
                 names[name] = line
-        elif tag in INTERACTIVE or attributes.get("focusable", "").strip().lower() == "true":
+        elif (attributes["focusable"].strip().lower() == "true"
+              if "focusable" in attributes else tag in INTERACTIVE):
             report.add(path, line, "empty_name", f"focusable {tag} needs a non-empty name")
 
 
