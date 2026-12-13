@@ -1,0 +1,47 @@
+{
+  "$schema": "../../schemas/module.schema.json",
+  "schemaVersion": 1,
+  "id": "module.yard",
+  "slotType": "escape",
+  "footprint": {"minMm": [0, 0, -2000], "maxMm": [4000, 2000, 2000]},
+  "sockets": [{"id": "west", "type": "lane", "positionMm": [0, 0, 0], "direction": "west"}],
+  "variations": [
+    {
+      "variationId": "greybox",
+      "allowedRotations": [0],
+      "geometryRef": "resource.yard_mesh",
+      "collisionRef": "resource.yard_collision",
+      "graph": {
+        "nodes": [
+          {"id": "west", "positionMm": [0, 0, 0], "socketId": "west"},
+          {"id": "ditch", "positionMm": [3000, 0, -1000]},
+          {"id": "ramp", "positionMm": [3000, 0, 1000]}
+        ],
+        "edges": [
+          {
+            "id": "west_to_ditch",
+            "from": "west",
+            "to": "ditch",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": ["route.ditch"]
+          },
+          {
+            "id": "west_to_ramp",
+            "from": "west",
+            "to": "ramp",
+            "requirements": [{"tagId": "tag.passage.high_threshold"}],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": ["route.ramp"]
+          }
+        ]
+      },
+      "keyPoints": [
+        {"id": "ditch", "nodeId": "ditch", "type": "exit"},
+        {"id": "ramp", "nodeId": "ramp", "type": "exit"},
+        {"id": "watch", "nodeId": "west", "type": "guard_post"}
+      ],
+      "guardVisibility": [{"guardId": "watch", "visiblePointIds": ["ditch", "ramp", "watch"]}]
+    }
+  ]
+}
