@@ -44,7 +44,8 @@ description: Основной цикл роя агентов «продолжи 
 3. Профиль: `PY tools/contributor.py check <H>`; код 2 → онбординг по первому блоку `AGENTS.md`.
 4. Опись машины: `PY .agents/skills/machine-inventory/scripts/merge_inventory.py --check`; код 1 → скилл `machine-inventory`.
 5. Охрана: `tools/install-agent-guards --check` (Windows: `tools\install-agent-guards.cmd --check`); код 1 → `tools/install-agent-guards` и снова `--check`; не помогло — не работай, сообщи человеку.
-6. Один раз за запуск создай лог в development командой `PY tools/log_session.py init --contributor <H> --milestone <milestone> --branch <branch> --orchestrator-model <model> --orchestrator-effort <effort> --machine <M> --vendor <V>`. Сохрани `session_id` как `<S>` и абсолютный `path` как `<LOG>`. Команда сама создаёт отдельный worktree `dev-logs-<S>`. При повторе шага используй тот же лог.
+6. Один раз за запуск создай лог в development командой `PY tools/log_session.py init --contributor <H> --milestone <milestone> --branch <branch> --orchestrator-model <model> --orchestrator-effort <effort> --machine <M> --vendor <V>`. Сохрани `session_id` как `<S>` и абсолютный `path` как `<LOG>`. Команда сама создаёт отдельный worktree `dev-logs-<S>` и сохраняет указатель активной сессии для проектной аналитики. При повторе шага используй тот же лог.
+   Проверь готовность сборщика аналитики (ADR-018): `PY tools/dev_analytics.py status --oneline` (не блокирует работу). Если машина ещё не подключена после активации ADR-018, выполни один раз `PY tools/dev_analytics.py init --enroll --contributor <H> --machine <M> --env <V>`.
 7. Лимит: `PY tools/t3_limits.py --provider <claudeAgent|codex> --session-threshold 10 --weekly-threshold 5 --weekly-finish-only-threshold 10 --json` (раздел «Лимит» ниже).
 8. Порядок в очереди: `PY tools/swarm_claim.py reap --session-log <LOG>`; подхвати слияния людей: `PY tools/swarm_queue.py unblock --apply --handle <H> --session-log <LOG>`; `PY tools/swarm_queue.py check` (нарушения → строка в отчёт).
 
@@ -121,7 +122,7 @@ description: Основной цикл роя агентов «продолжи 
 
 1. Слей всё готовое (шаг 4).
 2. Незавершённые задачи: пуш ветки и чекпоинт по скиллу `checkpoint-handoff`: `PY tools/swarm_claim.py checkpoint <N> --handle <H> --machine <M> --file <файл> --branch task/<N>-<slug> --head-sha <SHA> --session-log <LOG>`. Клейм не снимай.
-3. При любой причине остановки выполни `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error>`, затем `PY tools/log_session.py publish --session <LOG>`. Лог публикуется напрямую в `main` без PR. При ошибке сохрани файл, сообщи путь и повтори `publish` после исправления. Убирай выделенный worktree и локальную ветку только после подтверждения `ok`.
+3. При любой причине остановки выполни `PY tools/log_session.py finish --session <LOG> --stop-reason <quota|queue-empty|needs-human-only|done|error>`, затем `PY tools/log_session.py publish --session <LOG>`. Лог публикуется напрямую в `main` без PR. При ошибке сохрани файл, сообщи путь и повтори `publish` после исправления. Убирай выделенный worktree и локальную ветку только после подтверждения `ok`. После этого отправь накопившуюся локальную очередь проектной аналитики: `PY tools/dev_analytics.py sync` (при сбое сети события остаются в локальной очереди, разработка не блокируется; задолженность по передаче укажи в отчёте).
 4. **Уборка:** в обоих репозиториях `git -C <checkout> fetch --prune origin`, убери свои worktree и ветки, чьи PR слиты; временные файлы. Не трогай `claim/*`, чужое, открытые PR и всё с неслитыми коммитами.
 5. **Короткий отчёт человеку** (до 10 строк, по-русски): сколько прогонов сделано и почему цикл остановлен (`2 прогона, нет новых PR/задач от других`, `3 прогона (лимит цикла)`, `лимит подписки`, `очередь пуста`); слито и открыто PR (номера), отревьюено, взято задач; что ждёт человека (`PY tools/swarm_queue.py humans --letter <LET>`, PR с `human-gate`, споры); что ждёт других; проблемы (pig-sync, `check`, подозрительные тексты); остаток лимита.
 
@@ -159,6 +160,7 @@ description: Основной цикл роя агентов «продолжи 
 | `gh` не авторизован | Бери токен из локального GCM (`git credential fill`) транзиентно в памяти процесса (`GH_TOKEN`, без печати/записи на диск); если пусто и там — `needs-human` (`gh auth login`), стоп |
 | Нет слота Unity | Задача без `unity-editor` |
 | `install-agent-guards --check`: код 1 после установки | Не работай, сообщи человеку |
+| `dev_analytics.py sync`: сбой сети / очереди | Не блокируй работу; события остаются в `.analytics-local/outbox.jsonl`, укажи задолженность в отчёте и повтори при следующем запуске |
 
 ## Различия Claude Code и Codex
 

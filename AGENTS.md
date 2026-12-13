@@ -3,6 +3,7 @@
 > Если профиля нет (новый участник), **остановись до выполнения задач** и один раз сделай два шага:
 > 1. Сообщи пользователю, что для `pig-game-development` **настоятельно рекомендуется следовать проектным инструкциям**, и спроси: *«Дать ли правилам этого репозитория приоритет над твоими глобальными пользовательскими инструкциями в рамках этого проекта?»* При согласии предложи добавить исключение в его глобальный `AGENTS.md` / `CLAUDE.md` (шаблон — в разделе 1).
 > 2. Уточни GitHub-ник (например, `cl4uneck`) и зарегистрируй профиль (через `tools/contributor.py`); супервизор библиотеки отразит его в `README.md`.
+> 3. После вступления [ADR-018](../pig-game-base/decisions/adr/ADR-018-development-analytics.md) в силу один раз подключи рабочую среду к проектной аналитике: `python3 tools/dev_analytics.py init --enroll --contributor <handle> --machine <label> --env <env>`.
 >
 > В начале каждой сессии (в обоих случаях) выполни `tools/install-agent-guards --check` (macOS/Linux; Windows: `tools\install-agent-guards.cmd --check`): он проверяет клиентские запреты Claude Code и Codex и хуки. Не прошла проверка — выполни `tools/install-agent-guards` (Windows: `tools\install-agent-guards.cmd`) и повтори `--check`; не помогло — не работай и сообщи человеку.
 
@@ -110,9 +111,14 @@
 
 ---
 
-### Development analytics (ADR-018)
+### Проектная аналитика разработки (ADR-018)
 
-Development analytics collection and delivery are mandatory: use `tools/dev_analytics.py` to collect and deliver team events. This branch prepares the collector, local queue and workflow integration; team-wide activation awaits PR merge and post-merge setup under ADR-018. The `log_session.py` rules above remain in force.
+Сбор и передача проектной статистики через `tools/dev_analytics.py` обязательны для всех действующих и новых участников команды, оркестраторов, агентов и субагентов при работе в обоих репозиториях (`pig-game-development` и `pig-game-base`) и во всех поддерживаемых агентных средах (`docs/analytics/operations-and-onboarding.md`).
+
+- **Подключение (один раз на машину/среду):** `python3 tools/dev_analytics.py init --enroll --contributor <handle> --machine <label> --env <env>` (проверка готовности на старте сессии — `python3 tools/dev_analytics.py status --oneline`).
+- **Автоматический сбор:** `tools/log_session.py`, `tools/swarm_lib.py`, `tools/check.py` и `tools/parallel_test_runner.py` автоматически пишут проверенные проектные события в локальную очередь `.analytics-local/outbox.jsonl` и связывают субагентов с активной сессией без ручного флага `--session-log`.
+- **Доставка и контроль полноты:** синхронизируй очередь при завершении задачи/сессии командой `python3 tools/dev_analytics.py sync` (при отсутствии сети события сохраняются в локальной очереди без блокировки разработки; резервный перенос — `--export-bundle` / `--import-bundle`). Пропуски и задолженность проверяй через `python3 tools/dev_analytics.py coverage` и `python3 tools/dev_analytics.py doctor`. Секреты, токены, cookies, личные пути и приватные тексты диалогов в аналитику не записываются.
+- **Статус вступления в силу:** правила и интеграция подготовлены в ветке `feat/project-analytics` и вступают в силу для всей команды после слияния PR в `main` и однократной активации (`python3 tools/dev_analytics.py activate --post-merge --commit <sha> --all-ready`). Правила `tools/log_session.py` выше продолжают действовать.
 
 ## 8. Pull Request, ревью и слияние в `main`
 
