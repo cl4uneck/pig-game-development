@@ -2,7 +2,7 @@
 """Create and append per-session JSON logs without merge conflicts.
 
 Enforces:
-- Ban on ultra-heavy flagship models (Astra, Fable, etc.) as subagents.
+- Model policy for subagents, including the Blender modeling exception.
 - Effort tracking alongside model name.
 - Automatic home vs external origin classification against skills.md / subagents.md.
 - Equivalent API cost estimation from tools/pricing.json.
@@ -22,8 +22,13 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from model_check import check_model
+
+DEFAULT_BANNED_SUBAGENT_PATTERNS = ("astra", "fable", "neon")
+FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
+
 VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"}
-BANNED_SUBAGENT_EFFORTS = {"persistent"}
+BANNED_SUBAGENT_EFFORTS = {"persistent", "ultra", "max"}
 SCHEMA_VERSION = 2
 SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
@@ -137,16 +142,19 @@ def repo_root(override: str | None = None) -> Path:
 def load_pricing(root: Path) -> dict:
     pricing_file = root / "tools" / "pricing.json"
     if not pricing_file.exists():
-        return {"banned_subagent_patterns": ["astra", "fable"], "models": {}}
+        return {"banned_subagent_patterns": DEFAULT_BANNED_SUBAGENT_PATTERNS, "models": {}}
     return json.loads(pricing_file.read_text(encoding="utf-8"))
 
 
-def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str | None:
-    allowed_roles = set(pricing.get("ultra_allowed_roles", ["orchestrator", "pr-reviewer"]))
-    if role in allowed_roles:
+def is_banned_subagent_model(model: str, pricing: dict, role: str = "", effort: str = "") -> str | None:
+    role = role.strip().lower()
+    if role == "3d-artist":
+        decision = check_model(role, model, effort)
+        return None if decision.allowed else decision.reason
+    if role == "orchestrator":
         return None
     lowered = model.lower()
-    for pattern in pricing.get("banned_subagent_patterns", ["astra", "fable"]):
+    for pattern in pricing.get("banned_subagent_patterns", DEFAULT_BANNED_SUBAGENT_PATTERNS):
         if pattern.lower() in lowered:
             return pattern
     return None
@@ -155,6 +163,16 @@ def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str |
 def is_banned_subagent_effort(effort: str, role: str = "") -> str | None:
     lowered = effort.lower()
     return lowered if role != "orchestrator" and lowered in BANNED_SUBAGENT_EFFORTS else None
+
+
+def is_historical_pr_review(role: str, session_date: object) -> bool:
+    """Recognize reviewer telemetry recorded under the old policy."""
+    return bool(
+        role.strip().lower() == "pr-reviewer"
+        and isinstance(session_date, str)
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", session_date)
+        and session_date < FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW
+    )
 
 
 def estimate_cost_usd(
@@ -225,7 +243,7 @@ def classify_items(names: list[str], category: str, catalog: dict[str, set[str]]
     return items
 
 
-def validate_and_enrich_session(data: dict, root: Path) -> dict:
+def validate_and_enrich_session(data: dict, root: Path, *, new_task: dict | None = None) -> dict:
     pricing = load_pricing(root)
     catalog = parse_home_catalog(root)
 
@@ -264,10 +282,10 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
             run["effort"] = effort
             if is_banned_subagent_effort(effort, role=role):
                 raise ValueError(f"Forbidden effort {effort!r} cannot be used for subagent {role!r}")
-            banned = is_banned_subagent_model(model, pricing, role=role)
-            if banned:
+            banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
+            if banned and (task is new_task or not is_historical_pr_review(role, data.get("date"))):
                 raise ValueError(
-                    f"Forbidden ultra-model {model!r} (matched {banned!r}) cannot be launched as subagent {role!r}"
+                    f"Model {model!r} at {effort!r} is not allowed for subagent {role!r}: {banned}"
                 )
             tok = run.get("tokens") or {}
             if run.get("estimated_api_cost_usd") is None:
@@ -505,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
                 },
             }
             data.setdefault("tasks", []).append(task)
-            data = validate_and_enrich_session(data, root)
+            data = validate_and_enrich_session(data, root, new_task=task)
             atomic_write_json(path, data)
             last_run = data["tasks"][-1]["runs"][-1]
             print(

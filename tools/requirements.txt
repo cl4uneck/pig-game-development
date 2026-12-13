@@ -1,0 +1,16 @@
+# Pinned versions for toolkit/tools (installed 2026-12-09 into toolkit/.venv, Python 3.13.3).
+# harness/run_gate.py, harness/stop_gate.py and loc/check_strings.py need only the stdlib.
+# Licenses: all permit commercial use; these are build-time tools, nothing ships in the game.
+jsonschema==4.26.0              # MIT; content/lint_content.py
+jsonschema-specifications==2025.9.1
+referencing==0.37.0
+rpds-py==2026.9.1
+attrs==26.1.0
+numpy==2.5.5                    # BSD-3; audio/audio_analyze.py
+scipy==1.18.1                   # BSD-3; pulled in by pyloudnorm, used for 4x oversampling (true peak)
+soundfile==0.14.0               # BSD-3; WAV/FLAC reading
+cffi==2.1.1
+pycparser==3.12
+pyloudnorm==0.2.0               # MIT; ITU-R BS.1770-4 integrated loudness
+pillow==13.0.0                  # MIT-CMU; store/steam_assets_check.py
+typing_extensions==4.16.0

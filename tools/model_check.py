@@ -74,6 +74,9 @@ def check_model(role: str, model: str, effort: Optional[str] = None) -> ModelDec
         return ModelDecision(False, None, f"Unknown model {model!r}; see pricing.json")
     if effort is not None and effort not in matrix["efforts"]:
         return ModelDecision(False, model_id, f"Unknown effort {effort!r}")
+    if role == "3d-artist":
+        allowed = model.strip().casefold() == "codex/gpt-6.3-astra" and effort == "high"
+        return ModelDecision(allowed, model_id, "3d-artist requires codex/gpt-6.3-astra at high")
     if role not in matrix["ultra_allowed_roles"] and _is_ultra_model(model_id, matrix):
         return ModelDecision(False, model_id, f"Ultra model {model_id!r} is forbidden for subagent {role!r}")
     if role != "orchestrator" and effort in matrix["banned_subagent_efforts"]:

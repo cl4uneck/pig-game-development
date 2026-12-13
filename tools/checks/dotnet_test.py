@@ -13,7 +13,6 @@ from pathlib import Path
 
 from .common import find_dotnet, finding
 
-RESULTS_DIR = "Reports/dotnet-test"
 SOLUTION = "sim/Sim.sln"
 MESSAGE_LIMIT = 1500
 
@@ -55,19 +54,16 @@ def _run(cmd: list[str], repo: Path, env: dict) -> subprocess.CompletedProcess:
                           text=True, timeout=1200)
 
 
-def run(repo: Path, ci: bool) -> list[dict]:
+def run(repo: Path, ci: bool, *, run_dir: Path) -> list[dict]:
     dotnet = find_dotnet()
     if dotnet is None:
         return [finding("error", "dotnet not found on PATH, $DOTNET_ROOT or ~/.dotnet (see tools/versions.json)")]
-    results = repo / RESULTS_DIR
-    results.mkdir(parents=True, exist_ok=True)
-    for old in results.glob("*.trx"):
-        old.unlink()
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     env.pop("RestoreLockedMode", None)  # an env var would become an MSBuild property and unlock restore
     if ci:
         env["CI"] = "true"  # ContinuousIntegrationBuild (sim/Directory.Build.props)
-    log = repo / "Reports" / "dotnet-test.log"
+    log = run_dir / "dotnet-test.log"
+    log_path = log.relative_to(repo).as_posix()
     locks_before = _lock_hashes(repo)
     try:
         restore = _run([dotnet, "restore", SOLUTION, "--locked-mode"], repo, env)
@@ -80,21 +76,21 @@ def run(repo: Path, ci: bool) -> list[dict]:
         if restore.returncode != 0:
             tail = "\n".join(restore.stdout.strip().splitlines()[-30:])
             return [finding("error", "locked restore failed (packages differ from packages.lock.json?), "
-                            "see Reports/dotnet-test.log", "sim/", output_tail=tail)]
+                            f"see {log_path}", "sim/", output_tail=tail)]
         proc = _run([dotnet, "test", SOLUTION, "-c", "Release", "--no-restore", "--logger", "trx",
-                     "--results-directory", RESULTS_DIR], repo, env)
+                     "--results-directory", str(run_dir)], repo, env)
     except subprocess.TimeoutExpired:
         return [finding("error", "dotnet restore/test timed out after 20 minutes")]
     log.write_text(restore.stdout + proc.stdout, encoding="utf-8")
-    totals, failed = summarize_trx_details(results)
+    totals, failed = summarize_trx_details(run_dir)
     findings = [finding("error", f"test failed: {name}" + (f": {message}" if message else ""), "sim/")
                 for name, message in failed]
     if proc.returncode != 0 and not failed:
         tail = "\n".join(proc.stdout.strip().splitlines()[-30:])
-        findings.append(finding("error", "dotnet test failed (build?), see Reports/dotnet-test.log",
+        findings.append(finding("error", f"dotnet test failed (build?), see {log_path}",
                                 "sim/", output_tail=tail))
     if proc.returncode == 0 and totals["total"] == 0:
         findings.append(finding("error", "no tests ran"))
     findings.append(finding("info", f"{totals['passed']}/{totals['total']} passed, {totals['failed']} failed",
-                            "Reports/dotnet-test.log", **totals))
+                            log_path, **totals))
     return findings

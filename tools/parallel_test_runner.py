@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -26,6 +27,16 @@ from pathlib import Path
 
 
 TEST_PATTERN = "test*.py"
+# tools/versions.json pins Python 3.12 (match "min") for every machine and CI, and
+# tools/check.py refuses to run below it, so 3.12 is the floor of the whole gate.
+MIN_PYTHON = (3, 12)
+PYTHON_ENV = "PIG_PYTHON"
+NO_AUTO_PYTHON_ENV = "PIG_NO_AUTO_PYTHON"
+# macOS ships /usr/bin/python3 = 3.9.6, which cannot import the suites (dev#185), so the
+# module above stays 3.9-parseable and only the guard below ever runs on it.
+EXTRA_MINOR_PROBES = 3
+MACOS_PYTHON_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
+RUNNER_PATH = Path(__file__).resolve()
 # Import unittest before adding the PR tree to sys.path.
 RUN_PYTHON_SUITE = """
 import importlib
@@ -54,6 +65,7 @@ sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 
 # Classification only. Discovery always supplies the complete list of suites.
 PARALLEL_SAFE = frozenset({
+    "game_tools",
     "test_continue_work_commands", "test_continue_work_scripts", "test_docs_commands",
     "test_guard_copies", "test_guard_cr3", "test_guard_main", "test_guard_review_fixes",
     "test_install_agent_guards", "test_kb_lookup", "test_machine_inventory",
@@ -63,6 +75,25 @@ PARALLEL_SAFE = frozenset({
     "test_swarm_stats", "test_team_compat", "test_tracking_and_supervisor",
     "test_unity_and_logs", "test_worktree_guard",
 })
+
+
+def _rmtree_force(path: str) -> None:
+    """Remove a directory tree, clearing read-only bits on failure."""
+    def _handler(func, filepath, *_a):
+        parent = os.path.dirname(filepath)
+        try:
+            os.chmod(parent, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+        except OSError:
+            pass
+        try:
+            os.chmod(filepath, stat.S_IWRITE | stat.S_IREAD)
+        except OSError:
+            pass
+        func(filepath)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_handler)
+    else:
+        shutil.rmtree(path, onerror=_handler)
 
 
 def python_suite_isolation(path: Path) -> str:
@@ -89,9 +120,23 @@ def discover_python_suites(test_dir: Path) -> list[dict]:
         return suites
     for path in sorted(test_dir.iterdir()):
         if path.is_dir() and (path / "__init__.py").is_file():
-            # Keep package load_tests and recursive discovery in the same process.
             name = f"{path.name}/"
-            isolation = "exclusive"
+            if path.name not in PARALLEL_SAFE:
+                isolation = "exclusive"
+            else:
+                init_py = path / "__init__.py"
+                isolation = "parallel"
+                try:
+                    with init_py.open("rb") as f:
+                        for line in f:
+                            line = line.removeprefix(codecs.BOM_UTF8).strip()
+                            if line == b"# parallel-test: exclusive":
+                                isolation = "exclusive"
+                                break
+                            if line and not line.startswith(b"#"):
+                                break
+                except OSError:
+                    pass
         elif (path.is_file() and re.match(r"[_a-z]\w*\.py$", path.name, re.IGNORECASE)
               and fnmatch.fnmatch(path.name, TEST_PATTERN)):
             name = path.stem
@@ -216,7 +261,7 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
                 timeout=timeout_sec,
             )
         finally:
-            shutil.rmtree(temp_dir, ignore_errors=True)
+            _rmtree_force(temp_dir)
         returncode = proc.returncode
         output = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         tail = "\n".join(output.strip().splitlines()[-20:]) if returncode != 0 else ""
@@ -278,6 +323,158 @@ def run_suites_parallel(suites: list[dict], workers: int, timeout_sec: int) -> d
     }
 
 
+def version_text(info) -> str:
+    return ".".join(str(part) for part in tuple(info)[:3])
+
+
+def minimum_python_text() -> str:
+    return ".".join(str(part) for part in MIN_PYTHON)
+
+
+def _probe_python_version(exe: str):
+    """Return (major, minor) of a runnable interpreter, or None when it is unusable."""
+    try:
+        proc = subprocess.run(
+            [exe, "-B", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if proc.returncode != 0:
+        return None
+    parts = proc.stdout.strip().split(".")
+    if len(parts) != 2 or not all(part.isdigit() for part in parts):
+        return None
+    return (int(parts[0]), int(parts[1]))
+
+
+def supported_python_candidates(env=None, home=None, which=None, is_macos=None) -> list[str]:
+    """Interpreters to probe, newest first: $PIG_PYTHON, then PATH, then macOS install dirs."""
+    env = os.environ if env is None else env
+    which = shutil.which if which is None else which
+    is_macos = sys.platform == "darwin" if is_macos is None else is_macos
+    names = [
+        "python%d.%d" % (MIN_PYTHON[0], minor)
+        for minor in range(MIN_PYTHON[1] + EXTRA_MINOR_PROBES, MIN_PYTHON[1] - 1, -1)
+    ]
+    candidates: list[str] = []
+    explicit = (env.get(PYTHON_ENV) or "").strip()
+    if explicit:
+        candidates.append(explicit)
+    for name in names + ["python3"]:
+        found = which(name)
+        if found:
+            candidates.append(found)
+    if is_macos:
+        base = Path.home() if home is None else Path(home)
+        dirs = [
+            (base / item[2:]) if item.startswith("~/") else Path(item)
+            for item in MACOS_PYTHON_DIRS
+        ]
+        candidates.extend(str(directory / name) for name in names for directory in dirs)
+    unique: list[str] = []
+    for candidate in candidates:
+        if candidate and candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
+def resolve_supported_python(env=None, probe=None, candidates=None):
+    """First interpreter that satisfies MIN_PYTHON, or None when only old Pythons exist."""
+    probe = _probe_python_version if probe is None else probe
+    if candidates is None:
+        candidates = supported_python_candidates(env=env)
+    for candidate in candidates:
+        version = probe(candidate)
+        if version is not None and version >= MIN_PYTHON[:2]:
+            return candidate
+    return None
+
+
+def unsupported_python_message(version_info, detail: str) -> str:
+    minimum = minimum_python_text()
+    return "\n".join([
+        "tools/parallel_test_runner: unsupported Python %s, this gate requires >= %s "
+        "(tools/versions.json). No suites were started." % (version_text(version_info), minimum),
+        detail,
+        "Fix: run the gate on a supported interpreter, e.g. `python%s tools/parallel_test_runner.py "
+        "--full-gate --tests-dir tests --workers 4`, or point %s at it: %s=/path/to/python%s."
+        % (minimum, PYTHON_ENV, PYTHON_ENV, minimum),
+        "Recommended interpreter: %s (see tools/versions.json)." % minimum,
+    ])
+
+
+def unsupported_python_report(version_info, detail: str) -> dict:
+    return {
+        "ok": False,
+        "error": "unsupported_python",
+        "python": version_text(version_info),
+        "required_python": minimum_python_text(),
+        "detail": detail,
+        "parallel": True,
+        "fail_fast_disabled": True,
+        "workers": 0,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "suites_failed": 0,
+        "wall_time_sec": 0,
+        "sum_suite_time_sec": 0,
+        "failed_suites": [],
+        "results": [],
+    }
+
+
+def _report_unsupported_python(version_info, detail: str) -> None:
+    # stderr carries the human text, stdout stays valid JSON for the merge gate callers.
+    print(unsupported_python_message(version_info, detail), file=sys.stderr)
+    print(json.dumps(unsupported_python_report(version_info, detail), indent=2, ensure_ascii=True))
+
+
+def _auto_python_disabled(env: dict) -> bool:
+    return (env.get(NO_AUTO_PYTHON_ENV) or "").strip().lower() not in ("", "0", "false")
+
+
+def enforce_supported_python(argv, auto_allowed: bool = True, version_info=None, env=None,
+                             resolve=None, run=None):
+    """Return an exit code when this interpreter must not run the gate, else None.
+
+    A plain `python3` on macOS is 3.9.6: without this guard the runner starts every suite
+    and fails late inside `test_worktree_guard`, so the version is settled before discovery.
+    """
+    current = tuple(sys.version_info[:3]) if version_info is None else tuple(version_info[:3])
+    if current[:2] >= MIN_PYTHON[:2]:
+        return None
+    env = dict(os.environ) if env is None else dict(env)
+    explicit = (env.get(PYTHON_ENV) or "").strip()
+    if not auto_allowed or _auto_python_disabled(env):
+        detail = "Interpreter auto-selection was disabled (%s)." % (
+            "--no-auto-python" if not auto_allowed else "%s=1" % NO_AUTO_PYTHON_ENV)
+        if explicit:
+            detail += " %s=%s was ignored with auto-selection off." % (PYTHON_ENV, explicit)
+        _report_unsupported_python(current, detail)
+        return 2
+    target = (resolve_supported_python if resolve is None else resolve)(env=env)
+    if target and os.path.realpath(target) != os.path.realpath(sys.executable):
+        print("tools/parallel_test_runner: Python %s is below %s, re-running on %s"
+              % (version_text(current), minimum_python_text(), target), file=sys.stderr)
+        child_env = dict(env)
+        child_env[NO_AUTO_PYTHON_ENV] = "1"  # a second old interpreter fails early instead of looping
+        spawn = subprocess.run if run is None else run
+        return spawn([str(target), "-B", str(RUNNER_PATH), *argv], env=child_env).returncode
+    if target:
+        detail = "The supported interpreter found (%s) is this running process; %s points at it." % (
+            target, PYTHON_ENV)
+    else:
+        detail = "No interpreter >= %s was found in PATH%s. Set %s=/path/to/python%s." % (
+            minimum_python_text(),
+            " or the usual macOS install directories" if sys.platform == "darwin" else "",
+            PYTHON_ENV, minimum_python_text())
+    _report_unsupported_python(current, detail)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run independent test suites in parallel without fail-fast."
@@ -292,7 +489,16 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--rerun-failed", type=Path, help="Run failed suites from a JSON report.")
     selection.add_argument("--changed-files", help="Comma-separated changed paths from the repo root.")
     parser.add_argument("--config", help="JSON file defining custom suites for local runs.")
+    parser.add_argument("--no-auto-python", action="store_true",
+                        help="Fail with exit code 2 instead of re-running on a newer interpreter "
+                             "when this Python is below %s." % minimum_python_text())
     args = parser.parse_args(argv)
+    guard = enforce_supported_python(
+        list(sys.argv[1:] if argv is None else argv),
+        auto_allowed=not args.no_auto_python,
+    )
+    if guard is not None:
+        return guard
     if args.full_gate and (args.config is not None or not args.tests_dir):
         parser.error("--full-gate requires --tests-dir and forbids custom suites")
 
@@ -327,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+    print(json.dumps(report, indent=2, ensure_ascii=True))
     if sorted(item["name"] for item in report["results"]) != sorted(suite["name"] for suite in suites):
         print("Missing or unexpected suite results", file=sys.stderr)
         return 1

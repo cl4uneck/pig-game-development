@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"$(git rev-parse --show-toplevel 2>/dev/null)/tools/harness/stop_gate.py\"; if [ -f \"$g\" ]; then python3 \"$g\" --vendor codex --accept-incomplete --require-task-json; else echo \"{}\"; fi",
+            "command": "sh -c 'root=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; [ -e \"$root/.task.json\" ] || [ -e \"$root/.evidence\" ] || exit 0; for py in python3 python \"py -3\"; do if $py -c \"import sys; sys.exit(sys.version_info < (3, 8))\" </dev/null >/dev/null 2>&1; then exec $py \"$root/tools/harness/stop_gate.py\" --vendor codex --accept-incomplete --require-task-json; fi; done; echo \"stop_gate: Python 3 not found\" >&2; exit 2'",
             "timeout": 120
           }
         ]

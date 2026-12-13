@@ -1,0 +1,1446 @@
+{
+ "about": "Human-owned items of readiness-review.md (cited as project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/readiness-review.md) and plan.json toolkit-tasks, mapped to cards. Items with 'keywords' are the disciplines of section 6a: a card counts only if its title or goal contains a keyword. Checked by tools/cards/check_cards.py --coverage (in this run: templates/check_cards.py).",
+ "date": "2026-12-09",
+ "items": [
+  {
+   "id": "Б1",
+   "source": "readiness-review §3",
+   "owner": "C",
+   "what": "Харнесс: манифест, «готово», Stop-хуки",
+   "cards": [
+    "PROD-C1"
+   ]
+  },
+  {
+   "id": "Б2",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Агенты в Unity на Personal, тикет 0.3",
+   "cards": [
+    "L-01"
+   ]
+  },
+  {
+   "id": "Б3",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Сгенерированные ассеты, .meta, LFS",
+   "cards": [
+    "L-03"
+   ]
+  },
+  {
+   "id": "Б4",
+   "source": "readiness-review §3",
+   "owner": "S, O",
+   "what": "Формат спеки и рамки самостоятельности",
+   "cards": [
+    "GD-00",
+    "GD-04"
+   ]
+  },
+  {
+   "id": "Б5",
+   "source": "readiness-review §3",
+   "owner": "S",
+   "what": "5 кооп-вопросов до 2.2",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "Б6",
+   "source": "readiness-review §3",
+   "owner": "C",
+   "what": "Раннер с GPU для снимков",
+   "cards": [
+    "C-05"
+   ]
+  },
+  {
+   "id": "Б7",
+   "source": "readiness-review §3",
+   "owner": "S",
+   "what": "Конвейер строк, NR-00",
+   "cards": [
+    "NR-00",
+    "NR-02"
+   ]
+  },
+  {
+   "id": "Б8",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Стек UI",
+   "cards": [
+    "L-04"
+   ]
+  },
+  {
+   "id": "Б9",
+   "source": "readiness-review §3",
+   "owner": "S",
+   "what": "Числовая модель цикла и спека kill-теста",
+   "cards": [
+    "GD-02",
+    "GD-05",
+    "GD-11"
+   ]
+  },
+  {
+   "id": "Б10",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Шейдер палитры URP HLSL",
+   "cards": [
+    "L-03"
+   ]
+  },
+  {
+   "id": "Б11",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Звук без AudioMixer, «готово» звука",
+   "cards": [
+    "L-04",
+    "AUI-ALL1"
+   ]
+  },
+  {
+   "id": "Б12",
+   "source": "readiness-review §3",
+   "owner": "S",
+   "what": "Объём 1.0: ветки, Р10 и Р21, сиблинг, концовки",
+   "cards": [
+    "GD-06",
+    "GD-12"
+   ]
+  },
+  {
+   "id": "Б13",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Провайдер Codex, оба вендора",
+   "cards": [
+    "L-02"
+   ]
+  },
+  {
+   "id": "Б14",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Столкновения номеров задач и ADR",
+   "cards": [
+    "L-05"
+   ]
+  },
+  {
+   "id": "Б15",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Next Fest и «Скоро»",
+   "cards": [
+    "L-06"
+   ]
+  },
+  {
+   "id": "Б16",
+   "source": "readiness-review §3",
+   "owner": "O, C",
+   "what": "Steam Deck и эталонный ПК",
+   "cards": [
+    "L-16",
+    "C-06"
+   ]
+  },
+  {
+   "id": "Б17",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Приватность до первого внешнего тестера",
+   "cards": [
+    "PROD-L2"
+   ]
+  },
+  {
+   "id": "Б18",
+   "source": "readiness-review §3",
+   "owner": "O, C",
+   "what": "Мощность агентов против объёма 1.0",
+   "cards": [
+    "L-14",
+    "PROD-C3"
+   ]
+  },
+  {
+   "id": "Б19",
+   "source": "readiness-review §3",
+   "owner": "C, O",
+   "what": "Кооп-QA через Steam: T3, шлюз B, SDR",
+   "cards": [
+    "C-01",
+    "C-02",
+    "C-03",
+    "C-04",
+    "C-07"
+   ]
+  },
+  {
+   "id": "Б20",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Анкета контента и рейтинг Германии",
+   "cards": [
+    "L-07",
+    "GD-14"
+   ]
+  },
+  {
+   "id": "Б21",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Ручные шаги Steamworks",
+   "cards": [
+    "L-08",
+    "L-09",
+    "L-10",
+    "L-11",
+    "PROD-L3"
+   ]
+  },
+  {
+   "id": "Б22",
+   "source": "readiness-review §3",
+   "owner": "O, C",
+   "what": "M2: ядро и производство",
+   "cards": [
+    "L-15"
+   ]
+  },
+  {
+   "id": "Б23",
+   "source": "readiness-review §3",
+   "owner": "O",
+   "what": "Steam Input",
+   "cards": [
+    "L-12",
+    "C-06"
+   ]
+  },
+  {
+   "id": "0.4+",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Оба вендора хотя бы на одной машине",
+   "cards": [
+    "L-02"
+   ]
+  },
+  {
+   "id": "0.6+",
+   "source": "readiness-review §4",
+   "owner": "все",
+   "what": "CC0 запасной путь, без звуков страдания, субтитры",
+   "cards": [
+    "ALL-01",
+    "AUI-ALL1"
+   ]
+  },
+  {
+   "id": "0.7+",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Steam Deck и эталонный ПК",
+   "cards": [
+    "L-16"
+   ]
+  },
+  {
+   "id": "0.8+",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Референсы стиля",
+   "cards": [
+    "ALL-04"
+   ]
+  },
+  {
+   "id": "1.11+",
+   "source": "readiness-review §4",
+   "owner": "C",
+   "what": "Манифест, dod, Stop-хуки, GPU-раннер",
+   "cards": [
+    "PROD-C1",
+    "C-05"
+   ]
+  },
+  {
+   "id": "1.12+",
+   "source": "readiness-review §4",
+   "owner": "C",
+   "what": "Метрики, учёт лимитов",
+   "cards": [
+    "PROD-C3"
+   ]
+  },
+  {
+   "id": "1.16",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Бэклог как код",
+   "cards": [
+    "PROD-L1"
+   ]
+  },
+  {
+   "id": "1.17",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Дайджест приёмки",
+   "cards": [
+    "PROD-S1"
+   ]
+  },
+  {
+   "id": "1.19",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Дизайн как данные",
+   "cards": [
+    "GD-00"
+   ]
+  },
+  {
+   "id": "2.5+",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Стиль в URP, приёмка",
+   "cards": [
+    "ART-S1"
+   ]
+  },
+  {
+   "id": "2.6+",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Свинья: облик и клипы",
+   "cards": [
+    "ART-S2",
+    "ANIM-S1"
+   ]
+  },
+  {
+   "id": "2.7+",
+   "source": "readiness-review §4",
+   "owner": "все",
+   "what": "Ролики смерти: тон, титры",
+   "cards": [
+    "ANIM-ALL1",
+    "NR-15",
+    "GD-14"
+   ]
+  },
+  {
+   "id": "2.12a",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "5 кооп-вопросов",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12b",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Цикл, тревога, очки, развилка, NR-00, NR-01, ролики в коопе",
+   "cards": [
+    "GD-02",
+    "GD-03",
+    "GD-05",
+    "NR-00",
+    "NR-01",
+    "GD-14"
+   ]
+  },
+  {
+   "id": "2.14+",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Персонажи-люди, проба качества, лестница запасных путей",
+   "cards": [
+    "ART-S3",
+    "ANIM-S4",
+    "ANIM-L1",
+    "ALL-05"
+   ]
+  },
+  {
+   "id": "2.15",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Модель цикла на Python",
+   "cards": [
+    "GD-02"
+   ]
+  },
+  {
+   "id": "2.17",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Сбои, журнал, PII-скан, приватность",
+   "cards": [
+    "PROD-L2"
+   ]
+  },
+  {
+   "id": "2.18+",
+   "source": "readiness-review §4",
+   "owner": "C, S",
+   "what": "Звук: банки, выбор на слух",
+   "cards": [
+    "AUI-C1",
+    "AUI-C2",
+    "AUI-S1",
+    "AUI-S2"
+   ]
+  },
+  {
+   "id": "2.19+",
+   "source": "readiness-review §4",
+   "owner": "S, C",
+   "what": "UI, шрифты, Steam Input, минимум доступности",
+   "cards": [
+    "AUI-S3",
+    "L-12",
+    "C-06",
+    "GD-10"
+   ]
+  },
+  {
+   "id": "2.20",
+   "source": "readiness-review §4",
+   "owner": "O, S",
+   "what": "Тексты и катсцена: проба конвейера",
+   "cards": [
+    "NR-02"
+   ]
+  },
+  {
+   "id": "2.21",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "Калибровка визуального QA по вердиктам S",
+   "cards": [
+    "PROD-S1"
+   ]
+  },
+  {
+   "id": "2.22",
+   "source": "readiness-review §4",
+   "owner": "S",
+   "what": "5 модулей по брифу, приёмка",
+   "cards": [
+    "GD-07"
+   ]
+  },
+  {
+   "id": "1.7/1.14+",
+   "source": "readiness-review §4",
+   "owner": "C, O",
+   "what": "Карточки сессий через Steam",
+   "cards": [
+    "C-01",
+    "C-02"
+   ]
+  },
+  {
+   "id": "1.13/1.18+",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "deps_notices: лицензии кода",
+   "cards": [
+    "L-17"
+   ]
+  },
+  {
+   "id": "2.9+",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Анкета контента из DeathClipSpec, рейтинг Германии",
+   "cards": [
+    "L-07"
+   ]
+  },
+  {
+   "id": "NR-00+",
+   "source": "readiness-review §4",
+   "owner": "S, C",
+   "what": "Ответственный за английский тон (назначен по NR-00), носители из тестеров M3",
+   "cards": [
+    "NR-00",
+    "NR-08",
+    "C-07"
+   ]
+  },
+  {
+   "id": "M4-versions",
+   "source": "readiness-review §4",
+   "owner": "C",
+   "what": "Версии и патчи, приём обращений",
+   "cards": [
+    "PROD-C4"
+   ]
+  },
+  {
+   "id": "ADR-012+",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Секреты релиза",
+   "cards": [
+    "L-09"
+   ]
+  },
+  {
+   "id": "Cloud",
+   "source": "readiness-review §4",
+   "owner": "O",
+   "what": "Auto-Cloud, проверка на 2 машинах, ачивки и Rich Presence",
+   "cards": [
+    "PROD-L3",
+    "L-11",
+    "NR-09"
+   ]
+  },
+  {
+   "id": "2.12-sibling-join",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Кто выбирает сиблинга при подключении",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12-no-siblings",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что если сиблингов нет",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12-majority",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Большинство вдвоём",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12-vote",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что решаем голосованием",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12-early-escape",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Ранний побег и одинаковые очки против множителя",
+   "cards": [
+    "GD-03"
+   ]
+  },
+  {
+   "id": "2.12-motivation",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Мотивация пройти весь путь",
+   "cards": [
+    "GD-03"
+   ]
+  },
+  {
+   "id": "2.12-time",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что двигает время, порядок дня",
+   "cards": [
+    "GD-02"
+   ]
+  },
+  {
+   "id": "2.12-death-loss",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что теряется при смерти, рост сиблингов",
+   "cards": [
+    "GD-02"
+   ]
+  },
+  {
+   "id": "2.12-breed-progress",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что прокачивается у породы",
+   "cards": [
+    "GD-12"
+   ]
+  },
+  {
+   "id": "2.12-litter",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Один помёт или разные опоросы",
+   "cards": [
+    "GD-12"
+   ]
+  },
+  {
+   "id": "2.12-farm-memory",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Память фермы",
+   "cards": [
+    "GD-13"
+   ]
+  },
+  {
+   "id": "2.12-crowd",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Что такое толпа",
+   "cards": [
+    "GD-01"
+   ]
+  },
+  {
+   "id": "2.12-paint-mark",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Роль метки краской",
+   "cards": [
+    "GD-13"
+   ]
+  },
+  {
+   "id": "2.12-forks",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Список развилок",
+   "cards": [
+    "GD-03",
+    "GD-09",
+    "NR-13"
+   ]
+  },
+  {
+   "id": "2.12-death-pillar4",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Ролики смерти и столп 4",
+   "cards": [
+    "GD-14",
+    "ANIM-ALL1"
+   ]
+  },
+  {
+   "id": "2.12-snout",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Спека пятака (критик полноты)",
+   "cards": [
+    "GD-11"
+   ]
+  },
+  {
+   "id": "2.12-guest",
+   "source": "roadmap 2.12",
+   "owner": "S",
+   "what": "Сторона гостя, журнал гостя (критик полноты)",
+   "cards": [
+    "GD-15"
+   ]
+  },
+  {
+   "id": "delegation",
+   "source": "readiness-review §5",
+   "owner": "все",
+   "what": "Таблица делегирования, «принято с замечаниями», запасной путь после 3-й итерации",
+   "cards": [
+    "ALL-02"
+   ]
+  },
+  {
+   "id": "first-pass",
+   "source": "readiness-review §5",
+   "owner": "C",
+   "what": "Замер доли приёмки с первого раза в M2",
+   "cards": [
+    "ALL-02",
+    "PROD-C3"
+   ]
+  },
+  {
+   "id": "§7-L-freesound",
+   "source": "readiness-review §7",
+   "owner": "O",
+   "what": "Письмо во Freesound",
+   "cards": [
+    "AUI-L1"
+   ]
+  },
+  {
+   "id": "§7-C-protocol",
+   "source": "readiness-review §7",
+   "owner": "C",
+   "what": "Протокол kill-теста, проверка Stop-хука под T3",
+   "cards": [
+    "PROD-C2",
+    "PROD-C1"
+   ]
+  },
+  {
+   "id": "Q1",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "LFS для сгенерированного",
+   "cards": [
+    "L-03"
+   ]
+  },
+  {
+   "id": "Q2",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "CC0 вопреки Р26",
+   "cards": [
+    "ALL-01"
+   ]
+  },
+  {
+   "id": "Q3",
+   "source": "readiness-review §8",
+   "owner": "S",
+   "what": "Ветки Свиноматка и Хряк",
+   "cards": [
+    "GD-06"
+   ]
+  },
+  {
+   "id": "Q4",
+   "source": "readiness-review §8",
+   "owner": "S",
+   "what": "Р10 и Р21, толпа в одиночке",
+   "cards": [
+    "GD-01",
+    "GD-12"
+   ]
+  },
+  {
+   "id": "Q5",
+   "source": "readiness-review §8",
+   "owner": "S",
+   "what": "Исходный язык, кто судит английский",
+   "cards": [
+    "NR-00"
+   ]
+  },
+  {
+   "id": "Q6",
+   "source": "readiness-review §8",
+   "owner": "S",
+   "what": "Голоса людей",
+   "cards": [
+    "NR-04"
+   ]
+  },
+  {
+   "id": "Q7",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "Режим чувствительности, субтитры звуков",
+   "cards": [
+    "ALL-01",
+    "AUI-ALL1"
+   ]
+  },
+  {
+   "id": "Q8",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Голосовой чат, пауза в онлайне",
+   "cards": [
+    "ALL-03"
+   ]
+  },
+  {
+   "id": "Q9",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Есть ли Steam Deck",
+   "cards": [
+    "L-16"
+   ]
+  },
+  {
+   "id": "Q10",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Когда «Скоро»",
+   "cards": [
+    "L-06"
+   ]
+  },
+  {
+   "id": "Q11",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "Рамки автономии и выборочная приёмка C",
+   "cards": [
+    "GD-04",
+    "ALL-02"
+   ]
+  },
+  {
+   "id": "Q12",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Условия Codex на тарифе ChatGPT; лицензии KIT-ML и Mixamo",
+   "cards": [
+    "L-02",
+    "ANIM-L1"
+   ]
+  },
+  {
+   "id": "Q13",
+   "source": "readiness-review §8",
+   "owner": "O, C",
+   "what": "Внешние люди без бюджета",
+   "cards": [
+    "L-13",
+    "C-07"
+   ]
+  },
+  {
+   "id": "Q14",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Отказ от Next Fest в июне 2027",
+   "cards": [
+    "L-06"
+   ]
+  },
+  {
+   "id": "Q15",
+   "source": "readiness-review §8",
+   "owner": "O",
+   "what": "Steam Input",
+   "cards": [
+    "L-12"
+   ]
+  },
+  {
+   "id": "Q16",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "Захват движений участников",
+   "cards": [
+    "ALL-05"
+   ]
+  },
+  {
+   "id": "Q17",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "Делегирование приёмки C",
+   "cards": [
+    "ALL-02"
+   ]
+  },
+  {
+   "id": "Q18",
+   "source": "readiness-review §8",
+   "owner": "все",
+   "what": "Порядок урезания объёма",
+   "cards": [
+    "L-14"
+   ]
+  },
+  {
+   "id": "narr-bible",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Нарративная библия",
+   "cards": [
+    "NR-10"
+   ]
+  },
+  {
+   "id": "narr-tone",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Тон-гайд",
+   "cards": [
+    "NR-01"
+   ]
+  },
+  {
+   "id": "narr-prologue",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Пролог",
+   "cards": [
+    "NR-11"
+   ]
+  },
+  {
+   "id": "narr-events",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "События",
+   "cards": [
+    "NR-05",
+    "NR-12"
+   ]
+  },
+  {
+   "id": "narr-forks-endings",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Развилки и концовки",
+   "cards": [
+    "NR-13"
+   ]
+  },
+  {
+   "id": "narr-journal",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Журнал",
+   "cards": [
+    "NR-07"
+   ]
+  },
+  {
+   "id": "narr-traits",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Тексты черт",
+   "cards": [
+    "NR-14"
+   ]
+  },
+  {
+   "id": "narr-death-captions",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Титры смерти",
+   "cards": [
+    "NR-15"
+   ]
+  },
+  {
+   "id": "narr-store",
+   "source": "plan.json toolkit-tasks: бэклог S",
+   "owner": "S",
+   "what": "Текст магазина",
+   "cards": [
+    "NR-09"
+   ]
+  },
+  {
+   "id": "6a-a11y",
+   "source": "readiness-review §6а",
+   "owner": "S, C",
+   "what": "Доступность: минимум M3",
+   "cards": [
+    "GD-10",
+    "AUI-ALL1",
+    "NR-19"
+   ],
+   "keywords": [
+    "доступност",
+    "субтитр"
+   ],
+   "kind": "discipline"
+  },
+  {
+   "id": "6a-release-steamworks",
+   "source": "readiness-review §6а",
+   "owner": "O",
+   "what": "Релиз: ручные шаги и live ops",
+   "cards": [
+    "L-08",
+    "L-09",
+    "L-10",
+    "L-11",
+    "PROD-L3",
+    "PROD-C4"
+   ],
+   "keywords": [
+    "steamworks",
+    "онбординг",
+    "valve",
+    "релиз",
+    "сборочн"
+   ],
+   "kind": "discipline"
+  },
+  {
+   "id": "§9-cards",
+   "source": "readiness-review §9",
+   "owner": "S, O, C",
+   "what": "Осталось построить: арт и анимация, ADR-007 для O, GPU-раннер, замер на Deck",
+   "cards": [
+    "ART-S1",
+    "ART-S2",
+    "ART-S3",
+    "ANIM-S1",
+    "ANIM-S3",
+    "ANIM-S4",
+    "L-03",
+    "C-05",
+    "C-06",
+    "ART-S4",
+    "ART-S5"
+   ]
+  },
+  {
+   "id": "6a-3d",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "3D-модели и окружение: спека, сборка в Blender, лист на 16 ассетов, модули пачками по 10",
+   "cards": [
+    "ART-S1",
+    "ART-S2",
+    "ART-S3",
+    "ART-S5"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "палитр",
+    "свинья",
+    "люди",
+    "модул"
+   ]
+  },
+  {
+   "id": "6a-anim",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "Анимация: риги, клипы, ролики смерти, люди из CC0 и мокапа",
+   "cards": [
+    "ANIM-S1",
+    "ANIM-S2",
+    "ANIM-S3",
+    "ANIM-S4",
+    "ANIM-ALL1",
+    "ANIM-L1",
+    "ALL-05"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "анимац",
+    "движени",
+    "роликов смерти",
+    "свиньи"
+   ]
+  },
+  {
+   "id": "6a-design",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "Геймдизайн и уровни: модель цикла, полосы баланса, стадии",
+   "cards": [
+    "GD-00",
+    "GD-01",
+    "GD-02",
+    "GD-03",
+    "GD-04",
+    "GD-05",
+    "GD-06",
+    "GD-07",
+    "GD-09",
+    "GD-11",
+    "GD-12",
+    "GD-13",
+    "GD-15"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "дизайн",
+    "стади",
+    "баланс",
+    "цикл"
+   ]
+  },
+  {
+   "id": "6a-story",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "Сюжет и тексты: библия, тон, события, катсцены, концовки",
+   "cards": [
+    "NR-10",
+    "NR-01",
+    "NR-11",
+    "NR-05",
+    "NR-12",
+    "NR-13",
+    "NR-07",
+    "NR-14",
+    "NR-15",
+    "NR-17"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "библи",
+    "тон",
+    "событ",
+    "катсцен",
+    "текст",
+    "сценари"
+   ]
+  },
+  {
+   "id": "6a-loc",
+   "source": "readiness-review §6а",
+   "owner": "S, C",
+   "what": "Локализация: конвейер строк, пакетная приёмка, английский и китайский",
+   "cards": [
+    "NR-02",
+    "NR-06",
+    "NR-08",
+    "NR-00",
+    "NR-04",
+    "NR-18"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "строк",
+    "английск",
+    "текст",
+    "язык"
+   ]
+  },
+  {
+   "id": "6a-audio",
+   "source": "readiness-review §6а",
+   "owner": "S, C, O",
+   "what": "Звук и музыка: CC0-банки, анализ, прослушивание",
+   "cards": [
+    "AUI-C1",
+    "AUI-C2",
+    "AUI-S1",
+    "AUI-S2",
+    "AUI-L1"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "звук",
+    "музык"
+   ]
+  },
+  {
+   "id": "6a-ui",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "UI/UX и 2D: экраны, шрифт, иконки, бирка, тексты интерфейса",
+   "cards": [
+    "AUI-S3",
+    "AUI-S4",
+    "NR-18",
+    "L-12"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "интерфейс",
+    "иконк",
+    "экран",
+    "меню",
+    "глиф"
+   ]
+  },
+  {
+   "id": "6a-vfx",
+   "source": "readiness-review §6а",
+   "owner": "S",
+   "what": "VFX, материалы, свет: свет стадии, контраст, проверка по метрикам",
+   "cards": [
+    "ART-S4"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "свет",
+    "материал",
+    "vfx"
+   ]
+  },
+  {
+   "id": "6a-code",
+   "source": "readiness-review §6а",
+   "owner": "O, C",
+   "what": "Код и архитектура: стек, бэклог как граф задач, перенос инструментов",
+   "cards": [
+    "L-04",
+    "PROD-L1",
+    "C-00"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "стек",
+    "граф задач",
+    "инструментар",
+    "adr"
+   ]
+  },
+  {
+   "id": "6a-harness",
+   "source": "readiness-review §6а",
+   "owner": "C, S",
+   "what": "Харнесс и процесс: «готово», приёмка только человеком, дайджест, метрики",
+   "cards": [
+    "PROD-C1",
+    "C-00",
+    "ALL-06",
+    "L-20",
+    "PROD-S1",
+    "PROD-C3",
+    "ALL-02"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "харнесс",
+    "приёмк",
+    "метрик",
+    "дайджест",
+    "машинный аккаунт"
+   ]
+  },
+  {
+   "id": "6a-qa",
+   "source": "readiness-review §6а",
+   "owner": "C, S",
+   "what": "QA, боты, производительность: GPU-раннер, Deck, калибровка ботов",
+   "cards": [
+    "C-05",
+    "C-06",
+    "GD-08",
+    "L-16"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "gpu",
+    "deck",
+    "бот",
+    "эталонн"
+   ]
+  },
+  {
+   "id": "6a-marketing",
+   "source": "readiness-review §6а",
+   "owner": "O, S, C",
+   "what": "Релиз и маркетинг: Next Fest, «Скоро», страница, трейлер, девлоги",
+   "cards": [
+    "L-06",
+    "PROD-L4",
+    "PROD-S2",
+    "PROD-C4",
+    "NR-09",
+    "NR-16"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "next fest",
+    "страниц",
+    "трейлер",
+    "девлог",
+    "магазин",
+    "назван"
+   ]
+  },
+  {
+   "id": "6a-legal",
+   "source": "readiness-review §6а",
+   "owner": "O",
+   "what": "Юридическое и лицензии: юрист, лицензии кода и звука, договор участников",
+   "cards": [
+    "L-13",
+    "L-17",
+    "AUI-L1",
+    "L-03",
+    "L-19",
+    "PROD-L2"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "лиценз",
+    "юрист",
+    "договор",
+    "приватност",
+    "adr-005"
+   ]
+  },
+  {
+   "id": "6a-coop-qa",
+   "source": "readiness-review §6а",
+   "owner": "C",
+   "what": "Кооп-QA по сети: сессии на двух машинах, четыре игрока, SDR, внешние люди",
+   "cards": [
+    "C-01",
+    "C-02",
+    "C-03",
+    "C-04",
+    "C-07"
+   ],
+   "kind": "discipline",
+   "keywords": [
+    "сесси",
+    "игрок",
+    "sdr",
+    "внешние"
+   ]
+  },
+  {
+   "id": "C5-human-accept",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "O, C, все",
+   "what": "Приёмку ставит только человек: машинный аккаунт агентов, people.json, accept_check.py, голосование по ADR-007",
+   "cards": [
+    "ALL-06",
+    "L-20",
+    "PROD-C1"
+   ],
+   "kind": "item",
+   "keywords": [
+    "машинный аккаунт",
+    "приёмк"
+   ]
+  },
+  {
+   "id": "C6-bootstrap",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "C",
+   "what": "Первая карточка: перенос инструментария в репозиторий игры и migrate_toolkit.py --check",
+   "cards": [
+    "C-00"
+   ],
+   "kind": "item",
+   "keywords": [
+    "инструментар"
+   ]
+  },
+  {
+   "id": "R29-title",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "S, O",
+   "what": "Название игры (Р29): поиск совпадений и голосование",
+   "cards": [
+    "NR-16"
+   ],
+   "kind": "item",
+   "keywords": [
+    "назван"
+   ]
+  },
+  {
+   "id": "0.5",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "O",
+   "what": "Решение 0.5: как сборка kill-теста попадает к тестерам",
+   "cards": [
+    "L-18"
+   ],
+   "kind": "item",
+   "keywords": [
+    "0.5"
+   ]
+  },
+  {
+   "id": "0.4b",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "O",
+   "what": "Решение 0.4b: договор участников",
+   "cards": [
+    "L-19"
+   ],
+   "kind": "item",
+   "keywords": [
+    "0.4b",
+    "договор"
+   ]
+  },
+  {
+   "id": "narr-cutscenes",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "S",
+   "what": "Катсцены стадий (Р2), по шаблону событий",
+   "cards": [
+    "NR-17"
+   ],
+   "kind": "item",
+   "keywords": [
+    "катсцен"
+   ]
+  },
+  {
+   "id": "narr-ui-texts",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "S",
+   "what": "Тексты хаба, меню, настроек, журнала гостя и патч-ноутов",
+   "cards": [
+    "NR-18"
+   ],
+   "kind": "item",
+   "keywords": [
+    "тексты хаба",
+    "меню"
+   ]
+  },
+  {
+   "id": "narr-subtitles",
+   "source": "toolkit-critic-cards (workflow 3)",
+   "owner": "S",
+   "what": "Субтитры звуков gameplay_critical",
+   "cards": [
+    "NR-19"
+   ],
+   "kind": "item",
+   "keywords": [
+    "субтитр"
+   ]
+  },
+  {
+   "id": "§9-lighting",
+   "source": "readiness-review §9",
+   "owner": "S",
+   "what": "Свет стадии: контраст и проверка по метрикам",
+   "cards": [
+    "ART-S4"
+   ],
+   "kind": "item",
+   "keywords": [
+    "свет"
+   ]
+  },
+  {
+   "id": "§9-module-kit",
+   "source": "readiness-review §9",
+   "owner": "S",
+   "what": "Кит модулей стадии пачками по 10",
+   "cards": [
+    "ART-S5"
+   ],
+   "kind": "item",
+   "keywords": [
+    "кит модулей"
+   ]
+  }
+ ]
+}

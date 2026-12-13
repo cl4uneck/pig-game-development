@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pig-game.local/tools/dod/dod.schema.json",
   "title": "Definition of done for one task type",
-  "description": "Read by tools/harness/run_gate.py (runs the checks), tools/harness/stop_gate.py (via the manifest) and tools/merge. One file per task type: tools/dod/<type>.json.",
+  "description": "One DoD per task type at tools/dod/<type>.yaml, using the JSON subset of YAML 1.2. Read by tools/harness/run_gate.py.",
   "type": "object",
   "required": [
     "type",
@@ -115,7 +115,8 @@
           }
         },
         "label": {
-          "type": "string"
+          "const": "human-gate",
+          "description": "PR label for work requiring a human merge under ADR-017."
         },
         "batch": {
           "type": "string",
@@ -377,7 +378,6 @@
         "who": {
           "enum": [
             "agent",
-            "other-vendor",
             "human"
           ]
         },

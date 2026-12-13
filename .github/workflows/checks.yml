@@ -1,5 +1,11 @@
 name: checks
 
+# Independent suites run as independent jobs, without fail-fast (AGENTS.md §4.2):
+# a red Python suite must not hide the dotnet result and vice versa — before this
+# split both ran as sequential steps of one job, so `dotnet test` was skipped
+# whenever the Python gate failed (review note on dev#361). Job names keep the
+# `checks` prefix so the run and its checks stay recognisable.
+
 on:
   pull_request:
     branches: [main]
@@ -14,7 +20,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  checks-diff:
+    name: checks / diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
+      - name: git diff --check (PR)
+        if: github.event_name == 'pull_request'
+        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+
+  checks-python:
+    name: checks / python
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -27,16 +48,26 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Python tests (full gate)
+        run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
+
+  checks-dotnet:
+    name: checks / dotnet
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      - name: git diff --check (PR)
-        if: github.event_name == 'pull_request'
-        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
-
-      - name: Python tests (full gate)
-        run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
-
       - name: dotnet test
         run: dotnet test sim/Sim.sln
+
+      - name: sim boundary
+        if: always()
+        run: python3 tools/check.py --only sim-boundary

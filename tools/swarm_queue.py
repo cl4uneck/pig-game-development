@@ -13,8 +13,9 @@
 (первый в теле issue/PR), состояния GitHub-ревью, метки и пути файлов.
 
 Правила ревью и слияния (упрощение 12.12.2026) — в `tools/swarm_rules.py`:
-- слияние (S1): агент сливает `gh pr merge <PR> --repo <owner/name> --squash --delete-branch
-  --match-head-commit <SHA>`; `merge-queue` выдаёт кандидатов: PR в `main`, не черновик, без конфликта,
+- слияние (S1): менеджер сливает проверенный SHA через `gh pr merge --match-head-commit`
+  с методом из `swarm_config.json` (`--merge` для разработки, `--squash` для базы).
+  `merge-queue` выдаёт кандидатов: PR в `main`, не черновик, без конфликта,
   проверки не красные и не идут, без `human-gate` (на PR или связанной issue очереди), без
   `CHANGES_REQUESTED` на текущей голове, и либо все файлы в зоне самослияния (`swarm_config.json` →
   `self_merge`), либо `APPROVED` на текущей голове от участника `docs/team/humans.txt`, не автора;
@@ -27,6 +28,9 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
+  Для настроенного индекса пересечение допустимо, если обе задачи явно добавляют
+  только новые записи и указывают непересекающиеся ключи в `swarm:task`, например
+  `"index_appends": {"decisions/README.md": ["ADR-020"]}`.
 - `check` сообщает о карточках `status:in-review` без открытого PR, если числа в `open_pr_counts`
   подтверждают полноту списка PR для всех репозиториев конфигурации. Старый или неполный снимок
   нужно пересобрать. Строка `Refs` связывает открытый PR с карточкой для этой диагностики
@@ -50,6 +54,7 @@ import os
 import platform
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +70,7 @@ SNAPSHOT_SCHEMA = 1
 STATUS_LABELS = ("status:ready", "status:blocked", "status:claimed", "status:in-review")
 TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
-MAX_TASKS_NO_LIMIT = 2
+MAX_SUBAGENTS = 6
 LETTER_SHIFT = {"O": 0, "C": 1, "S": 2}
 HUMANS_REF, HUMANS_REL = rules.HUMANS_REF, rules.HUMANS_REL
 HUMANS_PATH = rules.HUMANS_PATH  # запасной путь
@@ -308,8 +313,28 @@ def _has_glob(g: str) -> bool:
     return any(c in g for c in "*?[")
 
 
+@lru_cache(maxsize=512)
+def _zone_glob_re(pattern: str) -> re.Pattern[str]:
+    """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
+    parts = []
+    start = 0
+    # Класс символов целиком принадлежит fnmatch, даже если содержит "*".
+    for token in re.finditer(r"(\*\*/)|\[!?\]?[^\]]*\]", pattern):
+        if token.group(1):
+            parts.append(pattern[start:token.start()])
+            start = token.end()
+    parts.append(pattern[start:])
+    # translate оборачивает выражение в (?s:...) и добавляет конечный якорь.
+    bodies = [fnmatch.translate(part)[4:].rsplit(")", 1)[0] for part in parts]
+    return re.compile(r"(?s:" + r"(?:.*/)?".join(bodies) + ")")
+
+
+def _matches_zone_path(path: str, pattern: str) -> bool:
+    return _zone_glob_re(pattern).fullmatch(path) is not None
+
+
 def _literal_vs_glob(lit: str, g: str) -> bool:
-    if fnmatch.fnmatchcase(lit, g):
+    if _matches_zone_path(lit, g):
         return True
     gd = glob_dir(g)
     if not gd:
@@ -330,7 +355,7 @@ def globs_overlap(a: str, b: str) -> bool:
         return _literal_vs_glob(a, b)
     if not gb:
         return _literal_vs_glob(b, a)
-    if fnmatch.fnmatchcase(a, b) or fnmatch.fnmatchcase(b, a):
+    if _matches_zone_path(a, b) or _matches_zone_path(b, a):
         return True
     da, db = glob_dir(a), glob_dir(b)
     return da.startswith(db) or db.startswith(da)
@@ -341,6 +366,30 @@ def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
     if not zone_a or not zone_b:
         return False
     return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
+
+
+def _index_append_keys(additions: object, path: str) -> set[str]:
+    """`swarm:task.index_appends`: {нормализованный путь: [ключи только новых записей]}."""
+    keys = additions.get(path) if isinstance(additions, dict) else None
+    if not isinstance(keys, list) or any(not isinstance(key, str) or not key.strip() for key in keys):
+        return set()
+    return {key.strip().casefold() for key in keys}
+
+
+def _append_only_overlap(a: str, b: str, indexes: list[str], additions_a: object, additions_b: object) -> bool:
+    """Исключение только для явно объявленных добавлений в конкретный общий файл."""
+    path, other = _norm_glob(a), _norm_glob(b)
+    if _has_glob(path):
+        path, other = other, path
+    if not indexes or _has_glob(path) or path.startswith(EXT_PREFIX):
+        return False
+    if path.lower().endswith((".unity", ".prefab", ".asset")) or "projectsettings" in path.lower().split("/"):
+        return False
+    keys_a = _index_append_keys(additions_a, path)
+    keys_b = _index_append_keys(additions_b, path)
+    return (bool(keys_a and keys_b) and keys_a.isdisjoint(keys_b)
+            and _matches_zone_path(path, other)
+            and any(rules.glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes))
 
 
 # --------------------------------------------------------------------------- ревью и слияние
@@ -510,6 +559,28 @@ class Queue:
         return [n for n in sorted(self.issues) if self.is_open(n)
                 and (any(s in self.labels(n) for s in ("status:claimed", "status:in-review")) or n in self.claims)]
 
+    def zone_conflict(self, n: int, blockers: list[int]) -> dict | None:
+        zone = self.files(n)
+        if not zone:
+            return None
+        repos = self.cfg.get("repos", {})
+        repo = self.target_repo(n)
+        repo = repos.get(repo, repo).lower()
+        indexes = self.cfg.get("append_only_index_paths", {}).get(repo, [])
+        additions = self.meta[n].get("index_appends")
+        for m in blockers:
+            target = self.target_repo(m)
+            if n == m or repos.get(target, target).lower() != repo:
+                continue
+            active_additions = self.meta[m].get("index_appends")
+            for active_path in self.files(m):
+                for candidate_path in zone:
+                    if (globs_overlap(candidate_path, active_path)
+                            and not _append_only_overlap(candidate_path, active_path, indexes,
+                                                         additions, active_additions)):
+                        return {"issue": m, "candidate_path": candidate_path, "active_path": active_path}
+        return None
+
     def swarm_milestones(self) -> set[str]:
         out: set[str] = set()
         for n in self.active_zone_issues():
@@ -668,8 +739,17 @@ def _reason(code: str, detail: Any = None) -> dict:
     return {"code": code, "detail": detail} if detail is not None else {"code": code}
 
 
+def _refused(q: Queue, n: int, reasons: list[dict], conflict: dict | None) -> dict:
+    row = {**_issue_ref(q, n), "reasons": reasons}
+    if conflict:
+        # Сохраняем числовой reasons[].detail для существующих потребителей JSON.
+        row["file_zone_conflict"] = conflict
+    return row
+
+
 def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
-                 own_claims: int, own_prs: int, swarm_ms: set[str], economy: bool) -> list[dict]:
+                 own_claims: int, own_prs: int, swarm_ms: set[str], economy: bool,
+                 conflict: dict | None = None) -> list[dict]:
     labels = q.labels(n)
     reasons: list[dict] = []
     if not q.is_open(n):
@@ -692,12 +772,8 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
         reasons.append(_reason("for_other", target))
     if q.unity_editor(n) and a.unity_slots_free <= 0:
         reasons.append(_reason("no_unity_slot"))
-    zone = q.files(n)
-    if zone:
-        for m in q.active_zone_issues():
-            if m != n and q.target_repo(m) == q.target_repo(n) and zones_overlap(zone, q.files(m)):
-                reasons.append(_reason("file_zone_conflict", m))
-                break
+    if conflict:
+        reasons.append(_reason("file_zone_conflict", conflict["issue"]))
     if q.reached("tasks_per_contributor", 3, own_claims):
         reasons.append(_reason("claim_limit"))
     if q.reached("open_prs_per_contributor", 5, own_prs):
@@ -734,6 +810,29 @@ def candidate_key(c: dict) -> tuple:
     return (c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"])
 
 
+def select_batch(q: Queue, candidates: list[dict], refused: list[dict], size: int,
+                 unity_slots: int) -> list[dict]:
+    """Идём в порядке очереди, резервируя зоны и слоты только для выбранных задач."""
+    batch, selected = [], []
+    for candidate in candidates:
+        if len(batch) >= size:
+            break
+        n = candidate["issue"]
+        conflict = q.zone_conflict(n, selected)
+        reasons = []
+        if candidate["unity_editor"] and unity_slots <= 0:
+            reasons.append(_reason("no_unity_slot"))
+        if conflict:
+            reasons.append(_reason("file_zone_conflict", conflict["issue"]))
+        if reasons:
+            refused.append(_refused(q, n, reasons, conflict))
+            continue
+        batch.append(candidate)
+        selected.append(n)
+        unity_slots -= int(candidate["unity_editor"])
+    return batch
+
+
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
@@ -752,20 +851,21 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     if reason:
         return EXIT_OK, {**base, "reason": reason, "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
-    limit_unknown = decision == "unknown" or lowest is None
-    economy = not limit_unknown and lowest <= 50
+    economy = decision != "unknown" and lowest is not None and lowest <= 50
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
+    active = q.active_zone_issues()
     candidates, refused = [], []
     for n in sorted(q.issues):
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or (
                 not q.meta[n] and not q.human_meta[n] and not q.has_task_type(n)):
             continue
-        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms, economy)
+        conflict = q.zone_conflict(n, active)
+        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms, economy, conflict)
         ident = q.ids.get(n)
         if reasons:
-            refused.append({**_issue_ref(q, n), "reasons": reasons})
+            refused.append(_refused(q, n, reasons, conflict))
             continue
         meta = q.meta[n]
         ms = q.milestone_labels(n)
@@ -776,11 +876,15 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
-    max_effective = a.max
-    if limit_unknown:
-        max_effective = MAX_TASKS_NO_LIMIT if a.max is None else min(a.max, MAX_TASKS_NO_LIMIT)
-    if max_effective is not None:
-        candidates = candidates[:max_effective]
+    session_cap = q.limit("subagents_per_session", MAX_SUBAGENTS)
+    cap = MAX_SUBAGENTS if session_cap is None else min(session_cap, MAX_SUBAGENTS)
+    requested = cap if a.max is None else a.max
+    size = max(0, min(requested, cap))
+    if a.parallel_slots > 1:
+        candidates = select_batch(q, candidates, refused, min(a.parallel_slots, size), a.unity_slots_free)
+        refused.sort(key=lambda row: row["issue"])
+    else:
+        candidates = candidates[:size]
     takeovers = []
     suppressed = None
     if q.reached("tasks_per_contributor", 3, own_claims):
@@ -824,9 +928,6 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
               "revision_candidates": revisions}
     if suppressed:
         result["takeover_suppressed"] = suppressed
-    if limit_unknown:
-        result["hint"] = "limit_unknown_max_2_tasks"
-        result["max_effective"] = max_effective
     return EXIT_OK, result
 
 
@@ -1295,7 +1396,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--weekly-left-pct", type=float, help="минимум применимых недельных окон")
     p.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
                    help="решение t3_limits.py; остатки окон проверяются по порогам конфига")
-    p.add_argument("--max", type=int, default=None)
+    p.add_argument("--max", type=int, help="число свободных слотов для задач (по умолчанию до 6)")
+    p.add_argument("--parallel-slots", type=int, default=1,
+                   help="размер совместимого батча; 1 сохраняет обычный список кандидатов")
     p = sub.add_parser("unblock", parents=[common], help="blocked ↔ ready по зависимостям")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
@@ -1327,7 +1430,10 @@ def load_snapshot_file(path: str) -> dict:
 def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         cfg: dict | None = None) -> tuple[int, dict]:
     """Выполнить команду; `gh`, `snapshot`, `cfg` — подмена для тестов."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "next" and args.parallel_slots < 1:
+        parser.error("--parallel-slots должен быть положительным числом")
     try:
         cfg = cfg or lib.load_config(args.config)
         if snapshot is None and args.snapshot:

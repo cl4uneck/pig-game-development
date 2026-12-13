@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 from pathlib import Path
@@ -594,15 +595,21 @@ class LfsUsageTest(TempRepo):
 
 
 class RunnerTest(TempRepo):
-    def run_check(self, *args: str) -> tuple[int, dict | None]:
+    def run_check(self, *args: str, static_sim: bool = False) -> tuple[int, dict | None]:
         report = self.root / "out" / "check.json"
-        proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
+        command = [sys.executable, str(TOOLS / "check.py")]
+        if static_sim:
+            script = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import check; "
+                      "from checks import sim_boundary; "
+                      "sim_boundary.find_dotnet = lambda: None; sys.exit(check.main())")
+            command = [sys.executable, "-c", script, str(TOOLS)]
+        proc = subprocess.run([*command, "--repo", str(self.root),
                                "--report", str(report), *args], capture_output=True, text=True)
-        return proc.returncode, json.loads(report.read_text()) if report.exists() else None
+        return proc.returncode, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
 
     def test_report_schema_2_records_git_and_partial(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
-        self.write(".gitignore", "/out/\n")
+        self.write(".gitignore", "/out/\n/Reports/\n")
         self.write("README.md", "committed\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
@@ -625,6 +632,10 @@ class RunnerTest(TempRepo):
         self.assertEqual(report["tool_versions"]["python"], sys.version.split()[0])
         self.assertTrue(report["tool_versions"]["git"])
         self.assertIn("dotnet", report["tool_versions"])
+        run_dir, = (self.root / "Reports" / "runs").iterdir()
+        self.assertRegex(run_dir.name, rf"^{head[:12]}-\d{{8}}T\d{{6}}\.\d{{6}}Z-\d+$")
+        self.assertEqual((run_dir / "check.json").read_bytes(),
+                         (self.root / "out" / "check.json").read_bytes())
 
         self.write("untracked.txt", "untracked\n")
         code, report = self.run_check(*args)
@@ -651,6 +662,49 @@ class RunnerTest(TempRepo):
         self.assertEqual(report["repo"], {"head": None, "tree": None})
         self.assertIsNone(report["merge_base"])
 
+    def test_concurrent_runner_is_refused_and_killed_owner_releases_lock(self):
+        cmd = [sys.executable, "-B", str(TOOLS / "check.py"),
+               "--repo", str(self.root), "--only", "case-collisions"]
+        owner_code = """
+import sys
+import time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import check
+
+def hold_check(name, repo, ci, run_dir):
+    (repo / "Reports" / "ready").touch()
+    time.sleep(60)
+
+check.run_check = hold_check
+sys.exit(check.main(sys.argv[2:]))
+"""
+        reports = self.root / "Reports"
+        with subprocess.Popen([sys.executable, "-B", "-c", owner_code, str(TOOLS), *cmd[3:]],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as owner:
+            try:
+                deadline = time.monotonic() + 10
+                while not (reports / "ready").exists():
+                    if owner.poll() is not None:
+                        self.fail(f"lock owner exited early: {owner.stderr.read()}")
+                    if time.monotonic() >= deadline:
+                        self.fail("lock owner did not reach its check")
+                    time.sleep(0.01)
+
+                contender = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                self.assertEqual(contender.returncode, 2, contender.stdout + contender.stderr)
+                self.assertIn("another check is running in this worktree", contender.stderr)
+                self.assertEqual(len(list((reports / "runs").iterdir())), 1)
+                self.assertFalse((reports / "check.json").exists())
+            finally:
+                owner.kill()
+                owner.wait(timeout=10)
+
+        self.assertTrue((reports / "check.lock").is_file())
+        retry = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertTrue(json.loads((reports / "check.json").read_text(encoding="utf-8"))["ok"])
+
     def test_machine_label_prefers_local_inventory(self):
         env_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"
         with mock.patch.dict(os.environ, {env_key: str(self.root)}):
@@ -664,7 +718,7 @@ class RunnerTest(TempRepo):
         self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
         self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
         self.write("sim/Sim.Core/A.cs", "class A { }\n")
-        code, report = self.run_check("--only", "sim-boundary,unity-meta-pairs")
+        code, report = self.run_check("--only", "sim-boundary,unity-meta-pairs", static_sim=True)
         self.assertEqual(code, 0)
         self.assertEqual([c["name"] for c in report["checks"]], ["sim-boundary", "unity-meta-pairs"])
         self.assertEqual(report["checks"][1]["status"], "skipped")
@@ -672,8 +726,21 @@ class RunnerTest(TempRepo):
             self.assertTrue({"name", "ok", "duration_s", "findings"} <= set(check))
 
         self.write("sim/Sim.Core/B.cs", "using UnityEngine;\n")
-        code, report = self.run_check("--only", "sim-boundary")
+        code, report = self.run_check("--only", "sim-boundary", static_sim=True)
         self.assertEqual((code, report["ok"], report["checks"][0]["ok"]), (1, False, False))
+        self.assertIn("engine reference 'UnityEngine'", report["checks"][0]["findings"][0]["message"])
+
+    def test_console_encoding_handles_unicode_finding(self):
+        self.write("sim/Sim.Core/Sim.Core.csproj", CORE_CSPROJ.format(""))
+        self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
+        self.write("sim/Sim.Core/\U0001f437.cs", "using UnityEngine;\n")
+        env = dict(os.environ, PYTHONIOENCODING="cp1251")
+        proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
+                               "--only", "sim-boundary"], capture_output=True, env=env)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(b"UnityEngine", proc.stdout)
+        report = json.loads((self.root / "Reports" / "check.json").read_text(encoding="utf-8"))
+        self.assertTrue(any("\U0001f437.cs" in f.get("path", "") for f in report["checks"][0]["findings"]))
 
     def test_unknown_check(self):
         self.assertEqual(self.run_check("--only", "nope")[0], 2)
@@ -707,6 +774,35 @@ class WrapperTest(unittest.TestCase):
 
 
 class DotnetTrxTest(unittest.TestCase):
+    def test_runner_counts_only_trx_from_its_own_run(self):
+        trx = '<TestRun><Counters total="37" passed="37" failed="0"/></TestRun>'
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            shared_results = repo / "Reports" / "dotnet-test"
+
+            def run_dotnet(cmd, cwd, env):
+                if cmd[1] == "restore":
+                    # An earlier invocation finishes writing after the shared-dir cleanup.
+                    shared_results.mkdir(parents=True, exist_ok=True)
+                    (shared_results / "earlier.trx").write_text(trx, encoding="utf-8")
+                else:
+                    results = cwd / cmd[cmd.index("--results-directory") + 1]
+                    (results / "current.trx").write_text(trx, encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+            with mock.patch.object(dotnet_test, "find_dotnet", return_value="dotnet"), \
+                    mock.patch.object(dotnet_test, "_run", side_effect=run_dotnet):
+                self.assertEqual(check_runner.main(["--repo", str(repo), "--only", "dotnet-test"]), 0)
+
+            report_path = repo / "Reports" / "check.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            finding, = report["checks"][0]["findings"]
+            self.assertEqual(finding["message"], "37/37 passed, 0 failed")
+            run_dir, = (repo / "Reports" / "runs").iterdir()
+            self.assertEqual((run_dir / "check.json").read_bytes(), report_path.read_bytes())
+            self.assertTrue((run_dir / "current.trx").is_file())
+            self.assertTrue((shared_results / "earlier.trx").is_file())
+
     def test_summarize_trx(self):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(FIXTURES / "dotnet" / "sample.trx.xml", Path(tmp) / "run.trx")
