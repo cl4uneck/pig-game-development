@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-event.schema.json",
+  "title": "Событие журнала сессии (К-журнал v0, ADR-008, блок «Сеть»): одна JSONL-строка готового экспорта",
+  "description": "Разрешающий список полей по типу события. Готовый экспорт не содержит diagnostics, sessionId, codeHash (их удаляет адаптер до проверки). Первичный ключ клиентской попытки: testSessionId + testerSlot + attemptId (проверка уникальности - tools/telemetry/validate_session_log.py). Перечни reason и joinMethod - предложение, см. tools/telemetry/README.md.",
+  "type": "object",
+  "required": [
+    "event"
+  ],
+  "propertyNames": {
+    "maxLength": 32
+  },
+  "properties": {
+    "event": {
+      "enum": [
+        "session_created",
+        "players_joined",
+        "connect_attempt",
+        "connect_result",
+        "net_play_started"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "session_created"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod"
+        ],
+        "properties": {
+          "event": {
+            "const": "session_created"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotHost"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "players_joined"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "playerCount"
+        ],
+        "properties": {
+          "event": {
+            "const": "players_joined"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotHost"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "playerCount": {
+            "$ref": "#/$defs/playerCount"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "connect_attempt"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "tPressUtc"
+        ],
+        "properties": {
+          "event": {
+            "const": "connect_attempt"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotClient"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "tPressUtc": {
+            "$ref": "#/$defs/utcMs"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "connect_result"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "outcome",
+          "reason",
+          "connectMs"
+        ],
+        "properties": {
+          "event": {
+            "const": "connect_result"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotClient"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "outcome": {
+            "$ref": "#/$defs/outcome"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "connectMs": {
+            "$ref": "#/$defs/connectMs"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "net_play_started"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "tick"
+        ],
+        "properties": {
+          "event": {
+            "const": "net_play_started"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "tick": {
+            "$ref": "#/$defs/tick"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "$defs": {
+    "testSessionId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "slotHost": {
+      "const": "host"
+    },
+    "slotClient": {
+      "type": "string",
+      "pattern": "^tester-[0-9]{2,3}$"
+    },
+    "slotAny": {
+      "type": "string",
+      "pattern": "^(host|tester-[0-9]{2,3})$"
+    },
+    "gameVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+    },
+    "utcMs": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "joinMode": {
+      "enum": [
+        "direct",
+        "relay"
+      ]
+    },
+    "joinMethod": {
+      "enum": [
+        "code",
+        "ip",
+        "overlay"
+      ]
+    },
+    "attemptId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "outcome": {
+      "enum": [
+        "ok",
+        "fail",
+        "timeout",
+        "cancel"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "connected",
+        "transport_timeout"
+      ]
+    },
+    "connectMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "playerCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}
