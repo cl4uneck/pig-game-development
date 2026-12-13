@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import asdict, replace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -56,26 +57,104 @@ class CycleModelUnitTests(unittest.TestCase):
         glutton = by_key[("P5_glutton", "breed.landrace")]
         ascetic = by_key[("P6_ascetic_stealth", "breed.landrace")]
 
-        self.assertGreater(nosleep["mean_peak_fatigue"], bal["mean_peak_fatigue"] + 30.0)
-        self.assertGreater(nosleep["mean_peak_noise"], bal["mean_peak_noise"] + 40.0)
-        self.assertGreater(nosleep["mean_alert"], bal["mean_alert"] + 1.0)
+        self.assertGreater(nosleep["mean_peak_fatigue"], bal["mean_peak_fatigue"])
+        self.assertEqual(nosleep["mean_days_slept"], 0.0)
+        self.assertGreater(nosleep["observation_end_rate"], 0.9)
         self.assertGreater(glutton["mean_final_weight_kg"], ascetic["mean_final_weight_kg"] * 2.0)
 
-    def test_generations_meta_modes_and_litter_relay(self):
-        breeds = cycle_model.load_breeds()
-        pol = cycle_model.POLICIES["P2_balanced_stage2"]
-        breed = breeds["breed.landrace"]
+    def test_elapsed_phases_and_calendar_require_sleep(self):
+        cfg = dict(cycle_model.DEFAULT_CONFIG, base_death_prob=[0.0] * 4)
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        early = cycle_model.POLICIES["P1_early_stage1"]
+        run = cycle_model.simulate_run(0, early, breed, cfg=cfg)
+        self.assertGreaterEqual(run.real_minutes, 17.0)
+        self.assertGreaterEqual(run.days_slept, 2)
 
-        g1 = cycle_model.simulate_run(7, pol, breed, generation=1, meta_mode="full")
-        g2_off = cycle_model.simulate_run(7, pol, breed, generation=2, meta_mode="off")
-        g2_full = cycle_model.simulate_run(7, pol, breed, generation=2, meta_mode="full")
-        g10_full = cycle_model.simulate_run(7, pol, breed, generation=10, meta_mode="full")
+        no_sleep = cycle_model.POLICIES["P7_skill_spam_nosleep"]
+        run = cycle_model.simulate_run(7, no_sleep, breed, cfg=cfg)
+        self.assertEqual(run.outcome, "observation_end")
+        self.assertEqual(run.score, 0.0)
+        self.assertEqual((run.end_stage, run.calendar_day, run.playable_days, run.days_slept), (1, 1, 1, 0))
+        self.assertEqual(run.real_minutes, 15.0)
+        self.assertEqual(run.final_fatigue, 61.46)
 
-        self.assertEqual(g1.countermeasures_active, 0)
-        self.assertEqual(g2_off.countermeasures_active, 0)
-        self.assertEqual(g2_full.countermeasures_active, 1)
-        self.assertEqual(g10_full.countermeasures_active, 2)
+    def test_generation_and_meta_leave_common_events_paired(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        pol = cycle_model.POLICIES["P7_skill_spam_nosleep"]
+        opts = {"farm_memory": ("common", "latch")}
+        baseline = asdict(cycle_model.simulate_run(7, pol, breed, **opts))
+        self.assertEqual(baseline["countermeasures_active"], 2)
+        self.assertGreater(baseline["ordinary_skills_used"], 0)
+        for generation in (1, 3, 10):
+            for mode in ("off", "reduced", "full"):
+                with self.subTest(generation=generation, mode=mode):
+                    run = cycle_model.simulate_run(7, pol, breed, generation=generation, meta_mode=mode, **opts)
+                    self.assertEqual(asdict(run), dict(baseline, generation=generation, meta_mode=mode))
 
+    def test_route_memory_and_inherited_cooldown(self):
+        breed = cycle_model.load_breeds()["large_white"]
+        pol = replace(cycle_model.POLICIES["P1_early_stage1"], skills_per_day=0)
+        opts = {"generation": 3, "route": "latch", "sire_trait": "T1"}
+        full = cycle_model.simulate_run(0, pol, breed, **opts)
+        reduced = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", **opts)
+        off = cycle_model.simulate_run(0, pol, breed, meta_mode="off", **opts)
+        self.assertEqual((full.ability, full.ability_cooldown_s, full.ability_uses), ("lever", 30.0, 2))
+        self.assertEqual((reduced.ability_cooldown_s, reduced.ability_uses), (60.0, 1))
+        self.assertEqual((off.traits, off.ability_uses, off.route_seconds), ((), 0, 114.0))
+        self.assertEqual((full.route_seconds, full.route_noise), (106.0, 62.5))
+        g10 = cycle_model.simulate_run(0, pol, breed, **dict(opts, generation=10))
+        self.assertEqual(asdict(g10), dict(asdict(full), generation=10))
+
+        for mode in ("full", "reduced", "off"):
+            clean = cycle_model.simulate_run(0, pol, breed, meta_mode=mode, **opts)
+            remembered = cycle_model.simulate_run(0, pol, breed, meta_mode=mode, farm_memory=("latch", "latch"), **opts)
+            self.assertEqual(remembered.countermeasures_active, 2)
+            self.assertEqual(remembered.route_seconds - clean.route_seconds, 24.0)
+        hardy = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", **dict(opts, sire_trait="T3"))
+        self.assertEqual(hardy.ability_cooldown_s, 75.0)
+        paired = [
+            (
+                cycle_model.simulate_run(seed, pol, breed, ancestor_trait="T2", **opts),
+                cycle_model.simulate_run(seed, pol, breed, ancestor_trait="T2", meta_mode="reduced", **opts),
+            )
+            for seed in range(20)
+        ]
+        self.assertIn(("T2",), [run.traits for run, _ in paired])
+        self.assertIn(("T1",), [run.traits for run, _ in paired])
+        self.assertTrue(all(run.traits == ("T1",) for _, run in paired))
+        with self.assertRaises(ValueError):
+            cycle_model.simulate_run(0, pol, breed, generation=3, route="small_gap")
+        detour = cycle_model.simulate_run(0, pol, breed, generation=3, route="detour", farm_memory=("latch",))
+        self.assertEqual(detour.ability_uses, 0)
+        self.assertEqual(detour.route_seconds, 126.0)
+
+    def test_slaughter_precedes_escape_and_final_capture_ends_litter(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        pol = cycle_model.POLICIES["P4_full_path_stage4"]
+        cfg = dict(cycle_model.DEFAULT_CONFIG, base_death_prob=[0.0] * 4)
+        weight = cycle_model.simulate_run(0, pol, breed, litter_size=3, cfg=dict(cfg, slaughter_weight_kg=15.0))
+        self.assertEqual((weight.outcome, weight.death_cause, weight.escape_attempts), ("slaughter", "weight_limit", 0))
+        self.assertGreaterEqual(weight.final_weight_kg, 15.0)
+
+        calendar = cycle_model.simulate_run(0, pol, breed, litter_size=3, cfg=dict(cfg, max_days=120))
+        self.assertEqual((calendar.outcome, calendar.death_cause, calendar.escape_attempts), ("slaughter", "day_180_limit", 0))
+        self.assertEqual(calendar.calendar_day, 120)
+
+        # Find a terminal attempt in the fixed seed range that fails with living siblings.
+        attempts = [
+            cycle_model.simulate_run(
+                seed, pol, breed, litter_size=3, cfg=dict(cfg, escape_success_prob=[0.0] * 4)
+            )
+            for seed in range(20)
+        ]
+        captures = [run for run in attempts if run.outcome == "death" and run.end_stage == 4]
+        self.assertTrue(captures)
+        for run in captures:
+            self.assertEqual((run.death_cause, run.escape_attempts), ("escape_failed", 1))
+            self.assertLess(run.siblings_lost, 3)
+            self.assertLess(run.calendar_day, cycle_model.MAX_FARM_DAYS)
+
+    def test_litter_relay_improves_survival(self):
         single = cycle_model.run_benchmark(
             seeds_count=150, policy_names=["P3_late_stage3"], breed_ids=["breed.landrace"], litter_size=1
         )["summary"][0]

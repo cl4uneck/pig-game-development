@@ -54,7 +54,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "base_death_prob": [0.08, 0.11, 0.14, 0.17],
     "alert_death_penalty": 0.04,
     "alert_fail_penalty": 0.045,
-    "stage_minutes": [9.0, 11.0, 13.0, 18.0],
+    "no_sleep_observation_s": 900.0,
     "generation_mult": 1.0,
     "trait_mult": 1.0,
     # ЗР-11: день, фазы, усталость, вес и сытость
@@ -239,7 +239,7 @@ class RunResult:
     breed: str
     generation: int
     meta_mode: str
-    outcome: str  # "escape" | "death" | "slaughter"
+    outcome: str  # escape, death, slaughter, observation_end
     death_cause: str | None
     end_stage: int
     calendar_day: int
@@ -255,6 +255,15 @@ class RunResult:
     siblings_lost: int
     escape_attempts: int
     countermeasures_active: int
+    days_slept: int
+    ordinary_skills_used: int
+    route: str
+    traits: tuple[str, ...]
+    ability: str | None
+    ability_cooldown_s: float | None
+    ability_uses: int
+    route_seconds: float
+    route_noise: float
 
 
 def load_breeds(breeds_path: Path | None = DEFAULT_BREEDS_PATH) -> dict[str, dict[str, Any]]:
@@ -325,15 +334,112 @@ def _fatigue_tier(fatigue: float, cfg: dict[str, Any]) -> dict[str, float]:
     return best
 
 
-def _countermeasure_count(generation: int, meta_mode: str) -> int:
-    if generation <= 1 or meta_mode == "off":
-        return 0
-    return min(generation - 1, 2)
+@dataclass(frozen=True)
+class Route:
+    breed_id: str | None = None
+    native_ability: str | None = None
+    ability_noise: float = 20.0
+    requires_small: bool = False
+    temperature: str | None = None
 
 
-def _derive_seed(seed: int, policy_name: str, breed_id: str, generation: int, meta_mode: str) -> int:
-    payload = f"{seed}|{policy_name}|{breed_id}|{generation}|{meta_mode}".encode("utf-8")
+# Two common paths remain available regardless of inheritance. The specialized
+# paths stand for actual objects (a latch, a slidable gate, or a small gap).
+ROUTES = {
+    "common": Route(),
+    "detour": Route(),
+    "latch": Route("large_white", "lever", 25.0),
+    "gate": Route("breed.mangalica", "brace", 25.0, temperature="cold"),
+    "small_gap": Route("pot_bellied", "squeeze", 10.0, requires_small=True),
+}
+TRAITS = ("neutral", "T1", "T2", "T3")
+ABILITIES = ("A", "bait_call", "feign_sleep")
+
+
+def _derive_seed(seed: int, policy_name: str, breed_id: str) -> int:
+    payload = f"{seed}|{policy_name}|{breed_id}".encode("utf-8")
     return int.from_bytes(hashlib.blake2b(payload, digest_size=8).digest(), "little")
+
+
+def _inherited_traits(
+    sire_trait: str, ancestor_trait: str, generation: int, meta_mode: str, ancestor_roll: float
+) -> tuple[str, ...]:
+    if generation == 1 or meta_mode == "off":
+        return ()
+    if meta_mode == "reduced" or ancestor_roll >= 0.30 or ancestor_trait == "neutral":
+        return () if sire_trait == "neutral" else (sire_trait,)
+    if sire_trait in ("neutral", ancestor_trait) or {sire_trait, ancestor_trait} == {"T1", "T2"}:
+        return (ancestor_trait,)
+    return (sire_trait, ancestor_trait)
+
+
+def _traverse_route(
+    route: Route,
+    route_name: str,
+    breed_id: str,
+    traits: tuple[str, ...],
+    ability: str | None,
+    cooldown_s: float | None,
+    countermeasures: int,
+    siblings_left: int,
+    weight_kg: float,
+    stamina: float,
+    min_weight: float,
+    stamina_cost: float,
+    cfg: dict[str, Any],
+) -> tuple[float, float, float, float, int]:
+    """Resolve two route obstacles, with the second planned 45 s after the first."""
+    path_seconds = 90.0 if route_name != "detour" else 102.0
+    route_noise = countermeasures * 20.0
+    uses = 0
+    ready_at = 0.0
+    native_trait = "T1" in traits and route.breed_id == breed_id
+    quick_action = native_trait and route_name in ("latch", "small_gap")
+    time_penalty = 1.25 if "T2" in traits else 1.0
+    noise_factor = 0.8 if "T2" in traits else 1.0
+    if "T1" in traits and breed_id == "pot_bellied" and route_name == "detour":
+        # Ограниченный низкий профиль помогает в лазе, но мешает на высоком пороге.
+        path_seconds += 3.0
+    if native_trait and route_name == "latch":
+        noise_factor *= 1.25
+
+    for obstacle in range(2):
+        action_start = obstacle * 45.0
+        if obstacle < countermeasures:
+            # Preparation or bypass of the blocked object remains mandatory.
+            path_seconds += 12.0
+            action_start += 12.0
+        action_seconds = 9.6 if quick_action else 12.0
+        action_noise = 20.0
+        cost_weight = cfg["skill_weight_cost_kg"]
+        use_ability = (
+            ability is not None
+            and cooldown_s is not None
+            and action_start >= ready_at
+            and stamina >= stamina_cost
+            and weight_kg - cost_weight >= min_weight
+            and (ability != "brace" or siblings_left > 1)
+        )
+        if use_ability:
+            if ability == route.native_ability and ability != "brace":
+                action_seconds = min(action_seconds, 8.0)
+                action_noise = route.ability_noise
+            elif ability == "brace":
+                action_seconds += 8.0
+                action_noise += route.ability_noise
+            elif ability == "bait_call":
+                action_seconds += 2.0
+                action_noise += 40.0
+            elif ability == "feign_sleep":
+                action_seconds += 8.0
+            weight_kg -= cost_weight
+            stamina -= stamina_cost
+            uses += 1
+            ready_at = action_start + action_seconds * time_penalty + cooldown_s
+        path_seconds += action_seconds * time_penalty
+        route_noise += action_noise * noise_factor
+
+    return path_seconds, route_noise, weight_kg, stamina, uses
 
 
 def simulate_run(
@@ -344,68 +450,156 @@ def simulate_run(
     generation: int = 1,
     meta_mode: str = "full",
     litter_size: int = 1,
+    sire_trait: str = "neutral",
+    ancestor_trait: str = "neutral",
+    ability: str | None = "A",
+    route: str = "common",
+    farm_memory: tuple[str, ...] = (),
     cfg: dict[str, Any] = DEFAULT_CONFIG,
 ) -> RunResult:
-    """Прогнать один детерминированный забег модели цикла 180 дней."""
+    """Прогнать забег с выбранным наследством и снимком памяти фермы.
+
+    Черты и способность передаются из уже открытого каталога. Одинаковые
+    сид, политика и порода используют общие броски при смене поколения,
+    режима и памяти. Повтор маршрута в памяти ставит вторую контрмеру.
+    """
     if meta_mode not in ("off", "reduced", "full"):
         raise ValueError(f"Неизвестный режим мета-прогрессии: {meta_mode}")
+    if generation not in range(1, 11):
+        raise ValueError("generation должен быть в диапазоне 1..10")
     if litter_size < 1:
         raise ValueError("litter_size должен быть >= 1")
+    if sire_trait not in TRAITS or ancestor_trait not in TRAITS:
+        raise ValueError("Неизвестная наследственная черта")
+    if ability is not None and ability not in ABILITIES:
+        raise ValueError(f"Неизвестная способность: {ability}")
+    if route not in ROUTES or len(farm_memory) > 2 or any(path not in ROUTES for path in farm_memory):
+        raise ValueError("Нужен известный маршрут и не более двух записей памяти фермы")
+    route_spec = ROUTES[route]
+    if route_spec.requires_small and breed["size_class"] != "small":
+        raise ValueError(f"Маршрут {route} недоступен для размера {breed['size_class']}")
 
-    rng = random.Random(_derive_seed(seed, policy.name, breed["id"], generation, meta_mode))
-    countermeasures = _countermeasure_count(generation, meta_mode)
-    has_ability = generation > 1 and meta_mode != "off"
-    trait_mult = float(cfg["trait_mult"])
-    generation_mult = float(cfg["generation_mult"])
-    score_mult = float(breed["score_mult"]) * generation_mult * trait_mult
+    rng = random.Random(_derive_seed(seed, policy.name, breed["id"]))
+    traits = _inherited_traits(sire_trait, ancestor_trait, generation, meta_mode, rng.random())
+    if generation == 1 or meta_mode == "off":
+        selected_ability = None
+    elif ability == "A":
+        selected_ability = next(
+            (spec.native_ability for spec in ROUTES.values() if spec.breed_id == breed["id"]),
+            None,
+        )
+    else:
+        selected_ability = ability
+    route_ability = selected_ability
+    if ability == "A" and selected_ability != route_spec.native_ability:
+        route_ability = None
+    cooldown = None
+    if selected_ability is not None:
+        cooldown = 60.0 if meta_mode == "reduced" else float(cfg["skill_cooldown_s"])
+        if "T3" in traits:
+            cooldown *= 1.25
+    countermeasures = farm_memory.count(route)
+    score_mult = float(breed["score_mult"]) * float(cfg["generation_mult"]) * float(cfg["trait_mult"])
 
     weight_scale = float(breed["weight_scale"])
     slaughter_limit = float(cfg["slaughter_weight_kg"]) * weight_scale
     weight_kg = float(cfg["birth_weight_kg"]) * weight_scale
-    satiety = 55.0
-    fatigue = 0.0
-    stamina = 100.0
-    noise = 0.0
-    alert = 0
-
-    peak_fatigue = 0.0
-    peak_noise = 0.0
+    satiety, fatigue, stamina, noise, alert = 55.0, 0.0, 100.0, 0.0, 0
+    peak_fatigue = peak_noise = elapsed_seconds = 0.0
     siblings_left = litter_size
-    siblings_lost = 0
-    escape_attempts = 0
-    playable_days = 0
-    calendar_day = 0
-    real_minutes = 0.0
+    siblings_lost = escape_attempts = playable_days = days_slept = 0
+    ordinary_skills_used = ability_uses = 0
+    route_seconds = route_noise = 0.0
+    calendar_day = 1
     max_days = int(cfg["max_days"])
 
     phases = cfg["phases_seconds"]
     fpm = cfg["fatigue_per_minute"]
     base_day_seconds = sum(phases.values())
+    after_cleaning = policy.after_cleaning_delay_s
+    if not policy.sleep_enabled:
+        after_cleaning = max(after_cleaning, cfg["no_sleep_observation_s"] - base_day_seconds)
+    day_seconds = base_day_seconds + after_cleaning
+    base_fatigue_gain = (
+        sum(phases[phase] * fpm[phase] for phase in phases)
+        + after_cleaning * fpm["after_cleaning"]
+        + min(policy.sprint_seconds_per_day, phases["freedom"]) * fpm["sprint_extra"]
+    ) / 60.0
+
+    def finish(outcome: str, cause: str | None = None) -> RunResult:
+        score = 0.0
+        if outcome == "escape":
+            score = escape_score(stage, score_mult, cfg)
+        elif outcome in ("death", "slaughter"):
+            score = death_score(stage, score_mult, cfg)
+        return RunResult(
+            seed=seed,
+            policy=policy.name,
+            breed=breed["id"],
+            generation=generation,
+            meta_mode=meta_mode,
+            outcome=outcome,
+            death_cause=cause,
+            end_stage=stage,
+            calendar_day=calendar_day,
+            playable_days=playable_days,
+            real_minutes=round(elapsed_seconds / 60.0, 2),
+            score=score,
+            final_weight_kg=round(weight_kg, 2),
+            final_fatigue=round(fatigue, 2),
+            peak_fatigue=round(peak_fatigue, 2),
+            final_noise=round(noise, 2),
+            peak_noise=round(peak_noise, 2),
+            final_alert=alert,
+            siblings_lost=siblings_lost,
+            escape_attempts=escape_attempts,
+            countermeasures_active=len(farm_memory),
+            days_slept=days_slept,
+            ordinary_skills_used=ordinary_skills_used,
+            route=route,
+            traits=traits,
+            ability=selected_ability,
+            ability_cooldown_s=cooldown,
+            ability_uses=ability_uses,
+            route_seconds=round(route_seconds, 2),
+            route_noise=round(route_noise, 2),
+        )
+
+    def lose_sibling(ref_weight: float, weight_roll: float, fatigue_roll: float) -> None:
+        nonlocal siblings_left, siblings_lost, weight_kg, satiety, fatigue, stamina
+        siblings_left -= 1
+        siblings_lost += 1
+        if siblings_left:
+            weight_kg = ref_weight * (0.85 + 0.25 * weight_roll)
+            satiety = 55.0
+            fatigue = 5.0 + 20.0 * fatigue_roll
+            stamina = 90.0
 
     for stage in STAGES:
         stage_days_count = int(cfg["playable_days_per_stage"][stage - 1])
         win_start, win_end = STAGE_DAY_WINDOWS[stage]
         ref_weight = float(cfg["stage_ref_weight_kg"][stage - 1]) * weight_scale
         prev_ref = (
-            float(cfg["birth_weight_kg"]) * weight_scale
-            if stage == 1
-            else float(cfg["stage_ref_weight_kg"][stage - 2]) * weight_scale
-        )
-        target_stage_gain = max(1.0 * weight_scale, ref_weight - prev_ref)
-        per_day_target = target_stage_gain / max(stage_days_count, 1)
-        calendar_step = max(1, (win_end - win_start) // max(stage_days_count, 1))
-        stage_min_per_day = float(cfg["stage_minutes"][stage - 1]) / max(stage_days_count, 1)
+            float(cfg["birth_weight_kg"]) if stage == 1 else float(cfg["stage_ref_weight_kg"][stage - 2])
+        ) * weight_scale
+        per_day_target = max(weight_scale, ref_weight - prev_ref) / stage_days_count
+        calendar_step = max(1, (win_end - win_start) // stage_days_count)
 
         for day_idx in range(stage_days_count):
+            if calendar_day >= max_days:
+                return finish("slaughter", "day_180_limit")
             playable_days += 1
-            calendar_day = min(max_days, win_start + (day_idx + 1) * calendar_step)
-            if stage == 4 and day_idx == stage_days_count - 1:
-                calendar_day = min(max_days, max(calendar_day, win_end - 4 + rng.randint(0, 6)))
+            last_day = day_idx == stage_days_count - 1
+            attempt_escape = last_day and stage >= policy.first_attempt_stage
 
-            # 1) Кормление и естественный набор веса (Р1, ЗР-11)
-            weight_kg += (
-                per_day_target * 0.55
-                + policy.feed_portions_per_day * (per_day_target * 0.48 + float(cfg["feed_weight_gain_kg"]) * 0.15 * weight_scale)
+            # Reserve the same draws for each event, including branches not taken.
+            noise_roll, hazard_roll, escape_roll, fail_roll, calendar_roll = (rng.random() for _ in range(5))
+            hazard_sibling, escape_sibling = (
+                (rng.random(), rng.random()) for _ in range(2)
+            )
+
+            weight_kg += per_day_target * 0.55 + policy.feed_portions_per_day * (
+                per_day_target * 0.48 + float(cfg["feed_weight_gain_kg"]) * 0.15 * weight_scale
             )
             satiety = _clamp(
                 satiety - float(cfg["daily_metabolism_satiety_loss"]) + policy.feed_portions_per_day * 32.0,
@@ -413,217 +607,118 @@ def simulate_run(
                 100.0,
             )
 
-            # 2) Определение порогов веса, сытости и усталости (ЗР-11)
             w_tier = _weight_tier(weight_kg, ref_weight, cfg)
             f_tier = _food_tier(satiety, cfg)
-            w_mod = cfg["weight"][w_tier]
-            f_mod = cfg["food"][f_tier]
+            w_mod, f_mod = cfg["weight"][w_tier], cfg["food"][f_tier]
+            fatigue_multiplier = w_mod["fatigue"] * f_mod["fatigue"]
+            if weight_kg >= slaughter_limit:
+                elapsed_seconds += phases["feeding"]
+                fatigue = min(cfg["fatigue_max"], fatigue + phases["feeding"] * fpm["feeding"] / 60 * fatigue_multiplier)
+                peak_fatigue = max(peak_fatigue, fatigue)
+                return finish("slaughter", "weight_limit")
 
-            base_fatigue_gain = (
-                phases["feeding"] * fpm["feeding"]
-                + phases["inspection"] * fpm["inspection"]
-                + phases["freedom"] * fpm["freedom"]
-                + phases["cleaning"] * fpm["cleaning"]
-                + policy.after_cleaning_delay_s * fpm["after_cleaning"]
-                + policy.sprint_seconds_per_day * fpm["sprint_extra"]
-            ) / 60.0
-            fatigue = min(float(cfg["fatigue_max"]), fatigue + base_fatigue_gain * w_mod["fatigue"] * f_mod["fatigue"])
-            if fatigue > peak_fatigue:
-                peak_fatigue = fatigue
-
+            elapsed_seconds += day_seconds
+            fatigue = min(cfg["fatigue_max"], fatigue + base_fatigue_gain * fatigue_multiplier)
+            peak_fatigue = max(peak_fatigue, fatigue)
             fat_mod = _fatigue_tier(fatigue, cfg)
-            effective_regen = 1.0 * w_mod["regen"] * f_mod["regen"] * fat_mod["regen"]
-            effective_cost = 1.0 * w_mod["cost"] * f_mod["cost"] * fat_mod["cost"]
-            stamina = _clamp(stamina + 35.0 * effective_regen, 0.0, 100.0)
-
-            # 3) Навыки и способности за вес/стамину (ЗР-12)
-            skills_used = 0
+            stamina = min(100.0, stamina + 35.0 * w_mod["regen"] * f_mod["regen"] * fat_mod["regen"])
+            effective_cost = w_mod["cost"] * f_mod["cost"] * fat_mod["cost"]
+            min_weight = max(0.8 * weight_scale, ref_weight * 0.45)
             skill_w_cost = float(cfg["skill_weight_cost_kg"]) * weight_scale
             skill_s_cost = float(cfg["skill_stamina_cost"]) * effective_cost
-            cooldown_factor = 1.0 if meta_mode != "reduced" else 0.7
-            target_skills = int(round(policy.skills_per_day * cooldown_factor))
-            for _ in range(target_skills):
-                if weight_kg - skill_w_cost >= max(0.8 * weight_scale, ref_weight * 0.45) and stamina >= skill_s_cost:
-                    weight_kg -= skill_w_cost
-                    stamina -= skill_s_cost
-                    skills_used += 1
+            if "T3" in traits:
+                skill_s_cost *= 0.8
+            skills_used = 0
+            for _ in range(policy.skills_per_day):
+                if weight_kg - skill_w_cost < min_weight or stamina < skill_s_cost:
+                    break
+                weight_kg -= skill_w_cost
+                stamina -= skill_s_cost
+                skills_used += 1
+            ordinary_skills_used += skills_used
 
-            # 4) Шум и тревога фермы (Р17, Р18, ЗР-12)
+            day_route_noise = route_exposure_penalty = 0.0
+            if attempt_escape:
+                ability_cost = skill_s_cost
+                if "T1" in traits and route_spec.temperature == "cold" and breed["id"] == "breed.mangalica":
+                    ability_cost *= 0.8
+                duration, day_route_noise, weight_kg, stamina, uses = _traverse_route(
+                    route_spec, route, breed["id"], traits, route_ability, cooldown,
+                    countermeasures, siblings_left, weight_kg, stamina, min_weight, ability_cost, cfg,
+                )
+                route_seconds += duration
+                route_noise += day_route_noise
+                ability_uses += uses
+                # The route occupies part of the freedom window. Exposure scales
+                # with its duration, including preparation or bypass time.
+                route_exposure_penalty = (duration - 114.0) / 600.0
+
             day_noise = (
-                (policy.sprint_seconds_per_day * 0.28)
-                + skills_used * (18.0 if has_ability else 14.0)
-                + countermeasures * 5.0
+                min(policy.sprint_seconds_per_day, phases["freedom"]) * 0.28
+                + skills_used * 14.0
+                + day_route_noise
                 + (8.0 if w_tier == "heavy" else 0.0)
-                + (10.0 if not policy.sleep_enabled else 0.0)
-                + rng.uniform(0.0, 10.0)
+                + noise_roll * 10.0
             ) * float(breed["noise_mult"]) * (1.15 - 0.3 * policy.stealth_focus)
-            noise = max(0.0, noise + day_noise)
-            if noise > peak_noise:
-                peak_noise = noise
-
+            noise += day_noise
+            peak_noise = max(peak_noise, noise)
             if noise >= float(cfg["noise_alert_threshold"]):
                 alert += 1
                 noise *= 0.65
 
-            day_minutes = stage_min_per_day * ((base_day_seconds + policy.after_cleaning_delay_s + countermeasures * 12.0) / base_day_seconds)
-            real_minutes += day_minutes
-
-            # 5) Проверка порога убоя / 180 дней / гибели дня (Р8, ЗР-10)
-            overweight_ratio = weight_kg / max(ref_weight, 0.1)
-            slaughter_hit = weight_kg >= slaughter_limit or calendar_day >= max_days
-            overweight_risk = max(0.0, overweight_ratio - float(cfg["overweight_cull_ratio"])) * 0.28
+            overweight_risk = max(0.0, weight_kg / ref_weight - cfg["overweight_cull_ratio"]) * 0.28
             fatigue_risk = 0.04 if fatigue >= 70.0 else (0.015 if fatigue >= 40.0 else 0.0)
             hungry_risk = 0.025 if f_tier == "hungry" else 0.0
             daily_death_prob = _clamp(
-                (float(cfg["base_death_prob"][stage - 1]) / stage_days_count)
-                + alert * float(cfg["alert_death_penalty"]) * 0.35
-                + overweight_risk
-                + fatigue_risk
-                + hungry_risk
-                + (0.45 if slaughter_hit else 0.0)
-                - float(breed["stealth_bonus"]) * 0.2,
+                cfg["base_death_prob"][stage - 1] / stage_days_count
+                + alert * cfg["alert_death_penalty"] * 0.35
+                + overweight_risk + fatigue_risk + hungry_risk - breed["stealth_bonus"] * 0.2,
                 0.005,
                 0.95,
             )
+            if hazard_roll < daily_death_prob:
+                lose_sibling(ref_weight, *hazard_sibling)
+                if not siblings_left:
+                    return finish("death", "caught_or_hazard")
 
-            if rng.random() < daily_death_prob:
-                siblings_left -= 1
-                siblings_lost += 1
-                cause = "slaughter" if slaughter_hit or overweight_risk > 0.05 else "caught_or_hazard"
-                if siblings_left <= 0:
-                    return RunResult(
-                        seed=seed,
-                        policy=policy.name,
-                        breed=breed["id"],
-                        generation=generation,
-                        meta_mode=meta_mode,
-                        outcome="slaughter" if cause == "slaughter" else "death",
-                        death_cause=cause,
-                        end_stage=stage,
-                        calendar_day=calendar_day,
-                        playable_days=playable_days,
-                        real_minutes=round(real_minutes, 2),
-                        score=death_score(stage, score_mult, cfg),
-                        final_weight_kg=round(weight_kg, 2),
-                        final_fatigue=round(fatigue, 2),
-                        peak_fatigue=round(peak_fatigue, 2),
-                        final_noise=round(noise, 2),
-                        peak_noise=round(peak_noise, 2),
-                        final_alert=alert,
-                        siblings_lost=siblings_lost,
-                        escape_attempts=escape_attempts,
-                        countermeasures_active=countermeasures,
-                    )
-                # Эстафета помёта (Р9): сиблинг продолжает с собственным состоянием
-                weight_kg = ref_weight * rng.uniform(0.85, 1.1)
-                satiety = 55.0
-                fatigue = rng.uniform(5.0, 25.0)
-                stamina = 90.0
+            if not policy.sleep_enabled:
+                return finish("observation_end")
 
-            # 6) Сон и ночное сохранение (ЗР-11, Р6, Р13)
-            if policy.sleep_enabled:
-                fatigue = max(0.0, fatigue - float(cfg["sleep_recovery"]))
-                noise *= float(cfg["noise_decay_per_sleep"])
-            else:
-                # Отказ от сна удерживает усталость и повышает остаточный шум
-                noise *= 0.8
+            fatigue = max(0.0, fatigue - cfg["sleep_recovery"])
+            noise *= cfg["noise_decay_per_sleep"]
+            days_slept += 1
+            # The compressed calendar advances at sleep boundaries only.
+            next_day = win_start + (day_idx + 1) * calendar_step
+            if stage == 4 and last_day:
+                next_day = max(next_day, win_end - 4 + int(calendar_roll * 7))
+            calendar_day = min(max_days, max(calendar_day + 1, next_day))
+            if calendar_day >= max_days:
+                return finish("slaughter", "day_180_limit")
 
-        # Конец стадии: попытка побега по политике (ЗР-10)
-        if stage >= policy.first_attempt_stage:
+            if not attempt_escape:
+                continue
             escape_attempts += 1
-            prep_bonus = (0.04 if has_ability else 0.0) + float(breed["stealth_bonus"])
             fatigue_penalty = 0.06 if fatigue >= 70.0 else (0.02 if fatigue >= 40.0 else 0.0)
             p_escape = _clamp(
-                float(cfg["escape_success_prob"][stage - 1])
-                - alert * float(cfg["alert_fail_penalty"])
-                + prep_bonus
-                - fatigue_penalty
-                - countermeasures * 0.02,
+                cfg["escape_success_prob"][stage - 1]
+                - alert * cfg["alert_fail_penalty"]
+                + breed["stealth_bonus"] - fatigue_penalty - route_exposure_penalty,
                 0.05,
                 0.98,
             )
-            if rng.random() < p_escape:
-                return RunResult(
-                    seed=seed,
-                    policy=policy.name,
-                    breed=breed["id"],
-                    generation=generation,
-                    meta_mode=meta_mode,
-                    outcome="escape",
-                    death_cause=None,
-                    end_stage=stage,
-                    calendar_day=calendar_day,
-                    playable_days=playable_days,
-                    real_minutes=round(real_minutes, 2),
-                    score=escape_score(stage, score_mult, cfg),
-                    final_weight_kg=round(weight_kg, 2),
-                    final_fatigue=round(fatigue, 2),
-                    peak_fatigue=round(peak_fatigue, 2),
-                    final_noise=round(noise, 2),
-                    peak_noise=round(peak_noise, 2),
-                    final_alert=alert,
-                    siblings_lost=siblings_lost,
-                    escape_attempts=escape_attempts,
-                    countermeasures_active=countermeasures,
-                )
-
-            # Провал попытки побега: смерть с вероятностью fail_death_prob[s] или возврат + тревога
-            if rng.random() < float(cfg["fail_death_prob"][stage - 1]):
-                siblings_left -= 1
+            if escape_roll < p_escape:
+                return finish("escape")
+            if stage == STAGES[-1]:
                 siblings_lost += 1
-                if siblings_left <= 0:
-                    return RunResult(
-                        seed=seed,
-                        policy=policy.name,
-                        breed=breed["id"],
-                        generation=generation,
-                        meta_mode=meta_mode,
-                        outcome="death",
-                        death_cause="escape_failed",
-                        end_stage=stage,
-                        calendar_day=calendar_day,
-                        playable_days=playable_days,
-                        real_minutes=round(real_minutes, 2),
-                        score=death_score(stage, score_mult, cfg),
-                        final_weight_kg=round(weight_kg, 2),
-                        final_fatigue=round(fatigue, 2),
-                        peak_fatigue=round(peak_fatigue, 2),
-                        final_noise=round(noise, 2),
-                        peak_noise=round(peak_noise, 2),
-                        final_alert=alert,
-                        siblings_lost=siblings_lost,
-                        escape_attempts=escape_attempts,
-                        countermeasures_active=countermeasures,
-                    )
-                weight_kg = ref_weight * rng.uniform(0.85, 1.1)
-                satiety = 55.0
-                fatigue = rng.uniform(10.0, 30.0)
+                return finish("death", "escape_failed")
+            if fail_roll < cfg["fail_death_prob"][stage - 1]:
+                lose_sibling(ref_weight, *escape_sibling)
+                if not siblings_left:
+                    return finish("death", "escape_failed")
             alert += 1
 
-    # Запасной выход после 4 стадий (достигнут предел 180 дней)
-    return RunResult(
-        seed=seed,
-        policy=policy.name,
-        breed=breed["id"],
-        generation=generation,
-        meta_mode=meta_mode,
-        outcome="slaughter",
-        death_cause="day_180_limit",
-        end_stage=4,
-        calendar_day=max_days,
-        playable_days=playable_days,
-        real_minutes=round(real_minutes, 2),
-        score=death_score(4, score_mult, cfg),
-        final_weight_kg=round(weight_kg, 2),
-        final_fatigue=round(fatigue, 2),
-        peak_fatigue=round(peak_fatigue, 2),
-        final_noise=round(noise, 2),
-        peak_noise=round(peak_noise, 2),
-        final_alert=alert,
-        siblings_lost=siblings_lost,
-        escape_attempts=escape_attempts,
-        countermeasures_active=countermeasures,
-    )
+    # A policy that never attempts escape is still bounded by the model horizon.
+    return finish("observation_end")
 
 
 def summarize_group(runs: list[RunResult]) -> dict[str, Any]:
@@ -634,6 +729,7 @@ def summarize_group(runs: list[RunResult]) -> dict[str, Any]:
     days = [r.calendar_day for r in runs]
     escapes = sum(1 for r in runs if r.outcome == "escape")
     slaughters = sum(1 for r in runs if r.outcome == "slaughter")
+    observed = sum(1 for r in runs if r.outcome == "observation_end")
     mean_score = statistics.fmean(scores)
     mean_min = statistics.fmean(minutes)
     return {
@@ -642,6 +738,11 @@ def summarize_group(runs: list[RunResult]) -> dict[str, Any]:
         "runs": n,
         "escape_rate": round(escapes / n, 4),
         "slaughter_rate": round(slaughters / n, 4),
+        "observation_end_rate": round(observed / n, 4),
+        "mean_days_slept": round(statistics.fmean(r.days_slept for r in runs), 2),
+        "mean_ability_uses": round(statistics.fmean(r.ability_uses for r in runs), 2),
+        "mean_route_seconds": round(statistics.fmean(r.route_seconds for r in runs), 2),
+        "mean_route_noise": round(statistics.fmean(r.route_noise for r in runs), 2),
         "mean_score": round(mean_score, 2),
         "median_score": round(statistics.median(scores), 2),
         "score_sd": round(statistics.pstdev(scores), 2),
@@ -689,6 +790,11 @@ def run_benchmark(
     generation: int = 1,
     meta_mode: str = "full",
     litter_size: int = 1,
+    sire_trait: str = "neutral",
+    ancestor_trait: str = "neutral",
+    ability: str | None = "A",
+    route: str = "common",
+    farm_memory: tuple[str, ...] = (),
     include_runs: bool = False,
     breeds_path: Path | None = DEFAULT_BREEDS_PATH,
 ) -> dict[str, Any]:
@@ -722,6 +828,11 @@ def run_benchmark(
                     generation=generation,
                     meta_mode=meta_mode,
                     litter_size=litter_size,
+                    sire_trait=sire_trait,
+                    ancestor_trait=ancestor_trait,
+                    ability=ability,
+                    route=route,
+                    farm_memory=farm_memory,
                 )
                 for idx in range(seeds_count)
             ]
@@ -745,6 +856,12 @@ def run_benchmark(
             "generation": generation,
             "meta_mode": meta_mode,
             "litter_size": litter_size,
+            "sire_trait": sire_trait,
+            "ancestor_trait": ancestor_trait,
+            "ability": ability,
+            "route": route,
+            "farm_memory": list(farm_memory),
+            "no_sleep_observation_s": DEFAULT_CONFIG["no_sleep_observation_s"],
             "max_farm_days": MAX_FARM_DAYS,
         },
         "timing": {
@@ -770,12 +887,13 @@ def _format_summary_table(report: dict[str, Any]) -> str:
         f"elapsed={report['timing']['elapsed_seconds']:.4f}s "
         f"(budget <= {report['timing']['budget_seconds']:.0f}s) | "
         f"hash={report['result_hash'][:16]}",
-        "policy                 breed            P(esc)  EV/run  EV/min   days  wt_kg  fat_pk  noise_pk  alert",
+        "policy                 breed            P(esc)  P(obs)  EV/run  EV/min   days  wt_kg  fat_pk  noise_pk  alert",
     ]
     for row in report["summary"]:
         lines.append(
             f"{row['policy']:22s} {row['breed']:16s} "
-            f"{row['escape_rate']:6.3f}  {row['mean_score']:6.1f}  {row['ev_per_minute']:6.2f}  "
+            f"{row['escape_rate']:6.3f}  {row['observation_end_rate']:6.3f}  "
+            f"{row['mean_score']:6.1f}  {row['ev_per_minute']:6.2f}  "
             f"{row['mean_calendar_day']:5.1f}  {row['mean_final_weight_kg']:5.1f}  "
             f"{row['mean_peak_fatigue']:6.1f}  {row['mean_peak_noise']:8.1f}  {row['mean_alert']:5.2f}"
         )
@@ -794,8 +912,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policies", help="список политик через запятую")
     parser.add_argument("--breeds", help="список ID пород через запятую")
     parser.add_argument("--all-breeds", action="store_true", help="прогнать все известные породы")
-    parser.add_argument("--generation", type=int, default=1, help="поколение G1..G10 (ЗР-12)")
+    parser.add_argument("--generation", type=int, choices=range(1, 11), default=1, help="поколение G1..G10 (ЗР-12)")
     parser.add_argument("--meta-mode", choices=("off", "reduced", "full"), default="full", help="режим мета-прогресса")
+    parser.add_argument("--sire-trait", choices=TRAITS, default="neutral", help="черта выбранного хряка")
+    parser.add_argument("--ancestor-trait", choices=TRAITS, default="neutral", help="черта предка для броска 30%%")
+    parser.add_argument("--ability", choices=(*ABILITIES, "none"), default="A", help="A породы, B, C или пустой слот")
+    parser.add_argument("--route", choices=tuple(ROUTES), default="common", help="выбранный маршрут побега")
+    parser.add_argument(
+        "--farm-memory", action="append", choices=tuple(ROUTES), default=[],
+        help="маршрут с контрмерой, до двух записей (можно повторить для двух препятствий)",
+    )
     parser.add_argument("--litter-size", type=int, default=1, help="размер помёта / число сиблингов (Р9)")
     parser.add_argument("--include-runs", action="store_true", help="включить сырые исходы всех сидов в JSON")
     parser.add_argument("--json-out", type=Path, help="записать JSON-отчёт в файл")
@@ -811,16 +937,24 @@ def main(argv: list[str] | None = None) -> int:
     else:
         breed_list = None
 
-    report = run_benchmark(
-        seeds_count=args.seeds,
-        base_seed=args.base_seed,
-        policy_names=policy_list,
-        breed_ids=breed_list,
-        generation=args.generation,
-        meta_mode=args.meta_mode,
-        litter_size=args.litter_size,
-        include_runs=args.include_runs,
-    )
+    try:
+        report = run_benchmark(
+            seeds_count=args.seeds,
+            base_seed=args.base_seed,
+            policy_names=policy_list,
+            breed_ids=breed_list,
+            generation=args.generation,
+            meta_mode=args.meta_mode,
+            litter_size=args.litter_size,
+            sire_trait=args.sire_trait,
+            ancestor_trait=args.ancestor_trait,
+            ability=None if args.ability == "none" else args.ability,
+            route=args.route,
+            farm_memory=tuple(args.farm_memory),
+            include_runs=args.include_runs,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
