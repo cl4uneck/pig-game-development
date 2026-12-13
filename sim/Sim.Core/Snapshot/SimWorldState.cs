@@ -9,6 +9,8 @@ namespace Sim.Core.Snapshot
     /// the current tick's events and host-only state sections. The simulation mutates it during a
     /// tick and calls <see cref="Capture"/> after the tick; <see cref="Apply"/> restores a snapshot
     /// (save load, rewind, replica). All iteration is in ascending pig ID or ordinal key order.
+    /// The shared <see cref="RngStreams"/> passed to the constructor are captured as the private
+    /// section <see cref="RngSectionKey"/>, so the world hash covers them and Apply restores them.
     /// </summary>
     public sealed class SimWorldState
     {
@@ -25,11 +27,23 @@ namespace Sim.Core.Snapshot
         private readonly SortedDictionary<string, SimStateSection> _privateState =
             new SortedDictionary<string, SimStateSection>(StringComparer.Ordinal);
 
-        public SimWorldState(long tick = 0)
+        /// <summary>Private section key that carries the shared RNG streams.</summary>
+        public const string RngSectionKey = "rng.shared";
+
+        private readonly RngStreams? _rng;
+
+        public SimWorldState(long tick = 0, RngStreams? rng = null)
         {
             if (tick < 0) throw new ArgumentOutOfRangeException(nameof(tick), tick, "Tick must not be negative.");
             Tick = tick;
+            _rng = rng;
         }
+
+        /// <summary>The shared RNG streams owned by this world, or null when the world has none.</summary>
+        public RngStreams? Rng => _rng;
+
+        /// <summary>Grows on every <see cref="Apply"/>; runtime bindings use it to drop stale state.</summary>
+        internal int ApplyGeneration { get; private set; }
 
         /// <summary>The latest started tick.</summary>
         public long Tick { get; private set; }
@@ -97,10 +111,18 @@ namespace Sim.Core.Snapshot
         }
 
         /// <summary>Stores or replaces a host-only state section, for example encoded RNG streams.</summary>
-        public void SetPrivateState(string key, ReadOnlySpan<byte> data) =>
+        /// <exception cref="ArgumentException">The key is reserved for the world's shared RNG.</exception>
+        public void SetPrivateState(string key, ReadOnlySpan<byte> data)
+        {
+            RequireNotRngKey(key);
             _privateState[key] = new SimStateSection(key, data);
+        }
 
-        public bool RemovePrivateState(string key) => _privateState.Remove(key);
+        public bool RemovePrivateState(string key)
+        {
+            RequireNotRngKey(key);
+            return _privateState.Remove(key);
+        }
 
         public SimSnapshot Capture()
         {
@@ -111,13 +133,25 @@ namespace Sim.Core.Snapshot
                 pigs.Add(entry.Pig);
                 if (entry.ConfirmedInputTick.HasValue) confirmed.Add((entry.Pig.Id, entry.ConfirmedInputTick.Value));
             }
-            return new SimSnapshot(Tick, pigs, _events, confirmed, _privateState.Values);
+            var sections = new List<SimStateSection>(_privateState.Values);
+            if (_rng != null) sections.Add(new SimStateSection(RngSectionKey, _rng.ExportState()));
+            return new SimSnapshot(Tick, pigs, _events, confirmed, sections);
         }
 
         /// <summary>Replaces the whole state with the snapshot's. Capture right after yields an equal hash.</summary>
         public void Apply(SimSnapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            SimStateSection? rngSection = null;
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (_rng != null && string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
+                    rngSection = section;
+            }
+            // Validate the RNG data before any state changes, so a bad snapshot leaves the world intact.
+            byte[] rngData = rngSection.HasValue ? rngSection.Value.Data.ToArray() : Array.Empty<byte>();
+            if (_rng != null && rngSection.HasValue) new RngStreams(_rng.RunSeed).RestoreState(rngData);
+
             _pigs.Clear();
             foreach (var pig in snapshot.Pigs)
             {
@@ -127,8 +161,24 @@ namespace Sim.Core.Snapshot
             _events.Clear();
             _events.AddRange(snapshot.Events);
             _privateState.Clear();
-            foreach (var section in snapshot.PrivateState) _privateState.Add(section.Key, section);
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (_rng == null || !string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
+                    _privateState.Add(section.Key, section);
+            }
+            if (_rng != null)
+            {
+                if (rngSection.HasValue) _rng.RestoreState(rngData);
+                else _rng.RestoreState(new RngStreams(_rng.RunSeed).ExportState());
+            }
             Tick = snapshot.Tick;
+            ApplyGeneration++;
+        }
+
+        private void RequireNotRngKey(string key)
+        {
+            if (_rng != null && string.Equals(key, RngSectionKey, StringComparison.Ordinal))
+                throw new ArgumentException($"Key '{RngSectionKey}' is reserved for the shared RNG.", nameof(key));
         }
 
         private PigEntry Get(int pigId)

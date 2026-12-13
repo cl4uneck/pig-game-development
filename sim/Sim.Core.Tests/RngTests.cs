@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -86,6 +87,41 @@ public class RngTests
             float f = rng.NextFloat01();
             Assert.True(f >= 0f && f < 1f, f.ToString());
         }
+    }
+
+    [Fact]
+    public void ExportState_IsCanonicalAndRestoresInPlace()
+    {
+        var a = new RngStreams(7);
+        var b = new RngStreams(7);
+        b.Get("unused");
+        Assert.Equal(a.ExportState(), b.ExportState());
+
+        a.Get("ai.humans").NextUInt();
+        a.Get("herd").NextUInt();
+        b.Get("herd").NextUInt();
+        b.Get("ai.humans").NextUInt();
+        byte[] state = a.ExportState();
+        Assert.Equal(state, b.ExportState());
+
+        var herd = a.Get("herd");
+        var expected = Take(herd, 8);
+        a.Get("levelgen").NextUInt();
+        a.RestoreState(state);
+        Assert.Equal(expected, Take(herd, 8));
+        Assert.Equal(Take(RngStreams.Create(7, "levelgen"), 4), Take(a.Get("levelgen"), 4));
+    }
+
+    [Fact]
+    public void RestoreState_RejectsForeignOrMalformedData()
+    {
+        var other = new RngStreams(8);
+        other.Get("herd").NextUInt();
+        byte[] foreign = other.ExportState();
+        var rng = new RngStreams(7);
+        Assert.Throws<FormatException>(() => rng.RestoreState(foreign));
+        Assert.Throws<FormatException>(() => rng.RestoreState(foreign.AsSpan(0, foreign.Length - 1)));
+        Assert.Throws<FormatException>(() => rng.RestoreState(ReadOnlySpan<byte>.Empty));
     }
 
     private static List<uint> Take(Pcg32 rng, int n) => Enumerable.Range(0, n).Select(_ => rng.NextUInt()).ToList();

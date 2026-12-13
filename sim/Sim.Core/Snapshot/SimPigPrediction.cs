@@ -51,8 +51,10 @@ namespace Sim.Core.Snapshot
             }
 
             int next = 0;
-            for (long tick = snapshot.Tick + 1; tick <= throughTick; tick++)
+            // Compare before incrementing: throughTick may be long.MaxValue.
+            for (long tick = snapshot.Tick; tick < throughTick;)
             {
+                tick++;
                 int first = next;
                 while (next < ordered.Length && ordered[next].Tick == tick) next++;
                 var stepped = _motion.Step(pig, tick, new ReadOnlySpan<SimCommand>(ordered, first, next - first));

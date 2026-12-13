@@ -21,6 +21,12 @@ namespace Sim.Core
             }
         }
 
+        /// <summary>Internal generator state; together with the stream it fully defines the next outputs.</summary>
+        public ulong State => _state;
+
+        /// <summary>Restores a state previously read from <see cref="State"/> (snapshot apply).</summary>
+        internal void Restore(ulong state) => _state = state;
+
         public uint NextUInt()
         {
             unchecked

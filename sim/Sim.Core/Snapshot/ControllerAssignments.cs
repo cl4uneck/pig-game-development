@@ -11,11 +11,13 @@ namespace Sim.Core.Snapshot
     /// <remarks>
     /// Drive ticks through <see cref="BeginTick"/>, not <see cref="SimWorldState.BeginTick"/>,
     /// so scheduled changes apply before input is collected. Controllers are runtime bindings and
-    /// are not part of the snapshot; after <see cref="SimWorldState.Apply"/> rebind them.
+    /// are not part of the snapshot: <see cref="SimWorldState.Apply"/> drops every binding and every
+    /// scheduled change, so rebind the controllers of the restored pigs with <see cref="Bind"/>.
     /// </remarks>
     public sealed class ControllerAssignments : IControllerAssignments
     {
         private readonly SimWorldState _world;
+        private int _applyGeneration;
         private readonly SortedDictionary<int, IController> _controllers = new SortedDictionary<int, IController>();
         private readonly SortedDictionary<(long Tick, int PigId), (ulong PeerId, IController Controller)> _pending =
             new SortedDictionary<(long Tick, int PigId), (ulong PeerId, IController Controller)>();
@@ -23,6 +25,7 @@ namespace Sim.Core.Snapshot
         public ControllerAssignments(SimWorldState world)
         {
             _world = world ?? throw new ArgumentNullException(nameof(world));
+            _applyGeneration = world.ApplyGeneration;
         }
 
         /// <summary>
@@ -33,12 +36,14 @@ namespace Sim.Core.Snapshot
         {
             if (controller == null) throw new ArgumentNullException(nameof(controller));
             if (!_world.TryGetPig(pigId, out _)) throw new KeyNotFoundException($"No pig {pigId}.");
+            DropStaleBindings();
             _controllers[pigId] = controller;
         }
 
         /// <exception cref="KeyNotFoundException">The pig has no bound controller.</exception>
         public IController GetController(int pigId)
         {
+            DropStaleBindings();
             if (!_controllers.TryGetValue(pigId, out var controller))
                 throw new KeyNotFoundException($"No controller bound to pig {pigId}.");
             return controller;
@@ -47,7 +52,9 @@ namespace Sim.Core.Snapshot
         public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
         {
             if (controller == null) throw new ArgumentNullException(nameof(controller));
+            DropStaleBindings();
             if (tick <= _world.Tick) return false;
+            if (!_world.TryGetPig(pigId, out _)) return false;
             if (!_controllers.TryGetValue(pigId, out var current)) return false;
             if (current.PlayerSlot != controller.PlayerSlot) return false;
             var key = (tick, pigId);
@@ -59,6 +66,7 @@ namespace Sim.Core.Snapshot
         /// <summary>Starts the next world tick and applies the changes scheduled for it in pig ID order.</summary>
         public long BeginTick()
         {
+            DropStaleBindings();
             long tick = _world.BeginTick();
             var due = new List<KeyValuePair<(long Tick, int PigId), (ulong PeerId, IController Controller)>>();
             foreach (var entry in _pending)
@@ -83,7 +91,17 @@ namespace Sim.Core.Snapshot
         public void CollectCommands(CommandQueue queue)
         {
             if (queue == null) throw new ArgumentNullException(nameof(queue));
+            DropStaleBindings();
             foreach (var controller in _controllers.Values) controller.CollectCommands(_world.Tick, queue);
+        }
+
+        /// <summary>After a snapshot is applied, bindings and scheduled changes belong to the old world.</summary>
+        private void DropStaleBindings()
+        {
+            if (_applyGeneration == _world.ApplyGeneration) return;
+            _controllers.Clear();
+            _pending.Clear();
+            _applyGeneration = _world.ApplyGeneration;
         }
     }
 }
