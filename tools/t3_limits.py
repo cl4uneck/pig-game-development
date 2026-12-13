@@ -137,7 +137,7 @@ def normalize_windows(raw, now: datetime) -> list[dict]:
             "used_pct": used,
             # A window whose reset time already passed has been refilled;
             # the cached percentage is outdated until the next probe.
-            "remaining_pct": 100.0 if reset_passed else round(100.0 - used, 1),
+            "remaining_pct": 100.0 if reset_passed else round(100.0 - used, 6),  # exact for comparisons; shown with 1 decimal
             "resets_at": w.get("resetsAt") if resets else None,
             "resets_in_s": int((resets - now).total_seconds()) if resets and not reset_passed else None,
             "reset_passed": reset_passed,

@@ -33,7 +33,10 @@ T3_CACHE = os.path.join(os.path.expanduser(os.environ.get("T3_HOME", "~/.t3")), 
 WEEKLY_STOP_PCT = 10  # недельное окно останавливает только при остатке строго ниже этого значения
 
 
-def is_weekly(window_id):
+def is_weekly(window_id, kind=None):
+    """An explicit window kind from the T3 cache wins; the id is parsed only when there is no kind."""
+    if kind in ("weekly", "session"):
+        return kind == "weekly"
     wid = str(window_id).lower()
     return wid.startswith("seven_day") or "weekly" in wid
 
@@ -65,7 +68,11 @@ def window_map(raw, now):
         resets = iso_to_unix(w.get("resetsAt"))
         if resets is not None and resets <= now:
             continue  # window already refilled; the cached percentage is outdated
-        windows[str(w.get("id") or w.get("label"))] = {"remaining_pct": round(100 - w["usedPercent"], 1), "resets_at": resets}
+        # exact remaining for decisions (rounded only against float noise); kind kept when T3 gives one
+        entry = {"remaining_pct": round(100 - w["usedPercent"], 6), "resets_at": resets}
+        if isinstance(w.get("kind"), str):
+            entry["kind"] = w["kind"]
+        windows[str(w.get("id") or w.get("label"))] = entry
     return windows
 
 
@@ -144,7 +151,7 @@ def main():
                 continue
             if w.get("resets_at") and int(w["resets_at"]) <= now:
                 continue
-            out["windows"][key] = {"remaining_pct": round(100 - w["used_percentage"], 1), "resets_at": w.get("resets_at")}
+            out["windows"][key] = {"remaining_pct": round(100 - w["used_percentage"], 6), "resets_at": w.get("resets_at")}
         if out["windows"]:
             out["source"] = "statusline"
             out["age_s"] = now - int(snap["captured_at"])
@@ -168,7 +175,7 @@ def main():
         out["decision"] = "continue"
         out["note"] = "user override in policy.json"
     else:
-        stop = any(w["remaining_pct"] < WEEKLY_STOP_PCT if is_weekly(k) else w["remaining_pct"] <= threshold
+        stop = any(w["remaining_pct"] < WEEKLY_STOP_PCT if is_weekly(k, w.get("kind")) else w["remaining_pct"] <= threshold
                    for k, w in out["windows"].items())
         out["decision"] = "stop" if stop else "continue"
     print(json.dumps(out))
