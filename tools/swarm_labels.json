@@ -1,0 +1,215 @@
+{
+  "labels": [
+    {
+      "name": "status:ready",
+      "color": "c5def5",
+      "description": "Задача готова к захвату: зависимости выполнены"
+    },
+    {
+      "name": "status:blocked",
+      "color": "c5def5",
+      "description": "Задача ждёт зависимости или решения"
+    },
+    {
+      "name": "status:claimed",
+      "color": "c5def5",
+      "description": "Задачу взял участник или агент (клейм)"
+    },
+    {
+      "name": "status:in-review",
+      "color": "c5def5",
+      "description": "Работа сдана: PR открыт, идёт ревью"
+    },
+    {
+      "name": "type:task",
+      "color": "1d76db",
+      "description": "Задача роя"
+    },
+    {
+      "name": "type:decision",
+      "color": "1d76db",
+      "description": "Карточка решения (ЗР)"
+    },
+    {
+      "name": "type:playtest-feedback",
+      "color": "1d76db",
+      "description": "Фидбек плейтеста"
+    },
+    {
+      "name": "type:human",
+      "color": "1d76db",
+      "description": "Шаг, который может сделать только человек"
+    },
+    {
+      "name": "needs-human",
+      "color": "d93f0b",
+      "description": "Шаг недоступен агенту или нужен человек: стиль, плейтест, доступы"
+    },
+    {
+      "name": "human-gate",
+      "color": "d93f0b",
+      "description": "PR сливает только человек кнопкой; агент не сливает"
+    },
+    {
+      "name": "accepted",
+      "color": "d93f0b",
+      "description": "Принято человеком (ставит только человек)"
+    },
+    {
+      "name": "unity-editor",
+      "color": "fbca04",
+      "description": "Нужен запущенный редактор Unity"
+    },
+    {
+      "name": "contract-change",
+      "color": "fbca04",
+      "description": "Меняет контракт между модулями"
+    },
+    {
+      "name": "engine-config",
+      "color": "fbca04",
+      "description": "PR меняет только пакеты и ProjectSettings Unity, без кода фич"
+    },
+    {
+      "name": "fix-main",
+      "color": "fbca04",
+      "description": "Починка красного main: сливается, даже когда main красный"
+    },
+    {
+      "name": "guard-change",
+      "color": "fbca04",
+      "description": "Меняет охранные файлы"
+    },
+    {
+      "name": "history-import",
+      "color": "fbca04",
+      "description": "PR сливается merge-коммитом, не squash"
+    },
+    {
+      "name": "proposal",
+      "color": "fbca04",
+      "description": "PR-предложение по протоколу совместных решений"
+    },
+    {
+      "name": "swarm-improve",
+      "color": "5319e7",
+      "description": "Самоулучшение роя: правка правила, тулзы или скилла по трению"
+    },
+    {
+      "name": "claim:stale",
+      "color": "fbca04",
+      "description": "Клейм просрочен: можно перехватывать по политике"
+    },
+    {
+      "name": "lock",
+      "color": "fbca04",
+      "description": "Служебная задача-замок (нарезка, синхронизация): агенты не берут её как работу"
+    },
+    {
+      "name": "track:A",
+      "color": "5319e7",
+      "description": "Дорожка A"
+    },
+    {
+      "name": "track:B",
+      "color": "5319e7",
+      "description": "Дорожка B"
+    },
+    {
+      "name": "track:C",
+      "color": "5319e7",
+      "description": "Дорожка C"
+    },
+    {
+      "name": "track:D",
+      "color": "5319e7",
+      "description": "Дорожка D"
+    },
+    {
+      "name": "track:meta",
+      "color": "5319e7",
+      "description": "Мета-дорожка: правила, тулзы, процесс"
+    },
+    {
+      "name": "M0",
+      "color": "0e8a16",
+      "description": "Майлстоун M0"
+    },
+    {
+      "name": "M1a",
+      "color": "0e8a16",
+      "description": "Майлстоун M1a"
+    },
+    {
+      "name": "M1b",
+      "color": "0e8a16",
+      "description": "Майлстоун M1b"
+    },
+    {
+      "name": "M2",
+      "color": "0e8a16",
+      "description": "Майлстоун M2"
+    },
+    {
+      "name": "M3",
+      "color": "0e8a16",
+      "description": "Майлстоун M3"
+    },
+    {
+      "name": "M4",
+      "color": "0e8a16",
+      "description": "Майлстоун M4"
+    },
+    {
+      "name": "M5",
+      "color": "0e8a16",
+      "description": "Майлстоун M5"
+    },
+    {
+      "name": "M6",
+      "color": "0e8a16",
+      "description": "Майлстоун M6"
+    },
+    {
+      "name": "repo:development",
+      "color": "006b75",
+      "description": "Целевой репозиторий: pig-game-development"
+    },
+    {
+      "name": "repo:base",
+      "color": "006b75",
+      "description": "Целевой репозиторий: pig-game-base"
+    },
+    {
+      "name": "for:O",
+      "color": "bfd4f2",
+      "description": "Адресат: участник O"
+    },
+    {
+      "name": "for:S",
+      "color": "bfd4f2",
+      "description": "Адресат: участник S"
+    },
+    {
+      "name": "for:C",
+      "color": "bfd4f2",
+      "description": "Адресат: участник C"
+    },
+    {
+      "name": "prio:1",
+      "color": "b60205",
+      "description": "Приоритет 1: критический путь"
+    },
+    {
+      "name": "prio:2",
+      "color": "b60205",
+      "description": "Приоритет 2"
+    },
+    {
+      "name": "prio:3",
+      "color": "b60205",
+      "description": "Приоритет 3"
+    }
+  ],
+  "delete_defaults": []
+}

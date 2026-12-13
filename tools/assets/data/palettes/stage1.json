@@ -1,0 +1,25 @@
+{
+  "id": "palette.stage1",
+  "version": 1,
+  "note": "Draft 16-colour palette for stage 1 (industrial indoor farm, daylight, not horror). Agent hypothesis for probe 2.5; S replaces it after refs 0.8. Colours are sRGB hex. Index order is stable: Unity PaletteBuilder writes a 16x1 texture in this order.",
+  "color_space": "sRGB",
+  "max_delta_e2000": 3.0,
+  "colors": [
+    {"index": 0,  "name": "white_plastic",  "hex": "#EDEBE4", "use": "plastic panels, berkshire points, dog patches"},
+    {"index": 1,  "name": "concrete_light", "hex": "#C9C5BC", "use": "floors, walls, trough feet"},
+    {"index": 2,  "name": "concrete_dark",  "hex": "#8A867E", "use": "kerbs, dirt on concrete"},
+    {"index": 3,  "name": "steel_galv",     "hex": "#A9B2B7", "use": "galvanized pen bars, gates, troughs"},
+    {"index": 4,  "name": "steel_dark",     "hex": "#596369", "use": "hinges, rims, boots, hooves"},
+    {"index": 5,  "name": "wood",           "hex": "#9C7148", "use": "boards, handles, brown dog"},
+    {"index": 6,  "name": "straw",          "hex": "#E3C46E", "use": "straw, bales"},
+    {"index": 7,  "name": "straw_shadow",   "hex": "#B48F45", "use": "feed, straw tufts, twine"},
+    {"index": 8,  "name": "pig_pink",       "hex": "#F1B5A5", "use": "white-breed skin"},
+    {"index": 9,  "name": "pig_snout",      "hex": "#D7877C", "use": "snout disc, inner ear, hooves of pink pigs"},
+    {"index": 10, "name": "pig_black",      "hex": "#3A3436", "use": "black breeds, eyes (lifted from #302B2C in iteration 2 so toon bands stay visible on black pigs)"},
+    {"index": 11, "name": "pig_ginger",     "hex": "#C7723A", "use": "Tamworth, red Mangalitsa"},
+    {"index": 12, "name": "overall_blue",   "hex": "#3F6C9A", "use": "worker overalls"},
+    {"index": 13, "name": "human_skin",     "hex": "#DDA684", "use": "human hands and face"},
+    {"index": 14, "name": "safety_yellow",  "hex": "#F0C419", "use": "latches, handles players use (readability)"},
+    {"index": 15, "name": "heat_red",       "hex": "#C9412E", "use": "heat lamp, warning marks, worker cap"}
+  ]
+}

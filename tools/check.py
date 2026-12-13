@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Single gate entrypoint. Same command locally and in CI:
+
+    tools/check                 run every check
+    tools/check --only a,b      run a subset
+    tools/check --ci            hosted Linux: no Unity, no LFS smudge
+    tools/check --fix-credits   regenerate CREDITS.md and THIRD_PARTY_NOTICES.md
+    tools/check --list          print check names
+
+Writes Reports/runs/<run-id>/check.json and publishes the latest report to
+Reports/check.json (or --report). Exit code 0 only when every selected check passes.
+"""
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py) (ЗР-01)
+import argparse
+import datetime as dt
+import errno
+import importlib
+import json
+import os
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from typing import BinaryIO
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+if sys.version_info < (3, 12):  # tools/versions.json; the sh and .cmd wrappers check this too
+    sys.exit(f"tools/check: Python 3.12+ required, this is {sys.version.split()[0]} (see tools/versions.json)")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from checks import CHECKS, module_name  # noqa: E402
+from checks.common import git_report_metadata, machine_label, report_tool_versions  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def acquire_run_lock(lock_file: BinaryIO) -> bool:
+    # Keep the file in place so every process locks the same file. The OS
+    # releases the lock on close or process exit, including a forced kill.
+    try:
+        if os.name == "nt":
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EAGAIN):
+            raise
+        return False
+    return True
+
+
+def publish_report(path: Path, report_text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, filename = tempfile.mkstemp(dir=path.parent, prefix=".check-")
+    temporary_path = Path(filename)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as staging:
+            staging.write(report_text)
+        temporary_path.replace(path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def run_check(name: str, repo: Path, ci: bool, run_dir: Path) -> dict:
+    started = time.monotonic()
+    try:
+        check = importlib.import_module(f"checks.{module_name(name)}")
+        kwargs = {"run_dir": run_dir} if name == "dotnet-test" else {}
+        findings = check.run(repo, ci, **kwargs)
+    except Exception as e:  # a crashing check is a failing check, never a silent pass
+        findings = [{"severity": "error", "message": f"check crashed: {e!r}",
+                     "traceback": traceback.format_exc(limit=5)}]
+    severities = {f["severity"] for f in findings}
+    ok = "error" not in severities
+    if not ok:
+        status = "fail"
+    elif findings and severities == {"skipped"}:
+        status = "skipped"
+    elif "warning" in severities:
+        status = "warn"
+    else:
+        status = "pass"
+    return {"name": name, "ok": ok, "status": status,
+            "duration_s": round(time.monotonic() - started, 3), "findings": findings}
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Paths and findings can contain characters outside a Windows console's code page.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
+    parser = argparse.ArgumentParser(prog="tools/check", description=__doc__.splitlines()[0])
+    parser.add_argument("--only", help="comma-separated check names")
+    parser.add_argument("--ci", action="store_true", help="hosted CI mode")
+    parser.add_argument("--fix-credits", action="store_true", help="regenerate credits files and exit")
+    parser.add_argument("--list", action="store_true", help="list checks and exit")
+    parser.add_argument("--repo", type=Path, default=REPO, help=argparse.SUPPRESS)
+    parser.add_argument("--report", type=Path, help="report path (default <repo>/Reports/check.json)")
+    argv = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(argv)
+    repo = args.repo.resolve()
+
+    if args.list:
+        print("\n".join(CHECKS))
+        return 0
+    selected = CHECKS
+    partial = args.only is not None and not args.fix_credits
+    if partial:
+        selected = list(dict.fromkeys(n.strip() for n in args.only.split(",") if n.strip()))
+        if not selected:
+            print("--only selected no checks", file=sys.stderr)
+            return 2
+        unknown = [n for n in selected if n not in CHECKS]
+        if unknown:
+            print(f"unknown check(s): {', '.join(unknown)}. Known: {', '.join(CHECKS)}", file=sys.stderr)
+            return 2
+
+    reports_dir = repo / "Reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = reports_dir / "check.lock"
+    with lock_path.open("a+b") as lock_file:
+        if not acquire_run_lock(lock_file):
+            print(f"tools/check: another check is running in this worktree ({lock_path}). "
+                  "Retry after it finishes.", file=sys.stderr)
+            return 2
+        if args.fix_credits:
+            from checks import provenance
+            changed = provenance.fix_credits(repo)
+            print("updated: " + ", ".join(changed) if changed else "credits are up to date")
+            return 0
+        return run_checks(repo, selected, args.ci, partial, argv, args.report or reports_dir / "check.json")
+
+
+def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: list[str],
+               report_path: Path) -> int:
+    repo_metadata = git_report_metadata(repo)
+    head = (repo_metadata["repo"]["head"] or "unborn")[:12]
+    timestamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    run_dir = repo / "Reports" / "runs" / f"{head}-{timestamp}-{os.getpid()}"
+    run_dir.mkdir(parents=True)
+    print(f"Run directory: {run_dir}", flush=True)
+
+    results = []
+    for name in selected:
+        result = run_check(name, repo, ci, run_dir)
+        results.append(result)
+        errors = [f for f in result["findings"] if f["severity"] in ("error", "warning")]
+        print(f"[{result['status'].upper():7}] {name} ({result['duration_s']}s)")
+        for f in errors[:20]:
+            where = f" {f['path']}:" if f.get("path") else ""
+            print(f"    {f['severity']}:{where} {f['message']}")
+            if f.get("output_tail"):
+                print("      " + f["output_tail"].replace("\n", "\n      "))
+        if len(errors) > 20:
+            print(f"    ... {len(errors) - 20} more in the report")
+
+    ok = all(r["ok"] for r in results)
+    report = {
+        "schema": 2,
+        **repo_metadata,
+        "argv": argv,
+        "machine": machine_label(),
+        "tool_versions": report_tool_versions(repo),
+        "partial": partial,
+        "ok": ok,
+        "ci": ci,
+        "finished_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "checks": results,
+    }
+    report_text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    (run_dir / "check.json").write_text(report_text, encoding="utf-8")
+    publish_report(report_path, report_text)
+    failed = [r["name"] for r in results if not r["ok"]]
+    print(f"{'OK' if ok else 'FAILED: ' + ', '.join(failed)}. Report: {report_path}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

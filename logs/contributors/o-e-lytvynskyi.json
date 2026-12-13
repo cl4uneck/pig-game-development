@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "handle": "o-e-lytvynskyi",
+  "display_name": "o-e-lytvynskyi",
+  "created_at": "2026-12-09",
+  "updated_at": "2026-12-12",
+  "sessions_count": 16,
+  "tasks_completed": 151,
+  "milestones": [
+    "M0",
+    "swarm"
+  ],
+  "active_time_sec": 77279,
+  "top_model": "anthropic/claude-sonnet-5-5",
+  "top_effort": "medium",
+  "estimated_api_cost_usd": 309.22597,
+  "models_breakdown": {
+    "anthropic/claude-sonnet-5-5 (medium)": 74,
+    "anthropic/claude-opus-5-5 (high)": 31,
+    "anthropic/claude-opus-5-5 (default)": 16,
+    "anthropic/claude-opus-5-5 (medium)": 12,
+    "anthropic/claude-sonnet-5-5 (low)": 8,
+    "anthropic/claude-sonnet-5-5 (high)": 4,
+    "anthropic/claude-fable-5-2 (high)": 2,
+    "claude-opus-5-5 (high)": 1,
+    "anthropic/claude-haiku-5-5 (low)": 1,
+    "anthropic/claude-fable-5-2 (medium)": 1,
+    "anthropic/claude-sonnet-5-5 (default)": 1
+  },
+  "tokens": {
+    "input": 66412182,
+    "cached_input": 60210118,
+    "output": 2593176,
+    "total": 69005358,
+    "accuracy": "mixed (exact+est.)"
+  }
+}

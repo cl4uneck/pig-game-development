@@ -1,0 +1,927 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_Serafym-lab_swarm_b107fc",
+  "date": "2026-12-12",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-FIX-MAIN-AUDIT-K0-LOG",
+      "title": "Fix dev#280 + base#36 P1",
+      "summary": "Fix P1 approval_problem in dev#280 + mirror base#36",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 183,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-ZONE-NARROW-19",
+      "title": "Fix dev#294 P1",
+      "summary": "Fix P1 --narrow-active and hash check in dev#294",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-GUARD-SYSPATH",
+      "title": "Fix dev#289 P1",
+      "summary": "Add hook CLI entrypoint integration test P1 in dev#289",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "openai/gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 80,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-T3-ROUTING",
+      "title": "Fix dev#191 P1",
+      "summary": "Resolve SKILL.md conflict and verbatim --expected-seconds in dev#191",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 200,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 30,
+        "suites_passed": 30,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-6-SETUP-HUMAN-CHECKLIST",
+      "title": "Fix base#37 P1",
+      "summary": "Fix 2 P1 guard checklist points in base#37",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "mistral-vibe/zai-glm-5-3-flash-vibe-free",
+          "effort": "high",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "FU-ZR12-P2",
+      "title": "Fix base#38 P1+P2",
+      "summary": "Align breed-progression README with P16/ADR-004 and fix anchor in base#38",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "qoder/efficient",
+          "effort": "default",
+          "active_time_sec": 240,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PR-REVIEW-IMPL",
+      "title": "PR review dev#249",
+      "summary": "Formal PR review dev#249 (ACCEPT/RECOMMEND_MERGE)",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-astra",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-ORCH-PURE-MANAGER",
+      "title": "PR review dev#252",
+      "summary": "Formal PR review dev#252 (RETURN_FOR_REVISION)",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 135,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-LOCAL-GH-AUTH",
+      "title": "PR review dev#322",
+      "summary": "Formal PR review dev#322 (RECOMMEND_MERGE supersedes=o-e-lytvynskyi)",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 210,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-06",
+      "title": "PR review dev#327 + base#41 K3",
+      "summary": "Formal K3 PR review dev#327 + base#41 (RETURN_FOR_REVISION)",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-astra",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PR-REVIEW-IMPL",
+      "title": "P2 follow-up templates/pr-review.md (Refs #212)",
+      "summary": "P2 follow-up from #249 review: update quota wording and model hint in templates/pr-review.md",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "mistral-vibe/zai-glm-5-3-flash-vibe-free",
+          "effort": "high",
+          "active_time_sec": 60,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-12T19:44:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 13,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 123,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 211,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 285,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:50:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 274,
+      "pr": null,
+      "task_id": "SW-6-SETUP-HUMAN-CHECKLIST",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/274-sw-6-setup-human-checklist",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:50:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 271,
+      "pr": null,
+      "task_id": "FU-ZR12-P2",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/271-fu-zr12-p2",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:51:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/188-t3-model-routing",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:51:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 234,
+      "pr": null,
+      "task_id": "SI-GUARD-SYSPATH",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/234-guard-syspath-tests",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:51:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 259,
+      "pr": null,
+      "task_id": "SI-ZONE-NARROW-19",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/259-si-zone-narrow-19",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T19:51:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 269,
+      "pr": null,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/269-main-audit-k0-log",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 274,
+      "pr": null,
+      "task_id": "SW-6-SETUP-HUMAN-CHECKLIST",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 271,
+      "pr": null,
+      "task_id": "FU-ZR12-P2",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 234,
+      "pr": null,
+      "task_id": "SI-GUARD-SYSPATH",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 259,
+      "pr": null,
+      "task_id": "SI-ZONE-NARROW-19",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 269,
+      "pr": null,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 249,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "9716cc16c2eb3ca19281b64974586b777e941256"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 252,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "0eec3ee4c0798d3b4dffca8698248d89529e38d8"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 322,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "77b11929026485db3dd090e41596cdae206efcbb",
+        "supersedes": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 327,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "3e2b7de3b2b8d177777df7dff6259deb10796a15"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 41,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "ee079224e672e853214b8d553632de8e9941f8a0"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T20:07:35Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "s-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/worktree_guard.py",
+        "what": "Path.write_text(..., newline=\"\\n\") breaks macOS system python3 3.9.6 in tools/merge --full-gate",
+        "cost_min": 12,
+        "fix": "Use open(hook_path, \"w\", encoding=\"utf-8\", newline=\"\\n\") or ensure Python 3.12 in tools/merge"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T20:14:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 212,
+      "pr": 249,
+      "task_id": "SW-PR-REVIEW-IMPL",
+      "actor": "serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "class": "K1",
+        "sha": "9716cc16c2eb3ca19281b64974586b777e941256"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T20:22:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 318,
+      "pr": 322,
+      "task_id": "SI-LOCAL-GH-AUTH",
+      "actor": "serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "class": "K1",
+        "sha": "77b11929026485db3dd090e41596cdae206efcbb"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T20:29:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 265,
+      "pr": 287,
+      "task_id": "SI-PR-REVIEW-P2",
+      "actor": "serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "class": "K1",
+        "sha": "1154415813e55ffdbdc85ba7d4283fe2822ff6f7"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T20:34:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 308,
+      "pr": null,
+      "task_id": "AUD-MODEL-MATRIX",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/308-aud-model-matrix",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T20:35:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 257,
+      "pr": null,
+      "task_id": "SI-T3-LIMITS-CACHE-DIR",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/257-si-t3-limits-cache-dir",
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-12T20:37:37Z",
+      "repo": null,
+      "issue": 212,
+      "pr": 331,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-12T20:38:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 308,
+      "pr": null,
+      "task_id": "AUD-MODEL-MATRIX",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "branch": "task/308-aud-model-matrix",
+        "head_sha": "b8647226154a35a650e9ab05df1bbd199ae068d1"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-12T20:38:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 257,
+      "pr": null,
+      "task_id": "SI-T3-LIMITS-CACHE-DIR",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "branch": "task/257-si-t3-limits-cache-dir",
+        "head_sha": "b8647226154a35a650e9ab05df1bbd199ae068d1"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 42.4,
+      "end_left_pct": 39.2
+    }
+  }
+}

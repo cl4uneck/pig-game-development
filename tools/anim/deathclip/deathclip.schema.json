@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "deathclip.v1",
+  "title": "DeathClipSpec v1 (draft, toolkit-anim 2026-12-09)",
+  "description": "One death clip = one cause x one gore_level. Played by the shared SequencePlayer in the Presentation layer (ADR-003 s.1, ADR-005 s.5). Cross-file rules (every cause has both gore levels, ids unique) live in lint_deathclip.py.",
+  "type": "object",
+  "required": ["schema", "id", "cause", "gore_level", "duration_s", "skippable", "camera", "victim", "steps", "coop_visibility"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "deathclip.v1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+\\.(none|cartoon)$"},
+    "cause": {"type": "string", "pattern": "^[a-z0-9_]+$", "description": "Sim.Core DeathCause enum value"},
+    "gore_level": {"enum": ["none", "cartoon"]},
+    "duration_s": {"type": "number", "minimum": 2.0, "maximum": 4.0},
+    "skippable": {"const": true},
+    "seed": {"type": "integer", "minimum": 0},
+    "camera": {
+      "type": "object", "required": ["preset"], "additionalProperties": false,
+      "properties": {
+        "preset": {"enum": ["third_person", "top_down", "closeup"]},
+        "offset_m": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "fov_deg": {"type": "number", "minimum": 20, "maximum": 90}
+      }
+    },
+    "victim": {
+      "type": "object", "required": ["mode"], "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["clip", "baked_ragdoll", "pose"]},
+        "clip": {"type": "string", "description": "clip id from content/anim/clips.json (made in Blender)"},
+        "ragdoll": {"type": "string", "description": "baked ragdoll id: AnimationClip recorded in the Unity editor with GameObjectRecorder"},
+        "pose": {"type": "string"}
+      }
+    },
+    "steps": {
+      "type": "array", "minItems": 2,
+      "items": {
+        "type": "object", "required": ["t", "type"],
+        "properties": {
+          "t": {"type": "number", "minimum": 0},
+          "dur": {"type": "number", "minimum": 0},
+          "type": {"enum": ["freeze", "squash", "vfx", "caption", "sfx", "shake", "cut", "fade"]},
+          "gore": {"enum": ["none", "cartoon"], "description": "vfx only: the lowest gore_level this effect may appear in"},
+          "set": {"type": "string"},
+          "key": {"type": "string", "pattern": "^death\\.[a-z0-9_.]+$"},
+          "id": {"type": "string"},
+          "curve": {"type": "array"},
+          "time_scale": {"type": "number", "minimum": 0, "maximum": 1}
+        }
+      }
+    },
+    "coop_visibility": {"enum": ["victim_fullscreen_others_inworld", "everyone_fullscreen", "inworld_only"]},
+    "notes": {"type": "string"}
+  }
+}
