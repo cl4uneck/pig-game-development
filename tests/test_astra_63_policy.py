@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import shutil
 import sys
 import tempfile
@@ -48,9 +49,32 @@ class TestAstra63Policy(unittest.TestCase):
                 with self.subTest(model=model, role=role):
                     self.assertEqual(self.add(role, model, "high"), 2)
                     self.assertEqual(self.session.read_bytes(), before)
-        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 0)
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 2)
+        self.assertEqual(self.session.read_bytes(), before)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--dry-run"]), 0)
+
+    def test_historical_review_remains_readable_but_new_run_is_checked(self):
+        self.assertEqual(self.init(), 0)
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.2-sol", "high"), 0)
+        recorded = json.loads(self.session.read_text(encoding="utf-8"))
+        recorded["date"] = "2026-12-12"
+        recorded["tasks"][0]["runs"][0]["model"] = "codex/gpt-6.2-astra"
+        self.session.write_text(json.dumps(recorded), encoding="utf-8")
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 2)
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.2-sol", "high"), 0)
+        _, violations = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(violations, [])
+
+    def test_3d_artist_logging_requires_exact_model_and_effort(self):
+        self.assertEqual(self.init(), 0)
+        for model, effort in (('codex/gpt-6.3-astra', 'medium'),
+                              ('codex/gpt-6.2-astra', 'high'),
+                              ('codex/gpt-6.1-terra', 'high')):
+            self.assertEqual(self.add('3d-artist', model, effort), 2)
+        self.assertEqual(self.add('3d-artist', 'codex/gpt-6.3-astra', 'high'), 0)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(supervisor_sync.main(['--root', str(self.tmp), '--dry-run']), 0)
 
     def test_cost_matching(self):
         pricing = log_session.load_pricing(self.tmp)
@@ -78,7 +102,7 @@ class TestAstra63Policy(unittest.TestCase):
             with self.subTest(role=role):
                 self.assertEqual(self.add(role, "codex/gpt-6.1-terra", "persistent"), 2)
                 self.assertEqual(self.session.read_bytes(), before)
-        self.assertEqual(self.add("build-runner", "openrouter/meta/muse-ember-1.1:free", "max"), 0)
+        self.assertEqual(self.add("build-runner", "openrouter/meta/muse-ember-1.1:free", "max"), 2)
         self.assertEqual(log_session.is_banned_subagent_effort("PERSISTENT", "pr-reviewer"), "persistent")
 
 

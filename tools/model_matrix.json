@@ -5,11 +5,11 @@
     "tools/log_session.py"
   ],
   "notes": [
-    "Tier recommendations guide model selection. Every role can use any known non-ultra model.",
+    "Tier recommendations guide selection. 3d-artist requires codex/gpt-6.3-astra at high.",
     "Canonical model IDs and aliases come from pricing.json."
   ],
   "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"],
-  "banned_subagent_efforts": ["persistent"],
+  "banned_subagent_efforts": ["persistent", "ultra", "max"],
   "ultra_allowed_roles": ["orchestrator"],
   "ultra_models": ["gpt-6.2-astra", "gpt-6.3-astra", "claude-fable", "gemini-4-neon"],
   "tiers": {
@@ -52,6 +52,7 @@
     "qa-tester": ["fast", "balanced"],
     "build-runner": ["fast"],
     "code-reviewer": ["balanced", "heavy"],
-    "pr-reviewer": ["balanced", "heavy"]
+    "pr-reviewer": ["balanced", "heavy"],
+    "3d-artist": []
   }
 }
