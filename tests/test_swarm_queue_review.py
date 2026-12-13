@@ -76,6 +76,11 @@ class TestZones(unittest.TestCase):
             ("ext:~/.claude/settings.json", "ext:~/.claude/settings.json", True),
             ("ext:~/.claude/settings.json", "ext:~/.claude/other.json", False),
             ("ext:~/.claude/settings.json", "tools/**", False),
+            # Глоб против глоба: сравниваются литеральные префиксы, а не каталоги (#689).
+            ("tools/unity-slot*", "tools/tests/**", False), ("tools/unity-slot*", "tools/assets/data/**", False),
+            ("tools/unity-slot*", "tools/**", True), ("tools/unity-slot*", "tools/unity-slot.py", True),
+            ("tools/unity-slot*", "tools/unity-*/x", True), ("docs/team/**", "docs/team/env/**", True),
+            ("**/*.unity", "tools/*.py", True), ("Assets/[A-Z]*/x", "Assets/Scenes/**", True),
         ]
         for a, b, want in cases:
             with self.subTest(a=a, b=b):

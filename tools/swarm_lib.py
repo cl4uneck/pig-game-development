@@ -109,6 +109,12 @@ def _has_glob(g: str) -> bool:
     return any(c in g for c in "*?[")
 
 
+def _literal_prefix(g: str) -> str:
+    """Часть глоба до первого спецсимвола `*?[`."""
+    cut = next((i for i, ch in enumerate(g) if ch in "*?["), len(g))
+    return g[:cut]
+
+
 @lru_cache(maxsize=512)
 def _zone_glob_re(pattern: str) -> re.Pattern[str]:
     """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
@@ -153,8 +159,12 @@ def globs_overlap(a: str, b: str) -> bool:
         return _literal_vs_glob(b, a)
     if _matches_zone_path(a, b) or _matches_zone_path(b, a):
         return True
-    da, db = glob_dir(a), glob_dir(b)
-    return da.startswith(db) or db.startswith(da)
+    # Любое совпадение глоба начинается с его литерального префикса (до первого `*?[`).
+    # Если ни один префикс не продолжает другой, глобы описывают разные пути:
+    # `tools/unity-slot*` не пересекается с `tools/tests/**`. Сравнение каталогов (`glob_dir`)
+    # здесь давало ложные конфликты зон.
+    pa, pb = _literal_prefix(a), _literal_prefix(b)
+    return pa.startswith(pb) or pb.startswith(pa)
 
 
 def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
