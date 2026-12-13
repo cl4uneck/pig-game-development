@@ -261,6 +261,13 @@ def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: l
         report["selection"] = selection
     report_text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     (run_dir / "check.json").write_text(report_text, encoding="utf-8")
+    try:
+        if (repo / ".git").exists():
+            from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
+            pointer = load_active_session_pointer(repo) or {}
+            emit_hook_event(repo, "check_run", {"check_id": run_dir.name, "status": "passed" if ok else "failed"}, contributor=pointer.get("contributor"), session_id=pointer.get("session_id"), run_id=run_dir.name, parent_run_id=pointer.get("parent_run_id"))
+    except Exception:
+        pass
     publish_report(report_path, report_text)
     failed = [r["name"] for r in results if not r["ok"]]
     print(f"{'OK' if ok else 'FAILED: ' + ', '.join(failed)}. Report: {report_path}")

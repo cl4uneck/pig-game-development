@@ -1,0 +1,124 @@
+﻿from __future__ import annotations
+import sys
+sys.dont_write_bytecode = True
+
+import json
+import re
+import time
+from pathlib import Path
+from hashlib import sha256
+from swarm_lib import GitHub, parse_marker
+from ..constants import make_scoped_task_key, parse_utc
+from ..security import redact_value, validate_safe_export
+from ..storage import write_json
+
+
+def _ci_payload(run, item):
+    return dict(branch=item.get('head_branch') or run.get('head_branch'),
+                trigger=run.get('event'), workflow_name=run.get('name'),
+                name=item.get('name') or run.get('name'),
+                run_url=run.get('html_url'), html_url=item.get('html_url') or run.get('html_url'),
+                started_at=item.get('started_at') or item.get('run_started_at'),
+                updated_at=item.get('updated_at') or run.get('updated_at'),
+                completed_at=item.get('completed_at') or (
+                    run.get('updated_at') if item is run and run.get('status') == 'completed' else None),
+                status=item.get('status'), conclusion=item.get('conclusion'))
+
+
+def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_dir: Path | None = None, ttl_sec: int = 300, limit: int = 100, max_runs: int = 10) -> tuple[list[dict], dict]:
+    cache = Path(cache_dir) / (sha256(f'v3:{repo_id}:{limit}:{max_runs}'.encode()).hexdigest() + '.json') if cache_dir else None
+    def cached():
+        if cache and cache.exists():
+            try:
+                data = json.loads(cache.read_text(encoding='utf-8'))
+                return data if isinstance(data, list) else []
+            except (OSError, ValueError):
+                pass
+        return []
+    if offline and runner is None:
+        return cached(), {'status': 'cached' if cache and cache.exists() else 'unavailable', 'offline': True}
+    if cache and cache.exists() and time.time() - cache.stat().st_mtime < ttl_sec:
+        return cached(), {'status': 'cached'}
+    try:
+        # Accept the swarm_lib CLI runner or a path -> decoded JSON fixture map.
+        fixtures = runner if isinstance(runner, dict) else None
+        gh = GitHub(repo_id, runner=runner) if fixtures is None else None
+        def get(path, fields=None, *, optional=False, paginate=False):
+            if fixtures is not None:
+                url = f'/repos/{repo_id}/{path}'
+                return fixtures.get(url, fixtures.get(url[1:], fixtures.get(path, {} if optional else [])))
+            status, data, _ = gh.api('GET', 'repos/' + repo_id + '/' + path, fields or {}, paginate=paginate)
+            if status != 200 and optional:
+                return {}
+            if status != 200:
+                raise ValueError('github unavailable')
+            return data
+        rows = []
+        issues = get('issues', {'state': 'all', 'per_page': min(limit, 100)})
+        for issue in issues[:limit]:
+            if 'pull_request' in issue:
+                continue
+            number = issue['number']; labels = [x.get('name', '') for x in issue.get('labels', []) if isinstance(x, dict)]
+            marker = parse_marker(issue.get('body'), 'task') or {}
+            payload = {k: marker.get(k) for k in ('task_id', 'depends_on', 'files', 'role', 'size')}
+            payload.update(created_at=issue.get('created_at'), closed_at=issue.get('closed_at'),
+                           labels=labels, status=issue.get('state'), milestone=(issue.get('milestone') or {}).get('title'), mechanic_ids=[x for label in labels for x in re.findall(r'Р(?:[1-9]|[12][0-9]|3[0-5])\b', label)])
+            rows.append(dict(event_type='task_event', source_id='github_issues', repository_id=repo_id, task_id=number, task_key=make_scoped_task_key(repo_id, number), occurred_at=issue['updated_at'], unique_key='issue:' + str(number), payload=payload))
+        prs = get('pulls', {'state': 'all', 'per_page': min(limit, 100)})
+        for pr in prs[:limit]:
+            number = pr['number']
+            detail = {**pr, **(get('pulls/' + str(number)) or {})}
+            files = get('pulls/' + str(number) + '/files', {'per_page': 100})
+            reviews = get('pulls/' + str(number) + '/reviews', paginate=True)
+            payload = {k: detail.get(k) for k in ('state', 'created_at', 'additions', 'deletions', 'changed_files', 'merged_at', 'closed_at', 'merge_commit_sha')}
+            body = detail.get('body') or ''
+            marker = parse_marker(body, 'pr')
+            labels = [x.get('name', '') if isinstance(x, dict) else x for x in detail.get('labels') or []]
+            mechanics = re.findall(r'\bР(?:[1-9]|[12][0-9]|3[0-5])\b',
+                                   '\n'.join([body, detail.get('title') or '', *labels]))
+            submitted = [r for r in reviews if r.get('submitted_at') and r.get('state') != 'PENDING']
+            first = min((r['submitted_at'] for r in submitted), default=None, key=parse_utc)
+            duration = None
+            if first and detail.get('created_at'):
+                duration = (parse_utc(first)-parse_utc(detail['created_at'])).total_seconds()
+            payload.update(
+                files=[f.get('filename') for f in files],
+                reviews=[dict(state=x.get('state'), submitted_at=x.get('submitted_at'),
+                              round=x.get('commit_id') or x.get('submitted_at')) for x in reviews],
+                swarm_pr={k: marker[k] for k in ('task_id', 'task_key', 'mechanic_ids', 'role', 'size')
+                          if k in marker} if marker is not None else None, has_swarm_pr=marker is not None,
+                mechanic_ids=sorted(set(mechanics), key=lambda m: int(m[1:])),
+                review_rounds=len({r.get('commit_id') or r['submitted_at'] for r in submitted}),
+                review_comments=detail.get('review_comments'), first_review_at=first,
+                review_duration_seconds=duration,
+                approvals=sum(r.get('state') == 'APPROVED' for r in reviews),
+                changes_requested=sum(r.get('state') == 'CHANGES_REQUESTED' for r in reviews))
+            rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id, pr_id=number, task_key=make_scoped_task_key(repo_id, number), occurred_at=detail['updated_at'], unique_key='pr:' + str(number), payload=payload))
+        bound = max(0, min(max_runs, limit, 100))
+        runs = get('actions/runs', {'per_page': bound}, optional=True) if bound else {}
+        checked = set()
+        for run in runs.get('workflow_runs', [])[:bound]:
+            rid = run['id']; attempt = run.get('run_attempt', 1)
+            rows.append(dict(event_type='ci_workflow_run', source_id='github_actions', repository_id=repo_id, run_id=str(rid), commit_sha=run.get('head_sha'), occurred_at=run['created_at'], unique_key=f'run:{rid}:{attempt}', payload=dict(_ci_payload(run, run), run_attempt=attempt)))
+            jobs = get(f'actions/runs/{rid}/jobs', {'per_page': 100}, optional=True).get('jobs', [])
+            for job in jobs:
+                rows.append(dict(event_type='ci_job', source_id='github_actions', commit_sha=run.get('head_sha'), repository_id=repo_id, run_id=str(rid), occurred_at=job.get('started_at') or run['created_at'], unique_key=f'job:{job["id"]}', payload=dict(_ci_payload(run, job), job_id=job['id'], run_attempt=attempt)))
+            sha = run.get('head_sha')
+            if not sha or sha in checked:
+                continue
+            checked.add(sha)
+            checks = get(f'commits/{sha}/check-runs', {'per_page': 100}, optional=True)
+            for check in checks.get('check_runs', []):
+                payload = _ci_payload(run, check)
+                payload['check_id'] = check['id']
+                rows.append(dict(event_type='check_run', source_id='github_actions', repository_id=repo_id,
+                                 commit_sha=sha, occurred_at=check.get('started_at') or run['created_at'],
+                                 unique_key=f'check:{check["id"]}', payload=payload))
+        rows = redact_value(rows)
+        validate_safe_export(rows)
+        if cache:
+            write_json(cache, rows)
+        return rows, {'status': 'available'}
+    except Exception:
+        data = cached()
+        return data, {'status': 'cached' if data else 'unavailable'}

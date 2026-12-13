@@ -476,6 +476,16 @@ def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
     """
     target = str(path) if path else os.environ.get(SESSION_LOG_ENV)
     if not target:
+        try:
+            from dev_analytics.hooks import load_active_session_pointer, ensure_active_session
+            root = Path(__file__).resolve().parent.parent
+            pointer = load_active_session_pointer(root)
+            if not pointer and os.environ.get("DEV_ANALYTICS_AUTO_SESSION") == "1":
+                pointer = ensure_active_session(root, contributor=event.get("actor"))
+            target = pointer.get("session_path") if pointer else None
+        except Exception:
+            pass
+    if not target:
         return False
     try:
         log_path = Path(target)
@@ -496,6 +506,20 @@ def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
             events.append(item)
             data["swarm_events"] = events
             _atomic_write(log_path, data)
+        try:
+            root = Path(__file__).resolve().parent.parent
+            if os.environ.get("DEV_ANALYTICS_LOCAL_DIR") or (log_path.resolve().is_relative_to(root) and (root / ".git").exists()):
+                from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
+                pointer = load_active_session_pointer(root) or {}
+                fields = {**(item.get("details") or {}), "action": item["type"]}
+                if item["type"] == "friction":
+                    fields["category"] = fields["kind"]
+                emit_hook_event(root, "friction" if item["type"] == "friction" else "swarm_event", fields,
+                                source_id="session_logs", occurred_at=item["at"],
+                                unique_key=f"{data['session_id']}:swarm:{len(events)-1}",
+                                contributor=data.get("contributor"), machine=data.get("machine"), session_id=data.get("session_id"), parent_run_id=pointer.get("parent_run_id"), task_id=item.get("task_id"), issue_id=item.get("issue"), pr_id=item.get("pr"))
+        except Exception:
+            pass
         return True
     except Exception as exc:  # лог событий не должен ронять тулзу
         print(f"swarm: emit_event пропущен: событие не записано в {target}: {exc}", file=sys.stderr)

@@ -77,3 +77,7 @@ desktop.ini
 .evidence/
 tools/.venv
 tools/node_modules
+
+# Local analytics cache, pending events and receipts
+.analytics-local/
+logs/analytics/**/.analytics.lock

@@ -528,6 +528,14 @@ def main(argv: list[str] | None = None) -> int:
         suites = select_affected_suites(suites, [file.strip() for file in args.changed_files.split(",")], test_dir)
 
     report = run_suites_parallel(suites, args.workers, args.timeout)
+    try:
+        root = Path(__file__).resolve().parent.parent
+        if test_dir == root / "tests" and (root / ".git").exists():
+            from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
+            pointer = load_active_session_pointer(root) or {}
+            emit_hook_event(root, "test_result", {"test_id": "parallel_suites", "status": "failed" if report["failed_suites"] else "passed", "failed_suites": report["failed_suites"]}, contributor=pointer.get("contributor"), session_id=pointer.get("session_id"), parent_run_id=pointer.get("parent_run_id"))
+    except Exception:
+        pass
     if args.json_out:
         out_path = Path(args.json_out).resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)

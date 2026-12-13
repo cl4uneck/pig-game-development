@@ -110,6 +110,10 @@
 
 ---
 
+### Development analytics (ADR-018)
+
+Development analytics collection and delivery are mandatory: use `tools/dev_analytics.py` to collect and deliver team events. This branch prepares the collector, local queue and workflow integration; team-wide activation awaits PR merge and post-merge setup under ADR-018. The `log_session.py` rules above remain in force.
+
 ## 8. Pull Request, ревью и слияние в `main`
 
 Упрощение 12.12.2026 (указание Oleksandr, ADR-017): скрипта `tools/merge` нет, классов K0–K4 нет, протокола `proposal` нет.
