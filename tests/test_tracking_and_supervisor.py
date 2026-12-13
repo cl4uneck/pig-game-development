@@ -72,7 +72,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc, 0)
         sfile = self.tmp / "logs" / "sessions" / "s1.json"
 
-        for banned_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1", "antigravity/neon"):
+        for banned_model in ("anthropic/claude-fable-1", "antigravity/neon"):
             rc_ban = log_session.main(
                 [
                     "--root",
@@ -96,8 +96,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             )
             self.assertEqual(rc_ban, 2)
 
-        for pr_model, expected in (("codex/gpt-6.2-astra", 2), ("anthropic/claude-fable-1", 2),
-                                   ("codex/gpt-6.2-sol", 0)):
+        for pr_model, expected in (("codex/gpt-6.2-astra", 0), ("anthropic/claude-fable-1", 2),
+                                   ("codex/gpt-6.3-astra", 0), ("antigravity/neon", 2)):
             rc_pr = log_session.main(
                 [
                     "--root",
