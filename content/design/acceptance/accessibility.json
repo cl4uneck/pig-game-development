@@ -1,0 +1,11 @@
+{
+  "id": "a11y.m3_minimum",
+  "kind": "automated",
+  "scenario": "Предложение GD-10, M3: A1–A7 из docs/design/accessibility.md, 1/2/3/4 игрока, хост/гость, EN/RU, клавиатура/мышь и геймпад. Настройки изменить независимо, перезапустить, загрузить ночь и границу стадии с фикстурами ADR-006; проверить смерть, потерю фокуса и переподключение.",
+  "expected": "A1: вертикальный FOV 50–100°, default 70°, шаг 1°, ошибка ≤0,1°. A2/A3: bob и shake отдельно, defaults false, выключенный добавочный эффект ≤1e-5, все 4 комбинации. A4: probe/push/pry/dig независимо hold/toggle (default hold), касание 1 импульс/нажатие; отпускание/cancel/смерть/смена сиблинга/потеря контакта снимают усилие за ≤1 sim-тик; одинаковая стоимость. A5: captions default true; 100% gameplay_critical с EN/RU a11y.sub.*, ≤32 символов без цифр, показ ≤0,25 с, в том числе при громкости 0. A6: skip default Space/South, с death_clip.skip_after_s, локально, ≤1 кадра; тот же переход к сиблингу/журналу, мир и чужие ролики продолжаются. A7: переназначение и сброс всех обязательных действий, старый ввод отключён, подсказки ≤1 кадра, конфликт требует подтверждения. Все локальные значения переживают перезапуск/загрузку, RunSave не переносит профиль, hash Sim.Core не меняется; latch не восстанавливается. Все defaults — предложения.",
+  "evidence": "План, NOT RUN: будущий отчёт AccessibilityM3Tests A1–A7 с build/commit, seed, устройством, локалью, ролью, expected/actual и exit codes; профиль до/после, фикстуры ADR-006, audio coverage полного банка и сырые runtime-трассы/видео. Schema green доказывает только структуру. Комфорт — отдельный человеческий чеклист документа.",
+  "check": "AccessibilityM3Tests — отсутствующий будущий набор, НЕ исполняемая команда и НЕ выполненная проверка. A1 профиль/FOV; A2 bob; A3 shake; A4 InputTestFixture hold/toggle; A5 tools/audio/coverage.py плюс будущая runtime-проверка captions; tools/loc/coverage.py отсутствует; A6 локальный skip; A7 rebind/reset и сохранение. Опоры: tools/save/test_validate_save_memory.py, sim/Sim.Core.Tests/NightSaveTransitionTests.cs, tools/recount/m3_saves.py. Точная спецификация и критерии FAIL/NOT RUN: docs/design/accessibility.md.",
+  "tunables": [
+    "death_clip.skip_after_s"
+  ]
+}
