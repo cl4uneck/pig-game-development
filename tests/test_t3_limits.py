@@ -60,7 +60,8 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.home = self.root / "home"
         self.home.mkdir()
-        self.env = mock.patch.dict(os.environ, {}, clear=True)
+        # Subprocesses cannot inherit the Path.home() mock on Windows.
+        self.env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.home / ".cache")}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
         home = mock.patch.object(t3.Path, "home", return_value=self.home)
