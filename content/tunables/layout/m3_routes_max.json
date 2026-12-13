@@ -1,0 +1,8 @@
+{
+  "key": "layout.m3_routes_max",
+  "unit": "routes",
+  "value": 4,
+  "min": 3,
+  "max": 6,
+  "source": "killtest-spec section 6 and R3, M3 composition; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}

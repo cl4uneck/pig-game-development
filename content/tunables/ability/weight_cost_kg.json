@@ -1,0 +1,8 @@
+{
+  "key": "ability.weight_cost_kg",
+  "unit": "kg",
+  "value": 0.5,
+  "min": 0.1,
+  "max": 2.0,
+  "source": "ZR-12 (killtest-spec section 6, default column); min and max are a tuning range (hypothesis), not a team decision: the range is not set by any source, Q12."
+}
