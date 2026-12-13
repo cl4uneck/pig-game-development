@@ -1063,13 +1063,13 @@ def make_opt_value(tok, nxt):
 def makefile_rules(text):
     """Best-effort Makefile parse: ({target: (prereqs, recipe lines)}, rule order).
 
-    Recipes can follow a semicolon on a rule or appear indented below it.
+    Recipes can follow a semicolon on a rule or start with a tab below it.
     Backslash continuations are joined before reading the rule.
     """
     rules, order, cur = {}, [], []
     logical, buf, is_recipe = [], "", False
     for raw in text.split("\n"):
-        if not buf and raw[:1] in "\t " and raw.strip():
+        if not buf and raw.startswith("\t") and raw.strip():
             is_recipe = True
         buf = f"{buf} {raw.strip()}".strip() if buf else raw.strip()
         if buf.endswith("\\"):

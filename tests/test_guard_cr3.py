@@ -304,6 +304,17 @@ class GuardCr3Test(unittest.TestCase):
             self.assertTrue(self.make_reasons("make target", tmp))
             self.assertTrue(self.make_reasons("make prefixed", tmp))
 
+    def test_make_space_indented_rule_with_inline_recipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Makefile").write_text(
+                "  indented: ; @git status fixture-rejected\n"
+                "safe:\n"
+                "\t@echo allow\n", encoding="utf-8")
+            for command in ("make indented", "make"):
+                with self.subTest(command=command):
+                    self.assertTrue(self.make_reasons(command, tmp))
+            self.assertEqual(self.make_reasons("make safe", tmp), [])
+
     def test_make_eval_rules(self):
         with tempfile.TemporaryDirectory() as tmp:
             for command in (
