@@ -67,3 +67,7 @@ jobs:
 
       - name: dotnet test
         run: dotnet test sim/Sim.sln
+
+      - name: sim boundary
+        if: always()
+        run: python3 tools/check.py --only sim-boundary
