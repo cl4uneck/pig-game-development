@@ -224,11 +224,18 @@ class UnityMetaPairsTest(TempRepo):
     def test_skipped_without_unity_project(self):
         self.assertEqual([f["severity"] for f in unity_meta_pairs.run(self.root, False)], ["skipped"])
 
+    def write_meta(self, target: str, guid_digit: str):
+        self.write(f"{target}.meta", f"fileFormatVersion: 2\nguid: {guid_digit * 32}\n")
+
     def _green_project(self):
-        for rel in ["game/Assets/Scripts.meta", "game/Assets/Scripts/Pig.cs", "game/Assets/Scripts/Pig.cs.meta",
-                    "game/Packages/manifest.json", "game/Packages/com.pig.tools/package.json",
-                    "game/Packages/com.pig.tools/package.json.meta", "game/Assets/.hidden", "game/Assets/Temp~/x"]:
+        for rel in ["game/Assets/Scripts/Pig.cs", "game/Assets/.hidden", "game/Assets/Temp~/x"]:
             self.write(rel, "x")
+        self.write("game/Packages/manifest.json", '{"dependencies": {}}')
+        package = "game/Packages/com.pig.tools/package.json"
+        self.write(package, '{"name": "com.pig.tools", "version": "1.0.0"}')
+        self.write_meta("game/Assets/Scripts", "1")
+        self.write_meta("game/Assets/Scripts/Pig.cs", "2")
+        self.write_meta(package, "3")
 
     def test_green_pairs(self):
         self._green_project()
@@ -242,9 +249,10 @@ class UnityMetaPairsTest(TempRepo):
 
     def test_red_meta_without_asset(self):
         self._green_project()
-        self.write("game/Assets/Gone.prefab.meta", "x")
-        self.write("game/Packages/com.pig.tools/Stale.cs.meta", "x")
-        self.assertEqual(len(errors(unity_meta_pairs.run(self.root, False))), 2)
+        self.write_meta("game/Assets/Gone.prefab", "4")
+        self.write_meta("game/Packages/com.pig.tools/Stale.cs", "5")
+        self.assertEqual([f["path"] for f in errors(unity_meta_pairs.run(self.root, False))],
+                         ["game/Assets/Gone.prefab.meta", "game/Packages/com.pig.tools/Stale.cs.meta"])
 
 
 class CaseCollisionsTest(TempRepo):
