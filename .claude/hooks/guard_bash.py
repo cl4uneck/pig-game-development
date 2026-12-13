@@ -990,6 +990,9 @@ def is_trusted_tool(cwd, script):
     import_suffixes = (b".py", b".pyw", b".pyc", b".pth", b".so", b".pyd")
     for entry in status.stdout.split(b"\0"):
         name = entry[3:].rstrip(b"/")
+        # tools/.venv is the ignored tools venv (run_all.sh needs it): its packages are not imported from the script directory.
+        if entry[:2] == b"!!" and b"/.venv/" in b"/" + name + b"/":
+            continue
         # A directory here is a nested repository or a symlink: git does not list its files.
         if name and (name.lower().endswith(import_suffixes)
                      or os.path.isdir(os.path.join(os.fsencode(top), name))):
