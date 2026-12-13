@@ -1,0 +1,8 @@
+{
+  "key": "breed.pot_bellied.capsule_width_m",
+  "unit": "meters",
+  "value": 0.30,
+  "min": 0.20,
+  "max": 0.40,
+  "source": "killtest-spec section 6 and R7, ZR-12; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}
