@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "acceptance.schema.json",
+  "title": "Observable acceptance criterion (ADR-014)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "scenario",
+    "expected",
+    "evidence"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "kind": {
+      "enum": [
+        "automated",
+        "human"
+      ]
+    },
+    "scenario": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "expected": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "evidence": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "check": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "tunables": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "automated"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "check"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    }
+  ]
+}
