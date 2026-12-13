@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.weight_ratio_boundaries.normal_upper",
+  "unit": "share of reference weight",
+  "value": 1.2,
+  "min": 0.8,
+  "max": 2.0,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); light is below 80% of the breed and stage reference weight, normal is 80-120% inclusive, heavy is above 120% (R12); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}
