@@ -330,10 +330,11 @@ class TestNext(unittest.TestCase):
         self.assertEqual(stop["reason"], "quota_stop")
         self.assertEqual(cand(stop), [])
         unknown = self.nxt(s, L, "--limit-decision", "unknown", "--max", "3")
-        self.assertEqual(cand(unknown), [1, 2])
-        self.assertEqual(unknown["hint"], "limit_unknown_max_2_tasks")
+        self.assertEqual(cand(unknown), [1, 2, 3])
+        self.assertNotIn("hint", unknown)
         no_percentages = self.nxt(s, L, "--limit-decision", "continue")
-        self.assertEqual(no_percentages["hint"], "limit_unknown_max_2_tasks")
+        self.assertEqual(cand(no_percentages), [1, 2, 3])
+        self.assertNotIn("hint", no_percentages)
 
     def test_continue_cannot_bypass_raised_quota_stops(self):
         s = snap([issue(1, "A1", labels=["prio:1"])])
