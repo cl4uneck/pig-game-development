@@ -4,7 +4,8 @@
 Pure Python stdlib CLI and library that scans release binaries, directories, or
 zip archives for leftover ADR-008 Game Test API entrypoints, test CLI flags,
 and command transport signatures, while binding the report to the artifact's
-SHA-256 and release candidate metadata.
+SHA-256 and release candidate metadata. UTF-16BE signatures are not supported.
+Nested archives and symbolic links in directory artifacts are inconclusive.
 
 Exit codes:
     0 - PASS (clean artifact, valid metadata, all checks completed)
@@ -87,6 +88,7 @@ class ScanRule:
     description: str
     utf8_pattern: re.Pattern[bytes]
     utf16le_pattern: re.Pattern[bytes] | None
+    utf16le_regex: bool = False
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,7 @@ def _compile_regex_rule(
         description=description,
         utf8_pattern=utf8_pat,
         utf16le_pattern=None,
+        utf16le_regex=True,
     )
 
 
@@ -411,6 +414,30 @@ def scan_bytes_stream(
                         )
                     )
 
+                if rule.utf16le_regex:
+                    # Match ASCII regexes on each possible UTF-16LE alignment,
+                    # validating every high byte and preserving byte offsets.
+                    for alignment in (0, 1):
+                        low = window[alignment::2]
+                        for match in rule.utf8_pattern.finditer(low):
+                            start = alignment + 2 * match.start()
+                            end = alignment + 2 * match.end()
+                            raw = window[start:end]
+                            if len(raw) != 2 * len(match.group()) or any(raw[1::2]):
+                                continue
+                            global_off = window_base + start
+                            key = (rule.rule_id, "utf-16le", global_off)
+                            if key in seen_keys:
+                                continue
+                            seen_keys.add(key)
+                            findings.append(Finding(
+                                rule_id=rule.rule_id, category=rule.category,
+                                value=_decode_match_value(raw, "utf-16le"),
+                                encoding="utf-16le", location=location,
+                                offset=global_off,
+                                context=_format_context(window, start, end, "utf-16le"),
+                            ))
+
                 if rule.utf16le_pattern is not None:
                     for match in rule.utf16le_pattern.finditer(window):
                         global_off = window_base + match.start()
@@ -474,6 +501,8 @@ def _scan_single_file(path: Path, rules: Sequence[ScanRule]) -> tuple[list[Findi
                 if not entries:
                     raise ValueError(f"Artifact archive '{path}' contains no files")
                 for info in entries:
+                    if Path(info.filename).suffix.lower() in ZIP_EXTENSIONS:
+                        raise ValueError(f"Nested archive is not supported: {info.filename}")
                     if _is_suspicious_filename(info.filename):
                         findings.append(
                             Finding(
@@ -487,7 +516,7 @@ def _scan_single_file(path: Path, rules: Sequence[ScanRule]) -> tuple[list[Findi
                             )
                         )
                     entry_findings, _, _ = scan_bytes_stream(
-                        lambda name=info.filename: zf.open(name, "r"),
+                        lambda entry=info: zf.open(entry, "r"),
                         location=info.filename,
                         rules=rules,
                     )
@@ -509,8 +538,14 @@ def _scan_single_file(path: Path, rules: Sequence[ScanRule]) -> tuple[list[Findi
 
 def _scan_directory(root: Path, rules: Sequence[ScanRule]) -> tuple[list[Finding], str, int, str]:
     """Recursively scan a directory artifact in deterministic order."""
+    paths = list(root.rglob("*"))
+    for path in paths:
+        if path.is_symlink():
+            raise ValueError(f"Symbolic link is not supported: {path}")
+        if path.is_file() and path.suffix.lower() in ZIP_EXTENSIONS:
+            raise ValueError(f"Nested archive is not supported: {path}")
     files = sorted(
-        (p for p in root.rglob("*") if p.is_file()),
+        (p for p in paths if p.is_file()),
         key=lambda p: p.relative_to(root).as_posix(),
     )
     if not files:

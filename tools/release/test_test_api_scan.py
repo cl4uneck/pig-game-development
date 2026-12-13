@@ -159,6 +159,49 @@ class TestReleaseTestApiScan(unittest.TestCase):
         self.assertEqual(code_z_dirty, test_api_scan.EXIT_FAIL)
         self.assertEqual(report_z_dirty["findings"][0]["location"], "bin/PigGame.exe")
 
+    def test_directory_nested_archive_is_inconclusive(self) -> None:
+        directory = self.tmp / "release"
+        directory.mkdir()
+        with zipfile.ZipFile(directory / "data.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("Game.bin", b"\0--bot\0")
+        code, report = test_api_scan.run_scan(directory, VALID_METADATA)
+        self.assertEqual(code, test_api_scan.EXIT_INCONCLUSIVE)
+        self.assertIn("Nested archive", report["errors"][0])
+
+    def test_directory_symlink_is_inconclusive(self) -> None:
+        directory = self.tmp / "release"
+        directory.mkdir()
+        target = self.tmp / "frameworks"
+        target.mkdir()
+        (target / "Game.bin").write_bytes(b"\0--bot\0")
+        try:
+            (directory / "Frameworks").symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Symlink creation unavailable: {exc}")
+        code, report = test_api_scan.run_scan(directory, VALID_METADATA)
+        self.assertEqual(code, test_api_scan.EXIT_INCONCLUSIVE)
+        self.assertIn("Symbolic link", report["errors"][0])
+
+    def test_duplicate_zip_names_are_scanned_individually(self) -> None:
+        import warnings
+        archive = self.tmp / "duplicate.zip"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("Game.bin", b"\0--bot\0")
+                zf.writestr("Game.bin", b"clean")
+        code, report = test_api_scan.run_scan(archive, VALID_METADATA)
+        self.assertEqual(code, test_api_scan.EXIT_FAIL)
+        self.assertTrue(any(f["value"] == "--bot" for f in report["findings"]))
+
+    def test_utf16le_regex_transport(self) -> None:
+        artifact = self._write_bytes("transport.bin", b"x" + '{"cmd": "step"}'.encode("utf-16-le"))
+        code, report = test_api_scan.run_scan(artifact, VALID_METADATA)
+        self.assertEqual(code, test_api_scan.EXIT_FAIL)
+        finding = next(f for f in report["findings"] if f["ruleId"] == "transport.json_command")
+        self.assertEqual((finding["encoding"], finding["offset"]), ("utf-16le", 3))
+        self.assertEqual(finding["value"], '"cmd": "step"')
+
     def test_inconclusive_on_errors_and_missing_metadata(self) -> None:
         # Missing file
         code_missing, rep_missing = test_api_scan.run_scan(
