@@ -88,7 +88,7 @@ def load_loc_keys(loc):
 
 
 def _is_int(x):
-    return isinstance(x, int) and not isinstance(x, bool)
+    return Draft202012Validator.TYPE_CHECKER.is_type(x, "integer")
 
 
 def semantic(kind, data):
@@ -96,7 +96,7 @@ def semantic(kind, data):
     if kind == "module" and isinstance(data, dict):
         fp = data.get("footprint")
         has_fp = isinstance(fp, dict) and _is_int(fp.get("w")) and _is_int(fp.get("d"))
-        w, d = (fp["w"], fp["d"]) if has_fp else (0, 0)
+        w, d = (int(fp["w"]), int(fp["d"])) if has_fp else (0, 0)
         raw_sockets = data.get("sockets")
         sockets = {
             s.get("id")
