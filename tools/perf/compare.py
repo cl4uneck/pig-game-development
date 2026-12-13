@@ -9,10 +9,12 @@
 """
 import argparse
 import json
+import re
 import sys
 from fractions import Fraction
 
 EXIT_PASS, EXIT_FAIL, EXIT_DATA = 0, 1, 2
+SHA_RE = re.compile(r"[0-9a-f]{7,64}")  # как pattern в perf.schema.json
 
 
 class DataError(Exception):
@@ -99,6 +101,8 @@ def analyze(data, budget=Fraction("16.7"), max_spread=Fraction("0.05")):
     for i, run in enumerate(runs, 1):
         w = f"perf.runs[{i}]"
         sha = _need(run, "build_sha", "str", w)
+        if not SHA_RE.fullmatch(sha):
+            raise DataError(f"{w}.build_sha: ожидается hex-SHA из 7-64 символов [0-9a-f], получено {sha!r}")
         shas.append(sha)
         frames = _need(run, "frames_ms", "list", w)
         if not frames:
@@ -106,12 +110,14 @@ def analyze(data, budget=Fraction("16.7"), max_spread=Fraction("0.05")):
         for j, d in enumerate(frames):
             if not _num(d) or d <= 0:
                 raise DataError(f"{w}.frames_ms[{j}]: длительность должна быть числом > 0")
+        if end_s is not None and sum(frames) < Fraction(end_s) * 1000:
+            raise DataError(f"{w}: захват обрывается раньше конца окна ({float(sum(frames))} мс < {float(Fraction(end_s) * 1000)} мс)")
         used = window_frames(frames, start_s, end_s)
         if not used:
             raise DataError(f"{w}: в окне измерения нет кадров")
         p95 = p95_nearest_rank(used)
-        summ = run.get("summary")
-        if summ is not None:
+        if "summary" in run:
+            summ = run["summary"]
             sp = _need(summ, "p95_ms", "num", f"{w}.summary")
             if sp != p95:
                 raise DataError(f"{w}.summary.p95_ms={float(sp)} не совпадает с пересчётом {float(p95)}")
@@ -119,11 +125,11 @@ def analyze(data, budget=Fraction("16.7"), max_spread=Fraction("0.05")):
     if len(set(shas)) != 1:
         raise DataError("повторы разных сборок: " + ", ".join(shas))
     lo, hi = min(p95s), max(p95s)
-    spread = (hi - lo) / lo
+    spread = Fraction(hi - lo) / lo  # int / int дал бы float и ложный PASS на границе
     budget_ok = [p <= budget for p in p95s]
     repeat_ok = spread < max_spread
     return {"scenario": scenario, "seed": seed, "device": device, "resolution": (res["width"], res["height"]),
-            "build_sha": shas[0], "p95": p95s, "spread": spread, "budget_ok": budget_ok,
+            "build_sha": shas[0], "window": (start_s, end_s), "p95": p95s, "spread": spread, "budget_ok": budget_ok,
             "repeatability_ok": repeat_ok, "passed": all(budget_ok) and repeat_ok}
 
 
@@ -143,7 +149,7 @@ def report(r, budget, name=""):
 
 def comparable(a, b):
     """Сборки сопоставимы, если условия замера совпадают (кроме SHA сборки)."""
-    diffs = [k for k in ("scenario", "seed", "device", "resolution") if a[k] != b[k]]
+    diffs = [k for k in ("scenario", "seed", "device", "resolution", "window") if a[k] != b[k]]
     if diffs:
         raise DataError("несопоставимые условия замера: " + ", ".join(diffs))
 

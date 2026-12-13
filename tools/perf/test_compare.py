@@ -201,3 +201,59 @@ class Baseline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixes(unittest.TestCase):
+    def good(self):
+        return json.loads(raw(["15", "15.1", "15.2"]), parse_float=Fraction)
+
+    def test_integer_spread_boundary(self):
+        d = self.good()
+        for r, p in zip(d["runs"], (10, 11, 13)):
+            r["frames_ms"] = [1] * 18 + [p, 100]
+        a = compare.analyze(d, Fraction(20), Fraction("0.3"))
+        self.assertEqual(a["spread"], Fraction(3, 10))
+        self.assertFalse(a["repeatability_ok"])
+        path = write_json(None, json.dumps(d))
+        self.addCleanup(os.unlink, path)
+        self.assertEqual(cli(path, "--budget-ms", "20", "--max-spread", "0.3")[0], 1)
+
+    def test_bad_sha_rejected(self):
+        d = self.good()
+        for r in d["runs"]:
+            r["build_sha"] = "unknown"
+        with self.assertRaises(compare.DataError):
+            compare.analyze(d)
+        path = write_json(None, raw(["15", "15", "15"]).replace("abcdef1", "unknown"))
+        self.addCleanup(os.unlink, path)
+        self.assertEqual(cli(path)[0], 2)
+
+    def test_summary_null_rejected(self):
+        d = self.good()
+        d["runs"][0]["summary"] = None
+        with self.assertRaises(compare.DataError):
+            compare.analyze(d)
+
+    def test_truncated_capture_rejected(self):
+        d = self.good()
+        for r in d["runs"]:
+            r["frames_ms"] = [10]
+        d["window"] = {"start_s": 0, "end_s": 900}
+        with self.assertRaises(compare.DataError):
+            compare.analyze(d)
+        d["window"] = {"start_s": 0, "end_s": Fraction(1, 100)}
+        self.assertTrue(compare.analyze(d)["passed"])
+
+    def test_baseline_window_mismatch(self):
+        a = tempfile.mkdtemp()
+        p1, p2 = os.path.join(a, "a.json"), os.path.join(a, "b.json")
+        d1, d2 = json.loads(raw(["15", "15", "15"])), json.loads(raw(["15", "15", "15"]))
+        d1["window"] = {"start_s": 0, "end_s": 0.01}
+        d2["window"] = {"start_s": 0.01, "end_s": 0.02}
+        for d in (d1, d2):
+            for r in d["runs"]:
+                r["frames_ms"] = [10] * 3
+        json.dump(d1, open(p1, "w"))
+        json.dump(d2, open(p2, "w"))
+        self.assertEqual(cli(p1, "--baseline", p1)[0], 0)
+        self.assertEqual(cli(p1, "--baseline", p2)[0], 2)
