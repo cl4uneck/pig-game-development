@@ -1,0 +1,518 @@
+using System;
+using System.Collections.Generic;
+
+namespace Sim.Core
+{
+    /// <summary>
+    /// Mutually prioritized coop vote categories (RA-9, ZR-15, killtest-spec R25).
+    /// Lower numeric value means higher priority.
+    /// </summary>
+    public enum VoteCategory
+    {
+        StageTransition = 0,
+        IrreversibleFork = 1,
+        GroupEnding = 2,
+        AbandonRun = 3,
+        IrreversibleSharedAction = 4
+    }
+
+    public enum VoteChoice
+    {
+        None = 0,
+        Yes = 1,
+        No = 2
+    }
+
+    public enum VoteCountdownMode
+    {
+        None = 0,
+        Slow = 1,
+        Unanimous = 2
+    }
+
+    public enum VoteStatus
+    {
+        Idle = 0,
+        Active = 1,
+        Passed = 2,
+        Cancelled = 3
+    }
+
+    public readonly struct VoteProposal : IEquatable<VoteProposal>
+    {
+        public readonly VoteCategory Category;
+        public readonly string TargetId;
+
+        public VoteProposal(VoteCategory category, string targetId)
+        {
+            Category = category;
+            TargetId = targetId ?? string.Empty;
+        }
+
+        public bool Equals(VoteProposal other) =>
+            Category == other.Category && string.Equals(TargetId, other.TargetId, StringComparison.Ordinal);
+
+        public override bool Equals(object obj) => obj is VoteProposal other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                ulong h = StableHash.Fnv1a64(TargetId);
+                return ((int)Category * 397) ^ (int)(h ^ (h >> 32));
+            }
+        }
+
+        public override string ToString() => $"{Category}:{TargetId}";
+    }
+
+    public readonly struct VoteSnapshot
+    {
+        public readonly VoteStatus Status;
+        public readonly VoteProposal Proposal;
+        public readonly VoteCountdownMode CountdownMode;
+        public readonly int RemainingCountdownTicks;
+        public readonly int EligibleCount;
+        public readonly int VotingPoolCount;
+        public readonly int YesCount;
+        public readonly int NoCount;
+        public readonly int SilentCount;
+        public readonly int AbstainedCount;
+        public readonly long OpenedAtTick;
+
+        public VoteSnapshot(
+            VoteStatus status,
+            VoteProposal proposal,
+            VoteCountdownMode countdownMode,
+            int remainingCountdownTicks,
+            int eligibleCount,
+            int votingPoolCount,
+            int yesCount,
+            int noCount,
+            int silentCount,
+            int abstainedCount,
+            long openedAtTick)
+        {
+            Status = status;
+            Proposal = proposal;
+            CountdownMode = countdownMode;
+            RemainingCountdownTicks = remainingCountdownTicks;
+            EligibleCount = eligibleCount;
+            VotingPoolCount = votingPoolCount;
+            YesCount = yesCount;
+            NoCount = noCount;
+            SilentCount = silentCount;
+            AbstainedCount = abstainedCount;
+            OpenedAtTick = openedAtTick;
+        }
+    }
+
+    /// <summary>
+    /// Deterministic state of an irreversible fork (ZR-15, killtest-spec R28).
+    /// Opens only when all active human players are in the safe area, locks one branch once,
+    /// and never closes the chosen branch behind the first player.
+    /// </summary>
+    public sealed class IrreversibleForkState
+    {
+        private readonly HashSet<string> _branches;
+        private readonly HashSet<int> _playersPassedThrough = new HashSet<int>();
+
+        public string ForkId { get; }
+        public bool IsOpened { get; private set; }
+        public bool IsLocked => !string.IsNullOrEmpty(LockedBranchId);
+        public string LockedBranchId { get; private set; } = string.Empty;
+
+        public IrreversibleForkState(string forkId, params string[] branchIds)
+        {
+            if (string.IsNullOrEmpty(forkId)) throw new ArgumentException("Fork id must not be empty.", nameof(forkId));
+            if (branchIds == null || branchIds.Length < 2)
+                throw new ArgumentException("At least two branches are required.", nameof(branchIds));
+
+            ForkId = forkId;
+            _branches = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string branchId in branchIds)
+            {
+                if (string.IsNullOrEmpty(branchId))
+                    throw new ArgumentException("Branch id must not be empty.", nameof(branchIds));
+                _branches.Add(branchId);
+            }
+
+            if (_branches.Count < 2)
+                throw new ArgumentException("At least two distinct branches are required.", nameof(branchIds));
+        }
+
+        /// <summary>
+        /// Opens the fork choice only when every active player is in the safe area.
+        /// Once opened, it stays open until a branch is locked.
+        /// </summary>
+        public bool TryOpen(bool allActivePlayersInSafeArea)
+        {
+            if (IsLocked) return false;
+            if (!allActivePlayersInSafeArea) return false;
+            IsOpened = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Locks the chosen branch once. Subsequent lock calls are rejected.
+        /// </summary>
+        public bool TryLockBranch(string branchId)
+        {
+            if (!IsOpened || IsLocked) return false;
+            if (string.IsNullOrEmpty(branchId) || !_branches.Contains(branchId)) return false;
+            LockedBranchId = branchId;
+            return true;
+        }
+
+        /// <summary>
+        /// Returns true if the given branch is open for passage.
+        /// Before locking, no branch is locked-in; after locking, only the chosen branch is open,
+        /// and it remains open for all players (never locks out trailing players).
+        /// </summary>
+        public bool IsBranchOpen(string branchId)
+        {
+            if (!IsLocked) return false;
+            return string.Equals(LockedBranchId, branchId, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Records a player traversing the locked branch without closing it for other players.
+        /// </summary>
+        public bool TryPassThrough(int playerSlot, string branchId)
+        {
+            if (!IsBranchOpen(branchId)) return false;
+            _playersPassedThrough.Add(playerSlot);
+            return true;
+        }
+
+        public bool HasPlayerPassed(int playerSlot) => _playersPassedThrough.Contains(playerSlot);
+    }
+
+    /// <summary>
+    /// Deterministic tick-based coop vote state machine (RA-9, ZR-15, ZR-11, killtest-spec R25-R28).
+    /// All timers run at <see cref="SimTick.Hz"/> (30 Hz).
+    /// </summary>
+    public sealed class CoopVoteSession
+    {
+        public const int SilenceTimeoutTicks = 30 * SimTick.Hz; // 900 ticks (30 s)
+        public const int SlowCountdownTicks = 10 * SimTick.Hz;  // 300 ticks (10 s)
+        public const int UnanimousCountdownTicks = 3 * SimTick.Hz; // 90 ticks (3 s)
+
+        private sealed class ParticipantState
+        {
+            public readonly int PlayerSlot;
+            public VoteChoice Choice;
+            public bool Abstained;
+            public long WindowStartTick;
+
+            public ParticipantState(int playerSlot, long windowStartTick)
+            {
+                PlayerSlot = playerSlot;
+                Choice = VoteChoice.None;
+                Abstained = false;
+                WindowStartTick = windowStartTick;
+            }
+        }
+
+        private readonly SortedDictionary<int, ParticipantState> _participants = new SortedDictionary<int, ParticipantState>();
+        private readonly HashSet<int> _npcSlots = new HashSet<int>();
+        private long _currentTick;
+
+        public VoteStatus Status { get; private set; } = VoteStatus.Idle;
+        public VoteProposal CurrentProposal { get; private set; }
+        public VoteCountdownMode CountdownMode { get; private set; } = VoteCountdownMode.None;
+        public int RemainingCountdownTicks { get; private set; }
+        public long OpenedAtTick { get; private set; }
+
+        public CoopVoteSession(long initialTick = 0)
+        {
+            if (initialTick < 0) throw new ArgumentOutOfRangeException(nameof(initialTick));
+            _currentTick = initialTick;
+        }
+
+        /// <summary>
+        /// Resolves the single highest-priority category when an action matches multiple categories (R25, ZR-15).
+        /// </summary>
+        public static VoteCategory ResolveHighestPriorityCategory(IReadOnlyList<VoteCategory> candidates)
+        {
+            if (candidates == null || candidates.Count == 0)
+                throw new ArgumentException("At least one candidate category is required.", nameof(candidates));
+
+            VoteCategory best = candidates[0];
+            for (int i = 1; i < candidates.Count; i++)
+            {
+                if (HasHigherPriority(candidates[i], best))
+                {
+                    best = candidates[i];
+                }
+            }
+            return best;
+        }
+
+        public static bool HasHigherPriority(VoteCategory candidate, VoteCategory current)
+        {
+            return (int)candidate < (int)current;
+        }
+
+        /// <summary>
+        /// Registers or removes an active human player or NPC.
+        /// NPCs (<paramref name="isNpc"/> = true) are never added to the voting pool.
+        /// Adding a human player during an active vote recalculates and resets countdown if the condition changes.
+        /// </summary>
+        public void SetParticipant(int playerSlot, bool isNpc, bool isActive = true)
+        {
+            if (isNpc || !isActive)
+            {
+                if (isNpc) _npcSlots.Add(playerSlot);
+                else _npcSlots.Remove(playerSlot);
+
+                if (_participants.Remove(playerSlot) && Status == VoteStatus.Active)
+                {
+                    ReevaluateCountdown();
+                }
+                return;
+            }
+
+            _npcSlots.Remove(playerSlot);
+            if (_participants.ContainsKey(playerSlot)) return;
+
+            _participants[playerSlot] = new ParticipantState(playerSlot, _currentTick);
+            if (Status == VoteStatus.Active)
+            {
+                ReevaluateCountdown();
+            }
+        }
+
+        public void SetParticipant(int playerSlot, ControllerKind controllerKind, bool isActive = true)
+        {
+            bool isNpc = controllerKind == ControllerKind.Ai;
+            SetParticipant(playerSlot, isNpc, isActive);
+        }
+
+        public bool IsEligibleVoter(int playerSlot) => _participants.ContainsKey(playerSlot);
+
+        public bool IsAbstained(int playerSlot)
+        {
+            return _participants.TryGetValue(playerSlot, out ParticipantState state) && state.Abstained;
+        }
+
+        public VoteChoice GetVote(int playerSlot)
+        {
+            return _participants.TryGetValue(playerSlot, out ParticipantState state) ? state.Choice : VoteChoice.None;
+        }
+
+        /// <summary>
+        /// Starts a vote if idle or if the new proposal has strictly higher category priority than the active vote.
+        /// </summary>
+        public bool TryStartVote(VoteProposal proposal)
+        {
+            if (Status == VoteStatus.Active && !HasHigherPriority(proposal.Category, CurrentProposal.Category))
+            {
+                return false;
+            }
+
+            Status = VoteStatus.Active;
+            CurrentProposal = proposal;
+            OpenedAtTick = _currentTick;
+            CountdownMode = VoteCountdownMode.None;
+            RemainingCountdownTicks = 0;
+
+            foreach (ParticipantState state in _participants.Values)
+            {
+                state.Choice = VoteChoice.None;
+                state.Abstained = false;
+                state.WindowStartTick = _currentTick;
+            }
+
+            return true;
+        }
+
+        public bool TryStartVote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
+        {
+            VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
+            return TryStartVote(new VoteProposal(resolved, targetId));
+        }
+
+        public bool CancelVote()
+        {
+            if (Status != VoteStatus.Active) return false;
+            Status = VoteStatus.Cancelled;
+            CountdownMode = VoteCountdownMode.None;
+            RemainingCountdownTicks = 0;
+            return true;
+        }
+
+        /// <summary>
+        /// Records or updates a player's vote. NPCs and inactive/unknown slots are ignored.
+        /// Voting No immediately returns an abstained player to the voting pool.
+        /// Withdrawing (<see cref="VoteChoice.None"/>) clears the player's vote and resets countdown if condition is lost.
+        /// </summary>
+        public bool CastVote(int playerSlot, VoteChoice choice)
+        {
+            if (Status != VoteStatus.Active) return false;
+            if (_npcSlots.Contains(playerSlot)) return false;
+            if (!_participants.TryGetValue(playerSlot, out ParticipantState state)) return false;
+
+            if (choice == VoteChoice.None)
+            {
+                if (state.Choice == VoteChoice.None && !state.Abstained) return false;
+                state.Choice = VoteChoice.None;
+                state.Abstained = false;
+                state.WindowStartTick = _currentTick;
+                ReevaluateCountdown();
+                return true;
+            }
+
+            bool changed = state.Choice != choice || state.Abstained;
+            state.Choice = choice;
+            state.Abstained = false;
+            state.WindowStartTick = _currentTick;
+
+            if (changed)
+            {
+                ReevaluateCountdown();
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Advances the simulation to <paramref name="tick"/> (must be strictly increasing).
+        /// Applies silence timeouts (30 s = 900 ticks) and ticks down active countdowns (10 s / 3 s).
+        /// </summary>
+        public VoteSnapshot Step(long tick)
+        {
+            if (tick <= _currentTick)
+                throw new ArgumentOutOfRangeException(nameof(tick), "Tick must advance monotonically.");
+
+            while (_currentTick < tick)
+            {
+                _currentTick++;
+                if (Status == VoteStatus.Active)
+                {
+                    StepOneTick();
+                }
+            }
+
+            return GetSnapshot();
+        }
+
+        public VoteSnapshot GetSnapshot()
+        {
+            int yes = 0;
+            int no = 0;
+            int silent = 0;
+            int abstained = 0;
+
+            foreach (ParticipantState state in _participants.Values)
+            {
+                if (state.Abstained)
+                {
+                    abstained++;
+                    continue;
+                }
+
+                switch (state.Choice)
+                {
+                    case VoteChoice.Yes:
+                        yes++;
+                        break;
+                    case VoteChoice.No:
+                        no++;
+                        break;
+                    default:
+                        silent++;
+                        break;
+                }
+            }
+
+            int eligible = _participants.Count;
+            int votingPool = eligible - abstained;
+
+            return new VoteSnapshot(
+                Status,
+                CurrentProposal,
+                CountdownMode,
+                RemainingCountdownTicks,
+                eligible,
+                votingPool,
+                yes,
+                no,
+                silent,
+                abstained,
+                OpenedAtTick);
+        }
+
+        private void StepOneTick()
+        {
+            bool poolChanged = false;
+            foreach (ParticipantState state in _participants.Values)
+            {
+                if (!state.Abstained &&
+                    state.Choice == VoteChoice.None &&
+                    _currentTick - state.WindowStartTick >= SilenceTimeoutTicks)
+                {
+                    state.Abstained = true;
+                    poolChanged = true;
+                }
+            }
+
+            bool countdownChanged = false;
+            if (poolChanged)
+            {
+                countdownChanged = ReevaluateCountdown();
+            }
+
+            if (CountdownMode == VoteCountdownMode.None || countdownChanged) return;
+
+            if (RemainingCountdownTicks > 0)
+            {
+                RemainingCountdownTicks--;
+            }
+
+            if (RemainingCountdownTicks == 0)
+            {
+                Status = VoteStatus.Passed;
+            }
+        }
+
+        private bool ReevaluateCountdown()
+        {
+            VoteCountdownMode desired = ComputeDesiredCountdownMode();
+            if (desired == CountdownMode) return false;
+
+            CountdownMode = desired;
+            switch (desired)
+            {
+                case VoteCountdownMode.Unanimous:
+                    RemainingCountdownTicks = UnanimousCountdownTicks;
+                    break;
+                case VoteCountdownMode.Slow:
+                    RemainingCountdownTicks = SlowCountdownTicks;
+                    break;
+                default:
+                    RemainingCountdownTicks = 0;
+                    break;
+            }
+            return true;
+        }
+
+        private VoteCountdownMode ComputeDesiredCountdownMode()
+        {
+            int yes = 0;
+            int votingPool = 0;
+
+            foreach (ParticipantState state in _participants.Values)
+            {
+                if (state.Abstained) continue;
+                votingPool++;
+                if (state.Choice == VoteChoice.Yes) yes++;
+            }
+
+            if (yes < 1 || votingPool == 0) return VoteCountdownMode.None;
+            if (yes == votingPool) return VoteCountdownMode.Unanimous;
+            if (yes * 2 > votingPool) return VoteCountdownMode.Slow;
+            return VoteCountdownMode.None;
+        }
+    }
+}

@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+legal.consent.log,Экран согласия при первом запуске,body,200,The game keeps a local log of your session. Nothing is sent anywhere unless you send it.,"Игра ведёт локальный журнал сессии. Ничего никуда не отправляется, пока вы сами не отправите файл.",,,,,,,human,human,accepted,PROD-L2,legal-locked

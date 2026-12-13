@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "queue_repo": "cl4uneck/pig-game-development",
+  "repos": {
+    "development": "cl4uneck/pig-game-development",
+    "base": "cl4uneck/pig-game-base"
+  },
+  "default_branch": "main",
+  "claim": {
+    "ref_prefix": "refs/heads/claim/",
+    "lease_hours": 6,
+    "takeover_unconditional_hours": 24,
+    "revision_takeover_hours": 24,
+    "reap_grace_minutes": 10,
+    "resume_min_age_minutes": 30
+  },
+  "limits": {
+    "tasks_per_contributor": null,
+    "milestones_global": null,
+    "subagents_per_session": 6,
+    "open_prs_per_contributor": null,
+    "queue_min_ready": 6,
+    "quota_stop_percent": 10,
+    "quota_economy_percent": 20,
+    "quota_stop_weekly_percent": 5,
+    "quota_finish_only_weekly_percent": 10
+  },
+  "participants": {
+    "o-e-lytvynskyi": "O",
+    "cl4uneck": "C",
+    "Serafym-lab": "S"
+  },
+  "letter_aliases": {
+    "L": "O"
+  },
+  "unity": {
+    "ram_reserve_gb": 8,
+    "ram_per_editor_gb": 8
+  },
+  "merge_method": {
+    "cl4uneck/pig-game-development": "merge",
+    "cl4uneck/pig-game-base": "squash"
+  },
+  "append_only_index_paths": {
+    "cl4uneck/pig-game-base": [
+      "decisions/README.md"
+    ]
+  },
+  "self_merge": {
+    "cl4uneck/pig-game-development": {
+      "allow": [
+        "logs/**",
+        "docs/**",
+        "**/*.md",
+        "*.md"
+      ],
+      "deny": [
+        "AGENTS.md",
+        "**/AGENTS.md",
+        "CLAUDE.md",
+        "**/CLAUDE.md",
+        ".agents/**",
+        ".claude/**",
+        ".codex/**",
+        ".github/**",
+        ".githooks/**",
+        "docs/team/humans.txt"
+      ]
+    },
+    "cl4uneck/pig-game-base": {
+      "allow": [
+        "**"
+      ],
+      "deny": [
+        "decisions/**",
+        "AGENTS.md",
+        "**/AGENTS.md",
+        "CLAUDE.md",
+        "**/CLAUDE.md",
+        ".claude/**",
+        ".codex/**",
+        ".github/**",
+        ".githooks/**",
+        "tools/**",
+        "docs/team/humans.txt"
+      ]
+    }
+  }
+}

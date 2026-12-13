@@ -1,0 +1,85 @@
+---
+name: localization
+description: Write, translate and check player-facing strings for 180 DAYS in content/loc/<table>.csv (en and ru, Russian plural forms one/few/many/other, input tokens instead of literal keys, glossary, origin and status per row, legal-locked rows), then pass the text-loc gate (tools/loc/check_strings.py with glossary and legal baseline, pseudo-locale). Use for every text-loc task, cards NR-01, NR-03, NR-06, NR-09, NR-11..NR-15, PROD-L2 consent strings and L-12 input tokens.
+---
+
+# Строки и локализация
+
+Версия от 9 декабря 2026, прогон `2026-12-09-autonomy-readiness`, исправления `fix-tools-b`. Основа: Р31 (все тексты в таблицах строк с первого дня, en и ru), ADR-003 §4 (ключи в коде и данных, один канонический CSV, линтер зашитых строк, псевдолокаль в CI), критерий 7 M3, карточки `docs/cards/S-narrative.md`.
+
+Проверено в этом прогоне: `check_strings.py` на образцах этой страницы (зелёный, красный, подпись O, удалённая и «размеченная заново» юридическая строка) и гейт `text-loc` в тестовом репозитории. **Не проверено:** импорт в Unity Localization, псевдолокаль на экранах, глифы шрифта, LanguageTool.
+
+## Один гейт для строк
+
+Раньше было два линтера: гейт `check_strings.py` и черновик скилла `lint_strings.py`. Теперь один: `tools/loc/check_strings.py`. В него перенесены 4 правила черновика: глоссарий, `origin_*`, префикс ключа по таблице, строки `legal-locked`. Статусы везде одни: `draft`, `review`, `accepted`.
+
+| Файл | Что это |
+|---|---|
+| `tools/loc/check_strings.py` | Гейт `text-loc`, проверка `loc.check_strings` (`tools/dod/text-loc.yaml`) |
+| `tools/loc/examples/*.csv` | 4 таблицы образца (`tutorial`, `tag`, `death`, `legal`) и `glossary.csv` |
+| `tools/loc/examples/input_actions.json` | Пример списка действий ввода (решение L-12) |
+| `tools/loc/examples-red/*.csv` | Строки с заложенными дефектами и изменённая юридическая строка |
+
+Доказательства: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/gates/check_strings.log` и `toolkit/evidence/tasks/crosscheck_check_strings.log`.
+
+## Формат таблицы
+
+Файл `content/loc/<таблица>.csv`, ключ `<таблица>.<область>.<имя>`. Таблицы: `ui`, `tutorial`, `events`, `cutscenes`, `death`, `forks`, `endings`, `tag`, `journal`, `breeds`, `traits`, `modules`, `store`, `steam`, `a11y`, `legal`.
+
+| Колонка | Обязательна | Что писать |
+|---|---|---|
+| `key` | да | `tutorial.prologue.free`. Первая часть = имя файла |
+| `context` | да | Где видно и что происходит. Переводчику без этого не понять |
+| `slot` | нет | `hint`, `caption`, `button`, `body`, `tag` |
+| `max_chars` | да | Лимит длины. Плейсхолдер считается за 4 знака, `{input:...}` за 2 |
+| `en`, `ru` | да | Обычная строка |
+| `en_one`, `en_other`, `ru_one`, `ru_few`, `ru_many`, `ru_other` | нет | Строка с числом. Категории CLDR; `en` и `ru` тогда пустые |
+| `origin_en`, `origin_ru` | да | `human`, `ai_draft`, `ai_translated`, `ai_edited_by_human` — для раскрытия ИИ (NR-09) |
+| `status` | да | `draft`, `review`, `accepted`. С M4 в сборку идут только `accepted` (`--require-accepted`) |
+| `source_ref` | нет | Карточка, событие или факт библии |
+| `notes` | нет | `legal-locked` — юридический текст; менять только с `legal-approved:O` |
+
+Unity Localization 1.5 переводит формы в Smart String `{n:plural:...}`; форматтер использует категории CLDR и локаль таблицы, это покрывает русские one/few/many ([Unity docs](https://docs.unity3d.com/Packages/com.unity.localization@1.5/manual/Smart/Plural-Formatter.html); проверено в `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/checkpoints/narrative-loc.research.json`).
+
+## Правила
+
+- **Никаких буквальных клавиш.** Вместо «Нажми E» — `{input:snout_push}`. Глиф подставляет игра по активному устройству: так требует Valve для Deck ([partner.steamgames.com](https://partner.steamgames.com/doc/steamdeck/compat)). Список действий — `content/input/actions.json`, решение L-12.
+- **Плейсхолдеры одинаковые** во всех заполненных колонках строки.
+- **Глоссарий** (`content/glossary.csv`): `forbidden_ru` и `forbidden_en` через `|`. Пример: «кабан» вместо «хряк» — ошибка. Пока файла нет, гейт пишет предупреждение `no_glossary`.
+- **Язык-источник** — по решению NR-00. Второй язык — адаптация, а не дословный перевод.
+- **Юридические строки** (`legal.csv`, `notes=legal-locked`) агент не переписывает. Гейт сравнивает с базовой веткой (`--baseline-ref`). Красный гейт, если текст изменён, метка снята или строка удалена без `legal-approved:O` (PROD-L2).
+- **`legal-approved:O` агент не ставит сам.** Эту пометку пишет O или агент по прямому поручению O. Гейт выводит каждую такую строку как `legal_approval_claimed`. Приложи подтверждение O в PR. Ревью и слияние проходят по [AGENTS.md §8](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main).
+- **Факты о свиньях** — только [S] и [E] из библии этологии (`tools/narrative/fact_lint.py`, NR-07, ещё не написан).
+
+## Порядок работы агента
+
+1. Прочитай `docs/narrative/tone-guide.md`, `rubric.yaml`, `content/glossary.csv`, карточку задачи.
+2. Пиши строки на языке-источнике, `origin_<язык>=ai_draft`, `status=draft`.
+3. Сделай второй язык, `origin=ai_translated`.
+4. Прогони гейт:
+
+```bash
+python3 tools/harness/run_gate.py --type text-loc
+```
+
+Быстрая проверка одной команды (то же, что делает гейт):
+
+```bash
+python3 tools/loc/check_strings.py content/loc --actions content/input/actions.json \
+  --glossary content/glossary.csv --baseline-ref origin/main --pseudo-out .evidence/<задача>/pseudo
+```
+
+5. Подложи ошибку (буквальная клавиша, пустой `ru_many`) и покажи красный прогон. Верни как было.
+6. Собери `review/<партия>.md`: ключ — ru — en — обратный перевод — оценка рубрики. Приложи отчёт оценки по рубрике к PR.
+7. После ответа S поставь `status=accepted` только по строкам, которые он принял. Где S переписал сам — `origin=ai_edited_by_human`.
+
+## Что ещё войдёт в гейт `text-loc`
+
+| Проверка | Где | Статус |
+|---|---|---|
+| Ключи событий в таблицах | `tools/narrative/lint_event.py --strings` | готово, в гейте |
+| Покрытие ключей из кода и данных | `tools/loc/coverage.py` (NR-02) | не написан |
+| Зашитые строки в C# и UXML | `tools/loc/hardcoded_scan.py` (NR-02) | не написан |
+| Вылезания под псевдолокалью | `ui_text_audit` (NR-02) | не написан; файлы псевдолокали уже пишет `check_strings.py --pseudo-out` |
+| Глифы шрифта | `tools/loc/glyphs.py` на fontTools (NR-02) | не написан |
+| Факты библии | `tools/narrative/fact_lint.py` (NR-07) | не написан |

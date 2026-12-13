@@ -1,0 +1,396 @@
+{
+  "note": "Jobs for build_models.py. green = must pass every gate; red = a planted defect that a named rule must catch. Relative paths are looked up next to this jobs file, then in the folder of build_models.py (toolkit/blender in the run folder, tools/assets in the game repo), then in the cwd.",
+  "palette": "data/palettes/stage1.json",
+  "budgets": "data/budgets.json",
+  "green": [
+    {
+      "id": "prop_feeder_trough",
+      "class": "prop.trough",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/feeder_trough.json"
+      ]
+    },
+    {
+      "id": "prop_gate_latch",
+      "class": "prop.gate",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/gate_latch.json"
+      ]
+    },
+    {
+      "id": "prop_straw_bale",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ]
+    },
+    {
+      "id": "pig_yorkshire_adult",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult"
+      ]
+    },
+    {
+      "id": "pig_yorkshire_piglet",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "piglet"
+      ]
+    },
+    {
+      "id": "pig_berkshire_adult",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/berkshire.json",
+        "--stage",
+        "adult"
+      ]
+    },
+    {
+      "id": "pig_berkshire_piglet",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/berkshire.json",
+        "--stage",
+        "piglet"
+      ]
+    },
+    {
+      "id": "pig_tamworth_adult",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/tamworth.json",
+        "--stage",
+        "adult"
+      ]
+    },
+    {
+      "id": "pig_tamworth_piglet",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/tamworth.json",
+        "--stage",
+        "piglet"
+      ]
+    },
+    {
+      "id": "pig_lon_i_adult",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/lon_i.json",
+        "--stage",
+        "adult"
+      ]
+    },
+    {
+      "id": "pig_lon_i_piglet",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/lon_i.json",
+        "--stage",
+        "piglet"
+      ]
+    },
+    {
+      "id": "pig_yorkshire_adult_thin",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult",
+        "--condition",
+        "0"
+      ]
+    },
+    {
+      "id": "pig_yorkshire_adult_fat",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult",
+        "--condition",
+        "1"
+      ]
+    },
+    {
+      "id": "pig_yorkshire_grower_60kg",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult",
+        "--weight-kg",
+        "60"
+      ]
+    },
+    {
+      "id": "char_worker",
+      "class": "human",
+      "gen": "gen_character.py",
+      "args": [
+        "--spec",
+        "data/characters/worker.json"
+      ]
+    },
+    {
+      "id": "char_dog",
+      "class": "dog",
+      "gen": "gen_character.py",
+      "args": [
+        "--spec",
+        "data/characters/dog.json"
+      ]
+    }
+  ],
+  "red": [
+    {
+      "id": "red_off_palette",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json",
+        "--inject",
+        "off_palette"
+      ],
+      "expect_rule": "palette"
+    },
+    {
+      "id": "red_over_budget",
+      "class": "prop.trough",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/feeder_trough.json",
+        "--inject",
+        "over_budget"
+      ],
+      "expect_rule": "tris"
+    },
+    {
+      "id": "red_bad_scale",
+      "class": "prop.gate",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/gate_latch.json",
+        "--inject",
+        "bad_scale"
+      ],
+      "expect_rule": "size_x"
+    },
+    {
+      "id": "red_no_color",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json",
+        "--inject",
+        "no_color"
+      ],
+      "expect_rule": "color_attr"
+    },
+    {
+      "id": "red_extra_material",
+      "class": "prop.trough",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/feeder_trough.json",
+        "--inject",
+        "extra_material"
+      ],
+      "expect_rule": "materials"
+    },
+    {
+      "id": "red_off_ground",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult",
+        "--no-shape-keys",
+        "--inject",
+        "off_ground"
+      ],
+      "expect_rule": "pivot_ground"
+    },
+    {
+      "id": "red_morph_nonzero",
+      "class": "pig.adult",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult",
+        "--inject",
+        "morph_nonzero"
+      ],
+      "expect_rule": "morph_default_zero"
+    },
+    {
+      "id": "red_wrong_class_size",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/yorkshire.json",
+        "--stage",
+        "adult"
+      ],
+      "expect_rule": "size_z"
+    },
+    {
+      "id": "red_missing_pivot_node",
+      "class": "prop.gate",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ],
+      "expect_rule": "required_nodes"
+    },
+    {
+      "id": "red_corrupt_glb",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ],
+      "corrupt": true,
+      "expect_rule": "validator"
+    },
+    {
+      "id": "red_generator_raises",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json",
+        "--inject",
+        "raise"
+      ],
+      "expect_rule": "gen_exit"
+    },
+    {
+      "id": "red_sheet_raises",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ],
+      "expect_rule": "sheet_exit"
+    },
+    {
+      "id": "red_lineup_raises",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ],
+      "expect_rule": "lineup_exit"
+    },
+    {
+      "id": "red_contact_sheet_raises",
+      "class": "prop.bale",
+      "gen": "gen_prop.py",
+      "args": [
+        "--spec",
+        "data/props/straw_bale.json"
+      ],
+      "expect_rule": "contact_sheet_exit"
+    }
+  ],
+  "lineups": [
+    {
+      "id": "lineup_props",
+      "title": "props: gate, trough, bale",
+      "glb": [
+        "prop_gate_latch",
+        "prop_feeder_trough",
+        "prop_straw_bale"
+      ],
+      "views": "front,persp"
+    },
+    {
+      "id": "lineup_pigs_breeds_stages",
+      "title": "pigs: 4 breeds x adult/piglet",
+      "glb": [
+        "pig_yorkshire_adult",
+        "pig_yorkshire_piglet",
+        "pig_berkshire_adult",
+        "pig_berkshire_piglet",
+        "pig_tamworth_adult",
+        "pig_tamworth_piglet",
+        "pig_lon_i_adult",
+        "pig_lon_i_piglet"
+      ],
+      "views": "front,persp"
+    },
+    {
+      "id": "lineup_pig_weight",
+      "title": "yorkshire: piglet 12 kg, grower 60 kg, adult thin / normal / fat 110 kg",
+      "glb": [
+        "pig_yorkshire_piglet",
+        "pig_yorkshire_grower_60kg",
+        "pig_yorkshire_adult_thin",
+        "pig_yorkshire_adult",
+        "pig_yorkshire_adult_fat"
+      ],
+      "views": "front,persp"
+    },
+    {
+      "id": "lineup_scale_cast",
+      "title": "scale check: worker, dog, adult pig, piglet, gate",
+      "glb": [
+        "char_worker",
+        "char_dog",
+        "pig_yorkshire_adult",
+        "pig_yorkshire_piglet",
+        "prop_gate_latch"
+      ],
+      "views": "front,persp"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{"id": "prop_feeder_trough", "kind": "trough", "class": "prop.trough", "seed": 11,
+ "length_m": 1.6, "width_m": 0.46, "height_m": 0.24, "wall_m": 0.03, "foot_m": 0.05, "rim_r_m": 0.022,
+ "dividers": 3, "divider_height_m": 0.22, "feed_level": 0.55, "feed_lumps": 5}

@@ -1,0 +1,112 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "asset-3d",
+  "version": 4,
+  "title": "3D-ассет (модель, проп, персонаж, кит модуля)",
+  "dod_owner": "C",
+  "applies_to": [
+    "content/art/**",
+    "tools/assets/data/**",
+    "game/Assets/Art/**",
+    "assets/source/**"
+  ],
+  "owns": [
+    "content/art/**",
+    "tools/assets/data/**",
+    "game/Assets/Art/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «3D-модели» (project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/readiness-review.md)",
+    "docs/checks/asset-checks.md",
+    "ADR-005",
+    "ADR-007"
+  ],
+  "checks": [
+    {
+      "id": "asset.build",
+      "title": "Сборка изменённых ассетов из спеки в Blender headless (--changed: спека -> её задачи, генератор -> его задачи, общий код -> все; плюс линейки с ними и все красные задачи); glTF-Validator 0 ошибок; glb_lint (треугольники, размер, пивот, палитра dE2000, материалы, морфы, узлы); повторная сборка даёт тот же geo_hash; лист 4 вида на модель (models/sheets/<id>.png), линейки и models/contact_sheet.png только из изменённых ассетов (~320 px на ассет); падение любого шага Blender, отсутствующий или устаревший файл = красный; спека вне jobs.models.json или ноль зелёных задач = код 2",
+      "impl": "ready",
+      "lane": "blender",
+      "red_test": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/summary.json (14 заложенных дефектов: 10 правил glb_lint и валидатора, падения генератора, листа, линейки и общего листа) и models/probes/fix-tools-a_probes.log",
+      "source": "tools/assets/build_models.py + tools/assets/render_sheet.py + tools/assets/lib/pg_toon.py + tools/assets/checks/glb_lint.py + tools/assets/checks/gltf_validate.js",
+      "cmd": [
+        "{python}",
+        "{tools}/assets/build_models.py",
+        "--jobs",
+        "{tools}/assets/data/jobs.models.json",
+        "--out",
+        "{evidence}/models",
+        "--validator",
+        "{tools}/node_modules/gltf-validator",
+        "--min-red",
+        "14",
+        "--changed",
+        "{inputs}"
+      ],
+      "inputs": {
+        "globs": [
+          "content/art/**",
+          "tools/assets/**"
+        ],
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "models/summary.json",
+        "models/contact_sheet.png"
+      ],
+      "thresholds": {
+        "gltf_validator_errors": 0,
+        "max_delta_e2000": 3.0,
+        "geo_hash_rebuild": "equal"
+      },
+      "timeout_s": 1800,
+      "report_attachments": {
+        "report": "models/summary.json",
+        "key": "attachments"
+      }
+    },
+    {
+      "id": "asset.provenance",
+      "title": "Строка provenance.jsonl у каждого нового файла; лицензии из белого списка ADR-005",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.13"
+    },
+    {
+      "id": "asset.unity_import_clean",
+      "title": "Импорт в Unity без предупреждений, .meta рядом, GUID стабилен в свежем клоне",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M1b 1.13 / M2 2.5"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "models/contact_sheet.png",
+      "title": "Общий лист изменённых ассетов этого прогона, вид спереди и 3/4, ~320 px на ассет (пишет build_models.py); листы 4 видов каждого изменённого ассета models/sheets/<id>.png добавляются из models/summary.json",
+      "who": "agent",
+      "required": true
+    },
+    {
+      "path": "models/turntable.mp4",
+      "title": "Поворот 10 с: инструмент пока не пишет, вложение необязательное",
+      "who": "agent",
+      "required": false,
+      "lane": "gpu"
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "S"
+    ],
+    "checklist": [
+      "Силуэт читается с 10 м",
+      "Палитра стадии, без «хоррора»",
+      "Пропорции свиньи узнаваемы, породы различимы",
+      "Нет висящих и утопленных частей",
+      "Стиль совпадает с золотым набором"
+    ],
+    "batch": "лист на 16 ассетов, модули пачками по 10, ≤ 3 итераций",
+    "label": "human-gate"
+  }
+}

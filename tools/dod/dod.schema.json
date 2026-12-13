@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pig-game.local/tools/dod/dod.schema.json",
+  "title": "Definition of done for one task type",
+  "description": "One DoD per task type at tools/dod/<type>.yaml, using the JSON subset of YAML 1.2. Read by tools/harness/run_gate.py.",
+  "type": "object",
+  "required": [
+    "type",
+    "version",
+    "title",
+    "dod_owner",
+    "applies_to",
+    "checks",
+    "human_acceptance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "code",
+        "asset-3d",
+        "animation",
+        "level-module",
+        "design-data",
+        "text-loc",
+        "audio",
+        "ui",
+        "release",
+        "network",
+        "vfx-lighting",
+        "perf",
+        "legal",
+        "tooling"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3
+    },
+    "dod_owner": {
+      "enum": [
+        "C",
+        "O",
+        "S"
+      ],
+      "description": "who may change this file (C owns the harness; S and O accept their parts)"
+    },
+    "applies_to": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "repo globs that make a change this type"
+    },
+    "owns": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "globs this type owns (wf3 fix-residual-tools): a changed file matched here belongs to the type whose matching glob has the longest literal prefix, and the gate is red unless that type is among the chosen ones. Used against gate shopping: model specs -> asset-3d, animation sets -> animation, gate-defining files -> tooling."
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "docs the thresholds come from"
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/attachment"
+      }
+    },
+    "human_acceptance": {
+      "type": "object",
+      "required": [
+        "who",
+        "checklist"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "who": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "S",
+              "O",
+              "C",
+              "all",
+              "none"
+            ]
+          },
+          "minItems": 1
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "label": {
+          "const": "human-gate",
+          "description": "PR label for work requiring a human merge under ADR-017."
+        },
+        "batch": {
+          "type": "string",
+          "description": "how acceptance is batched in the digest"
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "impl",
+        "lane"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(\\.[a-z0-9_]+)+$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "impl": {
+          "enum": [
+            "ready",
+            "planned"
+          ],
+          "description": "ready = tool exists and has a red and a green run; planned = target, not built yet"
+        },
+        "required": {
+          "type": "boolean",
+          "default": true
+        },
+        "lane": {
+          "enum": [
+            "any",
+            "content",
+            "blender",
+            "t0-dotnet",
+            "unity-batch",
+            "unity-gui",
+            "gpu",
+            "windows",
+            "steam-human"
+          ]
+        },
+        "cmd": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "argv, no shell; placeholders {repo} {tools} {evidence} {task} {python} {tools_python} {base}; the item {inputs} expands to the matched files"
+        },
+        "builtin": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "require_changed",
+                "files_exist"
+              ]
+            },
+            "globs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "type": "object",
+          "required": [
+            "globs"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "globs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "changed_only": {
+              "type": "boolean",
+              "default": true
+            },
+            "if_empty": {
+              "enum": [
+                "skip",
+                "run"
+              ],
+              "default": "skip"
+            }
+          }
+        },
+        "ok_exits": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "files the check must leave in .evidence/<task>/"
+        },
+        "thresholds": {
+          "type": "object",
+          "description": "numbers the check enforces, for humans and for the digest"
+        },
+        "source": {
+          "type": "string",
+          "description": "where the tool lives today (toolkit path) if not yet at its game-repo path"
+        },
+        "red_test": {
+          "type": "string",
+          "description": "the planted-defect case that proves the check can fail"
+        },
+        "planned_in": {
+          "type": "string",
+          "description": "roadmap task or milestone that builds a planned check"
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "on_error_code": {
+          "type": "object",
+          "patternProperties": {
+            "^[0-9]+$": {
+              "enum": [
+                "needs_human",
+                "retry"
+              ]
+            },
+            "^[A-Z][A-Z0-9_]*\\*?$": {
+              "enum": [
+                "needs_human",
+                "retry"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "Unity CLI error policy (AGENTS.md, architecture-docs/unity/toolchain.md 'Коды возврата'). Numeric keys are the process exit code of the CLI (18 = modal dialog, 12 = no editor answered, 17 = editor busy, 3/4 = login/licence); UPPER_CASE keys match errors[0].code of the JSON answer, a trailing * is a prefix match (OPEN_BLOCKED_BY_DIALOG*). A string match wins over the exit code. needs_human: overall needs_human, the stop hook ends the turn, never rerun. retry: run until_ready_cmd, then rerun, at most retry_max times."
+        },
+        "retry_max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "reruns after a retry code (default 2); when they run out the check is red"
+        },
+        "until_ready_cmd": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "run before each retry, e.g. unity status --until-ready --project-path <abs> --format json --timeout 300"
+        },
+        "report_attachments": {
+          "type": "object",
+          "required": [
+            "report"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "report": {
+              "type": "string",
+              "description": "evidence-relative JSON report the check writes"
+            },
+            "key": {
+              "type": "string",
+              "default": "attachments",
+              "description": "list of paths, relative to the report's folder, that become required attachments"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "impl": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "cmd"
+                ]
+              },
+              {
+                "required": [
+                  "builtin"
+                ]
+              }
+            ],
+            "required": [
+              "red_test"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "impl": {
+                "const": "planned"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "planned_in"
+            ]
+          }
+        }
+      ]
+    },
+    "attachment": {
+      "type": "object",
+      "required": [
+        "path",
+        "title",
+        "who"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "relative to .evidence/<task>/"
+        },
+        "title": {
+          "type": "string"
+        },
+        "who": {
+          "enum": [
+            "agent",
+            "human"
+          ]
+        },
+        "lane": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}
