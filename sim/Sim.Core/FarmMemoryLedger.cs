@@ -237,7 +237,7 @@ namespace Sim.Core
         public const int ObservationWindowRuns = 3;
         public const int DefaultDurationRuns = 1;
         public const int M3MaxActiveCountermeasures = 1;
-        public const int M4MaxActiveCountermeasures = 2;
+        public const int M4MaxActiveCountermeasures = 1;
 
         private List<FarmObservation> _observations;
         private List<ActiveCountermeasure> _countermeasures;

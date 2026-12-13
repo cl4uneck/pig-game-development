@@ -158,8 +158,6 @@ public class FarmMemoryLedgerTests
     [Fact]
     public void FinalizeRun_RotatesByNeverAppliedThenOldestAppliedThenOrdinalId()
     {
-        var ledger = new FarmMemoryLedger();
-
         // Seed history:
         // - countermeasure.camera_v1 applied in run 1
         // - countermeasure.door_sensor_v1 applied in run 2
@@ -194,7 +192,7 @@ public class FarmMemoryLedgerTests
 
         Assert.Equal("countermeasure.ground_deck_v1", Assert.Single(initial.Countermeasures).Id);
 
-        // Now test M4 limit = 2 when only previously-applied measures are eligible:
+        // M4 selects only the oldest eligible measure for run 5:
         // - camera_v1 (last applied 1)
         // - door_sensor_v1 (last applied 2)
         // - ground_deck_v1 (last applied 4, skipped for run 5)
@@ -205,17 +203,19 @@ public class FarmMemoryLedgerTests
             DefaultCatalog,
             FarmMemoryLedger.M4MaxActiveCountermeasures));
 
-        Assert.Equal(2, initial.Countermeasures.Count);
-        Assert.Equal("countermeasure.camera_v1", initial.Countermeasures[0].Id);
-        Assert.Equal("countermeasure.door_sensor_v1", initial.Countermeasures[1].Id);
-        Assert.All(initial.Countermeasures, cm =>
-        {
-            Assert.Equal(5, cm.ActiveFromRunOrdinal);
-            Assert.Equal(6, cm.ExpiresBeforeRunOrdinal);
-        });
+        ActiveCountermeasure camera = Assert.Single(initial.Countermeasures);
+        Assert.Equal("countermeasure.camera_v1", camera.Id);
+        Assert.Equal(5, camera.ActiveFromRunOrdinal);
+        Assert.Equal(6, camera.ExpiresBeforeRunOrdinal);
 
-        // Keep unused variable warning-free while confirming fresh ledger starts clean.
-        Assert.Equal(0, ledger.LastCompletedRunOrdinal);
+        Assert.True(initial.TryFinalizeRun(
+            5,
+            new[] { "tag.passage.loading_door", "tag.passage.service_corridor" },
+            new[] { camera.Id },
+            DefaultCatalog,
+            FarmMemoryLedger.M4MaxActiveCountermeasures));
+
+        Assert.Equal("countermeasure.door_sensor_v1", Assert.Single(initial.Countermeasures).Id);
     }
 
     [Fact]
