@@ -48,7 +48,7 @@ def run_cmd(cmd: list[str]) -> tuple[int | None, str]:
         return None, f"{cmd[0]}: not found"
     try:
         proc = subprocess.run([exe, *cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=90)
+                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", timeout=90)
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, f"{cmd[0]}: {e}"
     return proc.returncode, proc.stdout.replace(str(Path.home()), "~")
@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8", errors="replace"))
         problems = validate_manifest(manifest)
         if args.partial_manifest:
             problems = [p for p in problems if not p.startswith("missing tools:")]
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         "tools": tools,
         "human_steps": human,
     }
-    text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    text = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
     print(text, end="")
     if args.write:
         target = args.write if args.write.is_absolute() else Path.cwd() / args.write

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from contributor import empty_profile
-from log_session import estimate_cost_usd, is_banned_subagent_model, load_pricing
+from log_session import estimate_cost_usd, is_banned_subagent_model, is_historical_pr_review, load_pricing
 import swarm_stats
 
 START_MARKER = "<!-- STATS:START -->"
@@ -235,9 +235,9 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                 model = str(run.get("model", "unknown"))
                 effort = str(run.get("effort", "n/a")).lower()
                 banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
-                if banned:
+                if banned and not is_historical_pr_review(role, date):
                     violations.append(
-                        f"{sf.name}: forbidden ultra-model {model!r} launched as subagent {role!r}"
+                        f"{sf.name}: model {model!r} at {effort!r} is not allowed for {role!r}: {banned}"
                     )
                 sec = max(0, int(run.get("active_time_sec", 0) or 0))
                 tok = run.get("tokens") or {}
