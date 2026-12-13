@@ -11,6 +11,10 @@
     <!-- Every restore (local and CI) uses exactly what packages.lock.json says. To change packages on purpose:
          dotnet restore sim/Sim.sln -p:RestoreLockedMode=false, then commit the updated lock files. -->
     <RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
+    <!-- Build output (bin/, obj/) goes to sim/.artifacts/, outside the project folders: Unity imports sim/Sim.Core
+         as the local package com.pig.sim (decision P3) and must never see generated .cs or DLLs there. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory).artifacts</ArtifactsPath>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 </Project>
