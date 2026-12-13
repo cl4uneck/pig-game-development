@@ -94,6 +94,9 @@ def run_check(name: str, repo: Path, ci: bool, run_dir: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Paths and findings can contain characters outside a Windows console's code page.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="tools/check", description=__doc__.splitlines()[0])
     parser.add_argument("--only", help="comma-separated check names")
     parser.add_argument("--ci", action="store_true", help="hosted CI mode")
