@@ -173,16 +173,16 @@ class TestP2(unittest.TestCase):
         s = snap([issue(1, "T1", labels=["prio:1"]), issue(2, "T2"), issue(3, "T3")])
         self.assertEqual(cand(run(["next", "--handle", S, "--left-pct", "100"], s)[1])[0], 1)
 
-    def test_limit_unknown_hint_and_cap(self):
-        s = snap([issue(i, f"T{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3, 4)])
-        res = run(["next", "--handle", L], s)[1]
-        self.assertEqual((cand(res), res["hint"], res["max_effective"]), ([1, 2], "limit_unknown_max_2_tasks", 2))
-        res = run(["next", "--handle", L, "--max", "5"], s)[1]
-        self.assertEqual(cand(res), [1, 2])
-        res = run(["next", "--handle", L, "--max", "1"], s)[1]
-        self.assertEqual(cand(res), [1])
-        res = run(["next", "--handle", L, "--left-pct", "90", "--max", "3"], s)[1]
-        self.assertEqual((cand(res), "hint" in res), ([1, 2, 3], False))
+    def test_candidate_cap_uses_free_slots_regardless_of_quota_availability(self):
+        s = snap([issue(i, f"T{i}") for i in range(1, 9)])
+        for quota in ([], ["--limit-decision", "unknown"], ["--left-pct", "90"]):
+            for free, expected in (([], 6), (["--max", "9"], 6), (["--max", "4"], 4), (["--max", "0"], 0)):
+                with self.subTest(quota=quota, free=free):
+                    code, res = run(["next", "--handle", L, *quota, *free], s)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(cand(res), list(range(1, expected + 1)))
+                    self.assertNotIn("hint", res)
+                    self.assertNotIn("max_effective", res)
 
     def test_check_runs_pagination(self):
         pages = []

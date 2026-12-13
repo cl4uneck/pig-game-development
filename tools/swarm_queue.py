@@ -13,8 +13,9 @@
 (первый в теле issue/PR), состояния GitHub-ревью, метки и пути файлов.
 
 Правила ревью и слияния (упрощение 12.12.2026) — в `tools/swarm_rules.py`:
-- слияние (S1): агент сливает `gh pr merge <PR> --repo <owner/name> --squash --delete-branch
-  --match-head-commit <SHA>`; `merge-queue` выдаёт кандидатов: PR в `main`, не черновик, без конфликта,
+- слияние (S1): менеджер сливает проверенный SHA через `gh pr merge --match-head-commit`
+  с методом из `swarm_config.json` (`--merge` для разработки, `--squash` для базы).
+  `merge-queue` выдаёт кандидатов: PR в `main`, не черновик, без конфликта,
   проверки не красные и не идут, без `human-gate` (на PR или связанной issue очереди), без
   `CHANGES_REQUESTED` на текущей голове, и либо все файлы в зоне самослияния (`swarm_config.json` →
   `self_merge`), либо `APPROVED` на текущей голове от участника `docs/team/humans.txt`, не автора;
@@ -65,7 +66,7 @@ SNAPSHOT_SCHEMA = 1
 STATUS_LABELS = ("status:ready", "status:blocked", "status:claimed", "status:in-review")
 TASK_TYPES = ("type:task", "type:decision")
 MILESTONE_RE = re.compile(r"^M(\d+)([a-z]?)$")
-MAX_TASKS_NO_LIMIT = 2
+MAX_SUBAGENTS = 6
 LETTER_SHIFT = {"O": 0, "C": 1, "S": 2}
 HUMANS_REF, HUMANS_REL = rules.HUMANS_REF, rules.HUMANS_REL
 HUMANS_PATH = rules.HUMANS_PATH  # запасной путь
@@ -752,8 +753,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     if reason:
         return EXIT_OK, {**base, "reason": reason, "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
-    limit_unknown = decision == "unknown" or lowest is None
-    economy = not limit_unknown and lowest <= 50
+    economy = decision != "unknown" and lowest is not None and lowest <= 50
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
@@ -776,11 +776,10 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
-    max_effective = a.max
-    if limit_unknown:
-        max_effective = MAX_TASKS_NO_LIMIT if a.max is None else min(a.max, MAX_TASKS_NO_LIMIT)
-    if max_effective is not None:
-        candidates = candidates[:max_effective]
+    session_cap = q.limit("subagents_per_session", MAX_SUBAGENTS)
+    cap = MAX_SUBAGENTS if session_cap is None else min(session_cap, MAX_SUBAGENTS)
+    requested = cap if a.max is None else a.max
+    candidates = candidates[:max(0, min(requested, cap))]
     takeovers = []
     suppressed = None
     if q.reached("tasks_per_contributor", 3, own_claims):
@@ -824,9 +823,6 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
               "revision_candidates": revisions}
     if suppressed:
         result["takeover_suppressed"] = suppressed
-    if limit_unknown:
-        result["hint"] = "limit_unknown_max_2_tasks"
-        result["max_effective"] = max_effective
     return EXIT_OK, result
 
 
@@ -1295,7 +1291,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--weekly-left-pct", type=float, help="минимум применимых недельных окон")
     p.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
                    help="решение t3_limits.py; остатки окон проверяются по порогам конфига")
-    p.add_argument("--max", type=int, default=None)
+    p.add_argument("--max", type=int, help="число свободных слотов для задач (по умолчанию до 6)")
     p = sub.add_parser("unblock", parents=[common], help="blocked ↔ ready по зависимостям")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
