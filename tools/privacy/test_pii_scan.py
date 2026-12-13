@@ -86,6 +86,48 @@ class ScanTests(unittest.TestCase):
         for cls in ("network_name", "ipv4", "ipv6", "user_path", "url", "login_code"):
             self.assertGreater(counts[cls], 0, cls)
 
+    def counts(self, line, labels=LABELS):
+        return pii_scan.scan_lines([line], labels)["counts"]
+
+    def test_steamid64_full_range(self):
+        for value in ("76561197960265728", "76561198000000001", "76561199999999999",
+                      "76561200000000000", "76561202255233023"):
+            self.assertEqual(self.counts(json.dumps({"s": value}))["steam_id"], 1, value)
+            self.assertEqual(self.counts('{"s": %s}' % value)["steam_id"], 1, value)
+            self.assertEqual(self.counts(json.dumps({"m": "id=" + value}))["steam_id"], 1, value)
+        for value in ("76561197960265727", "76561202255233024", "12345678901234567"):
+            self.assertEqual(self.counts(json.dumps({"s": value}))["steam_id"], 0, value)
+
+    def test_ipv6_after_separator(self):
+        for text in ("ip:2001:db8::1", "addr=2001:db8::1", "host:2001:db8::2:", "ip:::1"):
+            self.assertEqual(self.counts(json.dumps({"m": text}))["ipv6"], 1, text)
+        self.assertEqual(self.counts(json.dumps({"m": "time 10:20:30"}))["ipv6"], 0)
+
+    def test_profile_fields_without_label(self):
+        for key in ("displayName", "steamPersona", "hostName", "display_name"):
+            rep = pii_scan.scan_lines([json.dumps({key: "fixture-unlisted-pig"})], LABELS)
+            self.assertEqual(rep["counts"]["network_name"], 1, key)
+        self.assertEqual(self.counts('{"displayName":""}')["network_name"], 0)
+
+    def test_encoded_label(self):
+        self.assertEqual(self.counts('{"m":"fixture%2Dnetwork%2Dpig"}')["network_name"], 1)
+        self.assertEqual(self.counts('{"m":"fixture%252Dnetwork%252Dpig"}')["network_name"], 1)
+        self.assertEqual(self.counts('{"m":"FIXTURE-NETWORK-PIG"}')["network_name"], 1)
+        self.assertEqual(pii_scan.scan_lines(['{"a":1}'], LABELS, "fixture%2Dnetwork%2Dpig.jsonl")
+                         ["counts"]["network_name"], 1)
+
+    def test_tester_slot_not_label_hit(self):
+        self.assertEqual(self.counts('{"testerSlot":"tester-01"}', ["tester"])["network_name"], 0)
+        self.assertEqual(self.counts('{"testerSlot":"host"}', ["host"])["network_name"], 0)
+        self.assertEqual(self.counts('{"testerSlot":"tester-alice"}', ["tester"])["network_name"], 1)
+        self.assertEqual(self.counts('{"attemptId":"tester-01"}', ["tester"])["network_name"], 1)
+
+    def test_duplicate_keys_are_all_scanned(self):
+        rep = pii_scan.scan_lines(['{"message":"fixture-user@example.invalid","message":"ok"}'], LABELS)
+        self.assertEqual(rep["counts"]["email"], 1)
+        nested = json.dumps({"x": '{"m":"192.0.2.10","m":"ok"}'})
+        self.assertEqual(self.counts(nested)["ipv4"], 1)
+
     def test_errors(self):
         with self.assertRaises(pii_scan.ScanError):
             pii_scan.scan_lines(["{не json"], LABELS)
@@ -125,6 +167,14 @@ class CliTests(unittest.TestCase):
         proc, rep = self.run_cli(clean)
         self.assertEqual(proc.returncode, 0)
         self.assertTrue(rep["clean"])
+
+    def test_unicode_line_separator_in_value(self):
+        content = '{"event":"a","note":"x\u2028y"}\n'.replace("\\u2028", "\u2028")
+        proc, rep = self.run_cli(content)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(rep["lines_scanned"], 1)
+        proc, rep = self.run_cli('{"a":1}\r\n{"b":2}\r\n')
+        self.assertEqual(rep["lines_scanned"], 2)
 
     def test_exit_2(self):
         self.assertEqual(self.run_cli("")[0].returncode, 2)

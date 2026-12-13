@@ -14,6 +14,7 @@ import ipaddress
 import json
 import re
 import sys
+import unicodedata
 from urllib.parse import unquote
 
 CLASSES = (
@@ -22,9 +23,21 @@ CLASSES = (
 )
 MAX_DEPTH = 16
 SHA_KEYS = {"gameVersion"}
+# Поля профиля и сетевой идентичности: непустое значение блокирует экспорт
+# независимо от списка меток (произвольный ник регулярка не найдёт).
+PROFILE_KEYS = {
+    "displayname", "steampersona", "personaname", "persona", "playername", "nickname",
+    "nick", "username", "hostname", "computername", "devicename", "discordhandle",
+    "discordid", "authplayerid", "unityplayerid", "osuser", "osusername", "accountname",
+}
+# Разрешённое поле с жёстким форматом: метка внутри такого значения не считается ником.
+RE_SLOT = re.compile(r"^(?:host|tester-\d{2})$")
+STRICT_FORMATS = {"testerSlot": RE_SLOT}
+STEAM64_MIN = 76561197960265728  # universe 1, type individual, instance 1, account 0
+STEAM64_MAX = 76561202255233023  # + 2**32 - 1
 
-RE_STEAM = re.compile(
-    r"(?<!\d)7656119\d{10}(?!\d)|\bSTEAM_[0-5]:[01]:\d+\b|\[[A-Za-z]:\d+:\d+(?::\d+)?\]")
+RE_STEAM = re.compile(r"\bSTEAM_[0-5]:[01]:\d+\b|\[[A-Za-z]:\d+:\d+(?::\d+)?\]")
+RE_STEAM64 = re.compile(r"(?<!\d)\d{17}(?!\d)")
 RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 RE_PHONE = re.compile(
     r"(?<![\w.+])(?:\+\d[\d\s().\-]{6,}\d|\(?\d{2,4}\)?[\s.\-]\d{3}[\s.\-]\d{2,4}(?:[\s.\-]\d{2,4})?)(?![\w])")
@@ -60,24 +73,52 @@ def _valid_v4(text):
         return False
 
 
+def _has_steam64(text):
+    for m in RE_STEAM64.finditer(text):
+        if STEAM64_MIN <= int(m.group(0)) <= STEAM64_MAX:
+            return True
+    return False
+
+
+def _valid_v6(text):
+    try:
+        ipaddress.IPv6Address(text)
+        return True
+    except ValueError:
+        return False
+
+
 def _has_ipv6(text):
     for m in RE_V6CAND.finditer(text):
         cand = m.group(0).strip(".")
-        if cand.count(":") < 2:
+        if cand.count(":") < 2 or len(cand) > 200:
             continue
-        try:
-            ipaddress.IPv6Address(cand)
-            return True
-        except ValueError:
-            continue
+        # Кандидат может захватить разделитель (ip:2001:db8::1): пробуем начала
+        # после каждого двоеточия и начало на '::'.
+        starts = {0} | {i + 1 for i, c in enumerate(cand) if c == ":"}
+        starts |= {i for i in range(len(cand) - 1) if cand[i:i + 2] == "::"}
+        for i in sorted(starts):
+            tail = cand[i:]
+            if _valid_v6(tail) or _valid_v6(tail.rstrip(":.")):
+                return True
     return False
+
+
+def normalize(text):
+    """Единая нормализация для меток и текста: многократный URL-decode, NFKC, casefold."""
+    for _ in range(4):
+        decoded = unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return unicodedata.normalize("NFKC", text).casefold()
 
 
 def classify_text(text, key=None):
     """Классы совпадений для одной строки (каждый класс один раз)."""
     found = set()
-    for variant in {text, unquote(text)}:
-        if RE_STEAM.search(variant):
+    for variant in {text, unquote(text), normalize(text)}:
+        if RE_STEAM.search(variant) or _has_steam64(variant):
             found.add("steam_id")
         if RE_EMAIL.search(variant):
             found.add("email")
@@ -109,19 +150,36 @@ def classify_text(text, key=None):
 
 
 def _label_hit(text, labels):
-    low = text.lower()
+    low = normalize(text)
     return any(label in low for label in labels)
+
+
+def _profile_key(key):
+    return re.sub(r"[\s_\-]", "", key).casefold() in PROFILE_KEYS
+
+
+class _Pairs(list):
+    """JSON-объект как список пар: повторные ключи не теряются."""
+
+
+def _loads(text):
+    return json.loads(text, object_pairs_hook=_Pairs)
 
 
 def _scan_string(text, key, labels, out, where, depth):
     for cls in classify_text(text, key):
         out.add((cls, where))
-    if _label_hit(text, labels):
+    fmt = STRICT_FORMATS.get(key)
+    if where == "key" and text in STRICT_FORMATS:
+        pass  # имя разрешённого поля, не ник
+    elif where == "value" and fmt is not None and fmt.match(text):
+        pass
+    elif _label_hit(text, labels):
         out.add(("network_name", where))
     stripped = text.strip()
     if depth < MAX_DEPTH and stripped[:1] in ("{", "[") and stripped[-1:] in ("}", "]"):
         try:
-            inner = json.loads(stripped)
+            inner = _loads(stripped)
         except ValueError:
             return
         _walk(inner, key, labels, out, depth + 1)
@@ -130,10 +188,12 @@ def _scan_string(text, key, labels, out, where, depth):
 def _walk(node, key, labels, out, depth):
     if depth > MAX_DEPTH:
         raise ScanError("слишком глубокая вложенность")
-    if isinstance(node, dict):
-        for k, v in node.items():
+    if isinstance(node, _Pairs):
+        for k, v in node:
             k = str(k)
             _scan_string(k, None, labels, out, "key", depth)
+            if _profile_key(k) and v not in (None, "", False):
+                out.add(("network_name", "value"))
             if RE_CODE_KEY.match(k) and v not in (None, ""):
                 out.add(("login_code", "value"))
             if RE_SECRET_KEY.match(k) and v not in (None, ""):
@@ -145,7 +205,7 @@ def _walk(node, key, labels, out, depth):
     elif isinstance(node, str):
         _scan_string(node, key, labels, out, "value", depth)
     elif isinstance(node, (int, float)) and not isinstance(node, bool):
-        if RE_STEAM.search(str(node)):
+        if RE_STEAM.search(str(node)) or _has_steam64(str(node)):
             out.add(("steam_id", "value"))
 
 
@@ -159,7 +219,7 @@ def load_labels(path):
     for line in lines:
         line = line.strip()
         if line and not line.startswith("#"):
-            labels.append(line.lower())
+            labels.append(normalize(line))
     if not labels:
         raise ScanError("список меток пуст")
     return labels
@@ -177,7 +237,7 @@ def scan_lines(lines, labels, file_name=None):
             continue
         scanned += 1
         try:
-            obj = json.loads(raw)
+            obj = _loads(raw)
         except ValueError:
             raise ScanError("строка %d не разбирается как JSON" % number)
         hits = set()
@@ -206,11 +266,11 @@ def scan_lines(lines, labels, file_name=None):
 def scan_file(path, labels):
     import os
     try:
+        # Итератор файла делит только по LF/CRLF; splitlines() рвал бы U+2028 в строках.
         with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
+            return scan_lines(fh, labels, os.path.basename(path))
     except (OSError, UnicodeDecodeError):
         raise ScanError("файл журнала нечитаем")
-    return scan_lines(lines, labels, os.path.basename(path))
 
 
 def main(argv=None):
