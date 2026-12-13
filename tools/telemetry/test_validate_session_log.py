@@ -73,7 +73,7 @@ class RedTests(unittest.TestCase):
         for key in ("displayName", "ip", "sessionId", "codeHash", "diagnostics"):
             with self.subTest(key=key):
                 self.assertEqual(codes([ev("session_created", **{key: "x"}).replace("tester-01", "host")]),
-                                 [(1, "/" + key, "unknown_field")])
+                                 [(1, "/<key>" if key == "ip" else "/" + key, "unknown_field")])
 
     def test_values_outside_enums(self):
         self.assertEqual(codes([attempt(), result(reason="boom")]), [(2, "/reason", "invalid_value")])
@@ -117,6 +117,61 @@ class RedTests(unittest.TestCase):
         self.assertNotIn("SECRET-NAME", json.dumps(errs))
 
 
+class RegressionTests(unittest.TestCase):
+    def test_integer_semantics_like_json_schema(self):
+        base = dict(json.loads(ev("players_joined", playerCount=2)), testerSlot="host")
+        for val, want in ((1.0, []), (2.0, []), (1.5, [(1, "/playerCount", "invalid_type")]),
+                          (0.0, [(1, "/playerCount", "invalid_value")]), (0, [(1, "/playerCount", "invalid_value")]),
+                          (True, [(1, "/playerCount", "invalid_type")]), ("1", [(1, "/playerCount", "invalid_type")])):
+            with self.subTest(val=val):
+                self.assertEqual(codes([json.dumps(dict(base, playerCount=val))]), want)
+
+    def test_unicode_separators_are_not_record_boundaries(self):
+        d = json.loads(attempt())
+        d["diagnostics"] = {"hostName": "a\u2028b\u0085c"}
+        text = json.dumps(d, ensure_ascii=False) + "\r\n" + result() + "\n"
+        lines = v.split_records(text)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(codes(lines, raw=True), [])
+        self.assertEqual(v.split_records("a\n\nb"), ["a", "", "b"])
+
+    def test_blank_vs_garbage_lines(self):
+        self.assertEqual(codes(["", attempt()]), [])
+        self.assertEqual(codes(["\u00a0"]), [(1, "/", "parse_error")])
+        self.assertEqual(codes(["   "]), [(1, "/", "parse_error")])
+        code, rep = CliTests._run(["\u00a0", attempt()])
+        self.assertEqual((code, rep["errors"]), (1, 1))
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.jsonl")
+            with open(p, "w", encoding="utf-8", newline="") as f:
+                f.write(attempt() + "\n\u2028\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(v.main([p]), 1)
+            self.assertEqual(json.loads(buf.getvalue())["files"][0]["lines"], 2)
+
+    def test_pointer_hides_unknown_key_names(self):
+        d = json.loads(attempt())
+        d["JaneDoe"] = 1
+        d["displayName"] = "x"
+        _, errs = v.validate_lines([json.dumps(d)], SCHEMA)
+        self.assertEqual([e["pointer"] for e in errs], ["/<key>", "/displayName"])
+        self.assertNotIn("JaneDoe", json.dumps(errs))
+
+    def test_calendar_dates(self):
+        good = ["2026-12-12T10:00:00.000Z", "2024-02-29T23:59:59.999Z", "2000-02-29T00:00:00.000Z"]
+        bad = ["2026-99-99T99:99:99.000Z", "2026-02-29T10:00:00.000Z", "1900-02-29T10:00:00.000Z", "2026-04-31T10:00:00.000Z",
+               "2026-00-10T10:00:00.000Z", "2026-12-00T10:00:00.000Z", "2026-12-12T24:00:00.000Z", "2026-12-12T10:60:00.000Z",
+               "2026-12-12T10:00:60.000Z", "2026-13-01T10:00:00.000Z"]
+        for t in good:
+            with self.subTest(t=t):
+                self.assertEqual(codes([attempt(), json.dumps(dict(json.loads(attempt()), tUtc=t))]), [])
+        for t in bad:
+            with self.subTest(t=t):
+                self.assertEqual(codes([json.dumps(dict(json.loads(attempt()), tUtc=t))]), [(1, "/tUtc", "invalid_value")])
+                self.assertEqual(codes([json.dumps(dict(json.loads(attempt()), tPressUtc=t))]), [(1, "/tPressUtc", "invalid_value")])
+
+
 class KeyTests(unittest.TestCase):
     def test_transport_retry_same_attempt_is_not_new(self):
         self.assertEqual(codes([attempt(), attempt(), result()]), [])
@@ -144,6 +199,10 @@ class KeyTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def run_cli(self, lines, *extra):
+        return self._run(lines, *extra)
+
+    @staticmethod
+    def _run(lines, *extra):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "fixture-export.jsonl")
             with open(p, "w", encoding="utf-8") as f:

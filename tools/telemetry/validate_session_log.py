@@ -9,8 +9,10 @@ testSessionId + testerSlot + attemptId (см. README.md). Режим --raw сн�
 (как адаптер экспорта), остальные неизвестные поля остаются и блокируют выдачу.
 
 Код возврата: 0 ошибок нет, 1 есть ошибки, 2 ошибка использования (нет файла/схемы). Отчёт - JSON в stdout:
-только классы ошибок, номера строк и указатели JSON, без значений полей. Ключи, не похожие на имя поля,
-в указателе заменены на <key>.
+только классы ошибок, номера строк и указатели JSON, без значений полей. В указателе остаются
+только ключи схемы и фиксированный список известных запрещённых полей, любой другой ключ заменён на <key>.
+Записи JSONL разделяются только LF или CRLF (U+2028, U+0085, NBSP и т. п. внутри строки не разделители);
+пустая строка пропускается, строка из пробелов или мусора - parse_error.
 """
 import sys
 
@@ -24,7 +26,9 @@ import re
 DEFAULT_SCHEMA = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "content", "schemas", "session-event.schema.json"))
 DROP_KEYS = ("diagnostics", "sessionId", "codeHash")
 CLIENT_EVENTS = ("connect_attempt", "connect_result", "net_play_started")
-SAFE_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+# известные запрещённые поля внутреннего журнала: их имена безопасно показывать в указателе
+FORBIDDEN_KEYS = ("diagnostics", "sessionId", "codeHash", "displayName", "steamPersona", "hostName", "ipv4", "ipv6",
+                  "userPath", "signedUrl", "inviteCode", "exception", "inner", "message")
 KEYWORDS = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "required", "properties", "additionalProperties",
     "propertyNames", "pattern", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "allOf", "if", "then",
@@ -37,7 +41,8 @@ def is_type(value, kind):
     if kind == "string":
         return isinstance(value, str)
     if kind == "integer":
-        return type(value) is int
+        # как в JSON Schema 2020-12: число с нулевой дробной частью (1.0) - целое; bool не число
+        return type(value) is int or (type(value) is float and value.is_integer())
     raise ValueError("unsupported type %r" % kind)
 
 
@@ -66,7 +71,7 @@ def check(schema, value, path, root, out):
             out.append((path, "invalid_value", "значение длиннее предела %d" % schema["maxLength"]))
         if "minLength" in schema and len(value) < schema["minLength"]:
             out.append((path, "invalid_value", "значение короче минимума"))
-    if type(value) is int:
+    if type(value) in (int, float):
         if "minimum" in schema and value < schema["minimum"]:
             out.append((path, "invalid_value", "значение меньше %s" % schema["minimum"]))
         if "maximum" in schema and value > schema["maximum"]:
@@ -94,14 +99,34 @@ def check(schema, value, path, root, out):
             check(schema["then"], value, path, root, out)
 
 
-def pointer(path):
-    parts = []
-    for p in path:
-        p = str(p)
-        if not SAFE_KEY.match(p):
-            p = "<key>"
-        parts.append(p)
-    return "/" + "/".join(parts)
+def known_keys(schema):
+    """Имена полей схемы (все ключи под properties) плюс известные запрещённые поля."""
+    names = set(FORBIDDEN_KEYS)
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                if k == "properties" and isinstance(v, dict):
+                    names.update(v)
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(schema)
+    return names
+
+
+def pointer(path, known):
+    return "/" + "/".join(str(p) if str(p) in known else "<key>" for p in path)
+
+
+def split_records(text):
+    """Строки JSONL: разделители только LF и CRLF; завершающий перевод строки не даёт пустой записи."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [l[:-1] if l.endswith("\r") else l for l in lines]
 
 
 def project_raw(obj):
@@ -118,13 +143,14 @@ def attempt_key(obj):
 def validate_lines(lines, schema, raw=False):
     """Возвращает (events, errors). events - распарсенные объекты в исходном порядке (после проекции при raw)."""
     errors, events = [], []
+    known = known_keys(schema)
     attempts, results, plays, pending = {}, set(), set(), []
     for no, line in enumerate(lines, 1):
-        if not line.strip():
+        if line == "":
             continue
 
         def add(path, code, msg, no=no):
-            errors.append({"line": no, "pointer": pointer(path), "code": code, "message": msg})
+            errors.append({"line": no, "pointer": pointer(path, known), "code": code, "message": msg})
 
         try:
             obj = json.loads(line)
@@ -178,8 +204,8 @@ def main(argv=None):
         schema = load_schema(a.schema)
         data = []
         for p in a.files:
-            with open(p, encoding="utf-8") as f:
-                data.append((p, f.read().splitlines()))
+            with open(p, encoding="utf-8", newline="") as f:
+                data.append((p, split_records(f.read())))
     except (OSError, ValueError) as e:
         print(json.dumps({"tool": "validate_session_log", "error": str(e)}, ensure_ascii=False))
         return 2
