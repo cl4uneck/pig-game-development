@@ -14,11 +14,12 @@
     ],
     "compact_review": [
       "kiro",
-      "review-sol",
-      "sol"
+      "review-terra",
+      "review-astra"
     ],
     "final_review": [
-      "sol"
+      "review-astra",
+      "review-terra"
     ],
     "3d_model": [
       "astra-3d"
@@ -88,7 +89,7 @@
         "private"
       ]
     },
-    "review-sol": {
+    "review-terra": {
       "providerInstanceId": "local-codex",
       "driverKind": "codex",
       "model": "gpt-6.1-terra",
@@ -103,11 +104,10 @@
         "private"
       ]
     },
-    "sol": {
+    "review-astra": {
       "providerInstanceId": "local-codex",
       "driverKind": "codex",
-      "model": "gpt-6.2-sol",
-      "review_level": "heavy",
+      "model": "gpt-6.3-astra",
       "options": {
         "reasoningEffort": "high",
         "serviceTier": "default"

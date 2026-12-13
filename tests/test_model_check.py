@@ -11,7 +11,7 @@ from tools.model_check import canonical_model_id, check_model
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "tools" / "model_check.py"
-ULTRA_MODELS = ("gemini-4-neon", "gpt-6.2-astra", "gpt-6.3-astra", "claude-fable")
+ULTRA_MODELS = ("gemini-4-neon", "claude-fable")
 
 
 def catalog_roles():
@@ -30,6 +30,9 @@ class ModelCheckTests(unittest.TestCase):
         matrix = json.loads((ROOT / "tools" / "model_matrix.json").read_text(encoding="utf-8"))
         self.assertEqual(set(matrix["role_tiers"]), catalog_roles() | {"orchestrator"})
         self.assertTrue(set(ULTRA_MODELS) <= set(matrix["ultra_models"]))
+        for tier in ("orchestrator", "heavy"):
+            self.assertEqual(matrix["tiers"][tier]["gpt-6.3-astra"], ["medium", "high"])
+            self.assertNotIn("gpt-6.2-sol", matrix["tiers"][tier])
         for tiers in matrix["role_tiers"].values():
             self.assertTrue(set(tiers) <= matrix["tiers"].keys())
         for models in matrix["tiers"].values():
@@ -48,6 +51,17 @@ class ModelCheckTests(unittest.TestCase):
             with self.subTest(role="orchestrator", model=model):
                 self.assert_decision(True, model, role="orchestrator")
 
+    def test_astra_is_allowed_in_all_general_roles(self):
+        for role in sorted(catalog_roles() - {"3d-artist"}):
+            for model, model_id in (
+                ("codex/gpt-6.3-astra", "gpt-6.3-astra"),
+                ("openai/gpt-6-2-astra", "gpt-6.2-astra"),
+                ("codex/astra", "gpt-6.3-astra"),
+            ):
+                with self.subTest(role=role, model=model):
+                    decision = self.assert_decision(True, model, role=role, effort="high")
+                    self.assertEqual(decision.model_id, model_id)
+
     def test_3d_artist_requires_codex_astra_high(self):
         self.assert_decision(True, 'codex/gpt-6.3-astra', role='3d-artist', effort='high')
         for model, effort in (('codex/gpt-6.3-astra', 'medium'),
@@ -59,8 +73,6 @@ class ModelCheckTests(unittest.TestCase):
     def test_aliases_of_ultra_models_are_denied(self):
         for alias, model_id in (
             ("antigravity/neon", "gemini-4-neon"),
-            ("openai/gpt-6-2-astra", "gpt-6.2-astra"),
-            ("codex/astra", "gpt-6.3-astra"),
             ("anthropic/fable", "claude-fable"),
         ):
             with self.subTest(alias=alias):
@@ -81,7 +93,7 @@ class ModelCheckTests(unittest.TestCase):
                 self.assert_decision(True, alias, role="gameplay-programmer")
 
     def test_tier_recommendations_do_not_restrict_eligibility(self):
-        for model in ("gpt-6-luna", "gpt-6.2-sol", "openrouter/meta/muse-ember-1.1:free"):
+        for model in ("gpt-6-luna", "gpt-6.3-astra", "openrouter/meta/muse-ember-1.1:free"):
             with self.subTest(model=model):
                 self.assert_decision(True, model, effort="low")
                 self.assert_decision(True, model, role="build-runner", effort="high")
@@ -105,7 +117,7 @@ class ModelCheckTests(unittest.TestCase):
     def test_cli_json_reports_decision_and_returns_exact_exit_codes(self):
         for model, code, model_id in (
             ("openai/GPT-6.2 Sol", 0, "gpt-6.2-sol"),
-            ("astra", 1, "gpt-6.3-astra"),
+            ("astra", 0, "gpt-6.3-astra"),
             ("unknown-model", 1, None),
         ):
             with self.subTest(model=model):
@@ -121,7 +133,7 @@ class ModelCheckTests(unittest.TestCase):
 
     def test_cli_plain_text_explains_persistent_effort(self):
         result = subprocess.run(
-            [sys.executable, str(CLI), "--role", "pr-reviewer", "--model", "sol", "--effort", "persistent"],
+            [sys.executable, str(CLI), "--role", "pr-reviewer", "--model", "astra", "--effort", "persistent"],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 1)
