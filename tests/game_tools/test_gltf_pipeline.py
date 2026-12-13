@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,55 @@ class MapChangedTest(unittest.TestCase):
         _, err = self.map(str(REPO / "README.md"))
         self.assertIn("no changed file maps to a job", err)
 
+    def test_checks_folder_maps_to_everything(self):
+        info, err = self.map(str(TOOLS / "assets" / "checks" / "gltf_validate.js"))
+        self.assertIsNone(err)
+        self.assertEqual(len(info["ids"]), len(self.jobs["green"]))
+
+
+def triangle_gltf() -> dict:
+    return {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "buffers": [{"uri": "tri.bin", "byteLength": 36}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                           "min": [0, 0, 0], "max": [1, 1, 0]}]}
+
+
+@unittest.skipUnless(HAVE_VALIDATOR, "run 'npm ci' in tools/")
+class ExternalResourceTest(unittest.TestCase):
+    """A .gltf with a relative .bin: valid when the .bin sits next to it, a real error when it does not."""
+
+    def run_wrapper(self, folder: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(["node", str(TOOLS / "assets" / "checks" / "gltf_validate.js"), str(folder / "tri.gltf"),
+                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True)
+
+    def folder(self, with_bin: bool) -> Path:
+        out = Path(tempfile.mkdtemp(prefix="pig-gltf-ext-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        (out / "tri.gltf").write_text(json.dumps(triangle_gltf()), encoding="utf-8")
+        if with_bin:
+            (out / "tri.bin").write_bytes(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0))
+        return out
+
+    def test_gltf_with_bin_is_valid(self):
+        proc = self.run_wrapper(self.folder(True))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout.strip().splitlines()[-1])["errors"], 0)
+
+    def test_gltf_without_bin_is_an_error(self):
+        proc = self.run_wrapper(self.folder(False))
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertGreater(json.loads(proc.stdout.strip().splitlines()[-1])["errors"], 0)
+
+
+class LfsPointerTest(TempRepo):
+    def test_pointer_is_skipped_locally_and_an_error_in_ci(self):
+        pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:" + b"0" * 64 + b"\nsize 1234\n"
+        self.write("assets/models/m.glb", pointer)
+        self.assertEqual(errors(gltf_validate.run(self.root, False)), [])
+        self.assertEqual([f["path"] for f in errors(gltf_validate.run(self.root, True))], ["assets/models/m.glb"])
+
 
 @unittest.skipUnless(HAVE_BLENDER, "Blender not installed")
 class CubeExportTest(unittest.TestCase):
@@ -109,7 +159,7 @@ class GltfCheckAndProvenanceTest(TempRepo):
         for rel in (provenance.SCHEMA, provenance.ALLOWLIST, gltf_validate.WRAPPER):
             self.write(rel, (REPO / rel).read_bytes())
         (self.root / "tools").mkdir(exist_ok=True)
-        os.symlink(TOOLS / "node_modules", self.root / "tools" / "node_modules")
+        shutil.copytree(TOOLS / "node_modules" / "gltf-validator", self.root / gltf_validate.MODULE)  # no symlink: Windows
         self.glb = cube_glb()
         self.write(self.ASSET, self.glb)
 

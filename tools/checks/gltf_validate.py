@@ -3,7 +3,8 @@
 The validator is the npm package gltf-validator, installed by 'npm ci' in tools/ (a user-level folder, no sudo);
 tools/assets/checks/gltf_validate.js wraps it. The check also writes a JSON report when the environment variable
 PIG_GLTF_REPORT names a file. Without node or the package the check is skipped locally and fails in --ci,
-but only when the repo holds a glTF file at all. LFS pointers (files not checked out) are skipped.
+but only when the repo holds a glTF file at all. An LFS pointer (model not checked out) is skipped locally and
+is an error in --ci: the CI job must fetch the models ('git lfs pull') or the gate would pass unchecked.
 """
 from __future__ import annotations
 
@@ -34,20 +35,24 @@ def validate_file(repo: Path, rel: str, node: str) -> dict:
 
 
 def run(repo: Path, ci: bool) -> list[dict]:
-    files = [rel for rel in candidate_files(repo) if rel.lower().endswith(SUFFIXES)
-             and parse_lfs_pointer((repo / rel).read_bytes()[:1100]) is None]
-    if not files:
+    found = [rel for rel in candidate_files(repo) if rel.lower().endswith(SUFFIXES)]
+    pointers = [rel for rel in found if parse_lfs_pointer((repo / rel).read_bytes()[:1100]) is not None]
+    files = [rel for rel in found if rel not in pointers]
+    out = [finding("error" if ci else "skipped", "glTF is an LFS pointer, not checked out: run 'git lfs pull'", rel)
+           for rel in pointers]
+    if not found:
         return [finding("skipped", "no glTF files in the repo")]
+    if not files:
+        return out
     node = shutil.which("node")
     if not node or not (repo / MODULE).is_dir() or not (repo / WRAPPER).is_file():
-        return [finding("error" if ci else "skipped",
-                        "glTF-Validator is not installed: run 'npm ci' in tools/ (needs node)")]
+        return out + [finding("error" if ci else "skipped",
+                              "glTF-Validator is not installed: run 'npm ci' in tools/ (needs node)")]
     results = [validate_file(repo, rel, node) for rel in files]
     report = os.environ.get("PIG_GLTF_REPORT")
     if report:
         Path(report).write_text(json.dumps({"tool": "gltf-validate", "files": results}, indent=2) + "\n",
                                 encoding="utf-8")
-    out = []
     for r in results:
         if r["errors"] is None:
             out.append(finding("error", f"validator did not run: {r.get('stderr', 'no output')}", r["path"]))
