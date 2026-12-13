@@ -309,8 +309,13 @@ def _has_glob(g: str) -> bool:
     return any(c in g for c in "*?[")
 
 
+def _matches_zone_path(path: str, pattern: str) -> bool:
+    return (fnmatch.fnmatchcase(path, pattern)
+            or ("**/" in pattern and rules.glob_re(pattern).fullmatch(path) is not None))
+
+
 def _literal_vs_glob(lit: str, g: str) -> bool:
-    if fnmatch.fnmatchcase(lit, g):
+    if _matches_zone_path(lit, g):
         return True
     gd = glob_dir(g)
     if not gd:
@@ -342,6 +347,21 @@ def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
     if not zone_a or not zone_b:
         return False
     return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
+
+
+def _append_only_overlap(a: str, b: str, indexes: list[str]) -> bool:
+    """Исключение требует конкретного общего файла. Два глоба могут делить и другие файлы."""
+    path, other = (_norm_glob(a), _norm_glob(b))
+    if _has_glob(path):
+        path, other = other, path
+    if not indexes or _has_glob(path) or path.startswith(EXT_PREFIX):
+        return False
+    if path.lower().endswith((".unity", ".prefab", ".asset")) or "projectsettings" in path.lower().split("/"):
+        return False
+    # Совпадение по префиксу каталога само по себе не доказывает общий файл.
+    return _matches_zone_path(path, other) and any(
+        rules.glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes
+    )
 
 
 # --------------------------------------------------------------------------- ревью и слияние
@@ -511,6 +531,25 @@ class Queue:
         return [n for n in sorted(self.issues) if self.is_open(n)
                 and (any(s in self.labels(n) for s in ("status:claimed", "status:in-review")) or n in self.claims)]
 
+    def zone_conflict(self, n: int, blockers: list[int]) -> dict | None:
+        zone = self.files(n)
+        if not zone:
+            return None
+        repos = self.cfg.get("repos", {})
+        repo = self.target_repo(n)
+        repo = repos.get(repo, repo).lower()
+        indexes = self.cfg.get("append_only_index_paths", {}).get(repo, [])
+        for m in blockers:
+            target = self.target_repo(m)
+            if n == m or repos.get(target, target).lower() != repo:
+                continue
+            for active_path in self.files(m):
+                for candidate_path in zone:
+                    if (globs_overlap(candidate_path, active_path)
+                            and not _append_only_overlap(candidate_path, active_path, indexes)):
+                        return {"issue": m, "candidate_path": candidate_path, "active_path": active_path}
+        return None
+
     def swarm_milestones(self) -> set[str]:
         out: set[str] = set()
         for n in self.active_zone_issues():
@@ -669,8 +708,17 @@ def _reason(code: str, detail: Any = None) -> dict:
     return {"code": code, "detail": detail} if detail is not None else {"code": code}
 
 
+def _refused(q: Queue, n: int, reasons: list[dict], conflict: dict | None) -> dict:
+    row = {**_issue_ref(q, n), "reasons": reasons}
+    if conflict:
+        # Сохраняем числовой reasons[].detail для существующих потребителей JSON.
+        row["file_zone_conflict"] = conflict
+    return row
+
+
 def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
-                 own_claims: int, own_prs: int, swarm_ms: set[str], economy: bool) -> list[dict]:
+                 own_claims: int, own_prs: int, swarm_ms: set[str], economy: bool,
+                 conflict: dict | None = None) -> list[dict]:
     labels = q.labels(n)
     reasons: list[dict] = []
     if not q.is_open(n):
@@ -693,12 +741,8 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
         reasons.append(_reason("for_other", target))
     if q.unity_editor(n) and a.unity_slots_free <= 0:
         reasons.append(_reason("no_unity_slot"))
-    zone = q.files(n)
-    if zone:
-        for m in q.active_zone_issues():
-            if m != n and q.target_repo(m) == q.target_repo(n) and zones_overlap(zone, q.files(m)):
-                reasons.append(_reason("file_zone_conflict", m))
-                break
+    if conflict:
+        reasons.append(_reason("file_zone_conflict", conflict["issue"]))
     if q.reached("tasks_per_contributor", 3, own_claims):
         reasons.append(_reason("claim_limit"))
     if q.reached("open_prs_per_contributor", 5, own_prs):
@@ -735,6 +779,29 @@ def candidate_key(c: dict) -> tuple:
     return (c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"])
 
 
+def select_batch(q: Queue, candidates: list[dict], refused: list[dict], size: int,
+                 unity_slots: int) -> list[dict]:
+    """Идём в порядке очереди, резервируя зоны и слоты только для выбранных задач."""
+    batch, selected = [], []
+    for candidate in candidates:
+        if len(batch) >= size:
+            break
+        n = candidate["issue"]
+        conflict = q.zone_conflict(n, selected)
+        reasons = []
+        if candidate["unity_editor"] and unity_slots <= 0:
+            reasons.append(_reason("no_unity_slot"))
+        if conflict:
+            reasons.append(_reason("file_zone_conflict", conflict["issue"]))
+        if reasons:
+            refused.append(_refused(q, n, reasons, conflict))
+            continue
+        batch.append(candidate)
+        selected.append(n)
+        unity_slots -= int(candidate["unity_editor"])
+    return batch
+
+
 def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
@@ -757,15 +824,17 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
+    active = q.active_zone_issues()
     candidates, refused = [], []
     for n in sorted(q.issues):
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or (
                 not q.meta[n] and not q.human_meta[n] and not q.has_task_type(n)):
             continue
-        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms, economy)
+        conflict = q.zone_conflict(n, active)
+        reasons = next_reasons(q, n, a, letter, own_claims, own_prs, swarm_ms, economy, conflict)
         ident = q.ids.get(n)
         if reasons:
-            refused.append({**_issue_ref(q, n), "reasons": reasons})
+            refused.append(_refused(q, n, reasons, conflict))
             continue
         meta = q.meta[n]
         ms = q.milestone_labels(n)
@@ -779,7 +848,12 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     session_cap = q.limit("subagents_per_session", MAX_SUBAGENTS)
     cap = MAX_SUBAGENTS if session_cap is None else min(session_cap, MAX_SUBAGENTS)
     requested = cap if a.max is None else a.max
-    candidates = candidates[:max(0, min(requested, cap))]
+    size = max(0, min(requested, cap))
+    if a.parallel_slots > 1:
+        candidates = select_batch(q, candidates, refused, min(a.parallel_slots, size), a.unity_slots_free)
+        refused.sort(key=lambda row: row["issue"])
+    else:
+        candidates = candidates[:size]
     takeovers = []
     suppressed = None
     if q.reached("tasks_per_contributor", 3, own_claims):
@@ -1292,6 +1366,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit-decision", choices=("stop", "continue", "unknown"),
                    help="решение t3_limits.py; остатки окон проверяются по порогам конфига")
     p.add_argument("--max", type=int, help="число свободных слотов для задач (по умолчанию до 6)")
+    p.add_argument("--parallel-slots", type=int, default=1,
+                   help="размер совместимого батча; 1 сохраняет обычный список кандидатов")
     p = sub.add_parser("unblock", parents=[common], help="blocked ↔ ready по зависимостям")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
@@ -1323,7 +1399,10 @@ def load_snapshot_file(path: str) -> dict:
 def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         cfg: dict | None = None) -> tuple[int, dict]:
     """Выполнить команду; `gh`, `snapshot`, `cfg` — подмена для тестов."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "next" and args.parallel_slots < 1:
+        parser.error("--parallel-slots должен быть положительным числом")
     try:
         cfg = cfg or lib.load_config(args.config)
         if snapshot is None and args.snapshot:

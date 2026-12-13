@@ -40,6 +40,11 @@
     "cl4uneck/pig-game-development": "merge",
     "cl4uneck/pig-game-base": "squash"
   },
+  "append_only_index_paths": {
+    "cl4uneck/pig-game-base": [
+      "decisions/README.md"
+    ]
+  },
   "self_merge": {
     "cl4uneck/pig-game-development": {
       "allow": [
