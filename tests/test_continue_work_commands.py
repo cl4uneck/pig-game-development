@@ -130,14 +130,21 @@ class TestContinueWorkCommands(unittest.TestCase):
                     continue
                 parse_with(path, argv)
 
-    def test_session_log_flag_is_optional(self):
-        """Лог сессии необязателен (упрощение 12.12.2026): тулзы, которые пишут события,
-        принимают команды скилла и без `--session-log`."""
+    def test_session_lifecycle(self):
+        text = SKILL.read_text(encoding="utf-8")
+        steps = ["whoami.py", "log_session.py init", "t3_limits.py", "log_session.py finish",
+                 "log_session.py publish --session <LOG>"]
+        positions = [text.index(step, text.index("## Шаг 1.")) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_event_commands_pass_session_log(self):
+        """Команды записи событий используют общий лог."""
         seen = 0
         for raw, head, argv, _ in extract_commands():
             name = Path(head).name
             if name not in LOG_FLAG_SUBCOMMANDS or not argv or argv[0] not in LOG_FLAG_SUBCOMMANDS[name]:
                 continue
+            self.assertIn("--session-log", argv, raw)
             seen += 1
         self.assertGreater(seen, 8)
 

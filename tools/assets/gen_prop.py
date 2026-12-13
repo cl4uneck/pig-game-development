@@ -1,4 +1,4 @@
-"""Prop kit generator: feeder trough, gate with latch, straw bale (draft, toolkit 2026-12-09).
+"""Prop kit generator: stage 1 farm equipment (D1).
 
 blender --background --factory-startup --python-exit-code 1 --python gen_prop.py -- \
     --spec data/props/gate_latch.json --palette data/palettes/stage1.json --out out/gate_latch.glb
@@ -138,7 +138,77 @@ def build_bale(spec, pal, inject):
     return [k.to_object(spec["id"], inject)]
 
 
-BUILDERS = {"trough": build_trough, "gate": build_gate, "bale": build_bale}
+def build_drum(spec, pal, inject):
+    """Sealed steel drum with rolled chimes, two swages and offset bung plugs."""
+    k = pg.Kit(pal)
+    r, h = spec["radius_m"], spec["height_m"]
+    k.tube((0, 0, .012), (0, 0, h - .012), r, color="overall_blue", sides=16)
+    for z in (0, .32 * h, .67 * h, h - .024):
+        k.tube((0, 0, z), (0, 0, z + .024), r + .012, color="steel_galv", sides=16)
+    for x, size in ((-.62 * r, .041), (.62 * r, .026)):
+        k.tube((x, 0, h), (x, 0, h + .013), size, color="steel_dark")
+        k.tube((x, 0, h + .013), (x, 0, h + .022), size * .72, color="steel_galv", sides=6)
+    # Enamel stock label on the front flat of the 16-sided shell.
+    y = -r
+    k.box((0, y, h * .5), (.102, .006, .14), "white_plastic")
+    k.box((0, y - .004, h * .55), (.09, .004, .028), "heat_red")
+    for i in range(3):
+        k.box((-.01, y - .004, h * .5 - i * .018), (.06, .004, .006), "steel_dark", bevel=0)
+    return [k.to_object(spec["id"], inject)]
+
+
+def build_heat_lamp(spec, pal, inject):
+    """Fixed brooder with a cantilever, reflector and bulb guard."""
+    k = pg.Kit(pal)
+    h, arm, r = spec["height_m"], spec["reach_m"], spec["shade_radius_m"]
+    x = -arm / 2
+    for s in (-1, 1):
+        k.box((0, s * .23, .025), (arm + .19, .055, .05), "steel_dark")
+        k.tube((x, 0, .42), (x, s * .23, .04), .014, color="steel_galv", sides=6)
+    k.box((x, 0, .045), (.075, .5, .05), "steel_galv")
+    k.tube((x, 0, .055), (x, 0, h), .032, color="steel_dark")
+    k.tube((x, 0, h), (-x, 0, h), .024)
+    k.tube((x, 0, h - .36), (x + .36, 0, h), .016, sides=6)
+    k.tube((-x, 0, h), (-x, 0, h - .19), .012, color="pig_black", sides=6)
+    k.tube((-x, 0, h - .13), (-x, 0, h - .24), .066, color="steel_dark")
+    z = h - .39
+    k.tube((-x, 0, z), (-x, 0, h - .23), r, .082, "heat_red", sides=12)
+    k.tube((-x, 0, z - .02), (-x, 0, z), r + .009, color="steel_dark", sides=12)
+    k.ellipsoid((-x, 0, z - .018), (.085, .085, .106), "pig_ginger")
+    for dx, dy in ((1, 0), (0, 1)):
+        for s in (-1, 1):
+            k.tube((-x + s * dx * r * .93, s * dy * r * .93, z - .01),
+                   (-x + s * dx * .09, s * dy * .09, z - .14), .008, sides=6)
+        k.tube((-x - dx * .09, -dy * .09, z - .14), (-x + dx * .09, dy * .09, z - .14), .008, sides=6)
+    return [k.to_object(spec["id"], inject)]
+
+
+def build_feed_cart(spec, pal, inject):
+    """Parked two-wheel tub with rear skids, open hopper and push bar."""
+    k = pg.Kit(pal)
+    l, w, r = spec["length_m"], spec["width_m"], spec["wheel_radius_m"]
+    x, z = -.31 * l, 2 * r
+    k.box((0, 0, z), (l, w, .05), "steel_dark")
+    k.tube((x, -w * .68, r), (x, w * .68, r), .032, color="steel_galv")
+    for s in (-1, 1):
+        y = s * w / 2
+        k.tube((x, y * .94, r), (x, y * .94, z), .035, color="steel_dark")
+        k.tube((x, y * 1.04, r), (x, y * 1.28, r), r, color="pig_black", sides=12)
+        k.tube((x, y * 1.03, r), (x, y * 1.30, r), r * .64, color="steel_galv")
+        k.box((l * .39, y * .85, r), (.052, .052, z), "steel_dark")
+        k.box((0, y, z + .215), (l, .03, .43), "overall_blue")
+        k.box((s * l / 2, 0, z + .215), (.03, w, .43), "overall_blue")
+        k.tube((-l / 2, y, z + .43), (l / 2, y, z + .43), .021)
+        k.tube((s * l / 2, -w / 2, z + .43), (s * l / 2, w / 2, z + .43), .021)
+        k.tube((l / 2, y, z + .28), (l / 2 + .24, y, z + .58), .022)
+    k.tube((l / 2 + .24, -w / 2, z + .58), (l / 2 + .24, w / 2, z + .58),
+           .03, color="steel_dark")
+    k.box((0, 0, z + .30), (l - .026, w - .026, .035), "straw_shadow")
+    return [k.to_object(spec["id"], inject)]
+
+
+BUILDERS = {"trough": build_trough, "gate": build_gate, "bale": build_bale,
+            "drum": build_drum, "heat_lamp": build_heat_lamp, "feed_cart": build_feed_cart}
 
 
 def main():
@@ -149,7 +219,7 @@ def main():
     pg.reset_scene()
     objs = BUILDERS[spec["kind"]](spec, pal, args.inject)
     root = objs[0]
-    pg.set_provenance(root, asset_id=spec["id"], asset_class=spec["class"], script="toolkit/blender/gen_prop.py",
+    pg.set_provenance(root, asset_id=spec["id"], asset_class=spec["class"], script="tools/assets/gen_prop.py",
                       spec=os.path.basename(args.spec), palette=pal.id, seed=spec.get("seed", 0))
     pg.export_glb(args.out)
     print("PG_GEN_OK", spec["id"])

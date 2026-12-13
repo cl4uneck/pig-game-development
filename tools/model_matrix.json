@@ -11,12 +11,12 @@
   "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"],
   "banned_subagent_efforts": ["persistent", "ultra", "max"],
   "ultra_allowed_roles": ["orchestrator"],
-  "ultra_models": ["gpt-6.2-astra", "gpt-6.3-astra", "claude-fable", "gemini-4-neon"],
+  "ultra_models": ["claude-fable", "gemini-4-neon"],
   "tiers": {
     "orchestrator": {
       "claude-opus-5-5": ["medium", "high"],
       "gemini-4-neon": ["high"],
-      "gpt-6.2-sol": ["medium", "high"]
+      "gpt-6.3-astra": ["medium", "high"]
     },
     "fast": {
       "claude-haiku": ["low"],
@@ -34,7 +34,7 @@
     "heavy": {
       "claude-opus-5-5": ["medium", "high"],
       "gemini-4-hydrogen": ["high"],
-      "gpt-6.2-sol": ["medium", "high"],
+      "gpt-6.3-astra": ["medium", "high"],
       "deepseek-v4.1-reasoner": ["high"]
     }
   },

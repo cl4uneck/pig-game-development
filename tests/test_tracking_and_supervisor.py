@@ -34,6 +34,16 @@ class TestTrackingAndSupervisor(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_invalid_event_target_reports_loss_without_overwriting(self):
+        import swarm_lib
+        log = self.tmp / "session.json"
+        log.write_text("[]")
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+        self.assertIn(str(log), errors.getvalue())
+        self.assertEqual(log.read_text(), "[]")
+
     def test_contributor_ensure_and_check(self) -> None:
         self.assertEqual(contributor.main(["--root", str(self.tmp), "check", "cl4uneck"]), 2)
         self.assertEqual(contributor.main(["--root", str(self.tmp), "ensure", "cl4uneck"]), 0)
@@ -72,7 +82,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc, 0)
         sfile = self.tmp / "logs" / "sessions" / "s1.json"
 
-        for banned_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1", "antigravity/neon"):
+        for banned_model in ("anthropic/claude-fable-1", "antigravity/neon"):
             rc_ban = log_session.main(
                 [
                     "--root",
@@ -96,8 +106,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             )
             self.assertEqual(rc_ban, 2)
 
-        for pr_model, expected in (("codex/gpt-6.2-astra", 2), ("anthropic/claude-fable-1", 2),
-                                   ("codex/gpt-6.2-sol", 0)):
+        for pr_model, expected in (("codex/gpt-6.2-astra", 0), ("anthropic/claude-fable-1", 2),
+                                   ("codex/gpt-6.3-astra", 0), ("antigravity/neon", 2)):
             rc_pr = log_session.main(
                 [
                     "--root",

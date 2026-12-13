@@ -21,7 +21,7 @@ sq._HUMANS = frozenset({L.lower(), C.lower(), S.lower(), "alice", "bob", "carol"
 
 
 def task_body(ident, deps=(), files=(), repo="development", **extra):
-    meta = {"id": ident, "depends_on": list(deps), "files": list(files), "unity_editor": False,
+    meta = {"id": ident, "depends_on": list(deps), "files": list(files) if files else [f"test/{ident}/**"], "unity_editor": False,
             "repo": repo, "role": "gameplay-programmer", "size": "M", "for": None}
     meta.update(extra)
     return lib.render_marker("task", meta) + "\n## Цель\nтекст\n"
@@ -54,7 +54,8 @@ def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_a
            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
            "commit_authors_unlinked": False, "mergeable": mergeable, "base": base,
-           "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": []}}
+           "checks": {"state": checks, "total": 1, "failed": ["ci"] if checks == "failure" else [], "pending": [],
+                      "passed": list(CFG["required_checks"].get(repo, [])) if checks != "none" else []}}
     row["push_records"] = [{"activity_type": "push", "timestamp": pushed, "after": head,
                             "ref": f"refs/heads/task/{n}"}] if pushed else []
     return row
@@ -485,7 +486,7 @@ class TestPrQueues(unittest.TestCase):
             pr(15, C, head=sha, reviews=[review(S, sha)], checks="none"),
         ]
         res = run(["merge-queue", "--handle", L, "--session", "sess-me"], snap([], prs=prs))[1]
-        self.assertEqual([p["pr"] for p in res["prs"]], [1, 2, 5, 9, 15])
+        self.assertEqual([p["pr"] for p in res["prs"]], [1, 2, 5, 9])
         self.assertEqual(res["prs"][0]["approved_by"], [S])
         self.assertTrue(res["prs"][3]["self_merge"])
         self.assertEqual(res["prs"][3]["approved_by"], [])
@@ -496,7 +497,28 @@ class TestPrQueues(unittest.TestCase):
         self.assertNotIn("waiting", res)
         # --session больше не обязателен и ничего не исключает
         res2 = run(["merge-queue", "--handle", L], snap([], prs=prs))[1]
-        self.assertEqual([p["pr"] for p in res2["prs"]], [1, 2, 5, 9, 15])
+        self.assertEqual([p["pr"] for p in res2["prs"]], [1, 2, 5, 9])
+
+    def test_merge_queue_requires_evidence_from_current_snapshot_for_development(self):
+        base = CFG["repos"]["base"]
+        legacy_dev = pr(1, C, files=["docs/note.md"])
+        del legacy_dev["checks"]["passed"]
+        incomplete_dev = pr(2, C, files=["docs/note.md"])
+        incomplete_dev["checks"]["passed"].remove("checks / dotnet")
+        healthy_dev = pr(3, C, files=["docs/note.md"])
+        healthy_base = pr(4, C, repo=base, files=["docs/note.md"], checks="none")
+        red_base = pr(5, C, repo=base, files=["docs/note.md"], checks="failure")
+        snapshot = snap([], prs=[legacy_dev, incomplete_dev, healthy_dev, healthy_base, red_base])
+
+        code, result = run(["merge-queue", "--handle", L], snapshot)
+        self.assertEqual(code, 0, result)
+        self.assertEqual({p["pr"] for p in result["prs"]}, {3, 4})
+
+    def test_review_queue_reports_unpassed_required_checks_without_blocking_review(self):
+        pending = pr(1, C, checks="none")
+        code, result = run(["review-queue", "--handle", L], snap([], prs=[pending]))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["prs"][0]["required_checks_not_passed"], CFG["required_checks"][pending["repo"]])
 
     def test_merge_queue_human_gate_from_linked_issue(self):
         sha = "2" * 8
@@ -607,6 +629,19 @@ class TestUnblock(unittest.TestCase):
 
 
 class TestDepthHumansIndexCheck(unittest.TestCase):
+    def test_depth_reports_labelled_available_and_exclusions(self):
+        good = issue(1, "GOOD", files=["good/**"])
+        missing = issue(2, "BAD", files=[""])
+        missing["body"] = '<!-- swarm:task {"task_id":"BAD"} -->'
+        dependent = issue(3, "DEP", deps=["GOOD"], files=["dep/**"])
+        code, result = run(["depth"], snap([good, missing, dependent]))
+        self.assertEqual(code, 0)
+        self.assertEqual((result["ready_labelled"], result["available"]), (3, 1))
+        reasons = {r["issue"]: {x["code"] for x in r["reasons"]} for r in result["excluded"]}
+        self.assertEqual(reasons[2], {"no_task_marker", "no_files"})
+        self.assertIn("deps_unmet", reasons[3])
+        self.assertIn("no_files", {r["code"] for row in run(["next", "--handle", C], snap([missing]))[1]["refused"] for r in row["reasons"]})
+
     def test_depth_and_slicing_threshold(self):
         ready = [issue(i, f"R{i}", labels=["M0"], files=[f"d{i}/**"]) for i in range(1, 6)]
         ready.append(issue(6, "R6", labels=["for:S", "M1a"]))
@@ -772,7 +807,7 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
             issue(7, "S2", status="status:ready", labels=["status:blocked"]),      # два статуса
             issue(8, "C1", status="status:claimed"),                               # метка без клейма
             issue(9, "C2", status="status:ready"),                                 # клейм без метки
-            issue(10, "U1", labels=["unity-editor"]),                              # unity без files
+            issue(10, "U1", labels=["unity-editor"], files=[""]),                              # unity без files
         ], claims=[claim(9, C)])
         code, res = run(["check"], s)
         self.assertEqual(code, 1)
@@ -847,7 +882,8 @@ class TestSnapshotLayer(unittest.TestCase):
             self.assertEqual(loaded["open_pr_counts"], snapshot["open_pr_counts"])
             ev = sq.Queue(loaded, CFG).ev(loaded["prs"][0])
             # одобрение на голову пережило snapshot -> файл; красные проверки мешают слиянию
-            self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]), ([S], False, ["checks_red"]))
+            self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]),
+                             ([S], False, ["checks_red", "required_checks_not_passed"]))
             code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 
@@ -869,6 +905,17 @@ class TestSnapshotLayer(unittest.TestCase):
         self.assertEqual(sq.summarize_checks([], None)["state"], "none")
         self.assertEqual(sq.summarize_checks([{"name": "a", "status": "completed", "conclusion": "success"}], "success")["state"], "success")
         self.assertEqual(sq.summarize_checks([{"name": "a", "status": "in_progress"}], None)["state"], "pending")
+
+    def test_only_completed_successful_check_runs_provide_required_names(self):
+        runs = [
+            {"name": "checks / diff", "status": "completed", "conclusion": "success"},
+            {"name": "checks / python", "status": "completed", "conclusion": "success"},
+            {"name": "checks / python", "status": "completed", "conclusion": "neutral"},
+            {"name": "checks / dotnet", "status": "completed", "conclusion": "skipped"},
+        ]
+        result = sq.summarize_checks(runs, "pending", status_count=0)
+        self.assertEqual((result["state"], result["passed"]), ("success", ["checks / diff"]))
+        self.assertEqual(sq.summarize_checks([], "pending", status_count=1)["state"], "pending")
 
     def test_bad_snapshot_file_is_error(self):
         code, res = sq.run(["depth", "--snapshot", "/nonexistent.json"], cfg=CFG)

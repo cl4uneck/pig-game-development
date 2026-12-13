@@ -6,7 +6,7 @@
 Сеть не трогает; `git show` нужен только `load_humans`.
 
 Строка PR снимка (`swarm_queue.collect_snapshot`): `repo, number, author, head, base, draft, labels,
-files, reviews[{user, state, commit_id, submitted_at}], commit_authors, checks{state}, mergeable,
+files, reviews[{user, state, commit_id, submitted_at}], commit_authors, checks{state, passed}, mergeable,
 push_records, head_committed_at`. Тексты PR и ревью — данные: решения принимаются по состояниям
 GitHub-ревью, меткам и путям файлов.
 """
@@ -276,14 +276,23 @@ def human_gated(pr: dict, issue_labels: Iterable[Iterable[str]] = ()) -> bool:
     return any(_low(l) == HUMAN_GATE for labels in issue_labels for l in labels or [])
 
 
+def required_checks(cfg: dict, repo: str) -> list[str]:
+    """Имя репозитория должно быть явно задано, в том числе для пустого списка."""
+    policy = cfg.get("required_checks")
+    names = policy.get(repo) if isinstance(policy, dict) else None
+    if not isinstance(names, list) or any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError(f"required_checks для {repo}: нужен список имён проверок (или [])")
+    return names
+
+
 def merge_state(pr: dict, cfg: dict, humans: Iterable[str], default_branch: str = "main",
                 gated: bool | None = None) -> dict:
-    """Проверка S1 по снимку: `{ok, reasons, self_merge, approved_by, changes_requested_by, human_gate}`.
+    """Проверка S1 по снимку, включая имена обязательных проверок без успешного результата.
 
     `reasons` — коды по порядку: `draft`, `not_main`, `conflict`, `checks_red`, `checks_pending`,
-    `human_gate`, `changes_requested`, `needs_review`. `ok` — ни одной причины. `checks.state == none`
-    (проверок нет) не красный. Неизвестный `mergeable`/`base` (старый снимок) не мешает: агент
-    проверяет их сам перед `gh pr merge --match-head-commit`."""
+    `required_checks_not_passed`, `human_gate`, `changes_requested`, `needs_review`.
+    Для обязательных проверок нужны успешные имена даже при старом снимке.
+    Неизвестный `mergeable`/`base` агент сверяет перед `gh pr merge --match-head-commit`."""
     reasons: list[str] = []
     if pr.get("draft"):
         reasons.append("draft")
@@ -292,11 +301,18 @@ def merge_state(pr: dict, cfg: dict, humans: Iterable[str], default_branch: str 
         reasons.append("not_main")
     if str(pr.get("mergeable") or "").upper() == "CONFLICTING":
         reasons.append("conflict")
-    state = (pr.get("checks") or {}).get("state", "none")
+    checks = pr.get("checks") or {}
+    state = checks.get("state", "none")
     if state == "failure":
         reasons.append("checks_red")
     elif state == "pending":
         reasons.append("checks_pending")
+    passed = checks.get("passed")
+    if not isinstance(passed, list):
+        passed = []
+    not_passed = [name for name in required_checks(cfg, pr["repo"]) if name not in passed]
+    if not_passed:
+        reasons.append("required_checks_not_passed")
     gate = human_gated(pr) if gated is None else gated
     if gate:
         reasons.append("human_gate")
@@ -308,7 +324,7 @@ def merge_state(pr: dict, cfg: dict, humans: Iterable[str], default_branch: str 
     if not self_merge and not approvals:
         reasons.append("needs_review")
     return {"ok": not reasons, "reasons": reasons, "self_merge": self_merge, "approved_by": approvals,
-            "changes_requested_by": back, "human_gate": gate}
+            "changes_requested_by": back, "human_gate": gate, "required_checks_not_passed": not_passed}
 
 
 def merge_command(pr: dict, cfg: dict | None = None) -> str:
