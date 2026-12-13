@@ -47,7 +47,7 @@
       "checks / python",
       "checks / dotnet"
     ],
-    "cl4uneck/pig-game-base": []
+    "cl4uneck/pig-game-base": ["checks / links"]
   },
   "append_only_index_paths": {
     "cl4uneck/pig-game-base": [

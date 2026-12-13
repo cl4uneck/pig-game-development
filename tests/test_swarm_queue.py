@@ -500,19 +500,31 @@ class TestPrQueues(unittest.TestCase):
         self.assertEqual([p["pr"] for p in res2["prs"]], [1, 2, 5, 9])
 
     def test_merge_queue_requires_evidence_from_current_snapshot_for_development(self):
-        base = CFG["repos"]["base"]
         legacy_dev = pr(1, C, files=["docs/note.md"])
         del legacy_dev["checks"]["passed"]
         incomplete_dev = pr(2, C, files=["docs/note.md"])
         incomplete_dev["checks"]["passed"].remove("checks / dotnet")
         healthy_dev = pr(3, C, files=["docs/note.md"])
-        healthy_base = pr(4, C, repo=base, files=["docs/note.md"], checks="none")
-        red_base = pr(5, C, repo=base, files=["docs/note.md"], checks="failure")
-        snapshot = snap([], prs=[legacy_dev, incomplete_dev, healthy_dev, healthy_base, red_base])
+        snapshot = snap([], prs=[legacy_dev, incomplete_dev, healthy_dev])
 
         code, result = run(["merge-queue", "--handle", L], snapshot)
         self.assertEqual(code, 0, result)
-        self.assertEqual({p["pr"] for p in result["prs"]}, {3, 4})
+        self.assertEqual([p["pr"] for p in result["prs"]], [3])
+
+    def test_merge_queue_requires_links_check_for_base(self):
+        base = CFG["repos"]["base"]
+        other_check = {"name": "other", "status": "completed", "conclusion": "success"}
+        for conclusion in (None, "failure", "skipped", "success"):
+            with self.subTest(conclusion=conclusion):
+                base_pr = pr(4, C, repo=base, files=["docs/note.md"])
+                runs = [other_check]
+                if conclusion:
+                    runs.append({"name": "checks / links", "status": "completed", "conclusion": conclusion})
+                base_pr["checks"] = sq.summarize_checks(runs, None)
+
+                code, result = run(["merge-queue", "--handle", L], snap(prs=[base_pr]))
+                self.assertEqual(code, 0, result)
+                self.assertEqual([p["pr"] for p in result["prs"]], [4] if conclusion == "success" else [])
 
     def test_review_queue_reports_unpassed_required_checks_without_blocking_review(self):
         pending = pr(1, C, checks="none")

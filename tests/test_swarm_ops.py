@@ -25,6 +25,7 @@ AUTHOR = "cl4uneck"
 REVIEWER = "Serafym-lab"
 PREVIOUS_REVIEWER = "o-e-lytvynskyi"
 DEV_CHECKS = ("checks / diff", "checks / python", "checks / dotnet")
+BASE_CHECKS = ("checks / links",)
 
 
 class LifecycleGitHub(FakeGitHub):
@@ -48,8 +49,9 @@ class LifecycleGitHub(FakeGitHub):
         self.merge_confirmed = True
 
     def open_pr(self, repo=DEV):
+        names = {DEV: DEV_CHECKS, BASE: BASE_CHECKS}[repo]
         self.checks = [{"name": name, "status": "completed", "conclusion": "success"}
-                       for name in DEV_CHECKS] if repo == DEV else []
+                       for name in names]
         self.pr = {
             "number": 44, "html_url": f"https://github.com/{repo}/pull/44", "state": "open",
             "head": {"sha": HEAD, "ref": BRANCH, "repo": {"full_name": repo}},
