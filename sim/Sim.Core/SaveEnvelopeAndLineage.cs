@@ -60,16 +60,16 @@ namespace Sim.Core
         public string FromContentVersion { get; }
         public string ToContentVersion { get; }
         public string OriginalId { get; }
-        public string ResolvedId { get; }
+        public string? ResolvedId { get; }
         public IdResolutionOutcome Outcome { get; }
 
         public MigrationLogEntry(
             SaveKind kind,
             string field,
-            string fromContentVersion,
-            string toContentVersion,
-            string originalId,
-            string resolvedId,
+            string? fromContentVersion,
+            string? toContentVersion,
+            string? originalId,
+            string? resolvedId,
             IdResolutionOutcome outcome)
         {
             Kind = kind;
@@ -98,7 +98,7 @@ namespace Sim.Core
             SaveErrorCode errorCode,
             string errorMessage,
             T value,
-            IReadOnlyList<MigrationLogEntry> logs)
+            IReadOnlyList<MigrationLogEntry>? logs)
         {
             IsSuccess = isSuccess;
             ErrorCode = errorCode;
@@ -107,7 +107,7 @@ namespace Sim.Core
             Logs = logs ?? Array.Empty<MigrationLogEntry>();
         }
 
-        public static SaveOperationResult<T> Success(T value, IReadOnlyList<MigrationLogEntry> logs = null)
+        public static SaveOperationResult<T> Success(T value, IReadOnlyList<MigrationLogEntry>? logs = null)
         {
             return new SaveOperationResult<T>(true, SaveErrorCode.None, string.Empty, value, logs);
         }
@@ -115,9 +115,9 @@ namespace Sim.Core
         public static SaveOperationResult<T> Failure(
             SaveErrorCode errorCode,
             string errorMessage,
-            IReadOnlyList<MigrationLogEntry> logs = null)
+            IReadOnlyList<MigrationLogEntry>? logs = null)
         {
-            return new SaveOperationResult<T>(false, errorCode, errorMessage, default(T), logs);
+            return new SaveOperationResult<T>(false, errorCode, errorMessage, default!, logs);
         }
     }
 
@@ -143,7 +143,7 @@ namespace Sim.Core
             string gameVersion,
             string createdUtc,
             string payload,
-            string checksum = null)
+            string? checksum = null)
         {
             Format = format ?? string.Empty;
             Kind = kind;
@@ -386,7 +386,7 @@ namespace Sim.Core
                 id,
                 null,
                 IdResolutionOutcome.DroppedUnknown));
-            resolvedId = null;
+            resolvedId = null!;
             return false;
         }
 
@@ -410,7 +410,7 @@ namespace Sim.Core
                     && string.Equals(_to, other._to, StringComparison.Ordinal);
             }
 
-            public override bool Equals(object obj) => obj is VersionPairKey other && Equals(other);
+            public override bool Equals(object? obj) => obj is VersionPairKey other && Equals(other);
 
             public override int GetHashCode()
             {
@@ -447,7 +447,7 @@ namespace Sim.Core
                     && string.Equals(_oldId, other._oldId, StringComparison.Ordinal);
             }
 
-            public override bool Equals(object obj) => obj is AliasKey other && Equals(other);
+            public override bool Equals(object? obj) => obj is AliasKey other && Equals(other);
 
             public override int GetHashCode()
             {
@@ -474,7 +474,7 @@ namespace Sim.Core
 
         SaveOperationResult<string> MigratePayload(
             string payload,
-            ContentAliasCatalog catalog,
+            ContentAliasCatalog? catalog,
             string fromContentVersion,
             string toContentVersion,
             IList<MigrationLogEntry> logs);
@@ -485,7 +485,7 @@ namespace Sim.Core
     /// </summary>
     public sealed class DelegateSaveMigrationStep : ISaveMigrationStep
     {
-        private readonly Func<string, ContentAliasCatalog, string, string, IList<MigrationLogEntry>, SaveOperationResult<string>> _migrator;
+        private readonly Func<string, ContentAliasCatalog?, string, string, IList<MigrationLogEntry>, SaveOperationResult<string>> _migrator;
 
         public SaveKind Kind { get; }
         public int FromVersion { get; }
@@ -494,7 +494,7 @@ namespace Sim.Core
         public DelegateSaveMigrationStep(
             SaveKind kind,
             int fromVersion,
-            Func<string, ContentAliasCatalog, string, string, IList<MigrationLogEntry>, SaveOperationResult<string>> migrator)
+            Func<string, ContentAliasCatalog?, string, string, IList<MigrationLogEntry>, SaveOperationResult<string>> migrator)
         {
             if (fromVersion < 0) throw new ArgumentOutOfRangeException(nameof(fromVersion));
             Kind = kind;
@@ -504,7 +504,7 @@ namespace Sim.Core
 
         public SaveOperationResult<string> MigratePayload(
             string payload,
-            ContentAliasCatalog catalog,
+            ContentAliasCatalog? catalog,
             string fromContentVersion,
             string toContentVersion,
             IList<MigrationLogEntry> logs)
@@ -549,7 +549,7 @@ namespace Sim.Core
             _steps[new StepKey(step.Kind, step.FromVersion)] = step;
         }
 
-        public SaveOperationResult<SaveEnvelope> Migrate(SaveEnvelope source, ContentAliasCatalog catalog = null)
+        public SaveOperationResult<SaveEnvelope> Migrate(SaveEnvelope source, ContentAliasCatalog? catalog = null)
         {
             if (source == null)
             {
@@ -641,7 +641,7 @@ namespace Sim.Core
             }
 
             public bool Equals(StepKey other) => _kind == other._kind && _fromVersion == other._fromVersion;
-            public override bool Equals(object obj) => obj is StepKey other && Equals(other);
+            public override bool Equals(object? obj) => obj is StepKey other && Equals(other);
 
             public override int GetHashCode()
             {
@@ -664,14 +664,14 @@ namespace Sim.Core
             ObservedRunOrdinal = observedRunOrdinal;
         }
 
-        public bool Equals(EscapeObservation other)
+        public bool Equals(EscapeObservation? other)
         {
             return other != null
                 && ObservedRunOrdinal == other.ObservedRunOrdinal
                 && string.Equals(EscapeTag, other.EscapeTag, StringComparison.Ordinal);
         }
 
-        public override bool Equals(object obj) => Equals(obj as EscapeObservation);
+        public override bool Equals(object? obj) => Equals(obj as EscapeObservation);
 
         public override int GetHashCode()
         {
@@ -700,7 +700,7 @@ namespace Sim.Core
             return runOrdinal >= ActiveFromRunOrdinal && runOrdinal < ExpiresBeforeRunOrdinal;
         }
 
-        public bool Equals(CountermeasureWindow other)
+        public bool Equals(CountermeasureWindow? other)
         {
             return other != null
                 && ActiveFromRunOrdinal == other.ActiveFromRunOrdinal
@@ -708,7 +708,7 @@ namespace Sim.Core
                 && string.Equals(Id, other.Id, StringComparison.Ordinal);
         }
 
-        public override bool Equals(object obj) => Equals(obj as CountermeasureWindow);
+        public override bool Equals(object? obj) => Equals(obj as CountermeasureWindow);
 
         public override int GetHashCode()
         {
@@ -733,14 +733,14 @@ namespace Sim.Core
             RunOrdinal = runOrdinal;
         }
 
-        public bool Equals(AppliedCountermeasure other)
+        public bool Equals(AppliedCountermeasure? other)
         {
             return other != null
                 && RunOrdinal == other.RunOrdinal
                 && string.Equals(Id, other.Id, StringComparison.Ordinal);
         }
 
-        public override bool Equals(object obj) => Equals(obj as AppliedCountermeasure);
+        public override bool Equals(object? obj) => Equals(obj as AppliedCountermeasure);
 
         public override int GetHashCode()
         {
@@ -752,7 +752,7 @@ namespace Sim.Core
     }
 
     /// <summary>
-    /// HostMetaSave.payload.farmMemory model (ADR-006 ЗР-13).
+    /// HostMetaSave.payload.farmMemory model (ADR-006 Р—Р -13).
     /// </summary>
     public sealed class FarmMemoryState
     {
@@ -764,7 +764,7 @@ namespace Sim.Core
         public FarmMemoryState(
             int lastCompletedRunOrdinal,
             IEnumerable<EscapeObservation> observations,
-            IEnumerable<CountermeasureWindow> countermeasures,
+            IEnumerable<CountermeasureWindow>? countermeasures,
             IEnumerable<AppliedCountermeasure> lastApplied)
         {
             LastCompletedRunOrdinal = lastCompletedRunOrdinal;
@@ -787,9 +787,9 @@ namespace Sim.Core
         /// </summary>
         public bool TryFinalizeRun(
             int runOrdinal,
-            IEnumerable<EscapeObservation> newObservations,
-            IEnumerable<CountermeasureWindow> nextCountermeasures,
-            IEnumerable<AppliedCountermeasure> applied,
+            IEnumerable<EscapeObservation>? newObservations,
+            IEnumerable<CountermeasureWindow>? nextCountermeasures,
+            IEnumerable<AppliedCountermeasure>? applied,
             out FarmMemoryState updated)
         {
             if (runOrdinal <= LastCompletedRunOrdinal)
@@ -829,7 +829,7 @@ namespace Sim.Core
             return list;
         }
 
-        private static IReadOnlyList<T> CopyList<T>(IEnumerable<T> items)
+        private static IReadOnlyList<T> CopyList<T>(IEnumerable<T>? items)
         {
             var list = new List<T>();
             if (items == null) return list;
@@ -854,12 +854,12 @@ namespace Sim.Core
             Stealth = stealth;
         }
 
-        public bool Equals(PigStats other)
+        public bool Equals(PigStats? other)
         {
             return other != null && Speed == other.Speed && Stamina == other.Stamina && Stealth == other.Stealth;
         }
 
-        public override bool Equals(object obj) => Equals(obj as PigStats);
+        public override bool Equals(object? obj) => Equals(obj as PigStats);
 
         public override int GetHashCode()
         {
@@ -878,8 +878,8 @@ namespace Sim.Core
         public string Id { get; }
         public int Generation { get; }
         public string BreedId { get; }
-        public string ParentAId { get; }
-        public string ParentBId { get; }
+        public string? ParentAId { get; }
+        public string? ParentBId { get; }
         public PigStats Stats { get; }
 
         public bool HasParents => ParentAId != null || ParentBId != null;
@@ -888,9 +888,9 @@ namespace Sim.Core
             string id,
             int generation,
             string breedId,
-            string parentAId,
-            string parentBId,
-            PigStats stats = null)
+            string? parentAId,
+            string? parentBId,
+            PigStats? stats = null)
         {
             Id = id ?? string.Empty;
             Generation = generation;
@@ -900,7 +900,7 @@ namespace Sim.Core
             Stats = stats ?? new PigStats(10, 10, 10);
         }
 
-        public bool Equals(LineageNode other)
+        public bool Equals(LineageNode? other)
         {
             return other != null
                 && Generation == other.Generation
@@ -911,7 +911,7 @@ namespace Sim.Core
                 && Stats.Equals(other.Stats);
         }
 
-        public override bool Equals(object obj) => Equals(obj as LineageNode);
+        public override bool Equals(object? obj) => Equals(obj as LineageNode);
 
         public override int GetHashCode()
         {
@@ -936,14 +936,14 @@ namespace Sim.Core
             ToId = toId ?? string.Empty;
         }
 
-        public bool Equals(LineageEdge other)
+        public bool Equals(LineageEdge? other)
         {
             return other != null
                 && string.Equals(FromId, other.FromId, StringComparison.Ordinal)
                 && string.Equals(ToId, other.ToId, StringComparison.Ordinal);
         }
 
-        public override bool Equals(object obj) => Equals(obj as LineageEdge);
+        public override bool Equals(object? obj) => Equals(obj as LineageEdge);
 
         public override int GetHashCode()
         {
@@ -1004,7 +1004,7 @@ namespace Sim.Core
         {
             if (id == null)
             {
-                node = null;
+                node = null!;
                 return false;
             }
             return _nodesById.TryGetValue(id, out node);
@@ -1094,7 +1094,7 @@ namespace Sim.Core
         public SaveOperationResult<bool> ValidateInvariants(
             int? expectedNodeCount = null,
             int? expectedEdgeCount = null,
-            LineageGraph previousSnapshot = null)
+            LineageGraph? previousSnapshot = null)
         {
             // I-3: no duplicate node IDs or duplicate edges, and counts match expected values.
             var seenNodeIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1254,7 +1254,7 @@ namespace Sim.Core
             string activeRunSlotId,
             FarmMemoryState farmMemory,
             LineageGraph lineage,
-            IReadOnlyDictionary<string, int> breedUpgrades = null)
+            IReadOnlyDictionary<string, int>? breedUpgrades = null)
         {
             FarmId = farmId ?? string.Empty;
             ActiveRunSlotId = activeRunSlotId ?? string.Empty;
@@ -1280,8 +1280,8 @@ namespace Sim.Core
             int runOrdinal,
             ulong runSeed,
             string layoutDescriptor,
-            IEnumerable<EscapeObservation> currentRunObservations = null,
-            IEnumerable<CountermeasureWindow> activeCountermeasuresSnapshot = null)
+            IEnumerable<EscapeObservation>? currentRunObservations = null,
+            IEnumerable<CountermeasureWindow>? activeCountermeasuresSnapshot = null)
         {
             FarmId = farmId ?? string.Empty;
             RunOrdinal = runOrdinal;
@@ -1324,7 +1324,7 @@ namespace Sim.Core
             Entries = entries != null ? new List<GuestFarmEntry>(entries) : new List<GuestFarmEntry>();
         }
 
-        public GuestFarmEntry GetEntryForFarm(string farmId)
+        public GuestFarmEntry? GetEntryForFarm(string farmId)
         {
             if (string.IsNullOrEmpty(farmId)) return null;
             foreach (GuestFarmEntry entry in Entries)

@@ -141,7 +141,7 @@ public class SaveEnvelopeAndLineageTests
                 var kept = new List<string>();
                 foreach (string id in rawIds.Split(','))
                 {
-                    if (cat.TryResolveId(SaveKind.GuestJournal, "knowledge", fromC, toC, id, logs, out string resolved))
+                    if (cat!.TryResolveId(SaveKind.GuestJournal, "knowledge", fromC, toC, id, logs, out string resolved))
                     {
                         kept.Add(resolved);
                     }
@@ -190,7 +190,7 @@ public class SaveEnvelopeAndLineageTests
             0,
             (payload, cat, fromC, toC, logs) =>
             {
-                if (!cat.TryResolveId(SaveKind.RunSave, "layoutDescriptor", fromC, toC, payload, logs, out _))
+                if (!cat!.TryResolveId(SaveKind.RunSave, "layoutDescriptor", fromC, toC, payload, logs, out _))
                 {
                     return SaveOperationResult<string>.Failure(
                         SaveErrorCode.RequiredReferenceDropped,
