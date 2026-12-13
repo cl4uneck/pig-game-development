@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""FIFO reservations for Unity Editors across worktrees.
+
+For acquire, hold the returned token until release. By default the lease lives
+as long as the calling process (the parent of this script). Pass --pid $PID
+when invoking through the Windows py launcher, or use run for a foreground job.
+Use --project-path to associate the reservation with an Editor in that project.
+All slot events are JSON. For run, events go to stderr and the child keeps stdout.
+"""
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True
+
+import argparse
+import ctypes
+import errno
+import json
+import math
+import os
+import signal
+import subprocess
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / ".agents/skills/continue-work/scripts"))
+from checks.common import machine_label  # noqa: E402
+from unity_slots import parse_machines, total_slots  # noqa: E402
+
+POLL_INTERVAL = 0.25
+STATUS_TIMEOUT = 5
+STATUS_STATES = {
+    "STATUS_NO_INSTANCES", "STATUS_PIPELINE_LOAD_PENDING", "STATUS_NOT_READY",
+    "STATUS_BLOCKED_BY_DIALOG", "STATUS_SAFE_MODE", "STATUS_ALL_UNREACHABLE",
+}
+
+
+def default_state_dir() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("PROGRAMDATA") or r"C:\ProgramData")
+    else:
+        base = Path("/var/tmp")
+    return base / "pig-game" / "unity-slot"
+
+
+def capacity(root: Path, label: str) -> int:
+    inventory = root / "docs/team/machines.yaml"
+    if inventory.is_file():
+        for machine in parse_machines(inventory.read_text(encoding="utf-8")):
+            if machine.get("label") == label:
+                limits = {field: machine[field] for field in ("unity_editor_slots", "ram_gb")
+                          if type(machine.get(field)) is int}
+                if limits:
+                    return total_slots(limits, {})[0]
+                break
+    return 2
+
+
+def pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        # os.kill(pid, 0) terminates a process on Windows. Open a wait-only handle.
+        from ctypes import wintypes
+
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        api.OpenProcess.restype = wintypes.HANDLE
+        api.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        api.WaitForSingleObject.restype = wintypes.DWORD
+        api.CloseHandle.argtypes = (wintypes.HANDLE,)
+        api.CloseHandle.restype = wintypes.BOOL
+        handle = api.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            # Invalid PID means there is no owner. Treat inaccessible owners as live.
+            return ctypes.get_last_error() != 87  # ERROR_INVALID_PARAMETER
+        try:
+            return api.WaitForSingleObject(handle, 0) != 0  # WAIT_OBJECT_0 means exited
+        finally:
+            api.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def lock_file(file) -> None:
+    # The OS drops either lock if the process dies. Keep this inode stable.
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            time.sleep(0.025)
+
+
+def canonical_path(path: str) -> str:
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def read_editors(command: list[str], *, status: bool) -> list[dict]:
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                            encoding="utf-8-sig", timeout=STATUS_TIMEOUT)
+    try:
+        payload = json.loads(result.stdout)
+    except ValueError as exc:
+        raise ValueError(f"Unity editor discovery returned invalid JSON (exit {result.returncode})") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("expected an object from Unity editor discovery")
+    errors = payload.get("errors") or []
+    code = errors[0].get("code") if isinstance(errors, list) and errors and isinstance(errors[0], dict) else None
+    if result.returncode or payload.get("success") is False:
+        if not status or code not in STATUS_STATES:
+            raise ValueError(f"Unity editor discovery failed (exit {result.returncode}, {code})")
+    data = payload.get("data")
+    rows = data.get("instances") if isinstance(data, dict) else None
+    if rows is None and status and code == "STATUS_NO_INSTANCES":
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("missing data.instances array in Unity editor discovery")
+    return rows
+
+
+def running_editors(status_override: list[str] | None) -> list[dict]:
+    rows = read_editors(status_override or ["unity", "status", "--format", "json"], status=True)
+    if status_override is None:
+        # status can omit Editors without a Pipeline connection, including batch jobs.
+        rows += read_editors(["unity", "editors", "running", "--format", "json"], status=False)
+    pids = {}
+    without_pid = []
+    for row in rows:
+        pid = row.get("pid")
+        path = row.get("projectPath") or row.get("project")
+        project = canonical_path(path) if isinstance(path, str) and path else None
+        if type(pid) is int and pid > 0:
+            pids[pid] = {"pid": pid, "project_path": project or pids.get(pid, {}).get("project_path")}
+        else:
+            without_pid.append({"pid": None, "project_path": project})
+    known_projects = {row["project_path"] for row in pids.values()} - {None}
+    return list(pids.values()) + [row for row in without_pid if row["project_path"] not in known_projects]
+
+
+def occupancy(state: dict, editors: list[dict]) -> dict:
+    # Match each reservation to at most one observed Editor. A pending launch
+    # still consumes capacity, so max(len(active), len(editors)) is insufficient.
+    unmatched = list(state["active"])
+    unidentified = []
+    for editor in editors:
+        match = next((lease for lease in unmatched if lease["pid"] == editor["pid"]), None)
+        if match is None:
+            unidentified.append(editor)
+        else:
+            unmatched.remove(match)
+    external = []
+    for editor in unidentified:
+        match = next((lease for lease in unmatched
+                      if editor["project_path"] and lease["project_path"] == editor["project_path"]), None)
+        if match is None:
+            external.append(editor)
+        else:
+            unmatched.remove(match)
+    return {
+        "running_editors": len(editors),
+        "external_editors": external,
+        "occupied": len(state["active"]) + len(external),
+    }
+
+
+class SlotPool:
+    def __init__(self, directory: Path, configured_slots: int, status_override: list[str] | None):
+        self.directory = directory
+        self.configured_slots = configured_slots
+        self.status_override = status_override
+
+    @contextmanager
+    def transaction(self):
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / "state.json"
+        with (self.directory / "state.lock").open("a+b") as mutex:
+            lock_file(mutex)
+            try:
+                original = path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                original = None
+            state = json.loads(original) if original is not None else {
+                "active": [], "queue": [], "slots": self.configured_slots,
+            }
+            state["active"] = [lease for lease in state["active"] if pid_alive(lease["pid"])]
+            state["queue"] = [request for request in state["queue"]
+                              if pid_alive(request["requester_pid"]) and pid_alive(request["pid"])]
+            if not (state["active"] or state["queue"]):
+                state["slots"] = self.configured_slots
+            try:
+                yield state
+            finally:
+                updated = json.dumps(state)
+                if updated != original:
+                    temporary = path.with_suffix(".tmp")
+                    temporary.write_text(updated, encoding="utf-8")
+                    temporary.replace(path)
+
+    def remove(self, token: str) -> bool:
+        with self.transaction() as state:
+            count = len(state["active"])
+            state["active"] = [lease for lease in state["active"] if lease["token"] != token]
+            state["queue"] = [request for request in state["queue"] if request["token"] != token]
+            return len(state["active"]) != count
+
+    def status(self) -> dict:
+        with self.transaction() as state:
+            observed = occupancy(state, running_editors(self.status_override))
+            exclusive = any(lease["exclusive"] for lease in state["active"])
+            available = 0 if exclusive or state["queue"] else max(0, state["slots"] - observed["occupied"])
+            return {**state, **observed, "exclusive": exclusive, "available": available}
+
+    def acquire(self, request: dict, timeout: float | None, explicit_slots: int | None) -> dict:
+        token = request["token"]
+        granted = False
+        deadline = None if timeout is None else time.monotonic() + timeout
+        try:
+            with self.transaction() as state:
+                if explicit_slots is not None and explicit_slots != state["slots"]:
+                    raise ValueError(f"the active pool is configured for {state['slots']} slots")
+                if not pid_alive(request["pid"]):
+                    raise ValueError(f"owner PID {request['pid']} is not alive")
+                state["queue"].append(request)
+            while True:
+                lease = None
+                with self.transaction() as state:
+                    queue = state["queue"]
+                    if not any(waiter["token"] == token for waiter in queue):
+                        raise ValueError("slot request lost its owner")
+                    active = state["active"]
+                    blocked = any(lease["exclusive"] for lease in active)
+                    at_head = queue[0]["token"] == token
+                    observed = {}
+                    if at_head and not blocked:
+                        observed = occupancy(state, running_editors(self.status_override))
+                        occupied = observed["occupied"]
+                        fits = occupied < state["slots"] and (not request["exclusive"] or occupied == 0)
+                        if fits:
+                            lease = dict(queue.pop(0))
+                            del lease["requester_pid"]
+                            active.append(lease)
+                    result = {"slots": state["slots"], **observed}
+                if lease is not None:
+                    granted = True
+                    return {"event": "acquired", **lease, "slots": result["slots"]}
+                if deadline is None:
+                    time.sleep(POLL_INTERVAL)
+                else:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return {"event": "timeout", "exclusive": request["exclusive"], **result}
+                    time.sleep(min(POLL_INTERVAL, remaining))
+        finally:
+            if not granted:
+                self.remove(token)
+
+
+def positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def seconds(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("must be a finite, nonnegative number")
+    return number
+
+
+def emit(event: dict, *, stderr: bool = False) -> None:
+    print(json.dumps(event), file=sys.stderr if stderr else sys.stdout, flush=True)
+
+
+def terminate(signum, _frame) -> None:
+    # Unwind subprocess.run and release the reservation on graceful termination.
+    raise SystemExit(128 + signum)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="unity-slot", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--slots", type=positive, help="override the inventory limit for this pool")
+    parser.add_argument("--label", help="machine inventory label (defaults to the local marker)")
+    parser.add_argument("--state-dir", type=Path, default=default_state_dir(),
+                        help="shared local state directory (defaults to %(default)s on this OS)")
+    parser.add_argument("--unity-status-cmd", default=os.environ.get("PIG_UNITY_STATUS_CMD"),
+                        help="replace editor discovery with a command as a JSON array of arguments")
+    parser.add_argument("--json", action="store_true", help="emit JSON (the default)")
+    subcommands = parser.add_subparsers(dest="action", required=True)
+    subcommands.add_parser("status", help="report capacity, occupancy and queue, pruning dead owners")
+    release = subcommands.add_parser("release", help="release a reservation by its token")
+    release.add_argument("token")
+    for action in ("acquire", "run"):
+        sub = subcommands.add_parser(action)
+        sub.add_argument("--exclusive", action="store_true")
+        sub.add_argument("--timeout", type=seconds, help="seconds to wait for a slot (0 takes one check)")
+        sub.add_argument("--project-path", help="project whose Editor will use this reservation")
+        if action == "acquire":
+            sub.add_argument("--pid", type=positive, default=os.getppid(), help="PID of the lease owner")
+        else:
+            sub.add_argument("command", nargs=argparse.REMAINDER, help="foreground command after --")
+
+    args = parser.parse_args(argv)
+    try:
+        override = json.loads(args.unity_status_cmd) if args.unity_status_cmd is not None else None
+        if args.unity_status_cmd is not None and (
+            not isinstance(override, list) or not override or not override[0]
+            or not all(isinstance(arg, str) for arg in override)
+        ):
+            raise ValueError("--unity-status-cmd must be a nonempty JSON array of arguments")
+        slots = args.slots if args.slots is not None else capacity(ROOT, args.label or machine_label())
+        pool = SlotPool(args.state_dir, slots, override)
+        if args.action == "status":
+            emit({"event": "status", **pool.status()})
+            return 0
+        if args.action == "release":
+            emit({"event": "released", "token": args.token, "released": pool.remove(args.token)})
+            return 0
+
+        running = args.action == "run"
+        if running:
+            command = args.command[1:] if args.command[:1] == ["--"] else args.command
+            if not command:
+                raise ValueError("run requires a foreground command after --")
+        request = {
+            "token": uuid.uuid4().hex,
+            "pid": os.getpid() if running else args.pid,
+            "requester_pid": os.getpid(),
+            "project_path": canonical_path(args.project_path) if args.project_path else None,
+            "exclusive": args.exclusive,
+        }
+        event = pool.acquire(request, args.timeout, args.slots)
+        if event["event"] == "timeout":
+            emit(event, stderr=running)
+            return 1
+        keep = False
+        try:
+            emit(event, stderr=running)
+            if running:
+                return subprocess.run(command).returncode
+            keep = True
+            return 0
+        finally:
+            if not keep:
+                removed = pool.remove(request["token"])
+                if running:
+                    emit({"event": "released", "token": request["token"], "released": removed}, stderr=True)
+    except (OSError, ValueError, OverflowError, subprocess.SubprocessError) as exc:
+        emit({"event": "error", "error": str(exc)}, stderr=True)
+        return 2
+    except KeyboardInterrupt:
+        emit({"event": "interrupted"}, stderr=True)
+        return 130
+
+
+if __name__ == "__main__":
+    if os.name != "nt":
+        signal.signal(signal.SIGTERM, terminate)
+    sys.exit(main())
