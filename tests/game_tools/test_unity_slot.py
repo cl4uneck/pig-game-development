@@ -4,6 +4,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,44 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
 
 import unity_slot  # noqa: E402
+
+
+class UnitySlotLauncherTests(unittest.TestCase):
+    def test_uses_versioned_python_when_python3_is_too_old(self):
+        shell = shutil.which("sh")
+        if shell is None and os.name == "nt":
+            git = shutil.which("git")
+            if git:
+                git_shell = Path(git).resolve().parents[1] / "bin/sh.exe"
+                if git_shell.is_file():
+                    shell = str(git_shell)
+        if shell is None:
+            self.skipTest("requires a POSIX shell")
+
+        for version in ("python3.12", "python3.13", "python3.14"):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temp:
+                bin_dir = Path(temp)
+                scripts = {
+                    "dirname": """printf '%s\\n' "${2%/*}"\n""",
+                    "python3": "exit 1\n",
+                    version: """if [ "$1" = -c ]; then exit 0; fi
+printf '%s\\n' "${0##*/}" "$@"
+""",
+                }
+                for name, script in scripts.items():
+                    executable = bin_dir / name
+                    executable.write_bytes(("#!/bin/sh\n" + script).encode("ascii"))
+                    executable.chmod(0o755)
+                result = subprocess.run(
+                    [shell, "-c", 'PATH=.; export PATH; exec /bin/sh "$@"', "test-unity-slot",
+                     TOOL.with_name("unity-slot").as_posix(), "--json", "status"],
+                    cwd=bin_dir, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                interpreter, module, *args = result.stdout.splitlines()
+                self.assertEqual(interpreter, version)
+                self.assertTrue(module.endswith("/tools/unity_slot.py"), module)
+                self.assertEqual(args, ["--json", "status"])
 
 
 class UnitySlotTests(unittest.TestCase):
@@ -227,9 +267,88 @@ class UnitySlotTests(unittest.TestCase):
         self.assertEqual(self.acquire()["event"], "acquired")
 
     def test_run_releases_when_child_cannot_start(self):
-        events = self.call("run", "--", str(self.root / "missing"), code=2, stream="stderr")
+        events = self.call("run", "--exclusive", "--", str(self.root / "missing"), code=2, stream="stderr")
         self.assertEqual([event["event"] for event in events], ["acquired", "released", "error"])
+        self.assertTrue(events[1]["released"])
+        self.assertTrue(events[2]["error"])
+        self.assertEqual(list(self.state.glob("run-*.lock")), [])
         self.assertEqual(self.call("status")["active"], [])
+        self.assertEqual(self.acquire("--exclusive")["event"], "acquired")
+
+    def test_exclusive_run_blocks_until_child_exits_after_wrapper_is_killed(self):
+        ready = self.root / "child-ready"
+        stop = self.root / "child-stop"
+        child_code = (
+            "import sys, time; from pathlib import Path\n"
+            "Path(sys.argv[1]).touch()\n"
+            "deadline = time.monotonic() + 20\n"
+            "while not Path(sys.argv[2]).exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.025)\n"
+        )
+        wrapper = subprocess.Popen(
+            self.cli("run", "--exclusive", "--", sys.executable, "-B", "-c", child_code, str(ready), str(stop)),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(self.stop, wrapper)
+        try:
+            deadline = time.monotonic() + 8
+            while not ready.exists():
+                if wrapper.poll() is not None or time.monotonic() >= deadline:
+                    self.fail("the guarded command did not start")
+                time.sleep(0.025)
+            self.stop(wrapper)
+            blocked = self.call("acquire", "--exclusive", "--pid", str(os.getpid()), "--timeout", "0", code=1)
+            self.assertEqual(blocked["event"], "timeout")
+            waiting = self.wait_for_slot("--exclusive")
+            self.queued(waiting)
+        finally:
+            stop.touch()
+        self.granted(waiting)
+        self.assertEqual(list(self.state.glob("run-*.lock")), [])
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX permissions")
+    def test_state_modes_survive_restrictive_umask_and_replacement(self):
+        self.state = self.root / "new-state"
+        previous = os.umask(0o077)
+        try:
+            token = self.acquire()["token"]
+            self.release(token)
+            self.assertEqual(os.umask(0o077), 0o077)
+        finally:
+            os.umask(previous)
+        self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o2770)
+        for name in ("state.lock", "state.json"):
+            self.assertEqual(stat.S_IMODE((self.state / name).stat().st_mode), 0o660)
+
+    @unittest.skipUnless(sys.platform == "linux" and os.geteuid() == 0,
+                         "requires Linux root to launch both test identities")
+    def test_two_users_can_acquire_and_release_in_the_same_group(self):
+        shared_group = 65532
+        first_uid, second_uid = 65533, 65534
+        self.root.chmod(0o755)
+        self.report.chmod(0o644)
+        Path(self.probe[2]).chmod(0o644)
+        shared = self.root / "shared"
+        shared.mkdir()
+        os.chown(shared, -1, shared_group)
+        shared.chmod(0o2770)
+        self.state = shared / "slots"
+
+        def as_user(uid, *args):
+            result = subprocess.run(
+                self.cli(*args), user=uid, group=uid, extra_groups=[shared_group], umask=0o077,
+                capture_output=True, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        for owner, releaser in ((first_uid, second_uid), (second_uid, first_uid)):
+            token = as_user(owner, "acquire", "--pid", str(os.getpid()), "--timeout", "0")["token"]
+            self.assertTrue(as_user(releaser, "release", token)["released"])
+            state = (self.state / "state.json").stat()
+            self.assertEqual((state.st_uid, state.st_gid, stat.S_IMODE(state.st_mode)),
+                             (releaser, shared_group, 0o660))
+        self.assertEqual((self.state / "state.lock").stat().st_gid, shared_group)
 
     def test_status_counts_unready_editors_and_accepts_no_instances(self):
         self.probe[-1] = "12"

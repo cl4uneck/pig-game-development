@@ -6,6 +6,12 @@ as long as the calling process (the parent of this script). Pass --pid $PID
 when invoking through the Windows py launcher, or use run for a foreground job.
 Use --project-path to associate the reservation with an Editor in that project.
 All slot events are JSON. For run, events go to stderr and the child keeps stdout.
+
+For separate service accounts on POSIX, provision the state directory with
+their common group and mode 2770 under a traversable parent. When migrating
+an existing pool, stop its users and give state.lock the same group and mode
+0660. On Windows, grant both accounts Modify access to the state directory
+and its contents via inherited ACLs.
 """
 from __future__ import annotations
 
@@ -20,9 +26,10 @@ import math
 import os
 import signal
 import subprocess
+import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +39,8 @@ from unity_slots import parse_machines, total_slots  # noqa: E402
 
 POLL_INTERVAL = 0.25
 STATUS_TIMEOUT = 5
+SHARED_DIRECTORY_MODE = 0o2770
+SHARED_FILE_MODE = 0o660
 STATUS_STATES = {
     "STATUS_NO_INSTANCES", "STATUS_PIPELINE_LOAD_PENDING", "STATUS_NOT_READY",
     "STATUS_BLOCKED_BY_DIALOG", "STATUS_SAFE_MODE", "STATUS_ALL_UNREACHABLE",
@@ -105,6 +114,70 @@ def lock_file(file) -> None:
             if exc.errno not in (errno.EACCES, errno.EAGAIN):
                 raise
             time.sleep(0.025)
+
+
+@contextmanager
+def shared_creation():
+    if os.name == "nt":
+        yield
+        return
+    # The CLI creates shared files before starting any child processes.
+    previous = os.umask(0o007)
+    try:
+        yield
+    finally:
+        os.umask(previous)
+
+
+@contextmanager
+def hold_run_lock(path: Path):
+    flags = os.O_RDONLY | os.O_CREAT | os.O_EXCL
+    if os.name == "nt":
+        # The file disappears when the last inherited handle closes.
+        flags |= os.O_TEMPORARY
+    with shared_creation():
+        fd = os.open(path, flags, SHARED_FILE_MODE)
+    try:
+        if os.name != "nt":
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def run_lock_alive(path: Path) -> bool:
+    if os.name == "nt":
+        return path.exists()
+    import fcntl
+
+    try:
+        with path.open("rb") as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                if exc.errno in (errno.EACCES, errno.EAGAIN):
+                    return True
+                raise
+    except FileNotFoundError:
+        return False
+    path.unlink(missing_ok=True)
+    return False
+
+
+def start_guarded(command: list[str], fd: int) -> subprocess.Popen:
+    if os.name != "nt":
+        return subprocess.Popen(command, pass_fds=(fd,))
+    import msvcrt
+
+    handle = msvcrt.get_osfhandle(fd)
+    startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]})
+    os.set_handle_inheritable(handle, True)
+    try:
+        return subprocess.Popen(command, startupinfo=startup)
+    finally:
+        os.set_handle_inheritable(handle, False)
 
 
 def canonical_path(path: str) -> str:
@@ -185,11 +258,30 @@ class SlotPool:
         self.configured_slots = configured_slots
         self.status_override = status_override
 
+    def run_lock_path(self, token: str) -> Path:
+        return self.directory / f"run-{token}.lock"
+
+    def lease_alive(self, lease: dict) -> bool:
+        if lease.get("run_lock"):
+            return run_lock_alive(self.run_lock_path(lease["token"]))
+        return pid_alive(lease["pid"])
+
     @contextmanager
     def transaction(self):
-        self.directory.mkdir(parents=True, exist_ok=True)
+        with shared_creation():
+            self.directory.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                self.directory.mkdir(mode=SHARED_DIRECTORY_MODE)
+            except FileExistsError:
+                if not self.directory.is_dir():
+                    raise
+            else:
+                if os.name != "nt":
+                    # A new directory need not inherit setgid from its parent.
+                    self.directory.chmod(SHARED_DIRECTORY_MODE)
+            mutex_fd = os.open(self.directory / "state.lock", os.O_RDWR | os.O_CREAT, SHARED_FILE_MODE)
         path = self.directory / "state.json"
-        with (self.directory / "state.lock").open("a+b") as mutex:
+        with os.fdopen(mutex_fd, "r+b") as mutex:
             lock_file(mutex)
             try:
                 original = path.read_text(encoding="utf-8")
@@ -198,7 +290,7 @@ class SlotPool:
             state = json.loads(original) if original is not None else {
                 "active": [], "queue": [], "slots": self.configured_slots,
             }
-            state["active"] = [lease for lease in state["active"] if pid_alive(lease["pid"])]
+            state["active"] = [lease for lease in state["active"] if self.lease_alive(lease)]
             state["queue"] = [request for request in state["queue"]
                               if pid_alive(request["requester_pid"]) and pid_alive(request["pid"])]
             if not (state["active"] or state["queue"]):
@@ -208,16 +300,25 @@ class SlotPool:
             finally:
                 updated = json.dumps(state)
                 if updated != original:
-                    temporary = path.with_suffix(".tmp")
-                    temporary.write_text(updated, encoding="utf-8")
-                    temporary.replace(path)
+                    fd, name = tempfile.mkstemp(prefix="state-", suffix=".tmp", dir=self.directory)
+                    temporary = Path(name)
+                    try:
+                        with os.fdopen(fd, "w", encoding="utf-8") as file:
+                            if os.name != "nt":
+                                os.fchmod(file.fileno(), SHARED_FILE_MODE)
+                            file.write(updated)
+                        temporary.replace(path)
+                    finally:
+                        temporary.unlink(missing_ok=True)
 
     def remove(self, token: str) -> bool:
         with self.transaction() as state:
-            count = len(state["active"])
+            lease = next((lease for lease in state["active"] if lease["token"] == token), None)
             state["active"] = [lease for lease in state["active"] if lease["token"] != token]
             state["queue"] = [request for request in state["queue"] if request["token"] != token]
-            return len(state["active"]) != count
+        if lease and lease.get("run_lock"):
+            self.run_lock_path(token).unlink(missing_ok=True)
+        return lease is not None
 
     def status(self) -> dict:
         with self.transaction() as state:
@@ -226,9 +327,11 @@ class SlotPool:
             available = 0 if exclusive or state["queue"] else max(0, state["slots"] - observed["occupied"])
             return {**state, **observed, "exclusive": exclusive, "available": available}
 
-    def acquire(self, request: dict, timeout: float | None, explicit_slots: int | None) -> dict:
+    def acquire(self, request: dict, timeout: float | None, explicit_slots: int | None,
+                *, run_resources: ExitStack | None = None) -> tuple[dict, int | None]:
         token = request["token"]
         granted = False
+        run_fd = None
         deadline = None if timeout is None else time.monotonic() + timeout
         try:
             with self.transaction() as state:
@@ -254,17 +357,21 @@ class SlotPool:
                         if fits:
                             lease = dict(queue.pop(0))
                             del lease["requester_pid"]
+                            if run_resources is not None:
+                                # Publish a live lock before the command can start.
+                                run_fd = run_resources.enter_context(hold_run_lock(self.run_lock_path(token)))
+                                lease["run_lock"] = True
                             active.append(lease)
                     result = {"slots": state["slots"], **observed}
                 if lease is not None:
                     granted = True
-                    return {"event": "acquired", **lease, "slots": result["slots"]}
+                    return {"event": "acquired", **lease, "slots": result["slots"]}, run_fd
                 if deadline is None:
                     time.sleep(POLL_INTERVAL)
                 else:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        return {"event": "timeout", "exclusive": request["exclusive"], **result}
+                        return {"event": "timeout", "exclusive": request["exclusive"], **result}, None
                     time.sleep(min(POLL_INTERVAL, remaining))
         finally:
             if not granted:
@@ -290,7 +397,7 @@ def emit(event: dict, *, stderr: bool = False) -> None:
 
 
 def terminate(signum, _frame) -> None:
-    # Unwind subprocess.run and release the reservation on graceful termination.
+    # Shut down the wrapper. A command that is still running keeps its lock.
     raise SystemExit(128 + signum)
 
 
@@ -347,22 +454,29 @@ def main(argv: list[str] | None = None) -> int:
             "project_path": canonical_path(args.project_path) if args.project_path else None,
             "exclusive": args.exclusive,
         }
-        event = pool.acquire(request, args.timeout, args.slots)
-        if event["event"] == "timeout":
-            emit(event, stderr=running)
-            return 1
-        keep = False
-        try:
-            emit(event, stderr=running)
-            if running:
-                return subprocess.run(command).returncode
-            keep = True
-            return 0
-        finally:
-            if not keep:
-                removed = pool.remove(request["token"])
-                if running:
-                    emit({"event": "released", "token": request["token"], "released": removed}, stderr=True)
+        with ExitStack() as run_resources:
+            event, run_fd = pool.acquire(
+                request, args.timeout, args.slots, run_resources=run_resources if running else None,
+            )
+            if event["event"] == "timeout":
+                emit(event, stderr=running)
+                return 1
+            keep = False
+            try:
+                emit(event, stderr=running)
+                if run_fd is not None:
+                    return start_guarded(command, run_fd).wait()
+                keep = True
+                return 0
+            except (KeyboardInterrupt, SystemExit):
+                # If a child inherited the lock, it may still be running.
+                keep = running
+                raise
+            finally:
+                if not keep:
+                    removed = pool.remove(request["token"])
+                    if running:
+                        emit({"event": "released", "token": request["token"], "released": removed}, stderr=True)
     except (OSError, ValueError, OverflowError, subprocess.SubprocessError) as exc:
         emit({"event": "error", "error": str(exc)}, stderr=True)
         return 2
