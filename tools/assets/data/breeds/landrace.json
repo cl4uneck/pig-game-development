@@ -24,6 +24,7 @@
   },
   "ears": {
     "type": "forward",
+    "folded": true,
     "size": 0.58
   },
   "tail": {

@@ -149,7 +149,7 @@ def build_drum(spec, pal, inject):
         k.tube((x, 0, h), (x, 0, h + .013), size, color="steel_dark")
         k.tube((x, 0, h + .013), (x, 0, h + .022), size * .72, color="steel_galv", sides=6)
     # Enamel stock label on the front flat of the 16-sided shell.
-    y = -r * .981
+    y = -r
     k.box((0, y, h * .5), (.102, .006, .14), "white_plastic")
     k.box((0, y - .004, h * .55), (.09, .004, .028), "heat_red")
     for i in range(3):
