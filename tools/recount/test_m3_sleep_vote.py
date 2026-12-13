@@ -70,6 +70,7 @@ class SleepVoteTests(unittest.TestCase):
                     (510, actor, "yes" if vote == "y" else "no")
                     for actor, vote in zip("abcd", votes)
                 ], sleep_s), sleep_s)
+        self.assert_pass(report(4, [(510, "a", "yes"), (510, "b", "yes")], 543), 543)
 
     def test_npc_is_ignored_in_vote_and_recovers_with_participants(self):
         self.assert_pass(report(2, [(510, "npc", "yes")], npc=True))
@@ -91,7 +92,9 @@ class SleepVoteTests(unittest.TestCase):
                                     (512, "b", "withdraw")], 543), 543)
         votes = [(510, "a", "yes"), (510, "b", "yes"), (510, "c", "yes"),
                  (510, "d", "no"), (519, "c", "withdraw")]
-        self.assert_pass(report(4, votes))
+        self.assert_pass(report(4, votes, end_s=549))
+        # At 540 s the withdrawn ballot is excluded. Two of three votes start a new timer.
+        self.assert_pass(report(4, votes, 550), 550)
         self.assert_pass(report(4, votes + [(519, "c", "yes")], 529), 529)
 
     def test_countdown_mode_change_and_unchanged_majority(self):
