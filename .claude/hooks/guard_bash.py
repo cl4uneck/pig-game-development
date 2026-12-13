@@ -103,12 +103,12 @@ GRAPHQL_BLOCKED = re.compile(
 # Guard files: their edits need a human (PIG_GUARD_MAINTENANCE=1).
 PROTECTED = re.compile(
     r"(^|/)(\.git(/|$)|\.githooks(/|$)|\.claude/(settings(\.local)?\.json$|hooks(/|$))|"
-    r"\.codex(/|$)|tools/(install-agent-guards(\.py|\.cmd)?|lib/github\.py)$|"
+    r"\.codex(/|$)|tools/(install-agent-guards(\.py|\.cmd)?|lib/github\.py|session_log_validator\.py)$|"
     r"docs/team/humans\.txt$|\.github/CODEOWNERS$)", re.IGNORECASE)
 # Inline interpreter code that mentions a guard file or a guarded action.
 INLINE_DANGER = re.compile(
     r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|"
-    r"install-agent-guards|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
+    r"install-agent-guards|session_log_validator|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
     re.IGNORECASE)
 # Text that cannot be parsed (stdin shells, unbalanced quotes): fail closed.
 OPAQUE = re.compile(
@@ -138,7 +138,7 @@ MAKE_RULE = re.compile(
     r"[ \t]*::?(?!=)")
 PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
-    ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py",
+    ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py", "tools/session_log_validator.py",
     "docs/team/humans.txt", ".github/CODEOWNERS")
 # What a script of an interpreter must not contain: the merge API around `gh pr merge`,
 # push to main, dismissals, bypasses of the guard.

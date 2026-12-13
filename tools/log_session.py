@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from model_check import check_model
+from session_log_validator import MAX_BYTES, STOP_REASONS, check_origin, git_bytes, validate_commit, validate_log
 
 DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
 FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
@@ -36,7 +37,7 @@ EVENT_TYPES = (
     "review", "return", "merge", "slice", "unblock", "needs_human", "proposal", "stop",
     "friction",
 )
-STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
+
 
 
 def atomic_write_json(path: Path, data: dict) -> None:
@@ -373,6 +374,65 @@ def resolve_log_root(root: Path, session_id: str, worktrees_dir: str | None = No
     return wt
 
 
+def publish(root: Path, source: Path) -> dict:
+    if ".." in source.parts or source.is_symlink() or not source.is_file():
+        raise ValueError("expected a regular session log")
+    path = "/".join(source.parts[-3:])
+    with source.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    validate_log(path, raw)
+
+    url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
+    check_origin(root, url)
+    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
+    env.pop("PIG_ALLOW_MAIN_PUSH", None)
+    for attempt in range(4):
+        git_bytes(root, "fetch", "origin", "main")
+        parent = git_bytes(root, "rev-parse", "--verify", "refs/remotes/origin/main").decode().strip()
+        if git_bytes(root, "rev-parse", "FETCH_HEAD").decode().strip() != parent:
+            raise ValueError("origin/main was not updated by fetch")
+        entry = git_bytes(root, "ls-tree", parent, "--", path)
+        if entry:
+            if not entry.startswith(b"100644 blob "):
+                raise ValueError("existing session path is not a regular file")
+            obj = f"{parent}:{path}"
+            if (int(git_bytes(root, "cat-file", "-s", obj)) == len(raw)
+                    and git_bytes(root, "cat-file", "blob", obj) == raw):
+                return {"ok": True, "already_published": True, "path": path, "sha": parent}
+            raise ValueError("a different log already exists at this path")
+        with tempfile.TemporaryDirectory(prefix="pig-publish-") as tmp:
+            wt = Path(tmp) / "checkout"
+            try:
+                add = subprocess.run(["git", "worktree", "add", "--detach", str(wt), parent],
+                                     cwd=root, env=env, capture_output=True)
+                if add.returncode:
+                    raise ValueError("could not create publication worktree")
+                dest = wt / path
+                if dest.resolve() != wt.resolve() / path:
+                    raise ValueError("unsafe session directory")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("xb") as stream:
+                    stream.write(raw)
+                # Preserve exact bytes even with core.autocrlf or clean filters.
+                oid = git_bytes(wt, "hash-object", "-w", "--no-filters", path).decode().strip()
+                git_bytes(wt, "update-index", "--add", "--cacheinfo", "100644", oid, path)
+                git_bytes(wt, "commit", "-m", f"Log session {source.stem}")
+                head = git_bytes(wt, "rev-parse", "HEAD").decode().strip()
+                if validate_commit(wt, parent, head) != (path, raw):
+                    raise ValueError("committed log differs from source")
+                check_origin(wt, url)
+                result = subprocess.run(["git", "push", "origin", "HEAD:refs/heads/main"],
+                                        cwd=wt, env=env, capture_output=True)
+                if not result.returncode:
+                    return {"ok": True, "already_published": False, "path": path, "sha": head}
+            finally:
+                if (wt / ".git").exists():
+                    git_bytes(root, "worktree", "remove", "--force", str(wt))
+        remote = git_bytes(root, "ls-remote", "--exit-code", "origin", "refs/heads/main")
+        if attempt == 3 or remote.split()[0].decode() == parent:
+            raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
+
+
 def split_csv(value: str | None) -> list[str]:
     if not value:
         return []
@@ -418,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ev.add_argument("--at", default=None, help="ISO timestamp (default: now, UTC).")
 
     p_fin = sub.add_parser("finish", help="Write the swarm block (stop reason, limits) into a session file.")
+    sub.add_parser("publish", help="Publish one finished v2 log").add_argument("--session", required=True)
     p_fin.add_argument("--session", required=True)
     p_fin.add_argument("--stop-reason", required=True, choices=STOP_REASONS)
     p_fin.add_argument("--limit-start-pct", type=float, default=None)
@@ -432,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     p_task.add_argument("--role", required=True)
     p_task.add_argument("--model", required=True)
     p_task.add_argument("--effort", required=True)
-    p_task.add_argument("--active-sec", type=int, required=True)
+    p_task.add_argument("--active-sec", type=int, default=0)
     p_task.add_argument("--tokens-in", type=int, default=None)
     p_task.add_argument("--tokens-cached", type=int, default=None)
     p_task.add_argument("--tokens-out", type=int, default=None)
@@ -451,6 +512,9 @@ def main(argv: list[str] | None = None) -> int:
     root = repo_root(args.root)
 
     try:
+        if args.cmd == "publish":
+            print(json.dumps(publish(root, Path(args.session).expanduser())))
+            return 0
         if args.cmd == "init":
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             sid = args.session_id or f"{today}_{args.contributor}_{args.milestone}_{uuid.uuid4().hex[:6]}"
@@ -596,7 +660,7 @@ def main(argv: list[str] | None = None) -> int:
             atomic_write_json(path, data)
             print(json.dumps({"status": "written", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
-    except ValueError as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
