@@ -44,7 +44,7 @@ description: Основной цикл роя агентов «продолжи 
 3. Профиль: `PY tools/contributor.py check <H>`; код 2 → онбординг по первому блоку `AGENTS.md`.
 4. Опись машины: `PY .agents/skills/machine-inventory/scripts/merge_inventory.py --check`; код 1 → скилл `machine-inventory`.
 5. Охрана: `tools/install-agent-guards --check` (Windows: `tools\install-agent-guards.cmd --check`); код 1 → `tools/install-agent-guards` и снова `--check`; не помогло — не работай, сообщи человеку.
-6. Лимит: `PY tools/t3_limits.py --provider <claudeAgent|codex> --session-threshold 20 --weekly-threshold 5 --weekly-finish-only-threshold 20 --json` (раздел «Лимит» ниже).
+6. Лимит: `PY tools/t3_limits.py --provider <claudeAgent|codex> --session-threshold 10 --weekly-threshold 5 --weekly-finish-only-threshold 10 --json` (раздел «Лимит» ниже).
 7. Порядок в очереди: `PY tools/swarm_claim.py reap`; подхвати слияния людей: `PY tools/swarm_queue.py unblock --apply --handle <H>`; `PY tools/swarm_queue.py check` (нарушения → строка в отчёт).
 
 ## Шаг 2. Своя работа
@@ -131,8 +131,9 @@ description: Основной цикл роя агентов «продолжи 
 | Результат | Что делаешь |
 | --- | --- |
 | `continue` | Полный цикл |
-| `continue`, `finish_only: true` (неделя < 20%) | Доводишь начатое, ревьюишь, сливаешь; новые задачи и нарезку не берёшь |
-| Стоп (код 10: 5 ч ≤ 20% или неделя ≤ 5%) | Шаг 7 |
+| `continue`, `economy: true` (5 ч ≤ 20%) | Только задачи `prio:1` и аналоги, как в экономном режиме очереди |
+| `continue`, `finish_only: true` (неделя < 10%) | Доводишь начатое, ревьюишь, сливаешь; новые задачи и нарезку не берёшь |
+| Стоп (код 10: 5 ч ≤ 10% или неделя ≤ 5%; недельный остаток ≥ 10% на работу не влияет) | Шаг 7 |
 | Данных нет (код 20) | Пополняешь пул в пределах общего потолка в 6 активных субагентов |
 
 ## `needs-human` — крайний случай

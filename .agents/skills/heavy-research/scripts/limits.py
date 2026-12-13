@@ -12,6 +12,7 @@ Sources, in order:
      (terminal Claude Code sessions only; T3 does not run the status line).
   4. <run>/limits-manual.json, written by the orchestrator when the user reports
      a number: {"remaining_pct": 35, "window": "five_hour", "at": <unix seconds>}.
+Weekly windows (seven_day*, weekly) stop only below 10% remaining; others at <= threshold.
 Prints one JSON object. Exit code: 0 continue, 10 stop, 20 unknown.
 
   python3 limits.py --run pig-game-base/research/architecture/<run> [--threshold 20] [--max-age 900]
@@ -27,6 +28,14 @@ from datetime import datetime
 
 SNAP = os.path.expanduser(os.environ.get("CLAUDE_RATE_LIMITS_FILE", "~/.claude/state/rate-limits.json"))
 T3_CACHE = os.path.join(os.path.expanduser(os.environ.get("T3_HOME", "~/.t3")), "caches", "{}.json")
+
+
+WEEKLY_STOP_PCT = 10  # недельное окно останавливает только при остатке строго ниже этого значения
+
+
+def is_weekly(window_id):
+    wid = str(window_id).lower()
+    return wid.startswith("seven_day") or "weekly" in wid
 
 
 def load(path):
@@ -117,7 +126,7 @@ def main():
 
     policy = load(os.path.join(a.run, "policy.json")) or {}
     threshold = a.threshold if a.threshold is not None else float(policy.get("stop_at_remaining_pct", 20))
-    out = {"threshold_remaining_pct": threshold, "checked_at": now, "windows": {}, "source": None}
+    out = {"threshold_remaining_pct": threshold, "weekly_threshold_remaining_pct": WEEKLY_STOP_PCT, "checked_at": now, "windows": {}, "source": None}
 
     # No valid T3 window (missing, stale, or every percentage broken) means: ask the API next.
     windows, age = t3_windows(a.t3_provider, now, a.max_age)
@@ -159,7 +168,9 @@ def main():
         out["decision"] = "continue"
         out["note"] = "user override in policy.json"
     else:
-        out["decision"] = "stop" if lowest <= threshold else "continue"
+        stop = any(w["remaining_pct"] < WEEKLY_STOP_PCT if is_weekly(k) else w["remaining_pct"] <= threshold
+                   for k, w in out["windows"].items())
+        out["decision"] = "stop" if stop else "continue"
     print(json.dumps(out))
     raise SystemExit(10 if out["decision"] == "stop" else 0)
 
