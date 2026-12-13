@@ -1,0 +1,241 @@
+{
+  "$schema": "../../schemas/skeleton.schema.json",
+  "$comment": "Версионированный скелет стадии 1 (ADR-004: граф слотов с типизированными сокетами). originMm — минимальный угол footprint слота в координатах стадии; rotation — четверти оборота по часовой стрелке (вид сверху, север = -z) вокруг центра footprint (2000,0,0) модуля. Соединение валидно, если типы сокетов равны, направления противоположны и мировые позиции совпадают после поворота. Несоединённые сокеты закрыты.",
+  "schemaVersion": 1,
+  "skeletonId": "skeleton.farm_1",
+  "stageId": "stage.farm_1",
+  "entrySlotId": "start",
+  "exitSlotId": "yard",
+  "slots": [
+    {
+      "slotId": "start",
+      "allowedModuleIds": [
+        "module.start"
+      ],
+      "originMm": [
+        0,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "lane_a",
+      "allowedModuleIds": [
+        "module.lane"
+      ],
+      "originMm": [
+        4000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "barn",
+      "allowedModuleIds": [
+        "module.barn"
+      ],
+      "originMm": [
+        8000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "pen_gate",
+      "allowedModuleIds": [
+        "module.pen_gate"
+      ],
+      "originMm": [
+        12000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "mud",
+      "allowedModuleIds": [
+        "module.mud_crossing"
+      ],
+      "originMm": [
+        16000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "junction",
+      "allowedModuleIds": [
+        "module.junction"
+      ],
+      "originMm": [
+        20000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "fence_gap",
+      "allowedModuleIds": [
+        "module.fence_gap"
+      ],
+      "originMm": [
+        24000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "yard",
+      "allowedModuleIds": [
+        "module.yard"
+      ],
+      "originMm": [
+        28000,
+        0,
+        0
+      ],
+      "rotation": 0
+    },
+    {
+      "slotId": "guard",
+      "allowedModuleIds": [
+        "module.guard_yard"
+      ],
+      "originMm": [
+        20000,
+        0,
+        -4000
+      ],
+      "rotation": 1
+    },
+    {
+      "slotId": "feeder",
+      "allowedModuleIds": [
+        "module.feeder_room"
+      ],
+      "originMm": [
+        20000,
+        0,
+        4000
+      ],
+      "rotation": 1
+    }
+  ],
+  "connections": [
+    {
+      "id": "start.east--lane_a.west",
+      "from": {
+        "slotId": "start",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "lane_a",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "lane_a.east--barn.west",
+      "from": {
+        "slotId": "lane_a",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "barn",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "barn.east--pen_gate.west",
+      "from": {
+        "slotId": "barn",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "pen_gate",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "pen_gate.east--mud.west",
+      "from": {
+        "slotId": "pen_gate",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "mud",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "mud.east--junction.west",
+      "from": {
+        "slotId": "mud",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "junction",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "junction.east--fence_gap.west",
+      "from": {
+        "slotId": "junction",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "fence_gap",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "fence_gap.east--yard.west",
+      "from": {
+        "slotId": "fence_gap",
+        "socketId": "east"
+      },
+      "to": {
+        "slotId": "yard",
+        "socketId": "west"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "junction.north--guard.east",
+      "from": {
+        "slotId": "junction",
+        "socketId": "north"
+      },
+      "to": {
+        "slotId": "guard",
+        "socketId": "east"
+      },
+      "type": "lane"
+    },
+    {
+      "id": "junction.south--feeder.west",
+      "from": {
+        "slotId": "junction",
+        "socketId": "south"
+      },
+      "to": {
+        "slotId": "feeder",
+        "socketId": "west"
+      },
+      "type": "lane"
+    }
+  ]
+}

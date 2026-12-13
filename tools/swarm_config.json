@@ -63,6 +63,7 @@
         "*.md"
       ],
       "deny": [
+        "logs/sessions/**",
         "AGENTS.md",
         "**/AGENTS.md",
         "CLAUDE.md",

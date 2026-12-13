@@ -1,0 +1,25 @@
+{
+  "always": [
+    "case-collisions",
+    "unity-meta-pairs",
+    "lfs-pointers",
+    "provenance",
+    "versions-manifest",
+    "no-secrets"
+  ],
+  "paths": {
+    "docs/*.md": [],
+    "sim/*": ["sim-boundary", "dotnet-test"],
+    "content/*": ["dotnet-test"],
+    "tools/*.py": ["tools-tests"],
+    "tests/*.py": ["tools-tests"],
+    "tests/game_tools/fixtures/*": ["tools-tests"],
+    "assets/*": ["lfs-usage", "gltf-validate"],
+    "game/*": ["lfs-usage", "gltf-validate"],
+    "*.glb": ["gltf-validate"],
+    "*.gltf": ["gltf-validate"],
+    "tools/assets/*": ["gltf-validate"],
+    "tools/package.json": ["gltf-validate"],
+    "tools/package-lock.json": ["gltf-validate"]
+  }
+}

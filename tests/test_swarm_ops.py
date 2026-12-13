@@ -122,7 +122,7 @@ class TestLifecycle(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.body = self.root / "PR_BODY.md"
         self.body.write_text(BODY, encoding="utf-8-sig")
-        self.gh.add_issue(391, body=lib.render_marker("task", {"id": "SW-OPS", "repo": "development"}),
+        self.gh.add_issue(391, body=lib.render_marker("task", {"id": "SW-OPS", "repo": "development", "files": ["tools/swarm_ops.py"]}),
                           labels=["status:ready", "type:task", "M1b"])
         self.start_patch("rules.load_humans", return_value={AUTHOR, REVIEWER, PREVIOUS_REVIEWER})
 
@@ -150,7 +150,7 @@ class TestLifecycle(unittest.TestCase):
                         "--worktrees-dir", str(self.root), *options], self.gh)
 
     def test_prep_lost_claim_race_does_not_create_worktree_and_continues(self):
-        self.gh.add_issue(392, body=lib.render_marker("task", {"id": "NEXT", "repo": "development"}),
+        self.gh.add_issue(392, body=lib.render_marker("task", {"id": "NEXT", "repo": "development", "files": ["tools/next.py"]}),
                           labels=["status:ready", "type:task"])
         self.gh.hook("POST", r"/git/refs$", lambda gh: self.acquire(handle=REVIEWER, session="other"))
         self.start_patch("check_repo")

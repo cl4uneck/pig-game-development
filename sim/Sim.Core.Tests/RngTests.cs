@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -86,6 +87,67 @@ public class RngTests
             float f = rng.NextFloat01();
             Assert.True(f >= 0f && f < 1f, f.ToString());
         }
+    }
+
+    [Fact]
+    public void ExportState_IsCanonicalAndRestoresInPlace()
+    {
+        var a = new RngStreams(7);
+        var b = new RngStreams(7);
+        b.Get("unused");
+        Assert.Equal(a.ExportState(), b.ExportState());
+
+        a.Get("ai.humans").NextUInt();
+        a.Get("herd").NextUInt();
+        b.Get("herd").NextUInt();
+        b.Get("ai.humans").NextUInt();
+        byte[] state = a.ExportState();
+        Assert.Equal(state, b.ExportState());
+
+        var herd = a.Get("herd");
+        var expected = Take(herd, 8);
+        a.Get("levelgen").NextUInt();
+        a.RestoreState(state);
+        Assert.Equal(expected, Take(herd, 8));
+        Assert.Equal(Take(RngStreams.Create(7, "levelgen"), 4), Take(a.Get("levelgen"), 4));
+    }
+
+    [Fact]
+    public void RestoreState_RejectsForeignOrMalformedData()
+    {
+        var other = new RngStreams(8);
+        other.Get("herd").NextUInt();
+        byte[] foreign = other.ExportState();
+        var rng = new RngStreams(7);
+        Assert.Throws<FormatException>(() => rng.RestoreState(foreign));
+        Assert.Throws<FormatException>(() => rng.RestoreState(foreign.AsSpan(0, foreign.Length - 1)));
+        Assert.Throws<FormatException>(() => rng.RestoreState(ReadOnlySpan<byte>.Empty));
+    }
+
+    [Fact]
+    public void Get_RejectsUnpairedSurrogateNames()
+    {
+        var rng = new RngStreams(7);
+        Assert.Throws<ArgumentException>(() => rng.Get(new string((char)0xD800, 1)));
+        Assert.Throws<ArgumentException>(() => rng.Get(new string((char)0xDC00, 1) + "x"));
+        Assert.NotSame(rng.Get("\uFFFD"), rng.Get("ok"));
+    }
+
+    [Fact]
+    public void RestoreState_RejectsInvalidUtf8NameAndKeepsStreams()
+    {
+        var source = new RngStreams(7);
+        source.Get("a").NextUInt();
+        byte[] state = source.ExportState();
+        // Layout: version(1) seed(8) count(4) length(4) name(1) state(8); the name byte becomes 0xFF.
+        state[17] = 0xFF;
+        var rng = new RngStreams(7);
+        var herd = rng.Get("herd");
+        herd.NextUInt();
+        var before = rng.ExportState();
+
+        Assert.Throws<FormatException>(() => rng.RestoreState(state));
+        Assert.Equal(before, rng.ExportState());
     }
 
     private static List<uint> Take(Pcg32 rng, int n) => Enumerable.Range(0, n).Select(_ => rng.NextUInt()).ToList();

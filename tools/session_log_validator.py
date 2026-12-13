@@ -1,0 +1,150 @@
+"""Strict admission for new logs only. Historical readers have separate rules."""
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True
+
+import json
+import re
+import subprocess
+from datetime import date
+from pathlib import Path
+
+MAX_BYTES = 512 * 1024
+STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
+PATH = re.compile(
+    r"logs/sessions/([0-9]{4}-[0-9]{2}-[0-9]{2})_([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)_"
+    r"([A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)_([a-z0-9]+(?:-[a-z0-9]+)*)\.json"
+)
+DEV_URL = re.compile(
+    r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"cl4uneck/pig-game-development(?:\.git)?"
+)
+SECRET = re.compile(
+    r"gh[pousr]_|github_pat_|sk-(?:proj-|ant-|[a-z0-9]{12})|AKIA[A-Z0-9]{16}|"
+    r"-----BEGIN [^-]*PRIVATE KEY|bearer\s+\S+|https?://[^/\s]+:[^/\s]+@|"
+    r"(?:password|passwd|secret|(?:access|auth|gh|github)[_-]?token|token|api[_-]?key)\s*[:=]\s*\S",
+    re.I,
+)
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        if re.fullmatch(r"(?:.*[_-])?(?:password|passwd|secret|token|api[_-]?key|authorization)", key, re.I):
+            raise ValueError("secret field in session log")
+        result[key] = value
+    return result
+
+
+def validate_log(path: str, raw: bytes) -> None:
+    match = PATH.fullmatch(path)
+    if not match or len(raw) > MAX_BYTES:
+        raise ValueError("noncanonical session path or log exceeds 512 KiB")
+    day, handle, milestone, _ = match.groups()
+    date.fromisoformat(day)
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 2:
+        raise ValueError("expected schema_version 2")
+    if (data.get("session_id"), data.get("date"), data.get("contributor"), data.get("milestone")) != (
+            Path(path).stem, day, handle, milestone):
+        raise ValueError("session metadata does not match filename")
+    swarm = data.get("swarm")
+    if not isinstance(swarm, dict) or swarm.get("stop_reason") not in STOP_REASONS:
+        raise ValueError("finish the session before publishing")
+    for field in ("tasks", "swarm_events"):
+        items = data.get(field, [])
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ValueError(f"invalid {field}")
+    for task in data.get("tasks", []):
+        runs = task.get("runs", [])
+        if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+            raise ValueError("invalid runs")
+        for run in runs:
+            tokens = run.get("tokens", {})
+            if not isinstance(tokens, dict):
+                raise ValueError("invalid tokens")
+            counts = [run.get("active_time_sec"), *(tokens.get(k) for k in ("input", "cached_input", "output"))]
+            if any(n is not None and (type(n) is not int or not 0 <= n < 2**63) for n in counts):
+                raise ValueError("invalid telemetry counts")
+            cost = run.get("estimated_api_cost_usd")
+            if cost is not None and (type(cost) not in (int, float) or not 0 <= cost < 2**63):
+                raise ValueError("invalid cost")
+    # Decode JSON escapes before scanning strings, including keys.
+    pending = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str):
+            value.encode("utf-8")
+            if SECRET.search(value):
+                raise ValueError("possible credential in session log")
+        elif isinstance(value, float) and not (-float("inf") < value < float("inf")):
+            raise ValueError("non-finite number")
+
+
+def git_bytes(root: Path, *args: str) -> bytes:
+    result = subprocess.run(["git", "--no-replace-objects", *args], cwd=root, capture_output=True)
+    if result.returncode:
+        raise ValueError(f"git {args[0]} failed")
+    return result.stdout
+
+
+def validate_commit(root: Path, old: str, new: str) -> tuple[str, bytes]:
+    def git(*args):
+        return git_bytes(root, *args)
+
+    for oid in (old, new):
+        if (not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid) or not int(oid, 16)
+                or git("cat-file", "-t", oid).strip() != b"commit"):
+            raise ValueError("invalid commit")
+    header = git("cat-file", "commit", new).split(b"\n\n", 1)[0]
+    parents = [line[7:] for line in header.splitlines() if line.startswith(b"parent ")]
+    if parents != [old.encode()] or git("rev-list", "--count", f"{old}..{new}").strip() != b"1":
+        raise ValueError("expected one fast-forward commit")
+    diff = git("diff-tree", "--no-commit-id", "--no-renames", "--ignore-submodules=none", "-r", "-z", "--raw", old, new)
+    fields = diff.split(b"\0")
+    if len(fields) != 3 or fields[2] or not re.fullmatch(
+            rb":000000 100644 0+ [0-9a-f]+ A", fields[0]):
+        raise ValueError("expected exactly one new regular file")
+    path = fields[1].decode("ascii")
+    obj = f"{new}:{path}"
+    if not PATH.fullmatch(path) or int(git("cat-file", "-s", obj)) > MAX_BYTES:
+        raise ValueError("invalid log path or size")
+    if path.lower().encode() in git("ls-tree", "-rz", "--name-only", old, "--", "logs/sessions").lower().split(b"\0"):
+        raise ValueError("session already exists with different case")
+    raw = git("cat-file", "blob", obj)
+    validate_log(path, raw)
+    return path, raw
+
+
+def check_origin(root: Path, url: str) -> None:
+    if (not DEV_URL.fullmatch(url)
+            or git_bytes(root, "remote", "get-url", "--push", "--all", "origin").splitlines() != [url.encode()]
+            or not DEV_URL.fullmatch(git_bytes(root, "remote", "get-url", "origin").decode().strip())):
+        raise ValueError("expected development origin")
+
+
+def check_push(remote: str, url: str) -> None:
+    root = Path.cwd()
+    if remote != "origin":
+        raise ValueError("expected origin")
+    check_origin(root, url)
+    line, = sys.stdin.read().splitlines()
+    _, new, ref, old = line.split()
+    if ref != "refs/heads/main":
+        raise ValueError("unexpected ref")
+    validate_commit(root, old, new)
+
+
+if __name__ == "__main__":
+    try:
+        check_push(*sys.argv[1:])
+    except (OSError, ValueError, RecursionError, TypeError):
+        sys.exit("pre-push: invalid session publication")
