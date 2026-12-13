@@ -306,7 +306,7 @@ namespace Sim.Core
 
         public PassageRequirement(
             string tagId,
-            bool crowdVerified = true,
+            bool crowdVerified = false,
             bool crowdGuarantee = false,
             int maxPlayersSupported = 4)
         {

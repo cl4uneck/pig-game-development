@@ -239,6 +239,29 @@ public class PassageCompatibilityTests
     }
 
     [Fact]
+    public void CheckPassage_CrowdRequiresExplicitVerification()
+    {
+        var permissions = PassageCompatibility.ComputeEffectivePermissions(
+            breedPermissionTags: new[] { PassageTags.Crowd });
+        var pig = new PigPassageProfile("profile.medium", widthMm: 600, heightMm: 700, permissions);
+        var world = new PassageWorldContext();
+
+        PassageCheckResult Check(PassageRequirement requirement)
+        {
+            var edge = new PassageEdgeSpec(
+                new PassageAddress("pen", "crowd_lane"),
+                new ClearanceMm(1500, 1200),
+                new[] { requirement });
+            return PassageCompatibility.CheckPassage(edge, pig, world);
+        }
+
+        var unverified = Check(new PassageRequirement(PassageTags.Crowd));
+        Assert.False(unverified.IsPassable);
+        Assert.Equal(PassageDenialReason.CrowdNotVerified, unverified.Reason);
+        Assert.True(Check(new PassageRequirement(PassageTags.Crowd, crowdVerified: true)).IsPassable);
+    }
+
+    [Fact]
     public void CheckPassage_CrowdMandatoryGuarantee_RequiresVerifiedAndFourPlayerGuarantee()
     {
         var permissions = PassageCompatibility.ComputeEffectivePermissions(
