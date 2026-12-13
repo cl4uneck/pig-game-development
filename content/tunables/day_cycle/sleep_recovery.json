@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.sleep_recovery",
+  "unit": "fatigue points",
+  "value": 60,
+  "min": 20,
+  "max": 100,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); sleep lowers F by this amount down to 0, the remainder carries to the next day so repeated refusals stay noticeable (R15); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

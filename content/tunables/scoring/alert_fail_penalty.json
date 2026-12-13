@@ -1,0 +1,8 @@
+{
+  "key": "scoring.alert_fail_penalty",
+  "unit": "probability bonus",
+  "value": 0.05,
+  "min": 0.0,
+  "max": 0.2,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); farm alert raises the fail-death chance after a failed attempt; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}
