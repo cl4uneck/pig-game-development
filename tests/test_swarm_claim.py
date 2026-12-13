@@ -16,7 +16,7 @@ import swarm_claim as sc  # noqa: E402
 import swarm_lib as lib  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
 
-TASK_BODY = '<!-- swarm:task {"id":"A1","depends_on":[],"repo":"development"} -->\n## Цель\nТест\n'
+TASK_BODY = '<!-- swarm:task {"id":"A1","depends_on":[],"repo":"development","files":["test/**"]} -->\n## Цель\nТест\n'
 
 
 def args(cmd, issue=12, handle="alice", session="s1", **kw):
@@ -133,6 +133,18 @@ class TestMarkers(unittest.TestCase):
 
 
 class TestClaim(SwarmTestCase):
+    def test_claim_rejects_invalid_task_metadata_before_writes(self):
+        for body, fields in [('', ['id', 'files']),
+                             (lib.render_marker('task', {'task_id': 'A1', 'files': ['x']}), ['id']),
+                             (lib.render_marker('task', {'id': 'A1', 'files': []}), ['files']),
+                             (lib.render_marker('task', {'id': 'A1', 'files': 'x'}), ['files'])]:
+            with self.subTest(body=body):
+                self.gh.issues[12]['body'] = body
+                code, result = self.run_cmd(args('claim'))
+                self.assertEqual(code, 4)
+                self.assertEqual(result['fields'], fields)
+                self.assertNotIn('refs/heads/claim/12', self.gh.refs)
+
     def test_claim_success_and_mirror(self):
         code, out = self.run_cmd(args("claim"))
         self.assertEqual(code, 0, out)
@@ -666,7 +678,8 @@ class TestReleaseTombstone(SwarmTestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(("PATCH", "repos/cl4uneck/pig-game-development/git/refs/heads/claim/12"), self.gh.calls)
         self.assertNotIn(("POST", "repos/cl4uneck/pig-game-development/git/refs"), self.gh.calls)
-        self.assertEqual(self.gh.commits[self.gh.refs["refs/heads/claim/12"]]["parents"], [{"sha": tomb}])
+        pending = self.gh.commits[self.gh.refs["refs/heads/claim/12"]]["parents"][0]["sha"]
+        self.assertEqual(self.gh.commits[pending]["parents"], [{"sha": tomb}])
         self.assertEqual(self.ref_data()["holder"], "bob")
 
     def test_claim_over_tombstone_race_one_wins(self):
@@ -812,7 +825,7 @@ class TestReapRaces(SwarmTestCase):
         self.assertEqual(self.labels(), ["status:claimed"])
 
     def _reap_ref_without_issue(self, gone_status):
-        self.gh.add_issue(5, labels=["status:ready"])
+        self.gh.add_issue(5, body=TASK_BODY, labels=["status:ready"])
         self.gh.add_issue(6, labels=["status:claimed"])
         self.run_cmd(args("claim", issue=5))
         del self.gh.issues[5]  # issue удалён; GET вернёт 404 или 410 (Gone)
