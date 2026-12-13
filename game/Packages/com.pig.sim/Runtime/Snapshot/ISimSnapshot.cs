@@ -1,1 +1,0 @@
-../../../../../sim/Sim.Core/Snapshot/ISimSnapshot.cs

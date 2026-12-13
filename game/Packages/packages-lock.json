@@ -1,9 +1,9 @@
 {
   "dependencies": {
     "com.pig.sim": {
-      "version": "file:com.pig.sim",
+      "version": "file:../../sim/Sim.Core",
       "depth": 0,
-      "source": "embedded",
+      "source": "local",
       "dependencies": {}
     },
     "com.rlabrecque.steamworks.net": {

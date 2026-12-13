@@ -40,6 +40,8 @@ logs/.timer_state.json
 crashlytics-build.properties
 
 # .NET (sim/ and tools)
+# sim/Directory.Build.props sends bin/ and obj/ here (UseArtifactsOutput)
+/sim/.artifacts/
 bin/
 obj/
 TestResults/
