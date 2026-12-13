@@ -844,11 +844,13 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     handle, letter = a.handle, q.letter_of(a.handle)
     base = {"ok": True, "handle": handle, "letter": letter, "now": q.snap["now"]}
     # `null`, отсутствующие ключи и меньшие значения дают пороги из правил роя.
-    session_stop = max(20, q.limit("quota_stop_percent", 20) or 0)
+    session_stop = max(10, q.limit("quota_stop_percent", 10) or 0)
+    economy_pct = max(20, q.limit("quota_economy_percent", 20) or 0)
     weekly_stop = max(5, q.limit("quota_stop_weekly_percent", 5) or 0)
-    weekly_finish_only = max(20, q.limit("quota_finish_only_weekly_percent", 20) or 0)
+    weekly_finish_only = max(10, q.limit("quota_finish_only_weekly_percent", 10) or 0)
     decision = a.limit_decision
-    lowest = min((pct for pct in (a.left_pct, a.weekly_left_pct) if pct is not None), default=None)
+    # Экономный режим считается только по пятичасовому остатку: недельный выше порога доводки на работу не влияет.
+    lowest = a.left_pct
     reason = None
     if (decision == "stop" or (a.left_pct is not None and a.left_pct <= session_stop)
             or (a.weekly_left_pct is not None and a.weekly_left_pct <= weekly_stop)):
@@ -858,7 +860,7 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     if reason:
         return EXIT_OK, {**base, "reason": reason, "candidates": [], "refused": [],
                          "takeover_candidates": [], "revision_candidates": []}
-    economy = decision != "unknown" and lowest is not None and lowest <= 50
+    economy = decision != "unknown" and lowest is not None and lowest <= economy_pct
     own_claims = len(q.own_claims(handle))
     own_prs = len(q.own_prs(handle))
     swarm_ms = q.swarm_milestones()
