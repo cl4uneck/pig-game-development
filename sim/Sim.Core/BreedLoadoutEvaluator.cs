@@ -540,9 +540,6 @@ namespace Sim.Core
             if (boarTrait.IsNeutral)
                 return new[] { ancestorTrait };
 
-            if (ancestorTrait.IsNeutral)
-                return new[] { boarTrait };
-
             bool sameId = string.Equals(boarTrait.Id, ancestorTrait.Id, StringComparison.Ordinal);
             bool sameGroup = !string.IsNullOrEmpty(boarTrait.ExclusiveGroup) &&
                              string.Equals(boarTrait.ExclusiveGroup, ancestorTrait.ExclusiveGroup, StringComparison.Ordinal);
@@ -550,6 +547,9 @@ namespace Sim.Core
             // Conflict on exclusiveGroup or identical trait: ancestor replaces boar trait completely.
             if (sameId || sameGroup)
                 return new[] { ancestorTrait };
+
+            if (ancestorTrait.IsNeutral)
+                return new[] { boarTrait };
 
             return new[] { boarTrait, ancestorTrait };
         }

@@ -133,6 +133,27 @@ public class BreedLoadoutEvaluatorTests
         Assert.InRange(rate, 0.25, 0.35);
     }
 
+    [Theory]
+    [InlineData("neutral", "tempo_noise", true)]
+    [InlineData("broad_snout", "", true)]
+    [InlineData("neutral", "", false)]
+    public void NeutralAncestor_ReplacesBoarTraitOnlyOnConflict(string id, string group, bool replaces)
+    {
+        ulong? triggerSeed = FindAncestorTriggerSeed();
+        Assert.NotNull(triggerSeed);
+        var boar = BroadSnout();
+        var ancestor = new TraitDefinition(id, exclusiveGroup: group, isNeutral: true);
+        var loadout = BreedLoadoutEvaluator.ResolveLoadout(
+            "breed.landrace", 2, MetaProgressionMode.Full, boar, new[] { ancestor },
+            LeverAbility(), RngStreams.Create(triggerSeed!.Value, "ancestor"));
+
+        Assert.Same(ancestor, loadout.InheritedAncestorTrait);
+        Assert.Same(replaces ? ancestor : boar, Assert.Single(loadout.ActiveTraits));
+        var action = BreedLoadoutEvaluator.EvaluateAction(loadout, 12f, 20f, useActiveAbility: false);
+        Assert.Equal(replaces ? 12.0 : 9.6, action.DurationSeconds, 4);
+        Assert.Equal(replaces ? 20.0 : 25.0, action.Noise, 4);
+    }
+
     [Fact]
     public void ConflictingExclusiveGroup_ReplacesBoarTraitWithAncestorTrait()
     {
