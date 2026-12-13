@@ -16,6 +16,7 @@
       "Edit(/.codex/**)",
       "Edit(/tools/install-agent-guards*)",
       "Edit(/tools/lib/github.py)",
+      "Edit(/tools/session_log_validator.py)",
       "Edit(/docs/team/humans.txt)",
       "Edit(/.github/CODEOWNERS)"
     ],

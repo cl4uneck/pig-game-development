@@ -34,7 +34,7 @@
 | Профили всех контрибьюторов, 3 таблицы и сводка | [README.md](README.md) | Обновляется только `library-supervisor` через `tools/supervisor_sync.py` |
 | Шаблоны документов и логов | `templates/` | Файлы из таблицы шаблонов выше |
 | Скрипты автоматизации, учёта и параллельных тестов | `tools/` | Python-скрипты и `tools/pricing.json` |
-| По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | 1 файл JSON на 1 сессию |
+| По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | Один обязательный JSON v2 на сессию. После `finish` выполни `tools/log_session.py publish --session <LOG>` без PR. Таймер, токены и стоимость по желанию |
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
 | Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
 | Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |

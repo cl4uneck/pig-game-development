@@ -103,12 +103,12 @@ GRAPHQL_BLOCKED = re.compile(
 # Guard files: their edits need a human (PIG_GUARD_MAINTENANCE=1).
 PROTECTED = re.compile(
     r"(^|/)(\.git(/|$)|\.githooks(/|$)|\.claude/(settings(\.local)?\.json$|hooks(/|$))|"
-    r"\.codex(/|$)|tools/(install-agent-guards(\.py|\.cmd)?|lib/github\.py)$|"
+    r"\.codex(/|$)|tools/(install-agent-guards(\.py|\.cmd)?|lib/github\.py|session_log_validator\.py)$|"
     r"docs/team/humans\.txt$|\.github/CODEOWNERS$)", re.IGNORECASE)
 # Inline interpreter code that mentions a guard file or a guarded action.
 INLINE_DANGER = re.compile(
     r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|"
-    r"install-agent-guards|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
+    r"install-agent-guards|session_log_validator|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
     re.IGNORECASE)
 # Text that cannot be parsed (stdin shells, unbalanced quotes): fail closed.
 OPAQUE = re.compile(
@@ -138,7 +138,7 @@ MAKE_RULE = re.compile(
     r"[ \t]*::?(?!=)")
 PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
-    ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py",
+    ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py", "tools/session_log_validator.py",
     "docs/team/humans.txt", ".github/CODEOWNERS")
 # What a script of an interpreter must not contain: the merge API around `gh pr merge`,
 # push to main, dismissals, bypasses of the guard.
@@ -990,6 +990,9 @@ def is_trusted_tool(cwd, script):
     import_suffixes = (b".py", b".pyw", b".pyc", b".pth", b".so", b".pyd")
     for entry in status.stdout.split(b"\0"):
         name = entry[3:].rstrip(b"/")
+        # tools/.venv is the ignored tools venv (run_all.sh needs it): its packages are not imported from the script directory.
+        if entry[:2] == b"!!" and b"/.venv/" in b"/" + name + b"/":
+            continue
         # A directory here is a nested repository or a symlink: git does not list its files.
         if name and (name.lower().endswith(import_suffixes)
                      or os.path.isdir(os.path.join(os.fsencode(top), name))):

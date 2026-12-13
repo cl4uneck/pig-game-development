@@ -109,6 +109,12 @@ def _has_glob(g: str) -> bool:
     return any(c in g for c in "*?[")
 
 
+def _literal_prefix(g: str) -> str:
+    """Часть глоба до первого спецсимвола `*?[`."""
+    cut = next((i for i, ch in enumerate(g) if ch in "*?["), len(g))
+    return g[:cut]
+
+
 @lru_cache(maxsize=512)
 def _zone_glob_re(pattern: str) -> re.Pattern[str]:
     """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
@@ -153,8 +159,12 @@ def globs_overlap(a: str, b: str) -> bool:
         return _literal_vs_glob(b, a)
     if _matches_zone_path(a, b) or _matches_zone_path(b, a):
         return True
-    da, db = glob_dir(a), glob_dir(b)
-    return da.startswith(db) or db.startswith(da)
+    # Любое совпадение глоба начинается с его литерального префикса (до первого `*?[`).
+    # Если ни один префикс не продолжает другой, глобы описывают разные пути:
+    # `tools/unity-slot*` не пересекается с `tools/tests/**`. Сравнение каталогов (`glob_dir`)
+    # здесь давало ложные конфликты зон.
+    pa, pb = _literal_prefix(a), _literal_prefix(b)
+    return pa.startswith(pb) or pb.startswith(pa)
 
 
 def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
@@ -460,8 +470,8 @@ def _atomic_write(log_path: Path, data: dict) -> None:
 def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
     """Дописать событие роя в `swarm_events` лога сессии.
 
-    Путь: параметр `path` (флаг `--session-log`), иначе `PIG_SESSION_LOG`. Без пути,
-    при отсутствии файла или любой ошибке молча пропускает (False). Запись — под
+    Путь: параметр `path` (флаг `--session-log`), иначе `PIG_SESSION_LOG`. Без пути пропускает событие.
+    При ошибке записи сообщает о потере события в stderr и возвращает False. Запись — под
     блокировкой файла, атомарная (tmp + replace); лог поднимается до schema_version 2.
     """
     target = str(path) if path else os.environ.get(SESSION_LOG_ENV)
@@ -478,17 +488,17 @@ def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
         with file_lock(log_path):
             data = json.loads(log_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                return False
+                raise ValueError("expected session object")
             data["schema_version"] = max(2, int(data.get("schema_version", 1)))
-            events = data.get("swarm_events")
+            events = data.setdefault("swarm_events", [])
             if not isinstance(events, list):
-                events = []
+                raise ValueError("invalid swarm_events")
             events.append(item)
             data["swarm_events"] = events
             _atomic_write(log_path, data)
         return True
     except Exception as exc:  # лог событий не должен ронять тулзу
-        print(f"swarm: emit_event пропущен: {exc}", file=sys.stderr)
+        print(f"swarm: emit_event пропущен: событие не записано в {target}: {exc}", file=sys.stderr)
         return False
 
 

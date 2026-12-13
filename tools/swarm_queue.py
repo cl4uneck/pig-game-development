@@ -375,7 +375,7 @@ class Queue:
         return any(t in self.labels(n) for t in TASK_TYPES)
 
     def has_task_marker(self, n: int) -> bool:
-        return bool(self.meta[n].get("id"))
+        return isinstance(self.meta[n].get("id"), str) and bool(self.meta[n]["id"].strip())
 
     def missing_task_marker(self, n: int) -> bool:
         """`type:task|decision` без валидного `swarm:task` с `id` — не работа."""
@@ -400,7 +400,8 @@ class Queue:
         return [str(d).strip() for d in deps if str(d).strip()]
 
     def files(self, n: int) -> list[str]:
-        return lib.task_files(self.meta[n])
+        files = self.meta[n].get("files")
+        return lib.task_files(self.meta[n]) if isinstance(files, list) else []
 
     def target_repo(self, n: int) -> str:
         return lib.target_repo(self.meta[n], self.labels(n))
@@ -635,6 +636,10 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
         return [_reason("not_open")]
     if q.missing_task_marker(n):
         reasons.append(_reason("no_task_marker"))
+    files = q.meta[n].get("files")
+    if q.has_task_type(n) and (not isinstance(files, list) or not files
+                               or any(not isinstance(f, str) or not f.strip() for f in files)):
+        reasons.append(_reason("no_files"))
     if "status:ready" not in labels:
         reasons.append(_reason("not_ready", q.statuses(n)))
     if not any(t in labels for t in TASK_TYPES):
@@ -1108,8 +1113,35 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     def count(label: str) -> int:
         return sum(1 for n in opened if label in q.labels(n) and not q.needs_human(n))
 
+    # Availability here is global: contributor quotas, assignment and Unity slots
+    # depend on the caller and are evaluated by next, not by depth.
+    labelled = [n for n in sorted(q.issues) if q.is_open(n) and not q.is_lock(n)
+                and "status:ready" in q.labels(n)]
+    active = q.active_zone_issues()
+    excluded = []
+    for n in labelled:
+        reasons = []
+        if not q.has_task_type(n):
+            reasons.append(_reason("wrong_type"))
+        if not isinstance(q.meta[n].get("id"), str) or not q.meta[n]["id"].strip():
+            reasons.append(_reason("no_task_marker"))
+        files = q.meta[n].get("files")
+        if not isinstance(files, list) or not files or any(not isinstance(f, str) or not f.strip() for f in files):
+            reasons.append(_reason("no_files"))
+        if q.needs_human(n):
+            reasons.append(_reason("needs_human"))
+        if n in q.claims:
+            reasons.append(_reason("claimed", q.claims[n].get("holder")))
+        if q.unmet(n):
+            reasons.append(_reason("deps_unmet", q.unmet(n)))
+        conflict = q.zone_conflict(n, active) if isinstance(files, list) else None
+        if conflict:
+            reasons.append(_reason("file_zone_conflict", conflict["issue"]))
+        if reasons:
+            excluded.append(_refused(q, n, reasons, conflict))
     minimum = q.limit("queue_min_ready", 6) or 0
     return EXIT_OK, {
+        "ready_labelled": len(labelled), "available": len(labelled) - len(excluded), "excluded": excluded,
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
         "queue_min_ready": minimum, "needs_slicing": len(ready) < minimum,

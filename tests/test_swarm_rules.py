@@ -43,7 +43,7 @@ class TestSelfMergeZone(unittest.TestCase):
 
     def test_development_zone(self):
         cases = [
-            (["docs/a.md"], True), (["logs/sessions/s.json"], True), (["README.md"], True),
+            (["docs/a.md"], True), (["logs/sessions/s.json"], False), (["logs/contributors/c.json"], True), (["README.md"], True),
             (["tools/README.md"], True), (["Docs/Team/A.MD"], True), (["docs\\a.md"], True),
             (["docs/team/machines.yaml"], True),
             (["AGENTS.md"], False), (["sub/AGENTS.md"], False), (["CLAUDE.md"], False), (["docs/CLAUDE.md"], False),
