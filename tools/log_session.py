@@ -2,7 +2,7 @@
 """Create and append per-session JSON logs without merge conflicts.
 
 Enforces:
-- Model policy for subagents, including the Blender modeling exception.
+- Model policy for subagents, including the required Blender model and effort.
 - Effort tracking alongside model name.
 - Automatic home vs external origin classification against skills.md / subagents.md.
 - Equivalent API cost estimation from tools/pricing.json.
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from model_check import check_model
 
-DEFAULT_BANNED_SUBAGENT_PATTERNS = ("astra", "fable", "neon")
+DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
 FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
 
 VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"}

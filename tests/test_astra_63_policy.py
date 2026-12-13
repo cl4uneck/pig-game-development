@@ -41,28 +41,24 @@ class TestAstra63Policy(unittest.TestCase):
         return self.call("add-task", "--session", str(self.session), "--task-id", "T1", "--title", "Test",
                          "--role", role, "--model", model, "--effort", effort, "--active-sec", "60")
 
-    def test_model_policy_and_supervisor(self):
+    def test_astra_runs_are_accepted_by_logger_and_supervisor(self):
         self.assertEqual(self.init(), 0)
-        before = self.session.read_bytes()
-        for model in ("codex/gpt-6.3-astra", "openrouter/openai/gpt-6.3-astra"):
-            for role in ("gameplay-programmer", "debugger", "code-reviewer"):
+        for model in ("codex/gpt-6.3-astra", "codex/gpt-6.2-astra", "openrouter/openai/astra"):
+            for role in ("gameplay-programmer", "debugger", "code-reviewer", "pr-reviewer"):
                 with self.subTest(model=model, role=role):
-                    self.assertEqual(self.add(role, model, "high"), 2)
-                    self.assertEqual(self.session.read_bytes(), before)
-        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 2)
-        self.assertEqual(self.session.read_bytes(), before)
+                    self.assertEqual(self.add(role, model, "high"), 0)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--dry-run"]), 0)
 
     def test_historical_review_remains_readable_but_new_run_is_checked(self):
         self.assertEqual(self.init(), 0)
-        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.2-sol", "high"), 0)
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 0)
         recorded = json.loads(self.session.read_text(encoding="utf-8"))
         recorded["date"] = "2026-12-12"
-        recorded["tasks"][0]["runs"][0]["model"] = "codex/gpt-6.2-astra"
+        recorded["tasks"][0]["runs"][0]["model"] = "anthropic/claude-fable"
         self.session.write_text(json.dumps(recorded), encoding="utf-8")
-        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.3-astra", "high"), 2)
-        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.2-sol", "high"), 0)
+        self.assertEqual(self.add("pr-reviewer", "anthropic/claude-fable", "high"), 2)
+        self.assertEqual(self.add("pr-reviewer", "codex/gpt-6.2-astra", "high"), 0)
         _, violations = supervisor_sync.aggregate(self.tmp)
         self.assertEqual(violations, [])
 
@@ -83,7 +79,9 @@ class TestAstra63Policy(unittest.TestCase):
         for model, cached, expected in (("codex/gpt-6.3-astra", 0, 48.0),
                                          ("codex/gpt-6.3-astra", 500000, 44.2),
                                          ("codex/gpt-6.2-astra", 0, 125.0),
-                                         ("astra", 0, 48.0)):
+                                         ("astra", 0, 48.0),
+                                         ("codex/gpt-6.2-sol", 0, 25.0),
+                                         ("sol", 500000, 23.125)):
             with self.subTest(model=model, cached=cached):
                 self.assertAlmostEqual(log_session.estimate_cost_usd(model, 1000000, cached, 1000000, pricing), expected)
         # Equal-length matches retain the first model's pricing.
@@ -98,10 +96,11 @@ class TestAstra63Policy(unittest.TestCase):
                 self.assertEqual(self.init(effort), 0)
                 self.assertEqual(self.add("orchestrator", "codex/gpt-6.3-astra", effort), 0)
         before = self.session.read_bytes()
-        for role in ("gameplay-programmer", "pr-reviewer"):
-            with self.subTest(role=role):
-                self.assertEqual(self.add(role, "codex/gpt-6.1-terra", "persistent"), 2)
-                self.assertEqual(self.session.read_bytes(), before)
+        for role in ("gameplay-programmer", "pr-reviewer", "3d-artist"):
+            for effort in ("persistent", "ultra", "max"):
+                with self.subTest(role=role, effort=effort):
+                    self.assertEqual(self.add(role, "codex/gpt-6.3-astra", effort), 2)
+                    self.assertEqual(self.session.read_bytes(), before)
         self.assertEqual(self.add("build-runner", "openrouter/meta/muse-ember-1.1:free", "max"), 2)
         self.assertEqual(log_session.is_banned_subagent_effort("PERSISTENT", "pr-reviewer"), "persistent")
 
