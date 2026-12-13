@@ -292,13 +292,13 @@ def audit(
                 "license": license_id,
                 "reason": entry.get("reason", f"verdict is '{entry['verdict']}'"),
             })
-        elif license_id.lower().startswith("cc-by-"):
+        elif entry.get("requires_attribution") or license_id.lower().startswith("cc-by-"):
             if not _nonempty_str(record.get("attribution")):
                 errors["missing_attribution"].append({
                     "path": rel_path,
                     "line": line_no,
                     "license": license_id,
-                    "reason": "non-empty attribution required for cc-by-*",
+                    "reason": "non-empty attribution required by license",
                 })
 
         snapshot_sha = record.get("terms_snapshot_sha256")

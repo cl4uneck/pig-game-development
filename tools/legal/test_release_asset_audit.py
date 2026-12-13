@@ -194,6 +194,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256=_hex("2"),
                 ),
@@ -234,6 +235,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256=_hex("2"),
                 ),
@@ -267,6 +269,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256=_hex("2"),
                 ),
@@ -301,6 +304,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256=_hex("2"),
                 ),
@@ -357,6 +361,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256=_hex("2"),
                 ),
@@ -371,6 +376,23 @@ class ReleaseAssetAuditTests(unittest.TestCase):
         ])
         self.assertEqual(code, 1)
         self.assertEqual(report["summary"]["errors_by_class"], {"missing_attribution": 1})
+
+    def test_allowlist_required_attribution(self) -> None:
+        for license_id in ("OFL-1.1", "Stability-AI-Community"):
+            for attribution in (None, "", "   "):
+                with self.subTest(license=license_id, attribution=attribution):
+                    manifest, provenance, notices, trace = self._green_bundle()
+                    records = [json.loads(line) for line in provenance.read_text(encoding="utf-8").splitlines()]
+                    records[2]["license"] = license_id
+                    records[2]["attribution"] = attribution
+                    self._write_jsonl("provenance.jsonl", records)
+                    code, report = self._run_main([
+                        "--manifest", str(manifest), "--provenance", str(provenance),
+                        "--allowlist", str(ALLOWLIST_PATH), "--notices", str(notices),
+                        "--disclosure-trace", str(trace),
+                    ])
+                    self.assertEqual(code, 1)
+                    self.assertEqual(report["summary"]["errors_by_class"], {"missing_attribution": 1})
 
     def test_r6_missing_and_invalid_terms_snapshot_sha256(self) -> None:
         manifest, _, notices, trace = self._green_bundle()
@@ -389,6 +411,7 @@ class ReleaseAssetAuditTests(unittest.TestCase):
                     "assets/textures/snout.png",
                     _hex("c"),
                     license_id="Stability-AI-Community",
+                    attribution="Stability AI",
                     ai_generated=True,
                     terms_snapshot_sha256="not-a-valid-sha256",
                 ),
