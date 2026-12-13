@@ -49,6 +49,21 @@ class CompareProjectionTests(unittest.TestCase):
             self.assertEqual(self.run_cli(bad, valid).returncode, 2)
         self.assertEqual(self.run_cli(valid, valid, "ru").returncode, 2)
 
+    def test_json_types_and_missing_fields(self):
+        for left, right in ((False, 0), (True, 1), ([{"nested": False}], [{"nested": 0}])):
+            before = {"fields": ["value"], "records": [{"key": "a", "value": left}]}
+            after = {"fields": ["value"], "records": [{"key": "a", "value": right}]}
+            result = self.run_cli(before, after)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("changed: a.value", result.stdout)
+        missing = {"fields": ["value"], "records": [{"key": "a"}]}
+        null = {"fields": ["value"], "records": [{"key": "a", "value": None}]}
+        self.assertEqual(self.run_cli(missing, null).returncode, 1)
+
+    def test_utf8_bom_is_accepted(self):
+        data = '{"fields":["en"],"records":[{"key":"a","en":"A"}]}'
+        self.assertEqual(self.run_cli("\ufeff" + data, data).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

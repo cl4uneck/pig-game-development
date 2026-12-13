@@ -20,7 +20,7 @@ def object_pairs(pairs):
 
 def load(path):
     try:
-        with open(path, encoding="utf-8") as stream:
+        with open(path, encoding="utf-8-sig") as stream:
             return json.load(stream, object_pairs_hook=object_pairs)
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise InputError("%s: %s" % (path, exc))
@@ -47,6 +47,17 @@ def projection(path):
     return fields, indexed
 
 
+def json_equal(left, right):
+    # JSON has one number type, but booleans are not numbers.
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(json_equal(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(json_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before")
@@ -68,8 +79,9 @@ def main(argv=None):
         return 2
     missing = sorted(before.keys() - after.keys())
     added = sorted(after.keys() - before.keys())
+    missing_field = object()
     changes = [(key, field) for key in sorted(before.keys() & after.keys()) for field in fields
-               if before[key].get(field) != after[key].get(field)]
+               if not json_equal(before[key].get(field, missing_field), after[key].get(field, missing_field))]
     if not (missing or added or changes):
         print("PASS: projections match")
         return 0
