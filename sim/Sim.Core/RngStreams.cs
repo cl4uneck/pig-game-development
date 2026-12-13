@@ -19,14 +19,27 @@ namespace Sim.Core
 
         public RngStreams(ulong runSeed) => RunSeed = runSeed;
 
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         public Pcg32 Get(string streamName)
         {
             if (!_streams.TryGetValue(streamName, out Pcg32? rng))
             {
+                RequireWellFormedName(streamName);
                 rng = Create(RunSeed, streamName);
                 _streams.Add(streamName, rng);
             }
             return rng;
+        }
+
+        /// <summary>Stream names must be well-formed UTF-16 so that their UTF-8 state encoding is lossless.</summary>
+        private static void RequireWellFormedName(string streamName)
+        {
+            try { StrictUtf8.GetByteCount(streamName); }
+            catch (EncoderFallbackException)
+            {
+                throw new ArgumentException("Stream name contains an unpaired surrogate.", nameof(streamName));
+            }
         }
 
         public static Pcg32 Create(ulong runSeed, string streamName)
@@ -58,7 +71,7 @@ namespace Sim.Core
             AddRange(buffer, word.Slice(0, 4));
             foreach (var name in names)
             {
-                byte[] utf8 = Encoding.UTF8.GetBytes(name);
+                byte[] utf8 = StrictUtf8.GetBytes(name);
                 BinaryPrimitives.WriteInt32LittleEndian(word, utf8.Length);
                 AddRange(buffer, word.Slice(0, 4));
                 AddRange(buffer, utf8);
@@ -88,7 +101,9 @@ namespace Sim.Core
             {
                 int length = BinaryPrimitives.ReadInt32LittleEndian(Read(data, ref offset, 4));
                 if (length < 0) throw new FormatException("Negative RNG stream name length.");
-                string name = Encoding.UTF8.GetString(Read(data, ref offset, length));
+                string name;
+                try { name = StrictUtf8.GetString(Read(data, ref offset, length)); }
+                catch (DecoderFallbackException) { throw new FormatException("RNG stream name is not valid UTF-8."); }
                 if (previous != null && string.CompareOrdinal(previous, name) >= 0)
                     throw new FormatException("RNG streams must be unique and in ordinal name order.");
                 previous = name;

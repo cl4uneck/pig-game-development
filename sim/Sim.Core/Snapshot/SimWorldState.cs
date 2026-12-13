@@ -53,6 +53,7 @@ namespace Sim.Core.Snapshot
         /// <summary>Starts the next tick and clears the previous tick's events.</summary>
         public long BeginTick()
         {
+            if (Tick == long.MaxValue) throw new InvalidOperationException("Tick counter is exhausted.");
             _events.Clear();
             return ++Tick;
         }
@@ -111,7 +112,7 @@ namespace Sim.Core.Snapshot
         }
 
         /// <summary>Stores or replaces a host-only state section, for example encoded RNG streams.</summary>
-        /// <exception cref="ArgumentException">The key is reserved for the world's shared RNG.</exception>
+        /// <exception cref="ArgumentException">The key is reserved for the shared RNG section.</exception>
         public void SetPrivateState(string key, ReadOnlySpan<byte> data)
         {
             RequireNotRngKey(key);
@@ -145,12 +146,17 @@ namespace Sim.Core.Snapshot
             SimStateSection? rngSection = null;
             foreach (var section in snapshot.PrivateState)
             {
-                if (_rng != null && string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
+                if (string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
                     rngSection = section;
             }
-            // Validate the RNG data before any state changes, so a bad snapshot leaves the world intact.
+            // Check compatibility and validate the RNG data before any state changes,
+            // so an incompatible or bad snapshot leaves the world intact.
+            if (_rng == null && rngSection.HasValue)
+                throw new ArgumentException($"Snapshot carries '{RngSectionKey}' but this world has no shared RNG.", nameof(snapshot));
+            if (_rng != null && !rngSection.HasValue)
+                throw new ArgumentException($"Snapshot has no '{RngSectionKey}' section for this world's shared RNG.", nameof(snapshot));
             byte[] rngData = rngSection.HasValue ? rngSection.Value.Data.ToArray() : Array.Empty<byte>();
-            if (_rng != null && rngSection.HasValue) new RngStreams(_rng.RunSeed).RestoreState(rngData);
+            if (_rng != null) new RngStreams(_rng.RunSeed).RestoreState(rngData);
 
             _pigs.Clear();
             foreach (var pig in snapshot.Pigs)
@@ -163,21 +169,17 @@ namespace Sim.Core.Snapshot
             _privateState.Clear();
             foreach (var section in snapshot.PrivateState)
             {
-                if (_rng == null || !string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
+                if (!string.Equals(section.Key, RngSectionKey, StringComparison.Ordinal))
                     _privateState.Add(section.Key, section);
             }
-            if (_rng != null)
-            {
-                if (rngSection.HasValue) _rng.RestoreState(rngData);
-                else _rng.RestoreState(new RngStreams(_rng.RunSeed).ExportState());
-            }
+            _rng?.RestoreState(rngData);
             Tick = snapshot.Tick;
             ApplyGeneration++;
         }
 
         private void RequireNotRngKey(string key)
         {
-            if (_rng != null && string.Equals(key, RngSectionKey, StringComparison.Ordinal))
+            if (string.Equals(key, RngSectionKey, StringComparison.Ordinal))
                 throw new ArgumentException($"Key '{RngSectionKey}' is reserved for the shared RNG.", nameof(key));
         }
 

@@ -83,6 +83,42 @@ public sealed class SimWorldStateApplyTests
     }
 
     [Fact]
+    public void ApplyRejectsSnapshotWithoutRngForWorldWithRngAndKeepsTheWorld()
+    {
+        var snapshot = new SimWorldState().Capture();
+        var world = new SimWorldState(5, new RngStreams(42));
+        world.Rng!.Get("herd").NextUInt();
+        ulong before = world.Capture().ComputeWorldHash();
+
+        Assert.Throws<ArgumentException>(() => world.Apply(snapshot));
+        Assert.Equal(before, world.Capture().ComputeWorldHash());
+    }
+
+    [Fact]
+    public void ApplyRejectsRngSectionForWorldWithoutRng()
+    {
+        var source = new SimWorldState(rng: new RngStreams(42));
+        var world = new SimWorldState(5);
+        ulong before = world.Capture().ComputeWorldHash();
+
+        Assert.Throws<ArgumentException>(() => world.Apply(source.Capture()));
+        Assert.Equal(before, world.Capture().ComputeWorldHash());
+        Assert.Throws<ArgumentException>(() => world.SetPrivateState(SimWorldState.RngSectionKey, new byte[] { 1 }));
+    }
+
+    [Fact]
+    public void BeginTickRefusesToPassTheTickLimitAndKeepsEvents()
+    {
+        var world = new SimWorldState(long.MaxValue);
+        world.Emit(new SimEvent(SimEventKind.DoorChanged, 3, "door.closed"));
+        ulong before = world.Capture().ComputeWorldHash();
+
+        Assert.Throws<InvalidOperationException>(() => world.BeginTick());
+        Assert.Equal(long.MaxValue, world.Tick);
+        Assert.Equal(before, world.Capture().ComputeWorldHash());
+    }
+
+    [Fact]
     public void ApplyDropsControllersAndScheduledChangesOfRemovedPigs()
     {
         var world = new SnapshotTestWorld();

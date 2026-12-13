@@ -124,5 +124,31 @@ public class RngTests
         Assert.Throws<FormatException>(() => rng.RestoreState(ReadOnlySpan<byte>.Empty));
     }
 
+    [Fact]
+    public void Get_RejectsUnpairedSurrogateNames()
+    {
+        var rng = new RngStreams(7);
+        Assert.Throws<ArgumentException>(() => rng.Get(new string((char)0xD800, 1)));
+        Assert.Throws<ArgumentException>(() => rng.Get(new string((char)0xDC00, 1) + "x"));
+        Assert.NotSame(rng.Get("\uFFFD"), rng.Get("ok"));
+    }
+
+    [Fact]
+    public void RestoreState_RejectsInvalidUtf8NameAndKeepsStreams()
+    {
+        var source = new RngStreams(7);
+        source.Get("a").NextUInt();
+        byte[] state = source.ExportState();
+        // Layout: version(1) seed(8) count(4) length(4) name(1) state(8); the name byte becomes 0xFF.
+        state[17] = 0xFF;
+        var rng = new RngStreams(7);
+        var herd = rng.Get("herd");
+        herd.NextUInt();
+        var before = rng.ExportState();
+
+        Assert.Throws<FormatException>(() => rng.RestoreState(state));
+        Assert.Equal(before, rng.ExportState());
+    }
+
     private static List<uint> Take(Pcg32 rng, int n) => Enumerable.Range(0, n).Select(_ => rng.NextUInt()).ToList();
 }
