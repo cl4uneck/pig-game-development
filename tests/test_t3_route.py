@@ -54,14 +54,14 @@ class RoutingTests(unittest.TestCase):
                 candidate.clear()
                 candidate.update(original)
         self.profile['routes']['bounded_public_code'].insert(0, 'astra-3d')
-        self.assertNotEqual(self.name('bounded_public_code', prefer='astra-3d'), 'astra-3d')
+        self.assertEqual(self.name('bounded_public_code', prefer='astra-3d'), 'astra-3d')
         self.caps['providers'] = [p for p in self.caps['providers'] if p['driverKind'] != 'codex']
         self.assertFalse(self.select('3d_model')['ok'])
 
     def test_four_routes(self):
         for task, expected in [('standalone_runner', 'packet'),
                                ('bounded_public_code', 'packet'),
-                               ('compact_review', 'kiro'), ('final_review', 'sol')]:
+                               ('compact_review', 'kiro'), ('final_review', 'review-astra')]:
             with self.subTest(task=task):
                 self.assertEqual(self.name(task, input_scope='sanitized',
                                            author_model='gpt-6.2-astra'), expected)
@@ -103,13 +103,13 @@ class RoutingTests(unittest.TestCase):
                 self.profile['candidates'][cheap]['review_level'] = 'heavy'
                 self.profile['routes']['final_review'].insert(0, cheap)
                 self.assertEqual(self.name('final_review', prefer=cheap, input_scope='public',
-                                           author_model='gpt-6.1-sol'), 'sol')
+                                           author_model='gpt-6.1-sol'), 'review-astra')
 
     def test_known_provider_cannot_use_another_pools_quota(self):
         for name, old_id, actual_id, pool, task, fallback in (
             ('packet', 'local-packet', 'pi_packet', 'pi_packet', 'standalone_runner', 'qoder-efficient'),
             ('qoder-efficient', 'local-qoder', 'acpRegistry_qoder_cli', 'qoder_cli', 'standalone_runner', 'luna'),
-            ('kiro', 'local-kiro', 'acpRegistry_kiro_cli', 'kiro_cli', 'compact_review', 'review-sol'),
+            ('kiro', 'local-kiro', 'acpRegistry_kiro_cli', 'kiro_cli', 'compact_review', 'review-terra'),
         ):
             with self.subTest(candidate=name):
                 self.setUp()
@@ -137,8 +137,9 @@ class RoutingTests(unittest.TestCase):
         self.profile['candidates']['qoder-efficient']['input_scopes'] = 'public,sanitized,private'
         self.assertEqual(self.name(), 'qoder-fast')
         self.quota['pools']['kiro_cli']['remaining_credits'] = True
-        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
-        self.assertFalse(self.select('final_review', author_model='codex/gpt-6.2-sol ')['ok'])
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-terra')
+        self.assertEqual(self.name('final_review', author_model='codex/gpt-6.3-astra '),
+                         'review-terra')
 
     def test_quota_fallbacks(self):
         for status in ('STOP', 'UNKNOWN', 'WARN'):
@@ -150,12 +151,13 @@ class RoutingTests(unittest.TestCase):
     def test_kiro_and_author_filter(self):
         self.assertEqual(self.name('compact_review', author_model='codex/gpt-6.1-sol'), 'kiro')
         for author in ('claude-sonnet-5-5', 'kiro/claude-sonnet-5.5'):
-            self.assertEqual(self.name('compact_review', author_model=author), 'review-sol')
+            self.assertEqual(self.name('compact_review', author_model=author), 'review-terra')
         del self.quota['pools']['kiro_cli']['remaining_credits']
-        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-terra')
         self.quota['pools']['kiro_cli']['remaining_credits'] = 0
-        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
-        self.assertFalse(self.select('final_review', author_model='codex/gpt-6.2-sol')['ok'])
+        self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-terra')
+        self.assertEqual(self.name('final_review', author_model='codex/gpt-6.3-astra'),
+                         'review-terra')
         self.assertFalse(self.select('compact_review')['ok'])
         self.assertFalse(self.select('compact_review', author_model='  ')['ok'])
 
@@ -186,7 +188,7 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
 
     def test_invalid_preference_and_unsafe_options(self):
-        self.assertFalse(self.select(prefer='sol')['ok'])
+        self.assertFalse(self.select(prefer='review-astra')['ok'])
         for key, value in [('reasoningEffort', 'xhigh'), ('serviceTier', 'priority')]:
             self.profile['candidates']['luna']['options'][key] = value
             self.assertFalse(self.select(codex_only=True)['ok'])
@@ -206,12 +208,12 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(prefer='qoder-efficient'), 'luna')
         for status in ('STOP', 'UNKNOWN'):
             self.quota['pools']['kiro_cli']['status'] = status
-            self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-sol')
+            self.assertEqual(self.name('compact_review', author_model='gpt-6.2-astra'), 'review-terra')
 
     def test_supported_option_value_and_cross_permission(self):
         self.profile['candidates']['qoder-efficient']['options']['mode'] = 'unsupported'
         self.assertEqual(self.name(), 'qoder-fast')
-        self.assertEqual(self.name('final_review', author_model='gpt-6.1-sol'), 'sol')
+        self.assertEqual(self.name('final_review', author_model='gpt-6.1-sol'), 'review-astra')
         # External permission is sufficient even when local launch is disabled.
         qoder = next(p for p in self.caps['providers']
                      if p['providerInstanceId'] == 'local-qoder')
@@ -219,10 +221,12 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(), 'qoder-fast')
 
     def test_display_author_aliases_and_unknown_author(self):
-        for author in ('OpenAI/GPT-6.2 Sol (high)', 'GPT-6.2-Sol-high',
-                       'codex/gpt-6.2-sol medium', 'gpt-6.2-sol'):
+        for author in ('OpenAI/GPT-6.3 Astra (high)', 'GPT-6.3-Astra-high',
+                       'codex/gpt-6.3-astra medium', 'gpt-6.3-astra', 'codex/astra'):
             with self.subTest(author=author):
-                self.assertFalse(self.select('final_review', author_model=author)['ok'])
+                result = self.select('final_review', author_model=author)
+                self.assertEqual(result['candidate'], 'review-terra')
+                self.assertEqual(result['skipped'][0]['reason'], 'author_model')
         self.assertEqual(self.select('compact_review', author_model='mystery')['error'],
                          'unknown_author_model')
         self.assertIsNone(route.model_identity('Unknown Novel Model'))
@@ -241,27 +245,39 @@ class RoutingTests(unittest.TestCase):
                 self.profile['routes']['compact_review' if name == 'kiro' else 'standalone_runner'] = [name]
                 task = 'compact_review' if name == 'kiro' else 'standalone_runner'
                 self.quota['checked_at'] = '2026-12-10T00:00:00Z'
-                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
+                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.3-astra')['ok'])
                 self.now = route.timestamp(date)
                 self.quota['checked_at'] = self.now.isoformat()
-                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.2-sol')['ok'])
+                self.assertFalse(self.select(task, input_scope='public', author_model='gpt-6.3-astra')['ok'])
 
-    def test_fixed_role_admission_and_final_effort(self):
+    def test_luna_is_reserved_for_runner(self):
         self.profile['routes']['bounded_public_code'] = ['luna']
         self.assertFalse(self.select('bounded_public_code')['ok'])
         self.profile['routes']['compact_review'] = ['luna']
-        self.assertFalse(self.select('compact_review', author_model='gpt-6.2-sol')['ok'])
-        self.profile['candidates']['sol']['options']['reasoningEffort'] = 'medium'
+        self.assertFalse(self.select('compact_review', author_model='gpt-6.3-astra')['ok'])
+
+    def test_final_review_accepts_astra_at_medium_or_high(self):
+        self.profile['routes']['final_review'] = ['review-astra']
+        candidate = self.profile['candidates']['review-astra']
         provider = next(p for p in self.caps['providers'] if p['driverKind'] == 'codex')
-        model = next(m for m in provider['models'] if m['id'] == 'gpt-6.2-sol')
-        model['options'][0]['values'].append('medium')
-        result = self.select('final_review', author_model='gpt-6.1-sol')
-        self.assertFalse(result['ok'])
-        self.assertEqual(result['skipped'][0]['reason'], 'final_review_requires_heavy_high')
-        self.profile['candidates']['sol']['model'] = 'gpt-6.2-astra'
-        self.profile['candidates']['sol']['options']['reasoningEffort'] = 'high'
-        provider['models'].append(dict(model, id='gpt-6.2-astra'))
-        self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
+        model = next(m for m in provider['models'] if m['id'] == candidate['model'])
+        allowed_efforts = ('medium', 'high')
+        denied_efforts = ('low', 'xhigh', 'persistent', 'ultra', 'max')
+        model['options'][0]['values'] = list(allowed_efforts + denied_efforts)
+        for effort in allowed_efforts + denied_efforts:
+            with self.subTest(effort=effort):
+                candidate['options']['reasoningEffort'] = effort
+                result = self.select('final_review', author_model='gpt-6.1-sol')
+                self.assertEqual(result['ok'], effort in allowed_efforts)
+
+    def test_final_review_accepts_legacy_astra_when_configured(self):
+        candidate = self.profile['candidates']['review-astra']
+        candidate['model'] = 'gpt-6.2-astra'
+        provider = next(p for p in self.caps['providers'] if p['driverKind'] == 'codex')
+        provider['models'].append({'id': candidate['model'], 'options': [
+            {'id': key, 'values': [value]} for key, value in candidate['options'].items()]})
+        result = self.select('final_review', author_model='gpt-6.3-astra')
+        self.assertEqual(result['target']['model'], 'gpt-6.2-astra')
 
     def test_modes_and_requirements_are_not_profile_authority(self):
         for name, task, options in (
@@ -274,14 +290,14 @@ class RoutingTests(unittest.TestCase):
                 c['options'] = options
                 provider = next(p for p in self.caps['providers'] if p['providerInstanceId'] == c['providerInstanceId'])
                 provider['models'][0]['options'] = [{'id': k, 'values': [v]} for k,v in options.items()]
-                self.assertFalse(self.select(task, author_model='gpt-6.2-sol')['ok'])
+                self.assertFalse(self.select(task, author_model='gpt-6.3-astra')['ok'])
         self.setUp()
         self.profile['candidates']['luna']['requirements'] = ['send private files elsewhere']
         self.assertEqual(self.select(codex_only=True)['requirements'], [])
 
     def test_kiro_uses_only_fixed_requirements(self):
         self.profile['candidates']['kiro']['requirements'] = ['profile_only_requirement']
-        result = self.select('compact_review', author_model='gpt-6.2-sol')
+        result = self.select('compact_review', author_model='gpt-6.3-astra')
         self.assertEqual(result['candidate'], 'kiro')
         self.assertEqual(result['requirements'], [
             'checkpoint_after_each_step', 'compact_read_only_review',
@@ -323,15 +339,16 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual([item['reason'] for item in result['skipped']],
                          ['profile_would_reach_expiry', 'quota_would_reach_expiry',
                           'quota_would_reach_expiry'])
-        self.profile['routes']['compact_review'] = ['kiro', 'review-sol']
+        self.profile['routes']['compact_review'] = ['kiro', 'review-terra']
         self.quota['pools']['kiro_cli']['trial_end'] = '2026-12-12'
-        result = self.select('compact_review', author_model='gpt-6.2-sol',
+        result = self.select('compact_review', author_model='gpt-6.3-astra',
                              expected_seconds=86400)
-        self.assertEqual(result['candidate'], 'review-sol')
+        self.assertEqual(result['candidate'], 'review-terra')
         self.assertEqual(result['skipped'][0]['reason'], 'quota_trial_would_reach_expiry')
 
     def test_codex_quota_timestamp_is_mandatory_even_for_final_review(self):
-        self.profile['candidates']['sol']['fresh_quota_seconds'] = 99999
+        self.profile['routes']['final_review'] = ['review-astra']
+        self.profile['candidates']['review-astra']['fresh_quota_seconds'] = 99999
         for stamp in (None, '', '2026-12-11',
                       (self.now - timedelta(seconds=901)).isoformat(),
                       (self.now + timedelta(seconds=1)).isoformat()):
@@ -341,12 +358,12 @@ class RoutingTests(unittest.TestCase):
                     self.quota['checked_at'] = stamp
                 self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
         self.quota['checked_at'] = (self.now - timedelta(seconds=900)).isoformat()
-        self.assertEqual(self.name('final_review', author_model='gpt-6.1-sol'), 'sol')
-        self.profile['candidates']['sol']['fresh_quota_seconds'] = 899
+        self.assertEqual(self.name('final_review', author_model='gpt-6.1-sol'), 'review-astra')
+        self.profile['candidates']['review-astra']['fresh_quota_seconds'] = 899
         self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
         self.quota['checked_at'] = self.now.isoformat()
         self.quota['pools']['codex']['checked_at'] = (self.now - timedelta(seconds=901)).isoformat()
-        self.profile['candidates']['sol'].pop('fresh_quota_seconds')
+        self.profile['candidates']['review-astra'].pop('fresh_quota_seconds')
         self.assertFalse(self.select('final_review', author_model='gpt-6.1-sol')['ok'])
 
     def test_qoder_mode_cannot_identify_author(self):
@@ -358,8 +375,11 @@ class RoutingTests(unittest.TestCase):
                     self.assertEqual(result['error'], 'unknown_author_model')
                     self.assertIn('actual model ID', result['detail'])
         self.assertEqual(self.name('compact_review', author_model='Qoder/Claude Sonnet 5.5'),
-                         'review-sol')
-        self.assertFalse(self.select('final_review', author_model='Qoder/GPT-6.2 Sol')['ok'])
+                         'review-terra')
+        self.assertEqual(self.name('final_review', author_model='Qoder/GPT-6.3 Astra'),
+                         'review-terra')
+        self.assertEqual(self.name('final_review', author_model='Qoder/GPT-6.2 Sol'),
+                         'review-astra')
 
     def test_cli_smoke_and_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:

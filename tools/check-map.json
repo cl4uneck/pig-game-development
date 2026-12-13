@@ -1,0 +1,20 @@
+{
+  "always": [
+    "case-collisions",
+    "unity-meta-pairs",
+    "lfs-pointers",
+    "provenance",
+    "versions-manifest",
+    "no-secrets"
+  ],
+  "paths": {
+    "docs/*.md": [],
+    "sim/*": ["sim-boundary", "dotnet-test"],
+    "content/*": ["dotnet-test"],
+    "tools/*.py": ["tools-tests"],
+    "tests/*.py": ["tools-tests"],
+    "tests/game_tools/fixtures/*": ["tools-tests"],
+    "assets/*": ["lfs-usage"],
+    "game/*": ["lfs-usage"]
+  }
+}

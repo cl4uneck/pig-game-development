@@ -224,11 +224,18 @@ class UnityMetaPairsTest(TempRepo):
     def test_skipped_without_unity_project(self):
         self.assertEqual([f["severity"] for f in unity_meta_pairs.run(self.root, False)], ["skipped"])
 
+    def write_meta(self, target: str, guid_digit: str):
+        self.write(f"{target}.meta", f"fileFormatVersion: 2\nguid: {guid_digit * 32}\n")
+
     def _green_project(self):
-        for rel in ["game/Assets/Scripts.meta", "game/Assets/Scripts/Pig.cs", "game/Assets/Scripts/Pig.cs.meta",
-                    "game/Packages/manifest.json", "game/Packages/com.pig.tools/package.json",
-                    "game/Packages/com.pig.tools/package.json.meta", "game/Assets/.hidden", "game/Assets/Temp~/x"]:
+        for rel in ["game/Assets/Scripts/Pig.cs", "game/Assets/.hidden", "game/Assets/Temp~/x"]:
             self.write(rel, "x")
+        self.write("game/Packages/manifest.json", '{"dependencies": {}}')
+        package = "game/Packages/com.pig.tools/package.json"
+        self.write(package, '{"name": "com.pig.tools", "version": "1.0.0"}')
+        self.write_meta("game/Assets/Scripts", "1")
+        self.write_meta("game/Assets/Scripts/Pig.cs", "2")
+        self.write_meta(package, "3")
 
     def test_green_pairs(self):
         self._green_project()
@@ -242,9 +249,10 @@ class UnityMetaPairsTest(TempRepo):
 
     def test_red_meta_without_asset(self):
         self._green_project()
-        self.write("game/Assets/Gone.prefab.meta", "x")
-        self.write("game/Packages/com.pig.tools/Stale.cs.meta", "x")
-        self.assertEqual(len(errors(unity_meta_pairs.run(self.root, False))), 2)
+        self.write_meta("game/Assets/Gone.prefab", "4")
+        self.write_meta("game/Packages/com.pig.tools/Stale.cs", "5")
+        self.assertEqual([f["path"] for f in errors(unity_meta_pairs.run(self.root, False))],
+                         ["game/Assets/Gone.prefab.meta", "game/Packages/com.pig.tools/Stale.cs.meta"])
 
 
 class CaseCollisionsTest(TempRepo):
@@ -752,6 +760,156 @@ sys.exit(check.main(sys.argv[2:]))
         self.write("sim/Sim.Core/packages.lock.json", EMPTY_LOCK)
         code, report = self.run_check("--only", "unity-meta-pairs,unity-meta-pairs")
         self.assertEqual((code, [c["name"] for c in report["checks"]]), (0, ["unity-meta-pairs"]))
+
+
+class ChangedSinceTest(TempRepo):
+    CHEAP = {
+        "case-collisions", "unity-meta-pairs", "lfs-pointers", "provenance",
+        "versions-manifest", "no-secrets",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.write(".gitignore", "/Reports/\n")
+        self.write("tools/check-map.json", (TOOLS / "check-map.json").read_bytes())
+        self.write("sim/Old.cs", "class Old {}\n")
+        self.write("sim/Removed.cs", "class Removed {}\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("switch", "-qc", "topic")
+        ci_env = mock.patch.dict(os.environ, {"CI": ""})
+        ci_env.start()
+        self.addCleanup(ci_env.stop)
+
+    def cli(self, *args: str, base: str = "main", fail_dotnet: bool = False) -> dict:
+        # Exercise the real CLI and report with deterministic check results in the fixture repo.
+        script = """
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+import check
+
+fail_dotnet = sys.argv.pop(1) == "1"
+def run_check(name, repo, ci, run_dir):
+    fails = fail_dotnet and name == "dotnet-test"
+    return {"name": name, "ok": not fails, "status": "fail" if fails else "pass",
+            "duration_s": 0, "findings": []}
+
+check.run_check = run_check
+sys.exit(check.main())
+"""
+        proc = subprocess.run(
+            [sys.executable, "-B", "-c", script, str(TOOLS), str(int(fail_dotnet)),
+             "--repo", str(self.root), f"--changed-since={base}", *args],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(proc.returncode, int(fail_dotnet), proc.stdout + proc.stderr)
+        report = json.loads((self.root / "Reports" / "check.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["selection"]["base"], base)
+        return report
+
+    def assert_selection(self, report: dict, expected: set[str]) -> None:
+        selection = report["selection"]
+        self.assertEqual(list(selection["selected"]), [n for n in check_runner.CHECKS if n in expected])
+        self.assertEqual(list(selection["selected"]), [check["name"] for check in report["checks"]])
+        self.assertEqual(set(selection["skipped"]), set(check_runner.CHECKS) - expected)
+        self.assertIs(report["partial"], bool(selection["skipped"]))
+        for reason in (*selection["selected"].values(), *selection["skipped"].values()):
+            self.assertTrue(reason)
+
+    def test_path_rules(self):
+        always, rules = check_runner.load_check_map(self.root)
+        cases = {
+            "docs/notes/review.md": set(),
+            "tools/checks/common.py": {"tools-tests"},
+            "tests/game_tools/fixtures/sample.json": {"tools-tests"},
+            "sim/Sim.Core/Actor.cs": {"sim-boundary", "dotnet-test"},
+            "content/data/breeds.json": {"dotnet-test"},
+        }
+        for path, extra in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(check_runner.select_checks_by_path([path], always, rules)),
+                                 self.CHEAP | extra)
+        self.assertEqual(set(check_runner.select_checks_by_path(list(cases), always, rules)),
+                         self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test"})
+
+    def test_docs_only_uses_merge_base_and_skips_dotnet(self):
+        self.git("switch", "-q", "main")
+        self.write("upstream.txt", "not a topic change\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "advance main")
+        self.git("switch", "-q", "topic")
+        self.write("docs/план ревью.md", "notes\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "docs")
+        report = self.cli()
+        self.assert_selection(report, self.CHEAP)
+        self.assertEqual(report["selection"]["merge_base"], self.base)
+        self.assertIn("no changed path", report["selection"]["skipped"]["dotnet-test"])
+
+    def test_python_only_then_mixed_local_changes(self):
+        self.write("tools/local tool.py", "# python\n")
+        self.assert_selection(self.cli(), self.CHEAP | {"tools-tests"})
+        self.git("add", "tools")
+        self.write("sim/Old.cs", "class Edited {}\n")
+        self.assert_selection(self.cli(), self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test"})
+
+    def test_sim_only_includes_renamed_and_deleted_paths(self):
+        self.write("docs/renamed.md", (self.root / "sim" / "Old.cs").read_bytes())
+        self.git("rm", "-q", "sim/Old.cs", "sim/Removed.cs")
+        self.git("add", "docs")
+        self.git("commit", "-qm", "move and delete sim files")
+        self.assertEqual(check_runner.changed_paths(self.root, self.base),
+                         ["docs/renamed.md", "sim/Old.cs", "sim/Removed.cs"])
+        self.assert_selection(self.cli(), self.CHEAP | {"sim-boundary", "dotnet-test"})
+
+    def test_content_change_runs_dotnet_and_propagates_its_failure(self):
+        self.write("content/data/breeds.json", "{}\n")
+        report = self.cli(fail_dotnet=True)
+        self.assert_selection(report, self.CHEAP | {"dotnet-test"})
+        self.assertIn("content/data/breeds.json", report["selection"]["selected"]["dotnet-test"])
+        self.assertFalse(report["ok"])
+        self.assertTrue(self.cli()["ok"])
+
+    def test_unknown_config_and_workflow_paths_run_every_check(self):
+        for path in ("future/input.txt", "global.json", "tools/versions.json",
+                     ".github/workflows/checks.yml", "sim/Sim.Core/.gitattributes"):
+            with self.subTest(path=path):
+                changed = self.write(path, "{}\n")
+                report = self.cli()
+                self.assert_selection(report, set(check_runner.CHECKS))
+                self.assertIn(path, report["selection"]["selected"]["dotnet-test"])
+                changed.unlink()
+
+    def test_invalid_ref_and_invalid_map_run_every_check(self):
+        report = self.cli(base="missing-ref")
+        self.assert_selection(report, set(check_runner.CHECKS))
+        self.assertIsNone(report["selection"]["merge_base"])
+        self.assertIn("rev-parse", report["selection"]["selected"]["dotnet-test"])
+        self.write("tools/check-map.json", '{"always":["typo"],"paths":{"sim/*":[]}}')
+        report = self.cli()
+        self.assert_selection(report, set(check_runner.CHECKS))
+        self.assertIn("invalid check list", report["selection"]["selected"]["dotnet-test"])
+
+    def test_ci_and_main_use_full_selection(self):
+        self.write("docs/notes.md", "notes\n")
+        self.assert_selection(self.cli("--ci"), set(check_runner.CHECKS))
+        with mock.patch.dict(os.environ, {"CI": "true"}):
+            self.assert_selection(self.cli(), set(check_runner.CHECKS))
+        self.git("switch", "-q", "main")
+        report = self.cli()
+        self.assert_selection(report, set(check_runner.CHECKS))
+        self.assertEqual(report["selection"]["selected"]["dotnet-test"], "full run on main")
+
+    def test_only_and_changed_since_are_mutually_exclusive(self):
+        proc = subprocess.run(
+            [sys.executable, "-B", str(TOOLS / "check.py"), "--repo", str(self.root),
+             "--changed-since", "main", "--only", "case-collisions"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("not allowed with argument", proc.stderr)
 
 
 class WrapperTest(unittest.TestCase):

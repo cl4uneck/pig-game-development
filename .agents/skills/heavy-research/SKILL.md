@@ -1,6 +1,6 @@
 ---
 name: heavy-research
-description: Run heavy multi-agent research (Workflow fan-out, deep research, fact-checking rounds) in stages that can be stopped without losing results, with usage-limit checks that stop the research at 20% of the limit left. Use before launching any Workflow or more than two research agents in this project, and when the user asks to continue the research TODO.
+description: Run heavy multi-agent research (Workflow fan-out, deep research, fact-checking rounds) in stages that can be stopped without losing results, with usage-limit checks that stop the research at 20% of the five-hour limit left or below 10% of a weekly limit. Use before launching any Workflow or more than two research agents in this project, and when the user asks to continue the research TODO.
 ---
 
 # Тяжёлые исследования: этапы, чекпоинты, лимит
@@ -11,7 +11,7 @@ description: Run heavy multi-agent research (Workflow fan-out, deep research, fa
 
 Действуют, пока пользователь не сказал иначе. Его слова важнее, и их записываем в `policy.json` прогона.
 
-- **Порог остановки: 20% остатка** в любом окне (5 часов или 7 дней). Когда остаток ≤ 20%, новые этапы не запускаем. Текущий этап доводим до конца, если он не съест остаток целиком. Результаты записываем и говорим пользователю, что остановились и почему.
+- **Порог остановки:** пятичасовое и неизвестное окно — остаток ≤ 20%; недельное окно (7 дней) — остаток строго ниже 10% (недельный остаток ≥ 10% на исследование не влияет). Когда порог достигнут, новые этапы не запускаем. Текущий этап доводим до конца, если он не съест остаток целиком. Результаты записываем и говорим пользователю, что остановились и почему.
 - **Не больше 2 агентов параллельно.** Исследование на средней глубине (`effort: 'medium'`), до ~20 страниц на агента. Проверка облегчённая: 8–12 главных утверждений, до ~12 страниц.
 - **Ориентир расхода** по прогонам 8 декабря 2026: агент средней глубины ~120–250 тыс. токенов субагента и ~6–15 минут. Глубокий агент с высокой глубиной съедал ~10% пятичасового лимита. Шесть глубоких исследований, шесть проверок и критик съели ~70%.
 - **Остановка только на границе этапа.** Этап закончен, когда у всех его агентов есть файл чекпоинта. Если пользователь просит остановиться посреди этапа, сначала спрашиваем, не подождать ли конца этапа, и говорим, что потеряется.

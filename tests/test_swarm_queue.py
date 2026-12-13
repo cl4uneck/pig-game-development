@@ -256,7 +256,7 @@ class TestNext(unittest.TestCase):
 
     def test_quota_stop_percent_cannot_be_lowered(self):
         s = snap([issue(1, "A1")])
-        for value, left, reason in ((None, 15, "quota_stop"), (5, 15, "quota_stop"),
+        for value, left, reason in ((None, 10, "quota_stop"), (5, 10, "quota_stop"), (None, 11, None),
                                     (30, 25, "quota_stop"), (30, 35, None)):
             self.cfg = cfg_limits(quota_stop_percent=value)
             res = self.nxt(s, L, "--left-pct", str(left))
@@ -265,12 +265,13 @@ class TestNext(unittest.TestCase):
         self.assertEqual(self.nxt(s, L, "--left-pct", "21").get("reason"), None)
         self.cfg = cfg_limits()
         del self.cfg["limits"]["quota_stop_percent"]
-        self.assertEqual(self.nxt(s, L, "--left-pct", "20")["reason"], "quota_stop")
+        self.assertEqual(self.nxt(s, L, "--left-pct", "10")["reason"], "quota_stop")
         for weekly_stop in (None, 0, 5):
             with self.subTest(weekly_stop=weekly_stop):
                 self.cfg = cfg_limits(quota_stop_weekly_percent=weekly_stop)
                 self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "5")["reason"], "quota_stop")
-                self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "6")["reason"], "quota_finish_only")
+                self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "9.9")["reason"], "quota_finish_only")
+                self.assertIsNone(self.nxt(s, L, "--weekly-left-pct", "10").get("reason"))
         del self.cfg["limits"]["quota_stop_weekly_percent"]
         self.assertEqual(self.nxt(s, L, "--weekly-left-pct", "5")["reason"], "quota_stop")
 
@@ -293,8 +294,9 @@ class TestNext(unittest.TestCase):
 
     def test_left_pct(self):
         s = snap([issue(1, "A1", labels=["prio:1"]), issue(2, "A2", labels=["prio:2"]), issue(3, "A3")])
-        self.assertEqual(cand(self.nxt(s, L, "--left-pct", "40")), [1])
-        res = self.nxt(s, L, "--left-pct", "15")
+        self.assertEqual(cand(self.nxt(s, L, "--left-pct", "15")), [1])
+        self.assertEqual(cand(self.nxt(s, L, "--left-pct", "40")), [1, 2, 3])
+        res = self.nxt(s, L, "--left-pct", "10")
         self.assertEqual(res["candidates"], [])
         self.assertEqual(res["reason"], "quota_stop")
         self.assertEqual(cand(self.nxt(s, L, "--left-pct", "80")), [1, 2, 3])
@@ -303,12 +305,14 @@ class TestNext(unittest.TestCase):
     def test_split_quota_boundaries(self):
         s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
         for session, weekly, expected, reason in (
-            (21, 6, [], "quota_finish_only"), (60, 19, [], "quota_finish_only"), (60, 20, [1], None),
-            (21, 5, [], "quota_stop"), (20, 19, [], "quota_stop"), (20, 100, [], "quota_stop"),
+            (21, 9.9, [], "quota_finish_only"), (60, 9.9, [], "quota_finish_only"), (60, 10, [1, 2, 3], None),
+            (60, 19, [1, 2, 3], None), (60, 20, [1, 2, 3], None),
+            (20, 100, [1], None), (21, 100, [1, 2, 3], None), (11, 100, [1], None), (10, 100, [], "quota_stop"),
+            (21, 5, [], "quota_stop"), (10, 19, [], "quota_stop"),
             (70, 5, [], "quota_stop"), (70, 70, [1, 2, 3], None),
-            (70, 50, [1], None), (70, 51, [1, 2, 3], None),
-            (None, 6, [], "quota_finish_only"), (None, 5, [], "quota_stop"),
-            (21, None, [1], None), (20, None, [], "quota_stop"),
+            (70, 20, [1, 2, 3], None), (70, 51, [1, 2, 3], None), (70, 30, [1, 2, 3], None),
+            (None, 9.9, [], "quota_finish_only"), (None, 5, [], "quota_stop"),
+            (21, None, [1, 2, 3], None), (20, None, [1], None), (11, None, [1], None), (10, None, [], "quota_stop"),
         ):
             with self.subTest(session=session, weekly=weekly):
                 args = []
@@ -323,7 +327,7 @@ class TestNext(unittest.TestCase):
 
     def test_limit_decision_from_t3_limits(self):
         s = snap([issue(i, f"A{i}", labels=[f"prio:{i}"]) for i in (1, 2, 3)])
-        economy = self.nxt(s, L, "--limit-decision", "continue", "--left-pct", "70", "--weekly-left-pct", "30")
+        economy = self.nxt(s, L, "--limit-decision", "continue", "--left-pct", "20", "--weekly-left-pct", "30")
         self.assertEqual(cand(economy), [1])
         self.assertIn("quota_prio_only", codes(refused(economy, 2)))
         stop = self.nxt(s, L, "--limit-decision", "stop", "--left-pct", "70")
@@ -360,7 +364,7 @@ class TestNext(unittest.TestCase):
         self.assertEqual(cand(normal), [1])
         self.assertEqual([r["issue"] for r in normal["takeover_candidates"]], [2])
         self.assertEqual([r["pr"] for r in normal["revision_candidates"]], [7])
-        restricted = self.nxt(s, L, *args, "19")
+        restricted = self.nxt(s, L, *args, "9.9")
         self.assertEqual(restricted["reason"], "quota_finish_only")
         for key in ("candidates", "takeover_candidates", "revision_candidates"):
             self.assertEqual(restricted[key], [])

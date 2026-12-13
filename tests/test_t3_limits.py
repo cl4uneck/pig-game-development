@@ -521,6 +521,36 @@ class HeavyResearchLimits(unittest.TestCase):
                 mock.patch.dict(sys.modules, {"t3_limits": t3}):
             self.assertEqual(self.mod.api_windows("claudeAgent", now, 900), ({}, None))
 
+    def test_kind_of_window_beats_its_id(self):
+        windows = [{"id": "shared", "kind": "weekly", "usedPercent": 85, "resetsAt": "2099-01-01T00:00:00Z"}]
+        self.assertEqual(self.decide(windows), "continue")  # weekly 15% >= 10%, not the 5h threshold 20
+        windows[0].update(kind="session")
+        self.assertEqual(self.decide(windows), "stop")  # session 15% <= 20
+        del windows[0]["kind"]
+        self.assertEqual(self.decide(windows), "stop")  # no kind, id "shared": threshold 20
+
+    def test_exact_remaining_at_thresholds(self):
+        cases = (("five_hour", 20, "stop"), ("five_hour", 20.04, "continue"), ("five_hour", 19.96, "stop"),
+                 ("seven_day", 10, "continue"), ("seven_day", 9.96, "stop"), ("seven_day", 9.99, "stop"))
+        for wid, remaining, expected in cases:
+            with self.subTest(wid=wid, remaining=remaining):
+                self.assertEqual(self.decide([{"id": wid, "usedPercent": 100 - remaining,
+                                               "resetsAt": "2099-01-01T00:00:00Z"}]), expected)
+
+    def decide(self, windows):
+        now = int(NOW.timestamp())
+        cache = {"usageLimits": {"checkedAt": iso(NOW), "windows": windows}}
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "claudeAgent.json").write_text(json.dumps(cache), encoding="utf-8")
+            self.mod.T3_CACHE = str(Path(directory) / "{}.json")
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["limits.py", "--run", directory, "--no-api"]), \
+                    mock.patch.object(self.mod.time, "time", return_value=now), \
+                    mock.patch.object(self.mod, "SNAP", str(Path(directory) / "none.json")), \
+                    contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                self.mod.main()
+        return json.loads(out.getvalue())["decision"]
+
 
 SCRIPT = ROOT / "tools" / "t3_limits.py"
 SPLIT = ("--weekly-threshold", "5")
@@ -548,9 +578,9 @@ class TestT3Limits(unittest.TestCase):
 
     def test_split_threshold_boundaries(self):
         for session, weekly, code, stop_id in (
-            (21, 6, 0, None), (60, 19, 0, None), (60, 20, 0, None),
-            (21, 5, 10, "seven_day"), (20, 100, 10, "five_hour"),
-            (20, 19, 10, "five_hour"), (50, 100, 0, None), (51, 100, 0, None),
+            (21, 6, 0, None), (60, 9.9, 0, None), (60, 10, 0, None), (60, 19, 0, None), (60, 100, 0, None),
+            (21, 5, 10, "seven_day"), (10, 100, 10, "five_hour"), (11, 100, 0, None),
+            (10, 19, 10, "five_hour"), (20, 100, 0, None), (21, 100, 0, None), (60, 30, 0, None),
         ):
             with self.subTest(session=session, weekly=weekly):
                 exit_code, result = self.check_limits([
@@ -558,13 +588,13 @@ class TestT3Limits(unittest.TestCase):
                 ])
                 self.assertEqual(exit_code, code)
                 self.assertEqual(result["decision"], "stop" if code else "continue")
-                finish_only = code == 0 and 5 < weekly < 20
+                finish_only = code == 0 and 5 < weekly < 10
                 self.assertEqual(result["finish_only"], finish_only)
-                self.assertEqual(result["economy"], code == 0 and not finish_only and min(session, weekly) <= 50)
+                self.assertEqual(result["economy"], code == 0 and not finish_only and session <= 20)
                 self.assertEqual(result["lowest_remaining_pct"], min(session, weekly))
                 self.assertEqual(result["lowest_session_remaining_pct"], session)
                 self.assertEqual(result["lowest_weekly_remaining_pct"], weekly)
-                self.assertEqual(result["session_threshold_remaining_pct"], 20)
+                self.assertEqual(result["session_threshold_remaining_pct"], 10)
                 self.assertEqual(result["weekly_threshold_remaining_pct"], 5)
                 self.assertEqual([reason["id"] for reason in result["stop_reasons"]], [stop_id] if stop_id else [])
 
@@ -599,7 +629,7 @@ class TestT3Limits(unittest.TestCase):
     def test_all_planned_models_are_applicable(self):
         windows = [
             window("five_hour", "session", 70), window("seven_day", "weekly", 70),
-            window("seven_day_fable", "weekly", 5), window("seven_day_sonnet", "weekly", 19),
+            window("seven_day_fable", "weekly", 5), window("seven_day_sonnet", "weekly", 9),
             window("seven_day_opus", "weekly", 2),
         ]
         code, result = self.check_limits(windows, (*SPLIT, "--model", "claude-sonnet"))
@@ -623,7 +653,7 @@ class TestT3Limits(unittest.TestCase):
     def test_single_fresh_window_is_enough(self):
         for window_id, kind, remaining, code in (
             ("seven_day", "weekly", 6, 0), ("seven_day", "weekly", 5, 10),
-            ("five_hour", "session", 21, 0), ("five_hour", "session", 20, 10),
+            ("five_hour", "session", 11, 0), ("five_hour", "session", 10, 10),
         ):
             with self.subTest(kind=kind, remaining=remaining):
                 exit_code, result = self.check_limits([window(window_id, kind, remaining)])
@@ -652,10 +682,24 @@ class TestT3Limits(unittest.TestCase):
                 self.assertEqual(result["lowest_session_remaining_pct"], 6)
                 self.assertIsNone(result["lowest_weekly_remaining_pct"])
                 self.assertEqual(result["stop_reasons"][0]["kind"], "unknown")
-                self.assertEqual(result["stop_reasons"][0]["threshold_remaining_pct"], 20)
+                self.assertEqual(result["stop_reasons"][0]["threshold_remaining_pct"], 10)
+
+    def test_exact_remaining_not_rounded_before_comparison(self):
+        # (session, weekly, code, finish_only, economy)
+        for session, weekly, code, finish, economy in (
+            (10.04, 100, 0, False, True), (9.96, 100, 10, False, False), (10, 100, 10, False, False),
+            (20, 100, 0, False, True), (20.04, 100, 0, False, False), (21, 100, 0, False, False),
+            (60, 10, 0, False, False), (60, 10.04, 0, False, False), (60, 9.96, 0, True, False),
+            (60, 5.04, 0, True, False), (60, 5, 10, False, False), (60, 4.96, 10, False, False),
+        ):
+            with self.subTest(session=session, weekly=weekly):
+                exit_code, result = self.check_limits([
+                    window("five_hour", "session", session), window("seven_day", "weekly", weekly)],
+                    ("--session-threshold", "10", "--weekly-threshold", "5"))
+                self.assertEqual((exit_code, result["finish_only"], result["economy"]), (code, finish, economy))
 
     def test_finish_only_threshold_can_only_be_raised(self):
-        for threshold, remaining, expected in ((10, 19, True), (25, 24, True), (25, 25, False)):
+        for threshold, remaining, expected in ((5, 9, True), (5, 10, False), (25, 24, True), (25, 25, False)):
             with self.subTest(threshold=threshold, remaining=remaining):
                 code, result = self.check_limits(
                     [window("seven_day", "weekly", remaining)],
@@ -753,7 +797,7 @@ class ReviewTwo(unittest.TestCase):
         fetch.assert_not_called()
 
     def test_invalid_newer_t3_preserves_cached_stop(self):
-        for wid, kind, used in (("five_hour", "session", 80), ("seven_day", "weekly", 95),
+        for wid, kind, used in (("five_hour", "session", 92), ("seven_day", "weekly", 95),
                                 ("seven_day", "weekly", 99)):
             with self.subTest(window=wid):
                 write_t3_cache(self.dir, NOW, used=float("nan"))

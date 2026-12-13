@@ -137,7 +137,7 @@ def normalize_windows(raw, now: datetime) -> list[dict]:
             "used_pct": used,
             # A window whose reset time already passed has been refilled;
             # the cached percentage is outdated until the next probe.
-            "remaining_pct": 100.0 if reset_passed else round(100.0 - used, 1),
+            "remaining_pct": 100.0 if reset_passed else round(100.0 - used, 6),  # exact for comparisons; shown with 1 decimal
             "resets_at": w.get("resetsAt") if resets else None,
             "resets_in_s": int((resets - now).total_seconds()) if resets and not reset_passed else None,
             "reset_passed": reset_passed,
@@ -671,7 +671,6 @@ def split_limits(fresh: list[tuple[dict, dict]], session: float, weekly: float, 
         if remaining <= threshold:
             reasons.append({"provider": provider["provider"], "id": window["id"], "kind": kind,
                             "remaining_pct": remaining, "threshold_remaining_pct": threshold})
-    minimum = min((w["remaining_pct"] for _, w in fresh), default=None)
     weekly_left = lowest["weekly"]
     finish_only = not reasons and weekly_left is not None and weekly_left < weekly_finish_only
     return {
@@ -681,7 +680,7 @@ def split_limits(fresh: list[tuple[dict, dict]], session: float, weekly: float, 
         "lowest_weekly_remaining_pct": lowest["weekly"],
         "stop_reasons": reasons,
         "finish_only": finish_only,
-        "economy": not reasons and not finish_only and minimum is not None and minimum <= 50,
+        "economy": not reasons and not finish_only and lowest["session"] is not None and lowest["session"] <= 20,
     }
 
 
@@ -699,10 +698,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--provider", action="append", help="T3 instance id (claudeAgent, opencode, ...); repeatable. Default: all enabled")
     ap.add_argument("--threshold", type=float, help="exit 10 when any fresh window has remaining %% <= this")
-    ap.add_argument("--session-threshold", type=float, help="session and unknown window threshold (split default: 20)")
+    ap.add_argument("--session-threshold", type=float, help="session and unknown window threshold (split default: 10)")
     ap.add_argument("--weekly-threshold", type=float, help="weekly window threshold (split default: 5)")
     ap.add_argument("--weekly-finish-only-threshold", type=float,
-                    help="weekly remainder below which new claims are blocked (minimum and default: 20)")
+                    help="weekly remainder below which new claims are blocked (minimum and default: 10)")
     ap.add_argument("--model", action="append", default=[],
                     help="model used by the orchestrator or a planned subagent; repeatable")
     ap.add_argument("--max-age", type=int, default=900, help="seconds after which cached data counts as stale (default 900)")
@@ -733,9 +732,9 @@ def main() -> int:
     lowest = min((w["remaining_pct"] for _, w in fresh), default=None)
     details = split_limits(
         fresh,
-        20 if a.session_threshold is None else a.session_threshold,
+        10 if a.session_threshold is None else a.session_threshold,
         5 if a.weekly_threshold is None else a.weekly_threshold,
-        max(20, a.weekly_finish_only_threshold or 0),
+        max(10, a.weekly_finish_only_threshold or 0),
     ) if split else {}
     if details.get("stop_reasons") or (a.threshold is not None and lowest is not None and lowest <= a.threshold):
         decision = "stop"
