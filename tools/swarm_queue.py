@@ -209,6 +209,30 @@ def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs:
     return out
 
 
+def collect_review_details(gh: Any, row: dict) -> str | None:
+    """Add authors and push timing, and return mergeability for the recorded PR head."""
+    repo, number = row["repo"], row["number"]
+    # авторы и соавторы коммитов (в том числе непривязанные email) и признак конфликта
+    try:
+        details = json.loads(gh.cli("pr", "view", str(number), "-R", repo, "--json",
+                                    "headRefOid,commits,mergeable"))
+    except json.JSONDecodeError as exc:
+        raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
+    if details["headRefOid"] != row["head"]:
+        raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
+    commits = details["commits"]
+    commit_logins = [_login(a) for c in commits for a in c.get("authors") or []]
+    row["commit_authors"] = list(dict.fromkeys(a for a in commit_logins if a))
+    row["commit_authors_unlinked"] = any(not a for a in commit_logins)
+    row["head_committed_at"] = next(
+        (c.get("committedDate") for c in commits if c.get("oid") == row["head"]), None)
+    activity = _try_get(gh, f"repos/{repo}/activity",
+                        {"ref": "refs/heads/" + str(row["branch"]), "per_page": 100}, False)
+    row["push_records"] = [{k: a.get(k) for k in ("activity_type", "timestamp", "after", "ref")}
+                           for a in activity if isinstance(a, dict)] if isinstance(activity, list) else []
+    return details.get("mergeable")
+
+
 def collect_snapshot(gh: Any, cfg: dict) -> dict:
     """Собрать снимок GitHub. Только чтение."""
     queue_repo = cfg["queue_repo"]
@@ -231,25 +255,8 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["reviews"] = [{"user": _login(r.get("user")), "state": r.get("state"),
                                "commit_id": r.get("commit_id"), "body": r.get("body") or "",
                                "submitted_at": r.get("submitted_at")} for r in reviews]
-            # авторы и соавторы коммитов (в том числе непривязанные email) и признак конфликта
-            try:
-                details = json.loads(gh.cli("pr", "view", str(number), "-R", repo, "--json",
-                                            "headRefOid,commits,mergeable"))
-            except json.JSONDecodeError as exc:
-                raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
-            if details["headRefOid"] != row["head"]:
-                raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
-            commits = details["commits"]
-            commit_logins = [_login(a) for c in commits for a in c.get("authors") or []]
-            row["commit_authors"] = list(dict.fromkeys(a for a in commit_logins if a))
-            row["commit_authors_unlinked"] = any(not a for a in commit_logins)
-            row["head_committed_at"] = next(
-                (c.get("committedDate") for c in commits if c.get("oid") == row["head"]), None)
-            row["mergeable"] = details.get("mergeable")
+            row["mergeable"] = collect_review_details(gh, row)
             row["files"] = _pr_files(gh, repo, number)
-            activity = _try_get(gh, f"repos/{repo}/activity", {"ref": "refs/heads/" + str(row["branch"]), "per_page": 100}, False)
-            row["push_records"] = [{k: a.get(k) for k in ("activity_type", "timestamp", "after", "ref")}
-                                   for a in activity if isinstance(a, dict)] if isinstance(activity, list) else []
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
             row["checks"] = summarize_checks(runs, (status or {}).get("state"))

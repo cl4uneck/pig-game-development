@@ -313,8 +313,7 @@ def review_state(ctx, repo, path, pr):
     row["mergeable"] = {True: "MERGEABLE", False: "CONFLICTING"}.get(pr.get("mergeable"), "UNKNOWN")
     reviews = github(ctx, f"{path}/reviews", paginate=True)
     row["reviews"] = [{**r, "user": (r.get("user") or {}).get("login")} for r in reviews]
-    commits = github(ctx, f"{path}/commits", paginate=True)
-    row["commit_authors"] = [(c.get("author") or {}).get("login") for c in commits]
+    queue.collect_review_details(ctx.gh, row)
     return row
 
 
@@ -374,7 +373,8 @@ def land_review(ctx, args, row):
     state = REVIEW_STATES[args.verdict]
     mine = rules.head_verdicts(review).get(args.handle.casefold())
     if not mine or mine["state"] != state or (mine.get("body") or "").strip() != body.strip():
-        slot = rules.review_slot(review, args.handle, rules.load_humans(), ctx.gh.now())
+        hours = ctx.cfg.get("claim", {}).get("revision_takeover_hours", 24)
+        slot = rules.review_slot(review, args.handle, rules.load_humans(), ctx.gh.now(), hours)
         if not slot["ok"]:
             refuse("review slot unavailable", review_slot=slot)
         check_head(github(ctx, path)["head"]["sha"], args.head_sha, "pull_request")

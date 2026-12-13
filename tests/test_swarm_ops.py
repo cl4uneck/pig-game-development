@@ -1,4 +1,5 @@
 import copy
+import json
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ NEXT = "b" * 40
 BODY = f"Closes {DEV}#391\n\nОписание изменений.\n"
 AUTHOR = "cl4uneck"
 REVIEWER = "Serafym-lab"
+PREVIOUS_REVIEWER = "o-e-lytvynskyi"
 
 
 class LifecycleGitHub(FakeGitHub):
@@ -32,6 +34,10 @@ class LifecycleGitHub(FakeGitHub):
         self.checks = []
         self.status = "success"
         self.reviews = []
+        self.commit_date = lib.iso(self.now())
+        self.commit_authors = [{"login": AUTHOR}]
+        self.activity = []
+        self.details_head = HEAD
         self.posts = []
         self.pr = None
         self.git_head = HEAD
@@ -76,8 +82,8 @@ class LifecycleGitHub(FakeGitHub):
                                          "user": {"login": "another-reviewer"}})
                 return ok(record)
             return ok(self.reviews)
-        if path.endswith("/pulls/44/commits"):
-            return ok([{"author": {"login": AUTHOR}}])
+        if path.endswith("/activity") and fields == {"ref": f"refs/heads/{BRANCH}", "per_page": 100}:
+            return ok(self.activity)
         if path.endswith("/pulls/44/files"):
             return ok([{"filename": "tools/swarm_ops.py"}])
         if path.endswith("/check-runs"):
@@ -89,6 +95,11 @@ class LifecycleGitHub(FakeGitHub):
         return super().api(method, path, fields, paginate)
 
     def cli(self, *args, input_text=None):
+        if self.pr and args == ("pr", "view", "44", "-R", self.pr["head"]["repo"]["full_name"], "--json",
+                    "headRefOid,commits,mergeable"):
+            return json.dumps({"headRefOid": self.details_head, "commits": [
+                {"oid": self.details_head, "authors": self.commit_authors, "committedDate": self.commit_date},
+            ]})
         self.cli_calls.append(args)
         if args[:2] == ("pr", "create"):
             pr = self.open_pr(args[args.index("--repo") + 1])
@@ -108,7 +119,7 @@ class TestLifecycle(unittest.TestCase):
         self.body.write_text(BODY, encoding="utf-8-sig")
         self.gh.add_issue(391, body=lib.render_marker("task", {"id": "SW-OPS", "repo": "development"}),
                           labels=["status:ready", "type:task", "M1b"])
-        self.start_patch("rules.load_humans", return_value={AUTHOR, REVIEWER})
+        self.start_patch("rules.load_humans", return_value={AUTHOR, REVIEWER, PREVIOUS_REVIEWER})
 
     def start_patch(self, name, **kwargs):
         patcher = patch("swarm_ops." + name, **kwargs)
@@ -214,6 +225,50 @@ class TestLifecycle(unittest.TestCase):
         code, result = self.land()
         self.assertEqual(code, claim.EXIT_DENIED, result)
         self.assertEqual(self.gh.posts[0]["commit_id"], HEAD)
+        self.assertFalse(self.gh.cli_calls)
+
+    def test_land_uses_push_time_then_falls_back_to_head_commit_date(self):
+        self.gh.open_pr()
+        self.gh.reviews.append({"user": {"login": PREVIOUS_REVIEWER}, "state": "CHANGES_REQUESTED",
+                                "commit_id": NEXT, "submitted_at": lib.iso(self.gh.now())})
+        self.gh.advance(hours=2)
+        self.gh.activity.append({"activity_type": "push", "timestamp": lib.iso(self.gh.now()),
+                                 "after": HEAD, "ref": f"refs/heads/{BRANCH}"})
+        self.gh.advance(hours=23)
+        code, result = self.land("--dry-run")
+        self.assertEqual(code, claim.EXIT_DENIED, result)
+        self.assertEqual(result["items"][0]["review_slot"]["reason"], "other_reviewer")
+
+        self.gh.advance(hours=2)
+        for activity_available in (True, False):
+            with self.subTest(activity_available=activity_available):
+                if not activity_available:
+                    self.gh.activity.clear()
+                code, result = self.land("--dry-run")
+                self.assertEqual(code, 0, result)
+                self.assertEqual(result["items"][0]["status"], "would_merge")
+
+    def test_land_rejects_coauthor_review_and_excludes_existing_approval(self):
+        self.gh.open_pr()
+        self.gh.commit_authors.append({"login": REVIEWER})
+        code, result = self.land()
+        self.assertEqual(code, claim.EXIT_DENIED, result)
+        self.assertEqual(result["items"][0]["review_slot"]["reason"], "author")
+
+        self.gh.reviews.append({"user": {"login": REVIEWER}, "state": "APPROVED",
+                                "commit_id": HEAD, "body": BODY})
+        code, result = self.land()
+        self.assertEqual(code, claim.EXIT_DENIED, result)
+        self.assertIn("needs_review", result["items"][0]["reasons"])
+        self.assertFalse(self.gh.posts)
+        self.assertFalse(self.gh.cli_calls)
+
+    def test_land_rejects_commit_data_for_a_different_head(self):
+        self.gh.open_pr()
+        self.gh.details_head = NEXT
+        code, result = self.land()
+        self.assertEqual(code, claim.EXIT_ERROR, result)
+        self.assertFalse(self.gh.posts)
         self.assertFalse(self.gh.cli_calls)
 
     def test_head_change_after_checks_stops_merge(self):
