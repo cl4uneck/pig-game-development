@@ -2073,6 +2073,20 @@
         "issue": 257,
         "link": true
       }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-11T23:24:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 245,
+      "pr": null,
+      "task_id": "FU-pin-toolchain",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
     }
   ],
   "swarm": {
