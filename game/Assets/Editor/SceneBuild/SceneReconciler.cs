@@ -375,7 +375,7 @@ namespace Pig.SceneBuild
             }
         }
 
-        /// <summary>RenderSettings, LightmapSettings и NavMeshSettings берутся из свежей сцены.</summary>
+        /// <summary>RenderSettings, LightmapSettings, NavMeshSettings и OcclusionCullingSettings берутся из свежей сцены.</summary>
         private static void CopySceneSettings(Scene fresh, Scene existing)
         {
             var active = SceneManager.GetActiveScene();
@@ -384,6 +384,7 @@ namespace Pig.SceneBuild
                 () => Invoke(typeof(RenderSettings), "GetRenderSettings"),
                 () => Invoke(EditorType("UnityEditor.LightmapEditorSettings"), "GetLightmapSettings"),
                 () => Invoke(EditorType("UnityEditor.AI.NavMeshBuilder"), "get_navMeshSettingsObject"),
+                GetOcclusionCullingSettings,
             };
             foreach (var getter in getters)
             {
@@ -398,6 +399,33 @@ namespace Pig.SceneBuild
                 CopySerialized(source, target, new Dictionary<Object, Object>());
             }
             SceneManager.SetActiveScene(active.IsValid() ? active : existing);
+        }
+
+        // Объект настроек occlusion culling активной сцены. Тип и метод ищем по имени: публичного API нет.
+        private static Object GetOcclusionCullingSettings()
+        {
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            var assemblies = new[] { typeof(Editor).Assembly, typeof(RenderSettings).Assembly };
+            foreach (var assembly in assemblies)
+            {
+                foreach (var typeName in new[] { "UnityEngine.OcclusionCullingSettings", "UnityEditor.OcclusionCullingSettings", "UnityEditor.StaticOcclusionCulling" })
+                {
+                    var type = assembly.GetType(typeName, false);
+                    if (type == null)
+                    {
+                        continue;
+                    }
+                    foreach (var name in new[] { "GetOcclusionCullingSettings", "GetSettings", "get_occlusionCullingSettings" })
+                    {
+                        var info = type.GetMethod(name, flags, null, Type.EmptyTypes, null);
+                        if (info != null && typeof(Object).IsAssignableFrom(info.ReturnType))
+                        {
+                            return info.Invoke(null, null) as Object;
+                        }
+                    }
+                }
+            }
+            throw new MissingMethodException("SceneBuild: не найден доступ к OcclusionCullingSettings");
         }
 
         // Типы ищем по имени: часть их членов помечена устаревшей, а CS0618 у нас считается ошибкой.
