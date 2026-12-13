@@ -2,7 +2,9 @@
 
 Текст проверен 9 декабря 2026: цитаты разделов сверены с действующими условиями (Editor Software Terms и Terms of Service от 16 ноября 2026, исследование `unity-ticket`).
 
-## Как отправить
+**Статус: отправлен.** Тикет `#3719513` O отправил 9 декабря 2026 с текстом из раздела [«Текст»](#текст) без изменений. Подтверждение O от 13.12.2026 — в [H-ЗР-06](https://github.com/cl4uneck/pig-game-development/issues/132). Подпись (имя и организацию Unity) O вписал сам при отправке, в репозитории их не храним. Ответа не ждём ([РА-1](https://github.com/cl4uneck/pig-game-base/blob/main/production/roadmap/meeting-2026-12-09/README.md)); когда он придёт, его разбирает [ЗР-06](https://github.com/cl4uneck/pig-game-base/blob/main/production/roadmap/decision-tasks.md#зр-06-ответ-unity-по-тикету-3719513).
+
+## Как отправляли
 
 1. Войти на https://support.unity.com своим Unity ID и создать запрос в категории **Licensing / Account**. Тема и текст — ниже.
 2. Тот же текст отправить письмом на **compliance@unity3d.com**, в теме указать номер тикета.
@@ -11,14 +13,11 @@
 3. Записать номер тикета и дату в таблицу ниже. Контрольная дата — через 10 рабочих дней.
 4. Ответ поддержки — это разъяснение, а не изменение договора (ToS s.24.12). Поэтому в вопросе 7 прямо просим письменное разрешение по s.17.2 и s.26. Ответ сохраняем целиком, но не в репозиторий, если в нём есть личные данные: сюда пишем только выводы.
 
-Пока ответа нет:
-- тесты и сборки Unity в batchmode помечены «заблокировано»;
-- гейт держится на `dotnet test`;
-- редакторы работают на одной машине за раз, не больше 2–3 одновременно.
+Ограничения «пока ответа нет» (batchmode помечен «заблокировано», гейт только на `dotnet test`, редакторы на одной машине за раз) сняты 10 декабря 2026 (РА-1, [M0.md](../decisions/M0.md)).
 
 | Дата отправки | Номер тикета | Контрольная дата | Ответ | Что меняем |
 |---|---|---|---|---|
-| | | | | |
+| 9.12.2026 | `#3719513` | не ждём (РА-1) | нет на 13.12.2026 | — |
 
 ## Текст
 
@@ -37,4 +36,4 @@ We are three hobbyist developers (not incorporated, no revenue or funding, well 
 7. Written authorization. If any of the above is permitted, please confirm whether this reply counts as authorization "expressly permitted in writing by Unity" (ToS s.17.2) / "as Unity otherwise approves in writing" (ToS s.26). If it does not, please tell us where to obtain such written confirmation.
 
 Thank you,
-[имя], on behalf of the team. Unity Organization: [название организации Unity].
+*(подпись: имя отправителя и название организации Unity; вписаны O при отправке, в репозитории не храним)*
