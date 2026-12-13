@@ -80,7 +80,8 @@ class CachedGitHub(lib.GitHub):
             key = f"{args[4]}#{args[2]}"
             old = self.previous.get(key, {})
             current = self.entries.get(key, {})
-            if current.get("head") and old.get("head") == current["head"] and isinstance(old.get("commits"), list):
+            if (current.get("head") and current.get("base") and old.get("head") == current["head"]
+                    and old.get("base") == current["base"] and isinstance(old.get("commits"), list)):
                 raw = super().cli(*args[:6], "headRefOid,mergeable", input_text=input_text)
                 details = json.loads(raw)
                 details["commits"] = old["commits"]
