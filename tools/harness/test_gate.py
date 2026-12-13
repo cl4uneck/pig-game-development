@@ -110,7 +110,7 @@ def exercise(report, repo):
     clean = read_manifest()
 
     # Simulate Windows' default text decoder independently of this host's locale.
-    with patch("locale.getencoding", return_value="cp1251"):
+    with patch("locale.getencoding", return_value="cp1251", create=True):
         if Path(gl.repo_root(str(repo))) != repo.resolve():
             raise ValueError("Git output must decode Cyrillic paths as UTF-8")
         if gl.current_branch(str(repo)) != "ветка":
