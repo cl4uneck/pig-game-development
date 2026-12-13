@@ -94,11 +94,8 @@ def _unique_object(pairs):
     return result
 
 
-def _finite_float(text):
-    value = float(text)
-    if not math.isfinite(value):
-        raise ProtocolError(f"non-finite JSON number {text}")
-    return value
+def _reject_constant(text):
+    raise ProtocolError(f"non-finite JSON number {text}")
 
 
 def load_protocol(path: Path, *, allow_comments: bool = False):
@@ -120,8 +117,8 @@ def parse_protocol_text(text: str, *, source: str = "protocol", allow_comments: 
         return json.loads(
             text,
             object_pairs_hook=_unique_object,
-            parse_float=_finite_float,
-            parse_constant=_finite_float,
+            parse_float=Fraction,
+            parse_constant=_reject_constant,
         )
     except json.JSONDecodeError as error:
         raise ProtocolError(
@@ -298,7 +295,7 @@ def check_criteria(criteria) -> bool:
         host_frame = Fraction(frame)
     elif isinstance(frame, float) and math.isfinite(frame):
         # Запасной путь для вызовов из памяти: JSON-протокол даёт Fraction через
-        # parse_float=_finite_float, но десятичная запись из float восстанавливается
+        # parse_float=Fraction, но десятичная запись из float восстанавливается
         # точно через repr, а не через двоичное приближение.
         host_frame = Fraction(repr(frame))
     else:

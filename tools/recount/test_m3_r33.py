@@ -673,11 +673,21 @@ class JsonTests(unittest.TestCase):
                 m3_r33.load_protocol(path)
 
     def test_non_finite_numbers_are_rejected(self):
-        payload = json.dumps(round_a()).replace("16.7", "NaN")
-        with tempfile.TemporaryDirectory() as directory:
-            path = self.write(directory, payload)
-            with self.assertRaisesRegex(m3_r33.ProtocolError, "non-finite"):
-                m3_r33.load_protocol(path)
+        for value in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                payload = json.dumps(round_a()).replace("16.7", value)
+                path = self.write(directory, payload)
+                with self.assertRaisesRegex(m3_r33.ProtocolError, "non-finite"):
+                    m3_r33.load_protocol(path)
+
+    def test_json_frame_budget_preserves_decimal_precision(self):
+        for value, eligible in (("16.7", True), ("16.700000000000001", False)):
+            with self.subTest(value=value):
+                payload = json.dumps(round_a()).replace("16.7", value)
+                data = m3_r33.load_protocol_text(payload)
+                result = recount(data)[0]
+                self.assertEqual(result["criteria_ok"], eligible)
+                self.assertEqual(result["result"]["verdict"], "pass" if eligible else "ineligible")
 
     def test_invalid_json_names_position(self):
         with tempfile.TemporaryDirectory() as directory:
