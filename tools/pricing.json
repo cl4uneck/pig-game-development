@@ -5,11 +5,8 @@
   "notes": "Ориентировочные API-тарифы для расчёта эквивалентной стоимости работы, даже при использовании подписок или бесплатных квот. Обновляйте при изменении прайсов провайдеров.",
   "banned_subagent_patterns": [
     "astra",
-    "fable"
-  ],
-  "ultra_allowed_roles": [
-    "orchestrator",
-    "pr-reviewer"
+    "fable",
+    "neon"
   ],
   "models": {
     "claude-haiku": {

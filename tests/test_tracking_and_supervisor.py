@@ -72,7 +72,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc, 0)
         sfile = self.tmp / "logs" / "sessions" / "s1.json"
 
-        for banned_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1"):
+        for banned_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1", "antigravity/neon"):
             rc_ban = log_session.main(
                 [
                     "--root",
@@ -96,8 +96,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             )
             self.assertEqual(rc_ban, 2)
 
-        # Exception: pr-reviewer IS allowed to use ultra-models (Astra / Fable) on medium-high effort
-        for allowed_pr_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1"):
+        for pr_model, expected in (("codex/gpt-6.2-astra", 2), ("anthropic/claude-fable-1", 2),
+                                   ("codex/gpt-6.2-sol", 0)):
             rc_pr = log_session.main(
                 [
                     "--root",
@@ -112,7 +112,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                     "--role",
                     "pr-reviewer",
                     "--model",
-                    allowed_pr_model,
+                    pr_model,
                     "--effort",
                     "high",
                     "--active-sec",
@@ -127,7 +127,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
                     "exact",
                 ]
             )
-            self.assertEqual(rc_pr, 0)
+            self.assertEqual(rc_pr, expected)
 
         self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--dry-run"]), 0)
 
