@@ -120,7 +120,7 @@ namespace Sim.Core
         public string ForkId { get; }
         public bool IsOpened { get; private set; }
         public bool IsLocked => !string.IsNullOrEmpty(LockedBranchId);
-        public string LockedBranchId { get; private set; }
+        public string LockedBranchId { get; private set; } = string.Empty;
 
         public IrreversibleForkState(string forkId, params string[] branchIds)
         {
