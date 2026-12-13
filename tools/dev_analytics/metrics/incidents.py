@@ -72,7 +72,7 @@ def _incidents(rows):
                              if re.search(pattern, f"{kind} {msg}", re.I)), "unknown")
             if not msg and not kind and not e.get("signature"):
                 continue  # No error evidence beyond a red check.
-            sig = e.get("signature") or incident_signature(check, kind, msg, err.get("affected_paths", e.get("affected_paths")))
+            sig = err.get("signature") or e.get("signature") or incident_signature(check, kind, msg, err.get("affected_paths", e.get("affected_paths")))
             inc = incidents.setdefault((repo, sig), dict(signature=sig, repository_id=repo,
                 check_name=check, event_type=e["event_type"], category=category, first_seen=at,
                 first_sha=e.get("commit_sha"), occurrences=0, run_urls=[], linked_tasks=[], linked_prs=[],

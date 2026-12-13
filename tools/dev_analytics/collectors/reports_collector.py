@@ -8,7 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from xml.etree import ElementTree
 from ..constants import DEV_REPO_ID, format_utc
-from ..security import redact_value
+from ..security import redact_value, redact_text
+from ..metrics.incidents import CATEGORIES, incident_signature
+
+
+def _finding(message, check):
+    cleaned = redact_text(message)
+    category = next((name for name, pattern in CATEGORIES.items()
+                     if re.search(pattern, cleaned, re.I)), "test")
+    return dict(category=category, signature=incident_signature(check, category, cleaned))
+
 
 
 def _mtime(path):
@@ -44,8 +53,8 @@ def collect_local_reports(dev_root: Path, *, extra_report_dirs: list[Path] | Non
                 seen.add(('content', content))
                 result.append(redact_value(dict(event_type='test_result', source_id='local_reports', repository_id=DEV_REPO_ID,
                     occurred_at=data.get('finished_utc') or data.get('finished_at') or data.get('timestamp') or _mtime(path),
-                    unique_key=f"check:{identity or path}", payload={'test_id': identity or path.name, 'status': data.get('status') or (
-                        'passed' if data.get('ok') is True else 'failed' if data.get('ok') is False else 'unknown'), 'check': data})))
+                    unique_key=f"check:{identity or path.name}", payload={'test_id': identity or path.name, 'status': data.get('status') or (
+                        'passed' if data.get('ok') is True else 'failed' if data.get('ok') is False else 'unknown')})))
             except (OSError, ValueError, TypeError):
                 continue
         for path in root.rglob('*.trx'):
@@ -63,11 +72,12 @@ def collect_local_reports(dev_root: Path, *, extra_report_dirs: list[Path] | Non
                 for node in tree.iter():
                     if local(node) != 'UnitTestResult':
                         continue
-                    errors = [e.text for e in node.findall('./{*}Output/{*}ErrorInfo/{*}Message') if e.text]
+                    errors = [_finding(e.text, node.get('testId') or node.get('testName'))
+                              for e in node.findall('./{*}Output/{*}ErrorInfo/{*}Message') if e.text]
                     tests.append(dict(test_id=node.get('testId') or node.get('testName'), name=node.get('testName'),
                                       status=node.get('outcome'), duration=node.get('duration'), duration_ms=_duration_ms(node.get('duration')), errors=errors))
                 result.append(redact_value(dict(event_type='test_result', source_id='local_reports', repository_id=DEV_REPO_ID,
-                    occurred_at=stamp or _mtime(path), unique_key=str(path), payload={'test_id': path.name,
+                    occurred_at=stamp or _mtime(path), unique_key=path.relative_to(root).as_posix(), payload={'test_id': path.name,
                     'status': 'completed', 'counts': dict(counters.attrib) if counters is not None else {}, 'tests': tests})))
             except (OSError, ElementTree.ParseError, ValueError):
                 continue
@@ -77,10 +87,11 @@ def collect_local_reports(dev_root: Path, *, extra_report_dirs: list[Path] | Non
             seen.add(path.resolve())
             try:
                 lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
-                findings = [line for line in lines if re.search(r'\b(?:warning|error)\s+CS\d+', line, re.I)]
+                findings = [dict(_finding(line, match[2]), severity=match[1].lower(), code=match[2].upper())
+                            for line in lines if (match := re.search(r'\b(warning|error)\s+(CS\d+)', line, re.I))]
                 if findings:
                     result.append(redact_value(dict(event_type='test_result', source_id='local_reports', repository_id=DEV_REPO_ID,
-                        occurred_at=_mtime(path), unique_key=str(path), payload={'test_id': path.name, 'status': 'completed', 'compiler_findings': findings})))
+                        occurred_at=_mtime(path), unique_key=path.relative_to(root).as_posix(), payload={'test_id': path.name, 'status': 'completed', 'compiler_findings': findings})))
             except OSError:
                 continue
     return result

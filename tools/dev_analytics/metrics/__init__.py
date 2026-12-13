@@ -25,6 +25,8 @@ def normalize(events):
         task = e.get("task_id") or e.get("issue_id")
         if task is not None:
             e["task_key"] = make_scoped_task_key(repo, task)
+        if e.get("event_type") == "playtest_signal" and "gameVersion" in e:
+            e.setdefault("game_version", e.pop("gameVersion"))
         if "milestone" in e:
             e.setdefault("milestone_id", e["milestone"])
         if "effort" in e:

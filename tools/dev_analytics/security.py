@@ -6,12 +6,18 @@ import html
 import json
 import re
 
+if __package__.startswith("tools."):
+    from tools.privacy import pii_scan
+else:
+    from privacy import pii_scan
+
 
 class SecurityViolationError(ValueError):
     pass
 
 
 _FORBIDDEN = {
+    "hostname", "computername", "computer_name", "host_name", "username", "user_name",
     "prompt", "system_prompt", "user_prompt", "raw_prompt", "messages",
     "transcript", "raw_response", "env", "environ", "environment_variables",
     "env_dump", "environment_dump", "raw_request", "raw_messages", "raw_transcript",
@@ -43,7 +49,23 @@ def _forbidden(key):
     return name in _FORBIDDEN or bool(_SECRET_KEY.search(name))
 
 
+def _pii(text):
+    # The generic long-token heuristic also matches commit SHAs and event IDs.
+    if "%" in text or not text.isascii():
+        text = pii_scan.normalize(text)
+    found = set()
+    if "@" in text and pii_scan.RE_EMAIL.search(text):
+        found.add("email")
+    if text.count(".") >= 3 and any(pii_scan._valid_v4(m[0]) for m in pii_scan.RE_IPV4.finditer(text)):
+        found.add("ipv4")
+    if text.count(":") >= 2 and pii_scan._has_ipv6(text):
+        found.add("ipv6")
+    return found
+
+
 def redact_text(text: str) -> str:
+    if _pii(text):
+        return "[REDACTED]"
     for pattern in _PATTERNS.values():
         text = pattern.sub("[REDACTED]", text)
     return text
@@ -80,6 +102,7 @@ def scan_for_secrets(value) -> list[str]:
         for child in value:
             found.update(scan_for_secrets(child))
     elif isinstance(value, str):
+        found.update(_pii(value))
         found.update(name for name, pattern in _PATTERNS.items() if pattern.search(value))
     return sorted(found)
 

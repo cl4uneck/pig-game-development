@@ -5,7 +5,7 @@ description: Сбор, проверка полноты и разбор прое�
 
 # Skill: `dev-analytics`
 
-Проектная аналитика — слой **чтения** метрик разработки. Первичные источники (`logs/sessions/`, Git, GitHub, `Reports/`) не переписываются; сборщик дописывает очередь, шарды событий и производные отчёты.
+Проектная аналитика — слой **чтения** метрик разработки. Первичные источники (`logs/sessions/`, Git, GitHub, `Reports/`) не переписываются; хуки пополняют локальную очередь, а сборщик обновляет кеш SQLite.
 
 Документация: [`docs/analytics/README.md`](../../../docs/analytics/README.md) — точка входа; дальше по надобности `architecture.md`, `metric-registry.md`, `events-and-schemas.md`, `game-analytics-contract.md`, `operations-and-onboarding.md`.
 
@@ -45,7 +45,8 @@ python3 tools/dev_analytics.py sync
 python3 tools/dev_analytics.py validate
 ```
 
-- `collect` кладёт нормализованные события в локальную очередь; `sync` отправляет их в шард участника `logs/analytics/events/<contributor>/<YYYY-MM>.jsonl` и сверяет квитанции.
+- Хуки пополняют локальную очередь. Команда `collect` обновляет кеш SQLite из первичных источников и шардов.
+- Команда `sync` готовит шард `logs/analytics/events/<contributor>/<YYYY-MM>.jsonl`. Опубликуй шард обычным PR по ADR-017. После слияния выполни `git fetch origin` и снова `sync`. Только события из шарда в `origin/main` получат квитанции и покинут очередь.
 - Без сети: `python3 tools/dev_analytics.py sync --export-bundle out.json` на одной машине и `python3 tools/dev_analytics.py sync --import-bundle out.json` на машине с сетью. Повторная отправка безопасна: дедупликация по `event_id`.
 - `validate` — проверка схемы и безопасности; отклонённые события видны по классу ошибки, содержимое не печатается.
 

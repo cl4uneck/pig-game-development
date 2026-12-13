@@ -1,10 +1,18 @@
 """Collectors use disposable repositories, recorded responses and local provider metadata."""
 import json
+import io
+import os
+from contextlib import redirect_stderr
+from unittest.mock import patch
 import sqlite3
 import subprocess
 from contextlib import closing
 
 from tests.test_dev_analytics_core import AFTER, AT, BEFORE, ROOT, Sandbox, event
+from tools.dev_analytics import activation, security
+from tools.dev_analytics.metrics.engine import compute_snapshot
+from tools.dev_analytics.metrics.cross_link import compute_cross_analytics
+from tools.dev_analytics.metrics.progress import compute_progress
 from tools.dev_analytics.activation import initial_activation_state, initial_sources
 from tools.dev_analytics.collectors.git_collector import collect_git_history, collect_worktrees
 from tools.dev_analytics.collectors.github_collector import collect_github
@@ -38,6 +46,99 @@ class CollectorTests(Sandbox):
         git("commit", "-m", name)
         return path, git("rev-parse", "HEAD")
 
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=Tester", "-c", "user.email=test@example.org",
+                               "-c", "commit.gpgsign=false", *args], cwd=self.root,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_sync_requires_published_shard_and_confirms_only_published_ids(self):
+        self.git("init", "-b", "main")
+        first = self.queue.enqueue(event())
+        for _ in range(2):
+            result = json.loads(self.command("sync", "--json"))["flush"]
+            self.assertEqual((result["confirmed"], result["pending"]), (0, 1))
+        self.assertFalse(self.queue.receipts_path.exists())
+        bundle = self.root / "export.json"
+        self.command("sync", "--export-bundle", str(bundle))
+        self.assertEqual(json.loads(bundle.read_text())["events"][0]["event_id"], first)
+        self.git("add", "state/events/tester")
+        self.git("commit", "-m", "publish")
+        self.assertEqual(json.loads(self.command("sync", "--json"))["pending"], 1)
+        self.git("remote", "add", "origin", str(self.root))
+        self.git("fetch", "origin", "main")
+        second = self.queue.enqueue(event(task_id=43))
+        result = json.loads(self.command("sync", "--json"))["flush"]
+        self.assertEqual((result["confirmed"], result["pending"]), (1, 1))
+        self.assertEqual([e["event_id"] for e in self.queue.pending()], [second])
+        self.assertEqual(list(json.loads(self.queue.receipts_path.read_text())), [first])
+        self.assertCountEqual(self.delivered(), [first, second])
+        self.git("add", "state/events/tester")
+        self.git("commit", "-m", "publish second")
+        self.git("fetch", "origin", "main")
+        self.assertEqual(json.loads(self.command("sync", "--json"))["pending"], 0)
+
+    def test_enrollment_and_private_fields_before_storage(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.command("init", "--enroll", "--contributor", "tester")
+        self.command("init", "--enroll", "--contributor", "tester", "--machine", "192.0.2.1", expected=1)
+        self.assertFalse(self.local.exists() or self.state.exists())
+        for value in ("192.0.2.1", "[2001:db8::1]:443", "::1", "x%40example.org"):
+            with self.assertRaises(ValueError):
+                security.validate_safe_export({"notes": value})
+            raw = event(payload={"notes": value})
+            self.queue.enqueue(raw)
+            with AnalyticsStore(self.paths) as store:
+                store.upsert_events([raw])
+                self.assertNotIn(value, str(normalize(store)))
+            self.assertNotIn(value, self.queue.outbox_path.read_text())
+        self.command("sync")
+        self.assertNotIn("192.0.2.1", next(self.paths.team_events_dir.glob("*/*.jsonl")).read_text())
+
+    def test_errors_are_classified_before_sqlite(self):
+        root = self.root / "Reports"
+        write_json(root / "check.json", dict(ok=False, error="private error"))
+        (root / "compiler.log").write_text("error CS1001: private error")
+        (root / "result.trx").write_text(
+            '<TestRun><UnitTestResult testName="Smoke" outcome="Failed"><Output><ErrorInfo>'
+            '<Message>private error 192.0.2.1</Message></ErrorInfo></Output></UnitTestResult></TestRun>')
+        rows = collect_local_reports(self.root)
+        with AnalyticsStore(self.paths) as store:
+            self.assertEqual(store.upsert_events(rows)["inserted"], 3)
+            saved = normalize(store)
+        self.assertNotIn("private error", str(saved))
+        self.assertNotIn("192.0.2.1", str(saved))
+        error = next(e for e in saved if "tests" in e)["tests"][0]["errors"][0]
+        self.assertEqual(set(error), {"category", "signature"})
+        self.assertEqual(len(error["signature"]), 64)
+
+    def test_manifest_minimum_diagnostics_and_immutable_export(self):
+        dev, _ = self.repository("dev")
+        base, _ = self.repository("base")
+        out = self.state / "manifests"
+        def export(version):
+            return export_build_manifest(dev, base, build_id="demo", game_version=version, out_dir=out)
+        first = export("1.0")
+        with patch("tools.dev_analytics.collectors.manifest.now_utc", return_value=AT):
+            self.assertEqual(export("1.0"), first)
+        with self.assertRaises(ValueError):
+            export("1.1")
+        self.assertEqual(load_manifests(out), [first])
+        minimum = {k: v for k, v in first.items() if k not in ("linked_tasks", "mechanic_ids", "linked_prs")}
+        write_json(out / "demo.json", minimum)
+        self.assertEqual(validate_manifest(minimum), [])
+        for notes in ("192.0.2.1", "2001:db8::1", "name@example.org"):
+            self.assertIn("unsafe manifest", validate_manifest(dict(minimum, notes=notes)))
+        write_json(out / "bad.json", dict(minimum, created_at="bad"))
+        self.assertEqual(load_manifests(out), [first])
+        listing = self.command("manifest", "list")
+        self.assertIn("demo", listing)
+        self.assertIn("invalid created_at", listing)
+        with AnalyticsStore(self.paths) as store:
+            store.conn.execute("INSERT INTO manifests(build_id,payload_json) VALUES('bad','{')")
+            snap = compute_snapshot(store, self.paths)
+        self.assertEqual(len(snap["coverage"]["manifest_errors"]), 2)
+        self.assertFalse(snap["coverage"]["report_complete"])
+
     def test_git_history_worktrees_and_build_manifest(self):
         dev, sha = self.repository("dev")
         base, other = self.repository("base")
@@ -55,6 +156,119 @@ class CollectorTests(Sandbox):
         self.assertEqual(load_manifests(out), [manifest])
         for change in [dict(build_id="../bad"), dict(repo_commits={}), dict(mechanic_ids=["Р99"])]:
             self.assertTrue(validate_manifest(dict(manifest, **change)))
+
+    def test_pr_uses_issue_scope_and_reaches_build_and_lifecycle(self):
+        sha = "a" * 40
+        body = 'Closes #42\n\n<!-- swarm:pr {"task_id":"demo","issue":42} -->'
+        mock = {"issues": [dict(number=42, created_at=BEFORE, updated_at=AFTER, state="closed")],
+                "pulls": [dict(number=43, body=body, updated_at=AT, merged_at=AT, merge_commit_sha=sha),
+                          dict(number=44, updated_at=AT, body='<!-- swarm:pr {"issue":0} -->'),
+                          dict(number=45, updated_at=AT, closingIssuesReferences={"nodes": [{"number":42}]})]}
+        rows, _ = collect_github(DEV_REPO_ID, runner=mock)
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events(rows)
+            events = normalize(store)
+        prs = {int(e["pr_id"]): e for e in select(events, "pr_event")}
+        key = select(events, "task_event")[0]["task_key"]
+        self.assertEqual(prs[43]["task_key"], key)
+        self.assertEqual(prs[45]["task_key"], key)
+        self.assertIsNone(prs[44].get("task_key"))
+        events.append(event("ci_workflow_run", commit_sha=sha, branch="main", conclusion="success",
+                            occurred_at=AFTER, completed_at=AFTER))
+        progress = compute_progress(events, effective_start=BEFORE, cutoff=AFTER)
+        self.assertEqual(progress["observations"][0]["times"]["main_verification"], 1)
+        result = compute_cross_analytics(events, [dict(repository_id=DEV_REPO_ID, task_key=key, run_id="r")],
+                                         [dict(build_id="demo", repo_commits={DEV_REPO_ID:sha})])
+        self.assertEqual(result["links"][0]["build_manifest"]["link_status"], "confirmed")
+
+    def test_actions_refresh_same_attempt_without_regression(self):
+        run = dict(id=9, head_sha="abc", created_at=BEFORE, updated_at=AT, status="in_progress")
+        job = dict(id=7, status="in_progress")
+        check = dict(id=5, status="in_progress")
+        mock = {"actions/runs": dict(workflow_runs=[run]), "actions/runs/9/jobs": dict(jobs=[job]),
+                "commits/abc/check-runs": dict(check_runs=[check])}
+        with AnalyticsStore(self.paths) as store:
+            old, _ = collect_github(DEV_REPO_ID, runner=mock)
+            self.assertEqual(store.upsert_events(old)["inserted"], 3)
+            for item in (run, job, check):
+                item.update(updated_at=AFTER, started_at=AT, completed_at=AFTER,
+                            status="completed", conclusion="success")
+            new, _ = collect_github(DEV_REPO_ID, runner=mock)
+            self.assertEqual(store.upsert_events(new)["updated"], 3)
+            self.assertEqual(store.upsert_events(old + new)["duplicated"], 6)
+            rows = normalize(store)
+            self.assertEqual(len(rows), 3)
+            for row in rows:
+                self.assertEqual((row["status"], row["conclusion"], row["completed_at"]),
+                                 ("completed", "success", AFTER))
+            run.update(run_attempt=2)
+            self.assertEqual(store.upsert_events(collect_github(DEV_REPO_ID, runner=mock)[0])["inserted"], 1)
+
+    def test_cross_resolution_shared_by_links_and_deltas(self):
+        key = DEV_REPO_ID + "#42"
+        builds = [dict(build_id=k, game_version="0.2.12", linked_tasks=[key], milestone_id="M2",
+                       created_at=BEFORE, window_end=AFTER, repo_commits={DEV_REPO_ID:k*40}) for k in "ab"]
+        ledger = [dict(repository_id=DEV_REPO_ID, task_key=key, run_id="r")]
+        def resolve(**fields):
+            rows = normalize([event(), event("playtest_signal", signal="test", win_rate=1, baseline_win_rate=0, **fields)])
+            result = compute_cross_analytics(rows, ledger, builds)
+            links = result["links"][0]["build_manifest"]["value"]
+            return [r["playtest_signal"][0]["link_status"] for r in links], result["balance_delta"]
+        for fields in [dict(game_version="0.2.12"), dict(milestone_id="M2"), dict(build_id="missing", gameVersion="b"*40)]:
+            self.assertEqual(resolve(**fields), (["missing", "missing"], []))
+        for fields in [dict(gameVersion="B"*40), dict(build_id="b", game_version="b"*40)]:
+            links, delta = resolve(**fields)
+            self.assertEqual(links, ["missing", "confirmed"])
+            self.assertEqual([d["build_id"] for d in delta], ["b"])
+        builds[0]["repo_commits"][DEV_REPO_ID] = "b"*40
+        self.assertEqual(resolve(gameVersion="b"*40), (["missing", "missing"], []))
+        builds[0]["milestone_id"] = "M3"
+        links, delta = resolve(milestone_id="M2")
+        self.assertEqual(links, ["missing", "inferred"])
+        self.assertEqual(delta[0]["accuracy"], "estimated")
+
+    def test_activation_proves_delivery_once_then_records_first_eligible_event(self):
+        self.git("init", "-b", "main")
+        self.git("commit", "--allow-empty", "-m", "base")
+        self.git("checkout", "-b", "analytics")
+        self.state = self.root / "logs/analytics"
+        self.command("init", "--contributor", "tester", "--machine", "lab")
+        (self.root / "tools").mkdir()
+        (self.root / "tools/dev_analytics.py").write_text("# entry point")
+        self.git("add", "logs/analytics", "tools")
+        self.git("commit", "-m", "deliver")
+        branch = self.git("rev-parse", "HEAD")
+        self.git("checkout", "main")
+        merged = "2026-12-13T01:00:00Z"
+        with patch.dict(os.environ, GIT_COMMITTER_DATE=merged):
+            self.git("merge", "--no-ff", "analytics", "-m", "analytics")
+        sha = self.git("rev-parse", "HEAD")
+        path = self.state / "activation-state.json"
+        before = path.read_bytes()
+        def activate(commit, *args, expected=0):
+            self.command("activate", "--post-merge", "--commit", commit, "--metric", "tasks.completed",
+                         "--metric", "tasks.active", *args, expected=expected)
+        for invalid in ("not-a-commit", branch):
+            activate(invalid, expected=1)
+        activate(sha, "--at", AT, expected=1)
+        self.assertEqual(path.read_bytes(), before)
+        activated = "2026-12-13T02:00:00Z"
+        first = "2026-12-13T03:00:00Z"
+        with patch.object(activation, "now_utc", return_value=activated), patch.object(
+                activation, "_verify_delivery", wraps=activation._verify_delivery) as verify:
+            activate(sha)
+            self.assertEqual(verify.call_count, 1)
+            activation.activate_source(self.state, "github_issues")
+        row = activation.load_activation_state(self.state)["metrics"]["tasks.completed:v1"]
+        self.assertEqual((row["merged_at"], row["activated_at"], row["first_event_at"]), (merged, activated, None))
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events([event(source_id="github_issues", occurred_at=t, is_synthetic=s)
+                                 for t, s in [(merged, False), (activated, True), (first, False)]])
+            activation.record_first_events(self.state, store)
+        activate(sha)
+        row = activation.load_activation_state(self.state)["metrics"]["tasks.completed:v1"]
+        self.assertEqual((row["merged_at"], row["activated_at"], row["first_event_at"]), (merged, activated, first))
+        self.assertEqual(activation.load_sources(self.state)["sources"]["github_issues"]["first_event_at"], first)
 
     def test_github_reviews_runs_and_offline_cache(self):
         mock = {"issues": [dict(number=42, updated_at=AT, labels=[dict(name="Р6")])],

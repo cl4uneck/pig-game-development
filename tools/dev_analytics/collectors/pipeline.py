@@ -3,6 +3,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import time
+from ..activation import record_first_events
 from ..constants import DEV_REPO_ID, BASE_REPO_ID
 from ..storage import AnalyticsPaths, AnalyticsStore
 from . import sessions, git_collector, github_collector, reports_collector, t3_collector, quality_collector
@@ -38,5 +39,9 @@ def run_collection(paths: AnalyticsPaths, store: AnalyticsStore, *, offline: boo
             sha = git_collector._git(paths.dev_root, 'rev-parse', 'HEAD').strip()
             return [quality_collector.make_quality_event(quality_collector.collect_code_quality(paths.dev_root), sha)]
         run('quality', quality)
+    try:
+        record_first_events(paths.team_store_dir, store)
+    except (ValueError, OSError, KeyError) as exc:
+        summary['errors'].append({'collector': 'first_events', 'error': type(exc).__name__})
     summary['overhead_ms'] = sum(row['overhead_ms'] for row in summary['collectors'].values())
     return summary

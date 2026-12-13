@@ -3,11 +3,11 @@ import sys
 sys.dont_write_bytecode = True
 
 from datetime import timedelta
-import json
 
 from .. import SCHEMA_VERSION, PACKAGE_VERSION
 from ..activation import (effective_metric_start, initial_activation_state, is_event_eligible,
                           load_activation_state, load_sources, metric_key)
+from ..collectors.manifest import load_manifests
 from ..constants import PROJECT_ID, format_utc, now_utc, parse_utc, to_local_tz
 from ..registry import build_default_registry
 from ..security import redact_value
@@ -112,16 +112,14 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
             row.setdefault("session_schema_version", row.get("log_schema_version") or versions.get((row.get("contributor"), row.get("session_id"))))
     coverage = compute_coverage(paths, rows, sources_state, outbox, events_or_store, registry)
     rows = [e for e in rows if _matches(e, filters, lower, cutoff)]
+    manifest_errors = []
     if manifests is None:
-        manifests = []
-        for path in (state/"manifests").glob("*.json"):
-            try:
-                manifests.append(read_json(path, {}))
-            except (ValueError, OSError):
-                continue
-        if hasattr(events_or_store, "conn"):
-            manifests.extend(json.loads(r[0]) for r in events_or_store.conn.execute(
-                "SELECT payload_json FROM manifests WHERE payload_json IS NOT NULL"))
+        cached = (r[0] for r in events_or_store.conn.execute(
+            "SELECT payload_json FROM manifests WHERE payload_json IS NOT NULL")) if hasattr(events_or_store, "conn") else ()
+        manifests = load_manifests(state/"manifests", cached=cached, diagnostics=manifest_errors)
+    if manifest_errors:
+        coverage["manifest_errors"] = manifest_errors
+        coverage["report_complete"] = False
     if isinstance(manifests, dict):
         manifests = [manifests] if "build_id" in manifests else list(manifests.values())
     cache, windows, by_category, activation, series, records = {}, {}, {}, {}, {}, {}
@@ -231,6 +229,10 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
             value = values.get(suffix)
         sample = value.get("sample_size", n) if isinstance(value, dict) else n
         availability = m.get("accuracy","exact") if sample and value is not None else "unavailable"
+        if cat == "cross" and ((suffix in ("balance_delta", "build_stability_delta") and
+                                any(d["accuracy"] == "estimated" for d in value or [])) or
+                               (suffix == "performance_regression" and values["estimated_regression"])):
+            availability = "estimated"
         series[key] = dict(value=value if n else None, sample_size=sample, availability=availability)
         if cat=="historical":
             historical.setdefault("v"+str(version), {})[suffix] = series[key]["value"]

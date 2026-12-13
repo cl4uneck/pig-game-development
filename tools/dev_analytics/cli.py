@@ -115,18 +115,18 @@ def _emit_rows(title: str, rows: list[dict], cols: list[str], args, extra: dict 
 def cmd_init(args) -> int:
     from .registry import build_default_registry, save_registry
     state, local = _dirs(args)
-    state.mkdir(parents=True, exist_ok=True)
-    local.mkdir(parents=True, exist_ok=True)
-    import socket
-    cfg = dict(contributor=args.contributor, machine=args.machine or socket.gethostname(),
-               environment=args.env)
-    (local / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    from .security import validate_safe_export
+    from .storage import write_json
+    cfg = dict(contributor=args.contributor, machine=args.machine, environment=args.env)
+    validate_safe_export(cfg)
+    if not args.machine.strip():
+        raise ValueError("Укажите псевдоним машины --machine")
+    write_json(local / "config.json", cfg)
     reg = state / "metric-registry.json"
     if not reg.exists():
         save_registry(reg, build_default_registry())
     from .activation import initial_activation_state, initial_sources
     from .registry import load_registry
-    from .storage import write_json
     if not (state / "activation-state.json").exists():
         write_json(state / "activation-state.json", initial_activation_state(load_registry(reg)))
     if not (state / "sources.json").exists():
@@ -141,7 +141,7 @@ def cmd_init(args) -> int:
 
 
 def cmd_activate(args) -> int:
-    from .activation import activate_metric, activate_source, load_activation_state
+    from .activation import _production, _verify_delivery, activate_metric, activate_source, load_activation_state
     state, _ = _dirs(args)
     targets = list(args.metric or [])
     if args.all_ready:
@@ -151,6 +151,9 @@ def cmd_activate(args) -> int:
     if not targets and not args.source:
         _out("Нечего активировать: укажите --metric, --source или --all-ready")
         return 2
+    delivery = None
+    if targets and args.post_merge and not args.dry_run and _production(state.resolve()):
+        delivery = _verify_delivery(state.resolve(), args.commit)
     errors = 0
     for t in targets:
         mid, ver = t if isinstance(t, tuple) else (t, args.metric_version)
@@ -158,7 +161,7 @@ def cmd_activate(args) -> int:
             _out(f"[dry-run] активировать метрику {mid} v{ver or 'текущая'}")
             continue
         try:
-            _out(f"{mid}: {activate_metric(state, mid, metric_version=ver, activated_at=args.at, commit_sha=args.commit, post_merge=args.post_merge)}")
+            _out(f"{mid}: {activate_metric(state, mid, metric_version=ver, activated_at=args.at, commit_sha=args.commit, post_merge=args.post_merge, _delivery=delivery)}")
         except ValueError as exc:
             errors += 1
             _out(f"{mid}: ошибка — {exc}")
@@ -322,13 +325,15 @@ def cmd_view(args) -> int:
 
 def cmd_manifest(args) -> int:
     from tempfile import TemporaryDirectory
-    from .collectors.manifest import export_build_manifest, load_manifests, validate_manifest
+    from .collectors.manifest import export_build_manifest, load_manifests, save_manifest
     from .constants import DEV_REPO_ID, BASE_REPO_ID
-    from .storage import write_json
     paths = _paths(args)
     mdir = Path(args.manifests_dir) if args.manifests_dir else paths.team_store_dir / "manifests"
     if args.action == "list":
-        manifests = load_manifests(mdir)
+        diagnostics = []
+        manifests = load_manifests(mdir, diagnostics=diagnostics)
+        for message in diagnostics:
+            print(message, file=sys.stderr)
         for m in manifests:
             _out(f"{m['build_id']} · {m['game_version']} · {m['created_at']}")
         _out(f"Манифестов: {len(manifests)}")
@@ -346,10 +351,8 @@ def cmd_manifest(args) -> int:
             if len(commits) != 2:
                 raise ValueError("Нужны два SHA (development, base)")
             manifest["repo_commits"] = dict(zip((DEV_REPO_ID, BASE_REPO_ID), commits))
-        if errors := validate_manifest(manifest):
-            raise ValueError(", ".join(errors))
         out = Path(args.out) if args.out else mdir / (manifest["build_id"] + ".json")
-        write_json(out, manifest)
+        save_manifest(out, manifest)
     _out(f"Манифест записан: {out}")
     return 0
 
@@ -474,7 +477,7 @@ def build_parser() -> argparse.ArgumentParser:
         return sp
 
     s = base("init", "инициализировать локальную аналитику", cmd_init)
-    s.add_argument("--contributor", required=True); s.add_argument("--machine")
+    s.add_argument("--contributor", required=True); s.add_argument("--machine", required=True)
     s.add_argument("--env", default="production"); s.add_argument("--enroll", action="store_true")
 
     s = base("activate", "активировать метрики и источники", cmd_activate)

@@ -18,15 +18,30 @@ def _ci_payload(run, item):
                 trigger=run.get('event'), workflow_name=run.get('name'),
                 name=item.get('name') or run.get('name'),
                 run_url=run.get('html_url'), html_url=item.get('html_url') or run.get('html_url'),
-                started_at=item.get('started_at') or item.get('run_started_at'),
+                started_at=item.get('started_at') or item.get('run_started_at') or item.get('created_at'),
                 updated_at=item.get('updated_at') or run.get('updated_at'),
                 completed_at=item.get('completed_at') or (
                     run.get('updated_at') if item is run and run.get('status') == 'completed' else None),
                 status=item.get('status'), conclusion=item.get('conclusion'))
 
 
+def _linked_issue(marker, detail, repo_id):
+    def valid(number):
+        return int(number) if re.fullmatch(r"[1-9][0-9]*", str(number)) else None
+    number = valid((marker or {}).get("issue"))
+    if number:
+        return number
+    refs = detail.get("closingIssuesReferences") or {}
+    nodes = refs.get("nodes", []) if isinstance(refs, dict) else refs
+    issues = {valid(node.get("number")) for node in nodes
+              if isinstance(node, dict) and
+              (node.get("repository") or {}).get("nameWithOwner", repo_id) == repo_id}
+    issues.discard(None)
+    return next(iter(issues)) if len(issues) == 1 else None
+
+
 def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_dir: Path | None = None, ttl_sec: int = 300, limit: int = 100, max_runs: int = 10) -> tuple[list[dict], dict]:
-    cache = Path(cache_dir) / (sha256(f'v3:{repo_id}:{limit}:{max_runs}'.encode()).hexdigest() + '.json') if cache_dir else None
+    cache = Path(cache_dir) / (sha256(f'v4:{repo_id}:{limit}:{max_runs}'.encode()).hexdigest() + '.json') if cache_dir else None
     def cached():
         if cache and cache.exists():
             try:
@@ -93,7 +108,11 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                 review_duration_seconds=duration,
                 approvals=sum(r.get('state') == 'APPROVED' for r in reviews),
                 changes_requested=sum(r.get('state') == 'CHANGES_REQUESTED' for r in reviews))
-            rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id, pr_id=number, task_key=make_scoped_task_key(repo_id, number), occurred_at=detail['updated_at'], unique_key='pr:' + str(number), payload=payload))
+            issue_id = _linked_issue(marker, detail, repo_id)
+            rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id,
+                             pr_id=number, issue_id=issue_id,
+                             task_key=make_scoped_task_key(repo_id, issue_id) if issue_id else None,
+                             occurred_at=detail['updated_at'], unique_key='pr:' + str(number), payload=payload))
         bound = max(0, min(max_runs, limit, 100))
         runs = get('actions/runs', {'per_page': bound}, optional=True) if bound else {}
         checked = set()

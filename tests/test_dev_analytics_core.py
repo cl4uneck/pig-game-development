@@ -62,7 +62,7 @@ class Sandbox(unittest.TestCase):
 
 class CoreTests(Sandbox):
     def test_validate_payload_and_json_collector_errors(self):
-        self.command("init", "--contributor", "tester")
+        self.command("init", "--contributor", "tester", "--machine", "lab")
         path = self.state / "events/tester/test.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         for status in ("done", "", [], None):

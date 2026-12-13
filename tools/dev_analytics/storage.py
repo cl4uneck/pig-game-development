@@ -9,10 +9,11 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import tempfile
 
 from . import SCHEMA_VERSION
-from .constants import (DEV_REPO_ID, EVENT_TYPES, VISIBILITY_SCOPES, format_utc,
+from .constants import (parse_utc, DEV_REPO_ID, EVENT_TYPES, VISIBILITY_SCOPES, format_utc,
                         make_event_id, make_scoped_task_key, now_utc)
 from .security import redact_value, validate_safe_export
 
@@ -105,6 +106,16 @@ _TABLES = {
 }
 
 
+_SNAPSHOTS = {("github_actions", "ci_workflow_run"), ("github_actions", "ci_job"),
+              ("github_actions", "check_run"), ("github", "pr_event"), ("github_issues", "task_event")}
+
+
+def _snapshot_version(occurred_at, payload):
+    finished = bool(payload.get("completed_at") or payload.get("status") == "completed")
+    return (finished, parse_utc(payload.get("updated_at") or payload.get("completed_at") or occurred_at),
+            payload.get("status") == "in_progress")
+
+
 def _normalize(raw):
     if not isinstance(raw, dict):
         raise ValueError("Invalid event")
@@ -118,6 +129,10 @@ def _normalize(raw):
     if not isinstance(event.get("payload", {}), dict):
         raise ValueError("Invalid payload")
     kind = event["event_type"]
+    if kind == "playtest_signal":
+        for fields in (event, event.get("payload", {})):
+            if "gameVersion" in fields:
+                fields.setdefault("game_version", fields.pop("gameVersion"))
     if kind not in EVENT_TYPES:
         raise ValueError("Unknown event type")
     event.setdefault("schema_version", SCHEMA_VERSION)
@@ -141,8 +156,13 @@ def _normalize(raw):
         event["task_key"] = make_scoped_task_key(event["repository_id"], task)
     if not event.get("event_id"):
         unique = event.get("unique_key") or {k: v for k, v in event.items() if k != "received_at"}
-        event["event_id"] = make_event_id(event["source_id"], kind, event["repository_id"],
-                                          unique, event["occurred_at"])
+        if (event["source_id"], kind) in _SNAPSHOTS and event.get("unique_key"):
+            # A queued job may acquire a different started_at on the next poll.
+            identity = [event["source_id"], kind, event["repository_id"], unique]
+            event["event_id"] = sha256(json.dumps(identity).encode()).hexdigest()[:32]
+        else:
+            event["event_id"] = make_event_id(event["source_id"], kind, event["repository_id"],
+                                              unique, event["occurred_at"])
     if not isinstance(event["event_id"], str) or "[REDACTED]" in event["event_id"]:
         raise ValueError("Invalid event ID")
     validate_safe_export(event)
@@ -191,6 +211,15 @@ class AnalyticsStore:
                 values = [event.get(k) for k in _COLUMNS]
                 if any(isinstance(v, (list, dict)) for v in values):
                     raise ValueError("Invalid column")
+                if (event["source_id"], event["event_type"]) in _SNAPSHOTS:
+                    previous = self.conn.execute("SELECT occurred_at, payload_json FROM events WHERE event_id=?",
+                                                 (event["event_id"],)).fetchone()
+                    if previous:
+                        old = json.loads(previous["payload_json"])
+                        if _snapshot_version(event["occurred_at"], payload) > _snapshot_version(previous["occurred_at"], old):
+                            self.conn.execute(sql.replace("OR IGNORE", "OR REPLACE"), values)
+                            stats["updated"] = stats.get("updated", 0) + 1
+                            continue
                 inserted = self.conn.execute(sql, values).rowcount
             except (ValueError, KeyError, TypeError, OverflowError) as exc:
                 data = redact_value(raw) if isinstance(raw, dict) else {}
@@ -259,6 +288,31 @@ def _deliver(events, team_events_dir):
     return dict(inserted=inserted, duplicated=len(events) - inserted)
 
 
+def _published_ids(team_events_dir, events):
+    """Only the fetched origin/main tree can acknowledge a Git shard."""
+    root = Path(team_events_dir).resolve()
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                              check=True, timeout=10).stdout.decode("utf-8").strip()
+    confirmed = set()
+    if not events:
+        return confirmed
+    try:
+        git("remote", "get-url", "origin")
+        prefix = git("rev-parse", "--show-prefix")
+        head = git("rev-parse", "--verify", "refs/remotes/origin/main")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return confirmed
+    shards = {(e["contributor"], e["occurred_at"][:7]) for e in events}
+    for name, month in shards:
+        try:
+            data = git("show", f"{head}:{prefix}{name}/{month}.jsonl")
+            confirmed.update(json.loads(line)["event_id"] for line in data.splitlines() if line.strip())
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            continue
+    return confirmed
+
+
 class OutboxQueue:
     def __init__(self, local_dir=None):
         if local_dir is None or isinstance(local_dir, AnalyticsPaths):
@@ -291,15 +345,17 @@ class OutboxQueue:
             if Path(team_events_dir).resolve() == self.local_dir.resolve():
                 raise ValueError("Team and local directories must be distinct")
             stats = _deliver(events, team_events_dir)
-            if simulate_ack_loss:
-                return dict(stats, confirmed=0, pending=len(events))
-            receipts = read_json(self.receipts_path, {})
-            stamp = now_utc()
-            for event in events:
-                receipts.setdefault(event["event_id"], stamp)
-            write_json(self.receipts_path, receipts)
-            atomic_write(self.outbox_path, "")
-            return dict(stats, confirmed=len(events), pending=0)
+            published = set() if simulate_ack_loss else _published_ids(team_events_dir, events)
+            pending = [e for e in events if e["event_id"] not in published]
+            if len(pending) < len(events):
+                receipts = read_json(self.receipts_path, {})
+                stamp = now_utc()
+                for event in events:
+                    if event["event_id"] in published:
+                        receipts.setdefault(event["event_id"], stamp)
+                write_json(self.receipts_path, receipts)
+                atomic_write(self.outbox_path, _jsonl(pending))
+            return dict(stats, confirmed=len(events)-len(pending), pending=len(pending))
 
     def export_bundle(self, out_path):
         with file_lock(self.local_dir):
