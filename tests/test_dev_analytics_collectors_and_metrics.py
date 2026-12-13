@@ -174,4 +174,3 @@ class MetricTests(Sandbox):
         self.assertFalse(result["ok"])
         self.assertTrue(result["remediation"])
         self.assertEqual(result["coverage"]["pending_events"], 1)
-

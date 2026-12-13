@@ -208,4 +208,3 @@ def run_doctor(paths, store, outbox, registry, activation_state, sources_state):
         except (ValueError, TypeError, OverflowError):
             problems.append("Исправьте дату подключения источника.")
     return dict(ok=not problems, remediation=problems, missing_sources=sorted(required-active), coverage=coverage)
-

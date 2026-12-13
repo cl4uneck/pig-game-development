@@ -108,4 +108,3 @@ def compute_skills(events, paths):
                 blocks=counts(friction, "rule"), manual=manual, friction=groups,
                 automation=sorted(manual, key=lambda g: -(g["cost_min"] or 0)), delta=deltas or None,
                 interpretation="observed_correlation_only", causation_proven=False)
-

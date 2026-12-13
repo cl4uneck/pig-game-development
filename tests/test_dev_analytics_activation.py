@@ -222,4 +222,3 @@ class ActivationTests(Sandbox):
             self.command("sync")
         self.assertCountEqual(self.delivered(), ids)
         self.assertFalse(self.queue.pending())
-

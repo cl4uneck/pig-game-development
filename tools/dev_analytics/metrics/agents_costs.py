@@ -166,4 +166,3 @@ def compute_agents_costs(events, pricing_path=None, *, reprice_simulation=False)
                                    dict(sample_size=len(rs), api_equivalent=total(r["api_equivalent"] for r in rs))
                                    for k,rs in group(runs, "pricing_version").items()}
     return agents, costs
-

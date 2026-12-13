@@ -148,4 +148,3 @@ def compute_incidents(events):
                 build_size=distribution(e.get("build_size_bytes") for e in events),
                 build_time=distribution(e.get("build_duration_sec", elapsed(e)) for e in builds),
                 **{k+"_errors": categories.get(k, 0) if ci else None for k in CATEGORIES})
-

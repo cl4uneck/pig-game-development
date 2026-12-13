@@ -63,7 +63,7 @@ python3 tools/dev_analytics.py status
 | `python3 tools/dev_analytics.py incidents` | Инциденты CI по сигнатурам: повторы, восстановление `main` | stdout |
 | `python3 tools/dev_analytics.py frictions` | Трения: блокирующие правила, ручные повторы, кандидаты на автоматизацию | stdout |
 | `python3 tools/dev_analytics.py coverage` | Покрытие источников и полнота полей по участникам | stdout |
-| `python3 tools/dev_analytics.py manifest` | Просмотр и экспорт манифестов сборок | `logs/analytics/manifests/<build_id>.json` |
+| `python3 tools/dev_analytics.py manifest list` | Просмотр и экспорт манифестов сборок (`list` / `export` / `validate`) | `logs/analytics/manifests/<build_id>.json` |
 | `python3 tools/dev_analytics.py report` | Отчёт по ограниченному набору данных в нужном формате | `Reports/` |
 | `python3 tools/dev_analytics.py dashboard` | Только пересборка HTML-дашборда (без `--collect`, если кеш свежий) | `Reports/analytics-dashboard.html` |
 | `python3 tools/dev_analytics.py export` | Выгрузить нормализованные данные в обменный формат с проверкой безопасности | файл, указанный в команде |

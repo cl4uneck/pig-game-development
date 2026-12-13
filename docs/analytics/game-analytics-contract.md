@@ -79,7 +79,7 @@ python3 tools/dev_analytics.py manifest export
 ```
 
 ```bash
-python3 tools/dev_analytics.py manifest
+python3 tools/dev_analytics.py manifest list
 ```
 
 В кеше манифесты лежат в таблице `manifests` (`build_id` — первичный ключ, `game_version`, `release_id`, `created_at`, `payload_json`) и восстанавливаются из файлов при пересборке.

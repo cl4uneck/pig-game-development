@@ -125,4 +125,3 @@ class CommandTests(Sandbox):
         self.assertIn('id="snapshot"', (self.local / "dashboard.html").read_text("utf-8"))
         exported = json.loads(self.command("export", "--format", "json"))
         self.assertEqual(exported["summary"]["event_count"], 3)
-

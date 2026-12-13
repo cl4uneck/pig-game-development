@@ -29,7 +29,7 @@ python3 tools/dev_analytics.py doctor
 
 `status` — активация, размер очереди, свежесть кеша, незакрытые сессии. `doctor` — версия Python, права, каталоги, причины пустых метрик (`0` — норма, `1` — проблема, `2` — окружение).
 
-Первый запуск в новом checkout: `python3 tools/dev_analytics.py init`. Активация сбора на машине (однократно, после слияния правила): `python3 tools/dev_analytics.py activate`. Процедура активации после слияния: `python3 tools/dev_analytics.py activate --post-merge --commit <sha> --all-ready`.
+Первый запуск в новом checkout: `python3 tools/dev_analytics.py init --contributor <login> --machine <machine>`. Подключение источника участника (однократно, после слияния правила): `python3 tools/dev_analytics.py init --enroll --contributor <login> --machine <machine>`. Процедура активации после слияния: `python3 tools/dev_analytics.py activate --post-merge --commit <sha> --all-ready`.
 
 ## 2. Сбор и передача
 
@@ -106,7 +106,7 @@ python3 tools/dev_analytics.py report
 ## 6. Манифест сборки
 
 ```bash
-python3 tools/dev_analytics.py manifest
+python3 tools/dev_analytics.py manifest list
 ```
 
 ```bash

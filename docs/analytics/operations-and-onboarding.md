@@ -121,7 +121,7 @@ python3 tools/dev_analytics.py status
 4. Зарегистрировать журналы сессий через `python3 tools/dev_analytics.py init --contributor <login> --machine <machine> --enroll` и проверить `status`.
 5. Во время работы `hooks.py` пишет события инструментов и сессий в `outbox.jsonl`. В конце сессии выполнить `python3 tools/dev_analytics.py sync` для передачи в командный шард.
 6. Выполнить `python3 tools/dev_analytics.py collect` для обновления производного кеша SQLite из первичных источников и командных шардов. Эта команда не пополняет очередь.
-6. Прочитать [events-and-schemas.md](events-and-schemas.md), если пишешь новый адаптер или новый тип события.
+7. Прочитать [events-and-schemas.md](events-and-schemas.md), если пишешь новый адаптер или новый тип события.
 
 ## 4. Работа с интерактивным HTML-дашбордом
 

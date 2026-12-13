@@ -253,7 +253,7 @@ class CoreTests(Sandbox):
 
     def test_fail_closed_and_redaction(self):
         values = ["ghp_" + "a"*36, "sk-" + "b"*40, "AKIA" + "C"*16,
-                  "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+                  "-----BEGIN " + "PRIVATE KEY-----\nabc\n-----END " + "PRIVATE KEY-----",
                   "Cookie: sessionid=abc", "password=hunter", r"C:\Users\Example\file",
                   "/home/Example/file", "/Users/Example/file"]
         for raw in [dict(note=v) for v in values] + [{k: "private words"} for k in
@@ -312,4 +312,3 @@ queue.flush_to_team_store(root / 'state/events')
                           event("agent_run", run_id="b", attempt=2)])
         stats = compute_progress(rows)["tasks"]
         self.assertEqual([stats[k] for k in ("unique_tasks", "agent_runs", "attempts", "retries")], [1, 2, 2, 1])
-

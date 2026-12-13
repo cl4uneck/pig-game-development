@@ -126,4 +126,3 @@ def compute_cross_analytics(events, ledger, manifests=None):
                 rework={k: len(v) for k,v in rework.items()},
                 **{k.removesuffix("_id")+("_fix" if k=="defect_id" else "")+"_cost":
                    {name: float(v) for name,v in bucket.items()} for k,bucket in costs.items()})
-

@@ -106,4 +106,3 @@ def duration(intervals):
 
 def overlay(rows):
     return {k: v for row in rows for k, v in row.items() if v is not None}
-

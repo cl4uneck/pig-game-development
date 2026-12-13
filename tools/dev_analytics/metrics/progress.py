@@ -277,4 +277,3 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
     milestones = {str(k): _milestone(v, cutoff, tz_name) for k, v in group(tasks, "milestone_id").items() if k}
     return dict(tasks=stats, time=times, milestones=milestones, observations=[
         dict(task_key=t["task_key"], observation=t["observation"], times=t["times"]) for t in tasks])
-

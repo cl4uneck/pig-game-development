@@ -302,4 +302,3 @@ def build_snapshot(*, state_dir, local_dir, tz="Europe/Kyiv", filters=None):
         return compute_snapshot([], paths, tz_name=tz, filters=mapped)
     with AnalyticsStore(paths) as store:
         return compute_snapshot(store, paths, tz_name=tz, filters=mapped)
-

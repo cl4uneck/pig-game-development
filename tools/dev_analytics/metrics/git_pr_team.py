@@ -142,4 +142,3 @@ def compute_git_pr(events):
     if not any("comments" in r for r in reviews+prs):
         pr.update(comments=None, repeated=None)
     return git, pr
-
