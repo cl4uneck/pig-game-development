@@ -80,6 +80,23 @@ def _make_countermeasure() -> dict:
 
 
 class SaveEnvelopeValidationTests(unittest.TestCase):
+    def test_sim_core_checksum_vector_and_exact_payload(self) -> None:
+        # Independently generated with the Sim.Core FNV-1a algorithm in C#.
+        env = _make_save_envelope(payload={"note": "\u0441\u0432\u0438\u043d\u044c\u044f"}, schema_version=0)
+        payload_text = '{"note": "\u0441\u0432\u0438\u043d\u044c\u044f"}'
+        env["checksum"] = "cf3a356824ff02ae"
+        self.assertEqual(vsm.compute_envelope_checksum(env, payload_text), env["checksum"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "save.json"
+            raw = json.dumps(env, ensure_ascii=False, separators=(",", ":"))
+            raw = raw.replace('{"note":"\u0441\u0432\u0438\u043d\u044c\u044f"}', payload_text)
+            path.write_text(raw, encoding="utf-8")
+            self.assertEqual(vsm.validate_file(path, "save")[1], [])
+            path.write_text(raw.replace(payload_text, '{"note":"\u0441\u0432\u0438\u043d\u044c\u044f"}'), encoding="utf-8")
+            self.assertTrue(any("checksum: mismatch" in e for e in vsm.validate_file(path, "save")[1]))
+        env["checksum"] = env["checksum"].upper()
+        self.assertTrue(any("checksum" in e for e in vsm.validate_save_envelope(env)))
+
     def test_valid_host_meta_save_with_farm_memory(self) -> None:
         env = _make_save_envelope()
         self.assertEqual(vsm.validate_save_envelope(env), [])
@@ -122,7 +139,8 @@ class SaveEnvelopeValidationTests(unittest.TestCase):
         )
         self.assertEqual(vsm.validate_save_envelope(env_float_int), [])
 
-        env_bool = _make_save_envelope(schema_version=True)  # type: ignore[arg-type]
+        env_bool = _make_save_envelope()
+        env_bool["schemaVersion"] = True
         errors = vsm.validate_save_envelope(env_bool)
         self.assertTrue(any("schemaVersion" in e for e in errors), errors)
 
@@ -145,13 +163,12 @@ class SaveEnvelopeValidationTests(unittest.TestCase):
         self.assertTrue(any("checksum" in e for e in vsm.validate_save_envelope(env_empty)))
 
         env_bad = _make_save_envelope()
-        env_bad["checksum"] = "0" * 64
+        env_bad["checksum"] = "0" * 16
         self.assertTrue(any("checksum" in e for e in vsm.validate_save_envelope(env_bad)))
 
     def test_rejects_unknown_kind(self) -> None:
         env = _make_save_envelope()
         env["kind"] = "UnknownKind"
-        env["checksum"] = vsm.compute_envelope_checksum(env)
         errors = vsm.validate_save_envelope(env)
         self.assertTrue(any("kind" in e for e in errors), errors)
 
@@ -281,7 +298,7 @@ class StrictJsonAndCliTests(unittest.TestCase):
             invalid_save = tmp_dir / "broken_save.json"
 
             valid_save.write_text(
-                json.dumps(_make_save_envelope(), indent=2),
+                json.dumps(_make_save_envelope(), ensure_ascii=False, separators=(",", ":")),
                 encoding="utf-8",
             )
             valid_cm.write_text(

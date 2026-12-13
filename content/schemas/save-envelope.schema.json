@@ -31,7 +31,8 @@
     },
     "schemaVersion": {
       "type": "integer",
-      "minimum": 1
+      "minimum": 0,
+      "maximum": 2147483647
     },
     "contentVersion": {
       "type": "string",
@@ -53,7 +54,7 @@
     },
     "checksum": {
       "type": "string",
-      "pattern": "^[0-9a-fA-F]{64}$"
+      "pattern": "^[0-9a-f]{16}$"
     }
   },
   "allOf": [

@@ -9,7 +9,6 @@ sys.dont_write_bytecode = True
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import math
 import re
@@ -19,7 +18,7 @@ from typing import Any, NoReturn
 COUNTERMEASURE_ID_RE = re.compile(r"^countermeasure\.[a-z0-9_]+$")
 ESCAPE_TAG_RE = re.compile(r"^tag\.passage\.[a-z0-9_]+$")
 MODULE_ID_RE = re.compile(r"^module\.[a-z0-9_.]+$")
-CHECKSUM_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+CHECKSUM_RE = re.compile(r"^[0-9a-f]{16}$")
 UTC_TIMESTAMP_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
 )
@@ -114,16 +113,40 @@ def _as_json_integer(value: Any) -> int | None:
     return None
 
 
-def compute_envelope_checksum(envelope: dict[str, Any]) -> str:
-    """Compute canonical SHA-256 hex digest of save envelope excluding 'checksum'."""
-    canonical_obj = {k: v for k, v in envelope.items() if k != "checksum"}
-    canonical_json = json.dumps(
-        canonical_obj,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+def compute_envelope_checksum(envelope: dict[str, Any], payload_text: str | None = None) -> str:
+    """Hash length-prefixed UTF-8 fields; payload_text is the exact JSON object text."""
+    if payload_text is None:
+        payload_text = json.dumps(envelope["payload"], ensure_ascii=False, separators=(",", ":"))
+    fields = (envelope["format"], str(SAVE_KINDS.index(envelope["kind"])),
+              str(_as_json_integer(envelope["schemaVersion"])), envelope["contentVersion"],
+              envelope["gameVersion"], envelope["createdUtc"], payload_text)
+    h = 0xcbf29ce484222325
+    for field in fields:
+        encoded = field.encode("utf-8")
+        for byte in len(encoded).to_bytes(4, "little") + encoded:
+            h = ((h ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+    return f"{h:016x}"
+
+
+def _payload_text(raw: str) -> str | None:
+    """Extract the top-level payload value without changing its JSON representation."""
+    decoder = json.JSONDecoder()
+    pos = len(raw) - len(raw.lstrip()) + 1
+    while True:
+        while pos < len(raw) and raw[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= len(raw) or raw[pos] == "}":
+            return None
+        key, pos = decoder.raw_decode(raw, pos)
+        while raw[pos] in " \t\r\n":
+            pos += 1
+        pos += 1  # colon
+        while raw[pos] in " \t\r\n":
+            pos += 1
+        start = pos
+        _, pos = decoder.raw_decode(raw, pos)
+        if key == "payload":
+            return raw[start:pos]
 
 
 def _validate_active_countermeasure(
@@ -293,7 +316,7 @@ def _validate_farm_memory(farm_memory: Any, prefix: str, errors: list[str]) -> N
                     seen_ids.add(cm_id)
 
 
-def validate_save_envelope(data: Any) -> list[str]:
+def validate_save_envelope(data: Any, payload_text: str | None = None) -> list[str]:
     """Validate an ADR-006 save envelope and its payload invariants."""
     errors: list[str] = []
     if not isinstance(data, dict):
@@ -319,8 +342,8 @@ def validate_save_envelope(data: Any) -> list[str]:
 
     if "schemaVersion" in data:
         sv = _as_json_integer(data["schemaVersion"])
-        if sv is None or sv < 1:
-            errors.append("schemaVersion: must be integer >= 1")
+        if sv is None or sv < 0 or sv > 2147483647:
+            errors.append("schemaVersion: must be integer between 0 and 2147483647")
 
     for str_field in ("contentVersion", "gameVersion"):
         if str_field in data and not _is_nonempty_str(data[str_field]):
@@ -340,14 +363,19 @@ def validate_save_envelope(data: Any) -> list[str]:
 
     if "checksum" in data:
         checksum = data["checksum"]
-        if not isinstance(checksum, str) or not CHECKSUM_RE.match(checksum):
-            errors.append("checksum: must be a 64-character hex SHA-256 digest")
-        else:
-            expected = compute_envelope_checksum(data)
-            if checksum.lower() != expected:
-                errors.append(
-                    f"checksum: mismatch (expected {expected}, got {checksum.lower()})"
-                )
+        if not isinstance(checksum, str) or not CHECKSUM_RE.fullmatch(checksum):
+            errors.append("checksum: must be a 16-character lowercase hex FNV-1a64 digest")
+        elif (data.get("format") == "pig-save" and kind in SAVE_KINDS
+              and _as_json_integer(data.get("schemaVersion")) is not None
+              and all(isinstance(data.get(k), str) for k in ("contentVersion", "gameVersion", "createdUtc"))
+              and isinstance(data.get("payload"), dict)):
+            try:
+                expected = compute_envelope_checksum(data, payload_text)
+            except UnicodeEncodeError:
+                errors.append("checksum: fields must be valid UTF-8")
+            else:
+                if checksum != expected:
+                    errors.append(f"checksum: mismatch (expected {expected}, got {checksum})")
 
     payload = data.get("payload")
     if "payload" in data:
@@ -508,7 +536,8 @@ def detect_document_kind(data: Any, path: Path) -> str | None:
 
 def validate_file(path: Path, kind: str = "auto") -> tuple[str, list[str]]:
     """Read and validate a single JSON file. Raises OSError if file cannot be read."""
-    raw = path.read_text(encoding="utf-8")
+    with path.open(encoding="utf-8", newline="") as stream:
+        raw = stream.read()
     try:
         data = parse_strict_json(raw)
     except (json.JSONDecodeError, ValueError) as exc:
@@ -522,7 +551,7 @@ def validate_file(path: Path, kind: str = "auto") -> tuple[str, list[str]]:
         resolved_kind = inferred
 
     if resolved_kind == "save":
-        return "save", validate_save_envelope(data)
+        return "save", validate_save_envelope(data, _payload_text(raw) if isinstance(data, dict) else None)
     if resolved_kind == "countermeasure":
         return "countermeasure", validate_countermeasure(data)
     return resolved_kind, [f"unsupported kind: {resolved_kind}"]
