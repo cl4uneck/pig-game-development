@@ -1,0 +1,347 @@
+{
+  "tool": "build_anim.py",
+  "blender": "5.2.5 LTS",
+  "rig": "pig.grower.fitted.landrace.piglet",
+  "defect": "none",
+  "bones": 30,
+  "bone_names": [
+    "root",
+    "pelvis",
+    "spine_01",
+    "spine_02",
+    "chest",
+    "neck",
+    "head",
+    "snout",
+    "jaw",
+    "mouth_socket",
+    "ear.L",
+    "ear.R",
+    "head_cam",
+    "scapula.L",
+    "front_upper.L",
+    "front_lower.L",
+    "front_hoof.L",
+    "scapula.R",
+    "front_upper.R",
+    "front_lower.R",
+    "front_hoof.R",
+    "tail_01",
+    "tail_02",
+    "tail_03",
+    "hind_upper.L",
+    "hind_lower.L",
+    "hind_hoof.L",
+    "hind_upper.R",
+    "hind_lower.R",
+    "hind_hoof.R"
+  ],
+  "deform_bones": 27,
+  "tris": 760,
+  "verts": 1767,
+  "unweighted_verts": 0,
+  "max_influences": 4,
+  "weights_measured_on": "blend (before export; exporters fill missing weights)",
+  "body": "pig_landrace_piglet.glb",
+  "morph_targets": [
+    "thin",
+    "fat"
+  ],
+  "clips": [
+    {
+      "id": "idle",
+      "frames": 60,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "walk",
+      "frames": 20,
+      "bake_error_mm": 0.0002,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "trot",
+      "frames": 16,
+      "bake_error_mm": 0.0002,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "run",
+      "frames": 12,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "eat",
+      "frames": 48,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "sniff",
+      "frames": 60,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "downed",
+      "frames": 60,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    },
+    {
+      "id": "getup",
+      "frames": 60,
+      "bake_error_mm": 0.0001,
+      "nonroot_translation_mm": 0.0001
+    }
+  ],
+  "contacts": {
+    "idle": {
+      "FL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "FR": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          60
+        ]
+      ]
+    },
+    "walk": {
+      "FL": [
+        [
+          0,
+          7
+        ],
+        [
+          15,
+          20
+        ]
+      ],
+      "FR": [
+        [
+          5,
+          17
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          12
+        ],
+        [
+          20,
+          20
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          2
+        ],
+        [
+          10,
+          20
+        ]
+      ]
+    },
+    "trot": {
+      "FL": [
+        [
+          0,
+          5
+        ],
+        [
+          16,
+          16
+        ]
+      ],
+      "FR": [
+        [
+          8,
+          13
+        ]
+      ],
+      "HL": [
+        [
+          8,
+          13
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          5
+        ],
+        [
+          16,
+          16
+        ]
+      ]
+    },
+    "run": {
+      "FL": [
+        [
+          5,
+          8
+        ]
+      ],
+      "FR": [
+        [
+          6,
+          9
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          3
+        ],
+        [
+          12,
+          12
+        ]
+      ],
+      "HR": [
+        [
+          1,
+          4
+        ]
+      ]
+    },
+    "eat": {
+      "FL": [
+        [
+          0,
+          48
+        ]
+      ],
+      "FR": [
+        [
+          0,
+          48
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          48
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          48
+        ]
+      ]
+    },
+    "sniff": {
+      "FL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "FR": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          60
+        ]
+      ]
+    },
+    "downed": {
+      "FL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "FR": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          60
+        ]
+      ]
+    },
+    "getup": {
+      "FL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "FR": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HL": [
+        [
+          0,
+          60
+        ]
+      ],
+      "HR": [
+        [
+          0,
+          60
+        ]
+      ]
+    }
+  },
+  "outputs": {
+    "glb": {
+      "path": "pig.glb",
+      "bytes": 401796,
+      "sha256": "40feb328a5db8c1e9dee6f5c376fa4011447bebe13e35460eca45926f4a514eb"
+    },
+    "fbx": {
+      "path": "pig.fbx",
+      "bytes": 2108684,
+      "sha256": "72ad90ff53f2edead84819c3564856321adad528b2b4e7601e28cef5a66f6bfa"
+    }
+  },
+  "seconds": 1.06
+}

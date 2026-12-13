@@ -3,8 +3,9 @@
 set -eu
 src=assets/source/pig
 stage=${1:-piglet}
+case "$stage" in piglet|adult) ;; *) echo "Use piglet or adult" >&2; exit 2 ;; esac
 out=$src/.evidence/$stage
-clips=${2:-$src/clips.json}
+clips=$src/clips.json
 bash "$src/body.sh" "$out" "$stage"
 body=$out/body.glb
 if [ "$stage" = piglet ]; then

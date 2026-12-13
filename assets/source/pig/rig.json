@@ -1,0 +1,387 @@
+{
+ "schema": "rig.v1",
+ "id": "pig.grower.fitted.landrace.piglet",
+ "species": "pig",
+ "note": "Fitted by fit_rig.py from tools/anim/rig.pig.json onto gen_pig landmarks (breed.landrace, piglet, 12 kg, condition 0.5). Mesh comes from the gen_pig GLB (--body-glb).",
+ "limits": {
+  "bones_min": 25,
+  "bones_max": 35,
+  "tris_max": 5000,
+  "max_influences": 4
+ },
+ "bones": [
+  {
+   "name": "root",
+   "parent": null,
+   "head": [
+    0,
+    0,
+    0
+   ],
+   "tail": [
+    0,
+    -0.2,
+    0
+   ],
+   "deform": false
+  },
+  {
+   "name": "pelvis",
+   "parent": "root",
+   "head": [
+    0,
+    0.28685,
+    0.26006
+   ],
+   "tail": [
+    0,
+    0.18505,
+    0.27006
+   ]
+  },
+  {
+   "name": "spine_01",
+   "parent": "pelvis",
+   "head": [
+    0,
+    0.18505,
+    0.27006
+   ],
+   "tail": [
+    0,
+    0.10871,
+    0.28006
+   ],
+   "connect": true
+  },
+  {
+   "name": "spine_02",
+   "parent": "spine_01",
+   "head": [
+    0,
+    0.10871,
+    0.28006
+   ],
+   "tail": [
+    0,
+    0.03237,
+    0.27006
+   ],
+   "connect": true
+  },
+  {
+   "name": "chest",
+   "parent": "spine_02",
+   "head": [
+    0,
+    0.03237,
+    0.27006
+   ],
+   "tail": [
+    0,
+    -0.0658,
+    0.26506
+   ],
+   "connect": true
+  },
+  {
+   "name": "neck",
+   "parent": "chest",
+   "head": [
+    0,
+    -0.0658,
+    0.26506
+   ],
+   "tail": [
+    0,
+    -0.13291,
+    0.27106
+   ],
+   "connect": true
+  },
+  {
+   "name": "head",
+   "parent": "neck",
+   "head": [
+    0,
+    -0.13291,
+    0.27106
+   ],
+   "tail": [
+    0,
+    -0.26235,
+    0.19023
+   ],
+   "connect": true
+  },
+  {
+   "name": "snout",
+   "parent": "head",
+   "head": [
+    0,
+    -0.26235,
+    0.19023
+   ],
+   "tail": [
+    0,
+    -0.32977,
+    0.18023
+   ],
+   "connect": true
+  },
+  {
+   "name": "jaw",
+   "parent": "head",
+   "head": [
+    0,
+    -0.17821,
+    0.15617
+   ],
+   "tail": [
+    0,
+    -0.30235,
+    0.13117
+   ]
+  },
+  {
+   "name": "ear.L",
+   "parent": "head",
+   "head": [
+    0.04939,
+    -0.14251,
+    0.31283
+   ],
+   "tail": [
+    0.15315,
+    -0.25924,
+    0.24365
+   ]
+  },
+  {
+   "name": "tail_01",
+   "parent": "pelvis",
+   "head": [
+    0.0,
+    0.31977,
+    0.27728
+   ],
+   "tail": [
+    0.0166,
+    0.33065,
+    0.26544
+   ]
+  },
+  {
+   "name": "tail_02",
+   "parent": "tail_01",
+   "head": [
+    0.0166,
+    0.33065,
+    0.26544
+   ],
+   "tail": [
+    0.00532,
+    0.34153,
+    0.24292
+   ],
+   "connect": true
+  },
+  {
+   "name": "tail_03",
+   "parent": "tail_02",
+   "head": [
+    0.00532,
+    0.34153,
+    0.24292
+   ],
+   "tail": [
+    -0.0149,
+    0.35241,
+    0.23381
+   ],
+   "connect": true
+  },
+  {
+   "name": "scapula.L",
+   "parent": "chest",
+   "head": [
+    0.05247,
+    -0.0558,
+    0.26845
+   ],
+   "tail": [
+    0.06173,
+    -0.0058,
+    0.19918
+   ]
+  },
+  {
+   "name": "front_upper.L",
+   "parent": "scapula.L",
+   "head": [
+    0.06173,
+    -0.0058,
+    0.19918
+   ],
+   "tail": [
+    0.06173,
+    0.02884,
+    0.12209
+   ],
+   "connect": true
+  },
+  {
+   "name": "front_lower.L",
+   "parent": "front_upper.L",
+   "head": [
+    0.06173,
+    0.02884,
+    0.12209
+   ],
+   "tail": [
+    0.06173,
+    -0.0096,
+    0.045
+   ],
+   "connect": true
+  },
+  {
+   "name": "front_hoof.L",
+   "parent": "front_lower.L",
+   "head": [
+    0.06173,
+    -0.0096,
+    0.045
+   ],
+   "tail": [
+    0.06173,
+    -0.0196,
+    0.012
+   ],
+   "connect": true
+  },
+  {
+   "name": "hind_upper.L",
+   "parent": "pelvis",
+   "head": [
+    0.06173,
+    0.26685,
+    0.19918
+   ],
+   "tail": [
+    0.06173,
+    0.23221,
+    0.12209
+   ]
+  },
+  {
+   "name": "hind_lower.L",
+   "parent": "hind_upper.L",
+   "head": [
+    0.06173,
+    0.23221,
+    0.12209
+   ],
+   "tail": [
+    0.06173,
+    0.26259,
+    0.045
+   ],
+   "connect": true
+  },
+  {
+   "name": "hind_hoof.L",
+   "parent": "hind_lower.L",
+   "head": [
+    0.06173,
+    0.26259,
+    0.045
+   ],
+   "tail": [
+    0.06173,
+    0.25259,
+    0.012
+   ],
+   "connect": true
+  },
+  {
+   "name": "mouth_socket",
+   "parent": "jaw",
+   "head": [
+    0,
+    -0.27977,
+    0.13617
+   ],
+   "tail": [
+    0,
+    -0.33977,
+    0.13617
+   ],
+   "deform": false,
+   "socket": true
+  },
+  {
+   "name": "head_cam",
+   "parent": "head",
+   "head": [
+    0,
+    -0.19763,
+    0.33994
+   ],
+   "tail": [
+    0,
+    -0.29763,
+    0.33994
+   ],
+   "deform": false,
+   "socket": true
+  }
+ ],
+ "legs": [
+  {
+   "id": "FL",
+   "lower": "front_lower.L",
+   "foot": "front_hoof.L",
+   "sole": [
+    0.06173,
+    -0.0096,
+    0.0
+   ]
+  },
+  {
+   "id": "FR",
+   "lower": "front_lower.R",
+   "foot": "front_hoof.R",
+   "sole": [
+    -0.06173,
+    -0.0096,
+    0.0
+   ]
+  },
+  {
+   "id": "HL",
+   "lower": "hind_lower.L",
+   "foot": "hind_hoof.L",
+   "sole": [
+    0.06173,
+    0.26259,
+    0.0
+   ]
+  },
+  {
+   "id": "HR",
+   "lower": "hind_lower.R",
+   "foot": "hind_hoof.R",
+   "sole": [
+    -0.06173,
+    0.26259,
+    0.0
+   ]
+  }
+ ],
+ "mesh": {
+  "source": "body_glb",
+  "hoof_bind_radius_m": 0.0511,
+  "hoof_bind_z_m": 0.029
+ }
+}

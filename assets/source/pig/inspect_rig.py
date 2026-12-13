@@ -1,4 +1,5 @@
 """Blender post-bake assertions missing from the export format checks."""
+import math
 import sys
 from pathlib import Path
 
@@ -40,3 +41,24 @@ for name in ("thin", "Basis", "fat"):
     widths.append(max(x) - min(x))
 assert widths[0] < widths[1] < widths[2], widths
 print("RIG_OK torso widths in m (thin, Basis, fat)", [round(w, 4) for w in widths])
+
+# The one-shot must start exactly where downed loops and finish standing.
+def pose(name, frame):
+    arm.animation_data.action = bpy.data.actions[name]
+    bpy.context.scene.frame_set(frame)
+    return {bone.name: bone.matrix.copy() for bone in arm.pose.bones}
+
+
+clips = {a.name: a for a in bpy.data.actions}
+assert set(clips) == {"idle", "walk", "trot", "run", "eat", "sniff", "downed", "getup"}
+assert {a.name for a in clips.values() if not a.use_cyclic} == {"getup"}
+down = pose("downed", int(clips["downed"].frame_end))
+start = pose("getup", 0)
+end = pose("getup", int(clips["getup"].frame_end))
+for bone in arm.data.bones:
+    name = bone.name
+    for a, b in ((down[name], start[name]), (end[name], bone.matrix_local)):
+        assert (a.translation - b.translation).length < 0.0001, name
+        angle = a.to_quaternion().rotation_difference(b.to_quaternion()).angle
+        assert min(angle, math.tau - angle) < 0.002, name
+print("GETUP_OK downed -> getup -> standing")
