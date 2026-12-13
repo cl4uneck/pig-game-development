@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -207,6 +208,135 @@ class TestClaim(SwarmTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out["claim"]["kind"], "revision")
         self.assertEqual(self.labels(), ["status:claimed"])
+
+
+class TestClaimZones(SwarmTestCase):
+    def task(self, number, files, repo="development", **meta):
+        body = lib.render_marker("task", {"id": f"T{number}", "repo": repo, "files": files, **meta})
+        self.gh.add_issue(number, body=body, labels=["status:ready"])
+
+    def test_in_review_tombstone_blocks_overlapping_claim(self):
+        self.task(12, ["Assets/Level.unity"])
+        self.task(13, ["Assets/Level.unity"])
+        self.assertEqual(self.run_cmd(args("claim", issue=12))[0], 0)
+        self.assertEqual(self.run_cmd(args("release", issue=12, to="in-review"))[0], 0)
+        code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+        self.assertEqual(code, sc.EXIT_LOST, result)
+        self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
+    def test_active_label_without_ref_blocks_overlapping_claim(self):
+        for label in ("status:claimed", "status:in-review"):
+            with self.subTest(label=label):
+                self.task(12, ["Assets/Level.unity"])
+                self.task(13, ["Assets/Level.unity"])
+                self.gh.issues[12]["labels"] = [label]
+                code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+                self.assertEqual(code, sc.EXIT_LOST, result)
+                self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
+    def test_normalized_aliases_reproduce_audit_pair(self):
+        self.task(247, ["AGENTS.md", ".agents/skills/continue-work/SKILL.md"],
+                  " CL4UNECK/PIG-GAME-DEVELOPMENT/ ")
+        self.task(250, [r".\AGENTS.md", ".agents/skills/continue-work/SKILL.md"], "Development")
+        self.assertEqual(self.run_cmd(args("claim", issue=247))[0], 0)
+        for dry_run in (False, True):
+            flags = {"dry_run": True} if dry_run else {}
+            with self.subTest(dry_run=dry_run):
+                code, result = self.run_cmd(args("claim", issue=250, handle="bob", session="s2", **flags))
+                self.assertEqual(code, sc.EXIT_LOST, result)
+                self.assertEqual(result["reason"], "file_zone_conflict")
+                self.assertEqual(result["file_zone_conflict"], {
+                    "issue": 247, "holder": "alice", "candidate_path": r".\AGENTS.md",
+                    "active_path": "AGENTS.md",
+                })
+        self.assertNotIn("refs/heads/claim/250", self.gh.refs)
+        self.assertEqual(self.labels(250), ["status:ready"])
+
+    def test_paths_and_repository_boundaries(self):
+        self.task(12, ["./Assets/Scenes/"])
+        self.task(13, [r"Assets\Scenes\**\[LS]evel.unity"])
+        self.task(14, ["Assets/Scenes/Level.unity"], "base")
+        self.task(15, ["Assets/ScenesBackup/Level.unity"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=13))[0], sc.EXIT_LOST)
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=15))[0], 0)
+
+    def test_index_appends_allow_disjoint_keys_only(self):
+        index = "decisions/README.md"
+        self.task(12, [index], "base", index_appends={index: ["ADR-020"]})
+        self.task(13, [r".\decisions\README.md"], "cl4uneck/pig-game-base",
+                  index_appends={index: ["ADR-021"]})
+        self.task(14, [index], "base", index_appends={index: [" adr-020 "]})
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=13))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], sc.EXIT_LOST)
+
+    def claim_concurrently(self):
+        barrier = threading.Barrier(2, timeout=5)
+        reserve = sc.reserve_claim
+
+        def after_scan(ctx, issue, payload, raw):
+            barrier.wait()
+            return reserve(ctx, issue, payload, raw)
+
+        with mock.patch.object(sc, "reserve_claim", side_effect=after_scan), ThreadPoolExecutor(2) as pool:
+            jobs = {n: pool.submit(self.run_cmd, args("claim", issue=n, handle=handle, session=f"s{n}"))
+                    for n, handle in [(12, "alice"), (13, "bob")]}
+            return {n: job.result() for n, job in jobs.items()}
+
+    def test_two_sessions_admit_exactly_one_overlapping_zone(self):
+        self.task(12, ["Assets/**"])
+        self.task(13, ["Assets/Level.unity"])
+        self.task(14, ["tools/init.py"])
+        self.gh.page_size = 1
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
+        results = self.claim_concurrently()
+        self.assertEqual(sorted(code for code, _ in results.values()), [0, sc.EXIT_LOST], results)
+        winner = next(n for n, (code, _) in results.items() if code == 0)
+        loser = 13 if winner == 12 else 12
+        self.assertEqual(results[loser][1]["file_zone_conflict"]["issue"], winner)
+        self.assertFalse(self.ref_data(winner).get("zone_pending"))
+        self.assertEqual(self.ref_data(loser)["kind"], lib.KIND_RELEASED)
+        self.assertEqual(self.labels(winner), ["status:claimed"])
+        self.assertEqual(self.labels(loser), ["status:ready"])
+        self.assertEqual(self.gh.comments[loser], [])
+
+    def test_two_sessions_retry_concurrently_for_disjoint_repositories(self):
+        self.task(12, ["AGENTS.md"])
+        self.task(13, ["AGENTS.md"], "base")
+        results = self.claim_concurrently()
+        self.assertEqual([code for code, _ in results.values()], [0, 0], results)
+        self.assertEqual(self.labels(12), ["status:claimed"])
+        self.assertEqual(self.labels(13), ["status:claimed"])
+
+    def test_takeover_heartbeat_and_reclaim_do_not_conflict_with_their_own_zone(self):
+        self.task(12, ["Assets/**"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("heartbeat"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim"))[1]["result"], "already_held")
+        self.gh.advance(hours=25)
+        code, result = self.run_cmd(args("takeover", handle="bob", session="s2"))
+        self.assertEqual((code, result["result"]), (0, "taken_over"))
+        self.assertEqual(self.run_cmd(args("heartbeat", handle="bob", session="s2"))[0], 0)
+
+    def test_abandoned_reservation_can_retry_without_mirroring_first(self):
+        self.task(12, ["Assets/**"])
+        create_ref = sc.create_ref
+
+        def interrupt(ctx, issue, sha):
+            if issue == sc.ZONE_REF:
+                raise KeyboardInterrupt
+            return create_ref(ctx, issue, sha)
+
+        with mock.patch.object(sc, "create_ref", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_cmd(args("claim"))
+        self.assertTrue(self.ref_data()["zone_pending"])
+        self.assertEqual(self.run_cmd(args("heartbeat"))[1]["reason"], "zone_admission_pending")
+        self.assertEqual(self.run_cmd(["reap"])[0], 0)
+        self.assertEqual(self.labels(), ["status:ready"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertFalse(self.ref_data().get("zone_pending"))
 
 
 class TestHeartbeat(SwarmTestCase):

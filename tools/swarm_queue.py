@@ -48,13 +48,11 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
-import fnmatch
 import json
 import os
 import platform
 import re
 import subprocess
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -63,7 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_claim as sc  # noqa: E402
 import swarm_lib as lib  # noqa: E402
 import swarm_rules as rules  # noqa: E402  (правила ревью и слияния: единственный источник)
-from swarm_lib import GitHub, GitHubError  # noqa: E402
+from swarm_lib import GitHub, GitHubError, globs_overlap, zones_overlap  # noqa: E402
 
 EXIT_OK, EXIT_PROBLEMS, EXIT_ERROR = 0, 1, 2
 SNAPSHOT_SCHEMA = 1
@@ -285,118 +283,9 @@ def milestone_key(label: str | None) -> tuple:
     return (int(m.group(1)), m.group(2)) if m else (999, label or "")
 
 
-def glob_dir(pattern: str) -> str:
-    """Каталожный префикс глоба: всё до последнего `/` перед первым спецсимволом."""
-    cut = len(pattern)
-    for i, ch in enumerate(pattern):
-        if ch in "*?[":
-            cut = i
-            break
-    head = pattern[:cut]
-    return head if cut == len(pattern) else head[:head.rfind("/") + 1]
-
-
-EXT_PREFIX = "ext:"
-
-
-def _norm_glob(g: str) -> str:
-    g = str(g).strip().replace("\\", "/")
-    if g.startswith(EXT_PREFIX):
-        return g
-    while g.startswith("./"):
-        g = g[2:]
-    g = g.lstrip("/")
-    if g.endswith("/"):
-        g += "**"
-    return g
-
-
 def is_absolute_path(g: str) -> bool:
     g = str(g).strip().replace("\\", "/")
-    return not g.startswith(EXT_PREFIX) and (g.startswith("/") or bool(re.match(r"^[A-Za-z]:/", g)))
-
-
-def _has_glob(g: str) -> bool:
-    return any(c in g for c in "*?[")
-
-
-@lru_cache(maxsize=512)
-def _zone_glob_re(pattern: str) -> re.Pattern[str]:
-    """Синтаксис fnmatch, где `**/` включает случай без каталогов."""
-    parts = []
-    start = 0
-    # Класс символов целиком принадлежит fnmatch, даже если содержит "*".
-    for token in re.finditer(r"(\*\*/)|\[!?\]?[^\]]*\]", pattern):
-        if token.group(1):
-            parts.append(pattern[start:token.start()])
-            start = token.end()
-    parts.append(pattern[start:])
-    # translate оборачивает выражение в (?s:...) и добавляет конечный якорь.
-    bodies = [fnmatch.translate(part)[4:].rsplit(")", 1)[0] for part in parts]
-    return re.compile(r"(?s:" + r"(?:.*/)?".join(bodies) + ")")
-
-
-def _matches_zone_path(path: str, pattern: str) -> bool:
-    return _zone_glob_re(pattern).fullmatch(path) is not None
-
-
-def _literal_vs_glob(lit: str, g: str) -> bool:
-    if _matches_zone_path(lit, g):
-        return True
-    gd = glob_dir(g)
-    if not gd:
-        return g.startswith("**")
-    return (gd.rstrip("/") + "/").startswith(lit + "/")
-
-
-def globs_overlap(a: str, b: str) -> bool:
-    a, b = _norm_glob(a), _norm_glob(b)
-    if not a or not b:
-        return False
-    if a.startswith(EXT_PREFIX) or b.startswith(EXT_PREFIX):
-        return a == b  # зоны вне репозитория пересекаются только при точном равенстве
-    ga, gb = _has_glob(a), _has_glob(b)
-    if not ga and not gb:
-        return a == b or b.startswith(a + "/") or a.startswith(b + "/")
-    if not ga:
-        return _literal_vs_glob(a, b)
-    if not gb:
-        return _literal_vs_glob(b, a)
-    if _matches_zone_path(a, b) or _matches_zone_path(b, a):
-        return True
-    da, db = glob_dir(a), glob_dir(b)
-    return da.startswith(db) or db.startswith(da)
-
-
-def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
-    """Пустая зона никого не блокирует; иначе пересечение любой пары глобов."""
-    if not zone_a or not zone_b:
-        return False
-    return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
-
-
-def _index_append_keys(additions: object, path: str) -> set[str]:
-    """`swarm:task.index_appends`: {нормализованный путь: [ключи только новых записей]}."""
-    keys = additions.get(path) if isinstance(additions, dict) else None
-    if not isinstance(keys, list) or any(not isinstance(key, str) or not key.strip() for key in keys):
-        return set()
-    return {key.strip().casefold() for key in keys}
-
-
-def _append_only_overlap(a: str, b: str, indexes: list[str], additions_a: object, additions_b: object) -> bool:
-    """Исключение только для явно объявленных добавлений в конкретный общий файл."""
-    path, other = _norm_glob(a), _norm_glob(b)
-    if _has_glob(path):
-        path, other = other, path
-    if not indexes or _has_glob(path) or path.startswith(EXT_PREFIX):
-        return False
-    if path.lower().endswith((".unity", ".prefab", ".asset")) or "projectsettings" in path.lower().split("/"):
-        return False
-    keys_a = _index_append_keys(additions_a, path)
-    keys_b = _index_append_keys(additions_b, path)
-    return (bool(keys_a and keys_b) and keys_a.isdisjoint(keys_b)
-            and _matches_zone_path(path, other)
-            and any(rules.glob_re(_norm_glob(pattern)).fullmatch(path) for pattern in indexes))
+    return not g.startswith(lib.EXT_PREFIX) and (g.startswith("/") or bool(re.match(r"^[A-Za-z]:/", g)))
 
 
 # --------------------------------------------------------------------------- ревью и слияние
@@ -511,16 +400,10 @@ class Queue:
         return [str(d).strip() for d in deps if str(d).strip()]
 
     def files(self, n: int) -> list[str]:
-        return [str(f) for f in (self.meta[n].get("files") or []) if str(f).strip()]
+        return lib.task_files(self.meta[n])
 
     def target_repo(self, n: int) -> str:
-        repo = self.meta[n].get("repo")
-        if repo:
-            return str(repo)
-        for l in self.labels(n):
-            if l.startswith("repo:"):
-                return l[5:]
-        return "development"
+        return lib.target_repo(self.meta[n], self.labels(n))
 
     def prio(self, n: int) -> int:
         vals = [int(l[5:]) for l in self.labels(n) if re.fullmatch(r"prio:\d+", l)]
@@ -567,25 +450,14 @@ class Queue:
                 and (any(s in self.labels(n) for s in ("status:claimed", "status:in-review")) or n in self.claims)]
 
     def zone_conflict(self, n: int, blockers: list[int]) -> dict | None:
-        zone = self.files(n)
-        if not zone:
+        if not self.files(n):
             return None
-        repos = self.cfg.get("repos", {})
-        repo = self.target_repo(n)
-        repo = repos.get(repo, repo).lower()
-        indexes = self.cfg.get("append_only_index_paths", {}).get(repo, [])
-        additions = self.meta[n].get("index_appends")
         for m in blockers:
-            target = self.target_repo(m)
-            if n == m or repos.get(target, target).lower() != repo:
+            if n == m:
                 continue
-            active_additions = self.meta[m].get("index_appends")
-            for active_path in self.files(m):
-                for candidate_path in zone:
-                    if (globs_overlap(candidate_path, active_path)
-                            and not _append_only_overlap(candidate_path, active_path, indexes,
-                                                         additions, active_additions)):
-                        return {"issue": m, "candidate_path": candidate_path, "active_path": active_path}
+            conflict = lib.file_zone_overlap(self.cfg, self.meta[n], self.labels(n), self.meta[m], self.labels(m))
+            if conflict:
+                return {"issue": m, **conflict}
         return None
 
     def swarm_milestones(self) -> set[str]:
