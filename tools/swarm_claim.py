@@ -579,6 +579,16 @@ def cmd_claim(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
     if issue.get("state") != "open":
         raise fail(EXIT_DENIED, f"issue #{a.issue} закрыт")
     meta = lib.parse_task_meta(issue.get("body")) or {}
+    if "lock" not in lib.label_names(issue):
+        missing = []
+        if not isinstance(meta.get("id"), str) or not meta["id"].strip():
+            missing.append("id")
+        files = meta.get("files")
+        if not isinstance(files, list) or not files or any(not isinstance(f, str) or not f.strip() for f in files):
+            missing.append("files")
+        if missing:
+            raise fail(EXIT_DENIED, "invalid swarm:task: required non-empty fields: " + ", ".join(missing),
+                       issue=a.issue, reason="invalid_task_marker", fields=missing)
     zoned = bool(lib.task_files(meta))
     payload = claim_payload(ctx, a, meta, a.kind)
     raw = read_raw(ctx, a.issue)
