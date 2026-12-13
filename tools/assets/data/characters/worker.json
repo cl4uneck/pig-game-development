@@ -1,0 +1,3 @@
+{"id": "char_worker", "kind": "human", "class": "human", "height_m": 1.78, "build": 1.0, "arm_angle_deg": 38,
+ "note": "Stage-1 farm worker (R8): bib overalls, rolled shirt sleeves, rubber boots, red cap. A-pose for the future Humanoid rig.",
+ "colors": {"legs": "overall_blue", "shirt": "white_plastic", "skin": "human_skin", "hands": "human_skin", "boots": "steel_dark", "cap": "heat_red", "buttons": "safety_yellow"}}

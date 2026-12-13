@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Enforce mandatory Git worktree workflow and block direct pushes to main.
+
+Project rule:
+- Work MUST happen in a dedicated Git worktree on a non-main branch.
+- Pushing to main/master is FORBIDDEN unless explicitly requested by the repo owner.
+"""
+
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
+import argparse
+import json
+import os
+import stat
+import subprocess
+from pathlib import Path
+
+PROTECTED_BRANCHES = {"main", "master"}
+
+PRE_PUSH_HOOK = """#!/usr/bin/env sh
+# Installed by tools/worktree_guard.py — blocks direct pushes to main/master
+# unless the repository owner explicitly authorizes it via PIG_ALLOW_MAIN_PUSH=1.
+if [ "${PIG_ALLOW_MAIN_PUSH:-0}" = "1" ]; then
+  exit 0
+fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      echo "BLOCKED: Direct push to $remote_ref is forbidden by AGENTS.md (owner explicit request required)." >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
+"""
+
+
+def run_git(cwd: Path, *args: str) -> tuple[int, str]:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode, (proc.stdout or proc.stderr).strip()
+
+
+def inspect_checkout(cwd: Path) -> dict:
+    rc, top = run_git(cwd, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        return {"in_git_repo": False, "error": top}
+
+    _, branch = run_git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    _, git_dir = run_git(cwd, "rev-parse", "--git-dir")
+    _, common_dir = run_git(cwd, "rev-parse", "--git-common-dir")
+
+    git_dir_resolved = (cwd / git_dir).resolve()
+    common_dir_resolved = (cwd / common_dir).resolve()
+    is_linked_worktree = git_dir_resolved != common_dir_resolved
+    is_protected = branch in PROTECTED_BRANCHES
+
+    return {
+        "in_git_repo": True,
+        "toplevel": top,
+        "branch": branch,
+        "is_linked_worktree": is_linked_worktree,
+        "is_protected_branch": is_protected,
+        "safe_for_work": is_linked_worktree and not is_protected,
+        "git_common_dir": str(common_dir_resolved),
+    }
+
+
+def check_push_allowed(target_branch: str, owner_approved: bool) -> tuple[bool, str]:
+    normalized = target_branch.replace("refs/heads/", "").strip()
+    if normalized in PROTECTED_BRANCHES:
+        if owner_approved or os.environ.get("PIG_ALLOW_MAIN_PUSH") == "1":
+            return True, f"Push to {normalized} allowed by explicit owner authorization."
+        return False, f"BLOCKED: Direct push to {normalized!r} is forbidden without explicit owner request."
+    return True, f"Push to feature branch {normalized!r} is allowed."
+
+
+def install_pre_push_hook(cwd: Path) -> Path:
+    info = inspect_checkout(cwd)
+    if not info.get("in_git_repo"):
+        raise RuntimeError(info.get("error", "Not inside a git repository"))
+    hooks_dir = Path(info["git_common_dir"]) / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path = hooks_dir / "pre-push"
+    hook_path.write_text(PRE_PUSH_HOOK, encoding="utf-8", newline="\n")
+    try:
+        mode = hook_path.stat().st_mode
+        hook_path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    except OSError:
+        pass
+    return hook_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify mandatory worktree usage and main-branch push protection.")
+    parser.add_argument("--cwd", default=".", help="Directory to inspect.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("check", help="Exit 0 only if inside a linked Git worktree on a non-main branch.")
+
+    p_push = sub.add_parser("check-push", help="Check whether pushing to target branch is allowed.")
+    p_push.add_argument("branch")
+    p_push.add_argument("--owner-approved", action="store_true")
+
+    sub.add_parser("install-hook", help="Install local Git pre-push hook blocking direct main pushes.")
+
+    args = parser.parse_args(argv)
+    cwd = Path(args.cwd).resolve()
+
+    if args.cmd == "check":
+        info = inspect_checkout(cwd)
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0 if info.get("safe_for_work") else 2
+
+    if args.cmd == "check-push":
+        allowed, message = check_push_allowed(args.branch, args.owner_approved)
+        print(json.dumps({"allowed": allowed, "message": message}, ensure_ascii=False))
+        return 0 if allowed else 2
+
+    if args.cmd == "install-hook":
+        hook = install_pre_push_hook(cwd)
+        print(json.dumps({"status": "installed", "hook": str(hook)}, ensure_ascii=False))
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
