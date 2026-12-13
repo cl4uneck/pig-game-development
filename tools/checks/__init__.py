@@ -7,6 +7,7 @@ CHECKS = [
     "unity-meta-pairs",
     "lfs-pointers",
     "provenance",
+    "gltf-validate",
     "versions-manifest",
     "no-secrets",
     "lfs-usage",
