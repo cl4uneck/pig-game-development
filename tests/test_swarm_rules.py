@@ -87,6 +87,13 @@ class TestMergeState(unittest.TestCase):
         ev = self.state(pr(1, C, head=HEAD, reviews=[review(S, HEAD)]))
         self.assertEqual((ev["ok"], ev["approved_by"], ev["reasons"]), (True, [S], []))
 
+    def test_required_checks_policy_is_explicit_and_valid(self):
+        self.assertEqual(rules.required_checks(CFG, DEV), ["checks / diff", "checks / python", "checks / dotnet"])
+        self.assertEqual(rules.required_checks(CFG, BASE), [])
+        for policy in (None, {}, {DEV: None}, {DEV: "checks / diff"}, {DEV: [True]}, {DEV: [" "]}):
+            with self.subTest(policy=policy), self.assertRaisesRegex(ValueError, "required_checks"):
+                rules.merge_state(pr(1, C), {**CFG, "required_checks": policy}, HUMANS)
+
     def test_reason_codes_in_order(self):
         p = pr(1, C, head=HEAD, draft=True, base="dev", mergeable="CONFLICTING", checks="failure",
                labels=["human-gate"], reviews=[review(S, HEAD, "RETURN FOR REVISION", "CHANGES_REQUESTED")])

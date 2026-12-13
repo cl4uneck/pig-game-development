@@ -16,8 +16,8 @@
 - слияние (S1): менеджер сливает проверенный SHA через `gh pr merge --match-head-commit`
   с методом из `swarm_config.json` (`--merge` для разработки, `--squash` для базы).
   `merge-queue` выдаёт кандидатов: PR в `main`, не черновик, без конфликта,
-  проверки не красные и не идут, без `human-gate` (на PR или связанной issue очереди), без
-  `CHANGES_REQUESTED` на текущей голове, и либо все файлы в зоне самослияния (`swarm_config.json` →
+  проверки не красные и не идут, все `required_checks` успешны, без `human-gate` (на PR или связанной issue
+  очереди), без `CHANGES_REQUESTED` на текущей голове, и либо все файлы в зоне самослияния (`swarm_config.json` →
   `self_merge`), либо `APPROVED` на текущей голове от участника `docs/team/humans.txt`, не автора;
 - ревью (S3): один ревьюер на PR; другой участник может взять PR, только если ревьюер вернул его,
   автор запушил новую голову и с этого push прошло больше 24 ч (`claim.revision_takeover_hours`).
@@ -118,23 +118,31 @@ def _login(user: dict | None) -> str | None:
     return (user or {}).get("login")
 
 
-def summarize_checks(check_runs: list[dict], combined_state: str | None) -> dict:
-    """Свести check-runs и combined status в `{state, total, failed, pending}`."""
+def summarize_checks(check_runs: list[dict], combined_state: str | None, status_count: int = 0) -> dict:
+    """Свести check-runs и combined status, сохраняя имена успешных check-runs."""
     failed, pending = [], []
+    passed, not_passed = set(), set()
     for run in check_runs:
+        name = run.get("name")
+        if isinstance(name, str):
+            if run.get("status") == "completed" and run.get("conclusion") == "success":
+                passed.add(name)
+            else:
+                not_passed.add(name)
         if run.get("status") != "completed":
-            pending.append(run.get("name"))
+            pending.append(name)
         elif run.get("conclusion") in ("failure", "timed_out", "cancelled", "action_required", "startup_failure"):
-            failed.append(run.get("name"))
+            failed.append(name)
     total = len(check_runs)
     if combined_state in ("failure", "error"):
         failed.append("combined-status")
-    elif combined_state == "pending" and total:
+    elif combined_state == "pending" and status_count:
         pending.append("combined-status")
-    if combined_state in ("failure", "error", "success") or (combined_state == "pending" and total):
+    if failed or pending or combined_state == "success":
         total = max(total, 1)
     state = "failure" if failed else "pending" if pending else "success" if total else "none"
-    return {"state": state, "total": total, "failed": failed, "pending": pending}
+    return {"state": state, "total": total, "failed": failed, "pending": pending,
+            "passed": sorted(passed - not_passed)}
 
 
 def _issue_row(issue: dict) -> dict:
@@ -262,8 +270,8 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["mergeable"] = collect_review_details(gh, row)
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
-            status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
-            row["checks"] = summarize_checks(runs, (status or {}).get("state"))
+            status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False) or {}
+            row["checks"] = summarize_checks(runs, status.get("state"), status.get("total_count", 0))
             prs.append(row)
     ctx = sc.Ctx(gh, cfg, queue_repo, argparse.Namespace())
     try:
@@ -644,6 +652,7 @@ class Queue:
             "author": pr.get("author"), "author_model": marker.get("author_model"),
             "author_vendor": marker.get("author_vendor"), "session": marker.get("session"),
             "head": pr.get("head"), "labels": pr.get("labels", []), "checks": checks_state(pr),
+            "required_checks_not_passed": ev["required_checks_not_passed"],
             "self_merge": ev["self_merge"], "human_gate": ev["human_gate"],
             "approvals": len(ev["approved_by"]),
         }
@@ -964,6 +973,7 @@ def _repo_short(repo: str) -> str:
 BLOCKER_TEXT = {
     "draft": "черновик", "not_main": "PR не в main", "conflict": "конфликт с main",
     "checks_red": "красные проверки", "checks_pending": "проверки идут",
+    "required_checks_not_passed": "нет успешного результата обязательных проверок",
     "human_gate": "human-gate: сливает человек", "needs_review": "ждёт ревью",
 }
 
@@ -1468,7 +1478,7 @@ def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
                 live = GitHub(cfg["queue_repo"])
             return cmd_board(q, args, live)
         return COMMANDS[args.command](q, args)
-    except (QueueError, GitHubError, KeyError) as exc:
+    except (QueueError, GitHubError, KeyError, OSError, ValueError) as exc:
         return EXIT_ERROR, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
