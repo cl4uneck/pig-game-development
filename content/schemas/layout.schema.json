@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layout.schema.json",
+  "title": "LayoutDescriptor v1 (ADR-004)",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "generatorVersion",
+    "runSeed",
+    "contentVersion",
+    "generationContextHash",
+    "stageId",
+    "slots",
+    "conditions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "generatorVersion": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"},
+    "runSeed": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$(?![\\s\\S])",
+      "description": "Canonical decimal uint64; the content test checks the upper bound."
+    },
+    "contentVersion": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "generationContextHash": {"type": "string", "pattern": "^[0-9a-f]{64}$(?![\\s\\S])"},
+    "stageId": {"type": "string", "pattern": "^stage(?:\\.[a-z0-9_]+)+$(?![\\s\\S])"},
+    "slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slotId", "moduleId", "variationId", "rotation"],
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"},
+          "moduleId": {"type": "string", "pattern": "^module(?:\\.[a-z0-9_]+)+$(?![\\s\\S])"},
+          "variationId": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"},
+          "rotation": {"type": "integer", "minimum": 0, "maximum": 3}
+        }
+      },
+      "minItems": 1
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "params"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9_]+(?:\\.[a-z0-9_]+)*$(?![\\s\\S])"},
+          "params": {
+            "type": "object",
+            "required": ["slotId"],
+            "additionalProperties": false,
+            "properties": {"slotId": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"}}
+          }
+        }
+      }
+    },
+    "$schema": {"type": "string"}
+  }
+}
