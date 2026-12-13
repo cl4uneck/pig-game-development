@@ -339,9 +339,9 @@
     },
     "fbx": {
       "path": "pig.fbx",
-      "bytes": 2108684,
-      "sha256": "72ad90ff53f2edead84819c3564856321adad528b2b4e7601e28cef5a66f6bfa"
+      "bytes": 2108604,
+      "sha256": "473842c391f8ef6a8a8b4aa2366e3aa0e43a518869483990941921a5c67b7e79"
     }
   },
-  "seconds": 1.06
+  "seconds": 0.95
 }
