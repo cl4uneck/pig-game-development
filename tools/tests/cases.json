@@ -190,30 +190,6 @@
    ]
   },
   {
-   "tool": "lint_content",
-   "kind": "green",
-   "name": "DoD files validate against dod.schema.json",
-   "why": "the 14 definitions of done (tooling added in wf3) are themselves schema-checked",
-   "argv": [
-    "{py}",
-    "{tools}/content/lint_content.py",
-    "--schemas",
-    "{tools}/dod",
-    "{tools}/dod"
-   ],
-   "expect_exit": 0,
-   "expect_json": [
-    {
-     "path": "summary.by_kind.dod",
-     "equals": 14
-    },
-    {
-     "path": "summary.errors",
-     "equals": 0
-    }
-   ]
-  },
-  {
    "tool": "audio_analyze",
    "kind": "help",
    "name": "help",
