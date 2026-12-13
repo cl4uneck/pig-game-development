@@ -460,8 +460,8 @@ def _atomic_write(log_path: Path, data: dict) -> None:
 def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
     """Дописать событие роя в `swarm_events` лога сессии.
 
-    Путь: параметр `path` (флаг `--session-log`), иначе `PIG_SESSION_LOG`. Без пути,
-    при отсутствии файла или любой ошибке молча пропускает (False). Запись — под
+    Путь: параметр `path` (флаг `--session-log`), иначе `PIG_SESSION_LOG`. Без пути пропускает событие.
+    При ошибке записи сообщает о потере события в stderr и возвращает False. Запись — под
     блокировкой файла, атомарная (tmp + replace); лог поднимается до schema_version 2.
     """
     target = str(path) if path else os.environ.get(SESSION_LOG_ENV)
@@ -478,17 +478,17 @@ def emit_event(event: dict, path: str | os.PathLike | None = None) -> bool:
         with file_lock(log_path):
             data = json.loads(log_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                return False
+                raise ValueError("expected session object")
             data["schema_version"] = max(2, int(data.get("schema_version", 1)))
-            events = data.get("swarm_events")
+            events = data.setdefault("swarm_events", [])
             if not isinstance(events, list):
-                events = []
+                raise ValueError("invalid swarm_events")
             events.append(item)
             data["swarm_events"] = events
             _atomic_write(log_path, data)
         return True
     except Exception as exc:  # лог событий не должен ронять тулзу
-        print(f"swarm: emit_event пропущен: {exc}", file=sys.stderr)
+        print(f"swarm: emit_event пропущен: событие не записано в {target}: {exc}", file=sys.stderr)
         return False
 
 
