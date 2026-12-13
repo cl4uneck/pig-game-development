@@ -1,41 +1,53 @@
-"""unity-meta-pairs: every asset under game/Assets and game/Packages has a .meta, and every .meta its asset."""
+"""Check .meta pairs and GUIDs across Assets, embedded packages and local packages."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
+
+from unity_meta_check import ignored_by_unity, scan_unity_assets
 
 from .common import finding
 
 
-def _ignored_by_unity(name: str) -> bool:
-    # Unity skips hidden files, names ending in '~', 'cvs' folders and *.tmp files.
-    return name.startswith(".") or name.endswith("~") or name.lower() == "cvs" or name.lower().endswith(".tmp")
-
-
-def _check_tree(root: Path, repo: Path, findings: list[dict]) -> None:
-    for directory in sorted([root, *[p for p in root.rglob("*") if p.is_dir()]]):
-        if any(_ignored_by_unity(part) for part in directory.relative_to(root).parts):
-            continue
-        names = {p.name for p in directory.iterdir()}
-        for name in sorted(names):
-            if _ignored_by_unity(name):
-                continue
-            rel = (directory / name).relative_to(repo).as_posix()
-            if name.endswith(".meta"):
-                if name[:-5] not in names:
-                    findings.append(finding("error", ".meta without its asset (deleted or empty folder?)", rel))
-            elif name + ".meta" not in names:
-                findings.append(finding("error", "asset without .meta (create assets through the Unity editor API)", rel))
-
-
 def run(repo: Path, ci: bool) -> list[dict]:
+    repo = repo.resolve()
     assets = repo / "game" / "Assets"
     if not assets.is_dir():
         return [finding("skipped", "game/Assets is absent: no Unity project yet")]
+
     findings: list[dict] = []
-    _check_tree(assets, repo, findings)
     packages = repo / "game" / "Packages"
+    package_roots = set()
     if packages.is_dir():
-        # manifest.json and the embedded package folders themselves have no .meta; their contents do.
-        for package in sorted(p for p in packages.iterdir() if p.is_dir() and not _ignored_by_unity(p.name)):
-            _check_tree(package, repo, findings)
+        # Package roots and the project manifest need no sidecars.
+        package_roots.update(
+            path.resolve() for path in packages.iterdir() if path.is_dir() and not ignored_by_unity(path.name)
+        )
+
+    manifest = packages / "manifest.json"
+    artifacts = (repo / "sim" / ".artifacts").resolve()
+    if manifest.is_file():
+        dependencies = json.loads(manifest.read_text(encoding="utf-8-sig")).get("dependencies", {})
+        for name, source in sorted(dependencies.items()):
+            if not source.startswith("file:"):
+                continue
+            # Unity interprets relative file: dependencies from the manifest's directory.
+            root = (packages / source.removeprefix("file:")).resolve()
+            if root.is_relative_to(artifacts):
+                continue
+            if root.is_dir():
+                package_roots.add(root)
+            else:
+                findings.append(finding("error", f"Local package {name} is not a directory: {source}",
+                                        "game/Packages/manifest.json"))
+
+    result = scan_unity_assets(assets, package_roots=package_roots, relative_to=repo)
+    for key, message in (
+        ("missing_meta", "asset without .meta (create assets through the Unity editor API)"),
+        ("orphan_meta", ".meta without its asset (deleted or empty folder?)"),
+        ("meta_without_guid", ".meta without a valid GUID"),
+    ):
+        findings.extend(finding("error", message, path) for path in result[key])
+    for guid, paths in result["duplicate_guids"].items():
+        findings.append(finding("error", f"duplicate Unity GUID {guid}: {', '.join(paths)}", paths[0]))
     return findings
