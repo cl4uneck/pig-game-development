@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace Sim.Core
 {
@@ -75,7 +76,7 @@ namespace Sim.Core
             obj is IntVector3Mm other && Equals(other);
 
         public override int GetHashCode() =>
-            HashCode.Combine(X, Y, Z);
+            unchecked(((X * 397) ^ Y) * 397 ^ Z);
 
         public static bool operator ==(IntVector3Mm left, IntVector3Mm right) => left.Equals(right);
         public static bool operator !=(IntVector3Mm left, IntVector3Mm right) => !left.Equals(right);
@@ -106,7 +107,7 @@ namespace Sim.Core
             obj is FootprintBoundsMm other && Equals(other);
 
         public override int GetHashCode() =>
-            HashCode.Combine(MinMm, MaxMm);
+            unchecked((((((MinMm.X * 397) ^ MinMm.Y) * 397 ^ MinMm.Z) * 397 ^ MaxMm.X) * 397 ^ MaxMm.Y) * 397 ^ MaxMm.Z);
 
         public static bool operator ==(FootprintBoundsMm left, FootprintBoundsMm right) => left.Equals(right);
         public static bool operator !=(FootprintBoundsMm left, FootprintBoundsMm right) => !left.Equals(right);
@@ -132,7 +133,7 @@ namespace Sim.Core
             obj is ClearanceMm other && Equals(other);
 
         public override int GetHashCode() =>
-            HashCode.Combine(WidthMm, HeightMm);
+            unchecked((WidthMm * 397) ^ HeightMm);
 
         public static bool operator ==(ClearanceMm left, ClearanceMm right) => left.Equals(right);
         public static bool operator !=(ClearanceMm left, ClearanceMm right) => !left.Equals(right);
@@ -215,7 +216,7 @@ namespace Sim.Core
         {
             ulong h = StableHash.Fnv1a64(SlotId);
             h = StableHash.Fnv1a64(new byte[] { 0x1F }, h);
-            h = StableHash.Fnv1a64(EdgeId, h);
+            h = StableHash.Fnv1a64(Encoding.UTF8.GetBytes(EdgeId), h);
             return unchecked((int)(h ^ (h >> 32)));
         }
 
