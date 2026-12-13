@@ -135,7 +135,7 @@
    - База — `gh pr merge <PR> --repo cl4uneck/pig-game-base --squash --delete-branch --match-head-commit <SHA головы>`.
 
    Условия:
-   - PR открыт в `main`, без конфликтов, проверки на голове не красные;
+   - PR открыт в `main`, без конфликтов. На его текущей голове все проверки из `required_checks` в `tools/swarm_config.json` завершились успешно, остальные проверки не красные и не идут;
    - нет метки `human-gate`;
    - нет `REQUEST_CHANGES` на текущей голове;
    - PR в зоне самослияния (п. 3) или есть `APPROVE` другого участника на текущей голове.
