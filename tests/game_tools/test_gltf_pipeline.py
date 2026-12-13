@@ -1,0 +1,156 @@
+"""Tests of the Blender -> glTF pipeline (roadmap 1.13, A7): cube export, glTF-Validator, --changed mapping,
+provenance gate on a .glb. Tests that need Blender or the validator are skipped when they are missing
+(install the validator with 'npm ci' in tools/). Stdlib unittest only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOLS = REPO / "tools"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(TOOLS / "assets"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_models  # noqa: E402
+from checks import gltf_validate, provenance  # noqa: E402
+from checks.common import sha256_bytes  # noqa: E402
+from test_checks import TempRepo, errors  # noqa: E402
+
+BLENDER = build_models.BLENDER
+HAVE_BLENDER = os.path.isfile(BLENDER)
+HAVE_VALIDATOR = bool(shutil.which("node")) and (TOOLS / "node_modules" / "gltf-validator").is_dir()
+JOBS = TOOLS / "assets" / "data" / "jobs.models.json"
+_cube: dict = {}
+
+
+def cube_glb() -> bytes:
+    """A Blender-exported cube (tools/assets/smoke_export.py), built once per test run."""
+    if "bytes" not in _cube:
+        tmp = Path(tempfile.mkdtemp(prefix="pig-cube-"))
+        out = tmp / "cube.glb"
+        proc = subprocess.run(build_models.blender_cmd(str(TOOLS / "assets" / "smoke_export.py"), [str(out)]),
+                              capture_output=True, text=True, timeout=180)
+        assert proc.returncode == 0 and out.is_file(), proc.stdout + proc.stderr
+        _cube["bytes"] = out.read_bytes()
+        shutil.rmtree(tmp, ignore_errors=True)
+    return _cube["bytes"]
+
+
+class MapChangedTest(unittest.TestCase):
+    """--changed picks only the jobs a changed file touches (no Blender needed)."""
+
+    def setUp(self):
+        self.jobs = json.loads(JOBS.read_text(encoding="utf-8"))
+        base = JOBS.parent
+        self.res = lambda p: str(next(c for c in (base / p, TOOLS / "assets" / p, REPO / p) if c.exists()))
+        self.pal = str(base / "palettes" / "stage1.json")
+        self.bud = str(base / "budgets.json")
+
+    def map(self, *files):
+        return build_models.map_changed(self.jobs, str(JOBS), self.res, self.pal, self.bud, list(files))
+
+    def test_spec_maps_to_its_job_only(self):
+        info, err = self.map(str(TOOLS / "assets" / "data" / "props" / "straw_bale.json"))
+        self.assertIsNone(err)
+        self.assertEqual(info["ids"], ["prop_straw_bale"])
+
+    def test_generator_maps_to_all_its_jobs(self):
+        info, err = self.map(str(TOOLS / "assets" / "gen_prop.py"))
+        self.assertIsNone(err)
+        self.assertGreaterEqual(len(info["ids"]), 3)
+        self.assertLess(len(info["ids"]), len(self.jobs["green"]))
+
+    def test_shared_code_and_palette_map_to_everything(self):
+        for f in (TOOLS / "assets" / "lib" / "pg_style.py", Path(self.pal)):
+            info, err = self.map(str(f))
+            self.assertIsNone(err)
+            self.assertEqual(len(info["ids"]), len(self.jobs["green"]))
+
+    def test_red_unknown_spec_and_unrelated_file(self):
+        info, err = self.map(str(TOOLS / "assets" / "data" / "props" / "no_such_prop.json"))
+        self.assertIn("used by no job", err)
+        _, err = self.map(str(REPO / "README.md"))
+        self.assertIn("no changed file maps to a job", err)
+
+
+@unittest.skipUnless(HAVE_BLENDER, "Blender not installed")
+class CubeExportTest(unittest.TestCase):
+    def test_cube_exports_to_glb(self):
+        data = cube_glb()
+        self.assertEqual(data[:4], b"glTF")
+
+    @unittest.skipUnless(HAVE_VALIDATOR, "run 'npm ci' in tools/")
+    def test_cube_passes_validator_with_json_report(self):
+        out = Path(tempfile.mkdtemp(prefix="pig-gltf-"))
+        self.addCleanup(shutil.rmtree, out, True)
+        (out / "cube.glb").write_bytes(cube_glb())
+        proc = subprocess.run(["node", str(TOOLS / "assets" / "checks" / "gltf_validate.js"), str(out / "cube.glb"),
+                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        report = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(report["errors"], 0)
+
+
+@unittest.skipUnless(HAVE_BLENDER and HAVE_VALIDATOR, "needs Blender and 'npm ci' in tools/")
+class GltfCheckAndProvenanceTest(TempRepo):
+    ASSET = "assets/models/cube.glb"
+
+    def setUp(self):
+        super().setUp()
+        for rel in (provenance.SCHEMA, provenance.ALLOWLIST, gltf_validate.WRAPPER):
+            self.write(rel, (REPO / rel).read_bytes())
+        (self.root / "tools").mkdir(exist_ok=True)
+        os.symlink(TOOLS / "node_modules", self.root / "tools" / "node_modules")
+        self.glb = cube_glb()
+        self.write(self.ASSET, self.glb)
+
+    def record(self, **overrides) -> dict:
+        record = {"path": self.ASSET, "sha256": sha256_bytes(self.glb), "tool": "blender-bpy", "license": "project-owned",
+                  "ai_generated": False, "created_utc": "2026-12-13T00:00:00Z", "author_agent": "claude"}
+        record.update(overrides)
+        return record
+
+    def registry(self, *records: dict) -> list[dict]:
+        self.write(provenance.REGISTRY, "".join(json.dumps(r) + "\n" for r in records))
+        provenance.fix_credits(self.root)
+        return errors(provenance.run(self.root, False))
+
+    def test_red_glb_without_record_then_green(self):
+        found = self.registry()
+        self.assertEqual([f["path"] for f in found], [self.ASSET])
+        self.assertEqual(self.registry(self.record()), [])
+
+    def test_red_glb_with_denied_license_then_green(self):
+        found = self.registry(self.record(license="CC-BY-NC-4.0"))
+        self.assertTrue(any("denied" in f["message"] for f in found), found)
+        self.assertEqual(self.registry(self.record()), [])
+
+    def test_validator_check_green_with_report(self):
+        report = self.root / "report.json"
+        os.environ["PIG_GLTF_REPORT"] = str(report)
+        self.addCleanup(os.environ.pop, "PIG_GLTF_REPORT", None)
+        self.assertEqual(errors(gltf_validate.run(self.root, True)), [])
+        data = json.loads(report.read_text(encoding="utf-8"))
+        self.assertEqual([(f["path"], f["errors"]) for f in data["files"]], [(self.ASSET, 0)])
+
+    def test_validator_check_red_on_broken_glb(self):
+        broken = bytearray(self.glb)
+        broken[12:16] = b"\xff\xff\xff\x7f"  # first chunk length lies
+        self.write(self.ASSET, bytes(broken))
+        found = errors(gltf_validate.run(self.root, True))
+        self.assertEqual([f["path"] for f in found], [self.ASSET])
+        self.write(self.ASSET, self.glb)
+        self.assertEqual(errors(gltf_validate.run(self.root, True)), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
