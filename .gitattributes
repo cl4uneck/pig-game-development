@@ -81,3 +81,12 @@ tools/check.cmd text eol=crlf
 tools/env-check.cmd text eol=crlf
 tools/github-bootstrap.cmd text eol=crlf
 tools/lfs-usage.cmd text eol=crlf
+
+# Unity writes YAML with trailing spaces ("key: ") in serialized files; git diff --check must not flag them (C1).
+*.asset              whitespace=-trailing-space
+*.unity              whitespace=-trailing-space
+*.prefab             whitespace=-trailing-space
+*.mat                whitespace=-trailing-space
+*.wlt                whitespace=-trailing-space
+*.inputactions       whitespace=-trailing-space
+*.meta               whitespace=-trailing-space
