@@ -58,6 +58,21 @@
       ]
     },
     {
+      "id": "pig_landrace_piglet",
+      "class": "pig.piglet",
+      "gen": "gen_pig.py",
+      "args": [
+        "--breed",
+        "data/breeds/landrace.json",
+        "--stage",
+        "piglet",
+        "--condition",
+        "0.5",
+        "--loft-sides",
+        "10"
+      ]
+    },
+    {
       "id": "pig_yorkshire_adult",
       "class": "pig.adult",
       "gen": "gen_pig.py",
@@ -419,6 +434,21 @@
         "pig_yorkshire_adult",
         "pig_yorkshire_piglet",
         "prop_gate_latch"
+      ],
+      "views": "front,persp"
+    },
+    {
+      "id": "lineup_d1",
+      "title": "D1 | stage 1: scale in metres",
+      "glb": [
+        "prop_feeder_trough",
+        "prop_gate_latch",
+        "prop_straw_bale",
+        "prop_feed_cart",
+        "prop_heat_lamp",
+        "prop_drum",
+        "pig_landrace_piglet",
+        "char_worker"
       ],
       "views": "front,persp"
     }
