@@ -41,6 +41,23 @@ class RoutingTests(unittest.TestCase):
     def name(self, task='standalone_runner', **kw):
         return self.select(task, **kw)['candidate']
 
+    def test_3d_model_requires_exact_astra_high_without_fallback(self):
+        self.assertEqual(self.name('3d_model'), 'astra-3d')
+        self.profile['routes']['3d_model'].append('implementation-sol')
+        candidate = self.profile['candidates']['astra-3d']
+        for key, value in (('model', 'gpt-6.2-astra'), ('reasoningEffort', 'medium')):
+            with self.subTest(key=key):
+                original = copy.deepcopy(candidate)
+                if key == 'model': candidate[key] = value
+                else: candidate['options'][key] = value
+                self.assertFalse(self.select('3d_model')['ok'])
+                candidate.clear()
+                candidate.update(original)
+        self.profile['routes']['bounded_public_code'].insert(0, 'astra-3d')
+        self.assertNotEqual(self.name('bounded_public_code', prefer='astra-3d'), 'astra-3d')
+        self.caps['providers'] = [p for p in self.caps['providers'] if p['driverKind'] != 'codex']
+        self.assertFalse(self.select('3d_model')['ok'])
+
     def test_four_routes(self):
         for task, expected in [('standalone_runner', 'packet'),
                                ('bounded_public_code', 'packet'),

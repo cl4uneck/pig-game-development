@@ -19,6 +19,9 @@
     ],
     "final_review": [
       "sol"
+    ],
+    "3d_model": [
+      "astra-3d"
     ]
   },
   "candidates": {
@@ -140,6 +143,21 @@
       "model": "gpt-6.1-sol",
       "options": {
         "reasoningEffort": "medium",
+        "serviceTier": "default"
+      },
+      "pool": "codex",
+      "input_scopes": [
+        "public",
+        "sanitized",
+        "private"
+      ]
+    },
+    "astra-3d": {
+      "providerInstanceId": "local-codex",
+      "driverKind": "codex",
+      "model": "gpt-6.3-astra",
+      "options": {
+        "reasoningEffort": "high",
         "serviceTier": "default"
       },
       "pool": "codex",
