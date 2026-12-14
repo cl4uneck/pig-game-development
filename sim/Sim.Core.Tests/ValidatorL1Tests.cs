@@ -33,7 +33,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         ReadNode(Path.Combine(RepoPaths.Content, "tunables", relative)).AsObject()["value"]!.GetValue<double>();
 
     /// <summary>Mutable copy of the content inputs. Each sensitivity case edits it, then <see cref="Validate"/> runs L1.</summary>
-    private sealed class Fixture
+    internal sealed class Fixture
     {
         public readonly SortedDictionary<string, JsonNode> Modules = new(StringComparer.Ordinal);
         public readonly JsonNode Skeleton;
@@ -85,6 +85,16 @@ public class ValidatorL1Tests(ITestOutputHelper output)
             new(shuffle ? Enumerable.Reverse(Profiles) : Profiles, Closed, Blocked);
 
         public ValidationReport Validate() => Validator().Validate(Layout(), Ctx());
+
+        public void MakeDryRouteShared()
+        {
+            foreach (var variation in Modules["module.mud_crossing"]["variations"]!.AsArray())
+            foreach (var edge in variation!["graph"]!["edges"]!.AsArray().Where(edge => Strs(edge!, "routeIds").Contains("route.dry")))
+            {
+                edge!["clearanceMm"]!["width"] = 1200;
+                edge["requirements"] = new JsonArray();
+            }
+        }
     }
 
     /// <summary>Countermeasure catalog of content/data/countermeasures: base and replacement variation per module.</summary>
@@ -137,7 +147,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         _ => throw new ArgumentException(value),
     };
 
-    private static ModuleDef ToModule(JsonNode m) => new(Str(m, "id"), Point(m["footprint"]!["minMm"]!), Point(m["footprint"]!["maxMm"]!),
+    internal static ModuleDef ToModule(JsonNode m) => new(Str(m, "id"), Point(m["footprint"]!["minMm"]!), Point(m["footprint"]!["maxMm"]!),
         m["sockets"]!.AsArray().Select(s => new SocketDef(Str(s!, "id"), Str(s!, "type"), Point(s!["positionMm"]!), Direction(Str(s!, "direction")))),
         m["variations"]!.AsArray().Select(v => new VariationDef(Str(v!, "variationId"),
             v!["allowedRotations"]!.AsArray().Select(r => r!.GetValue<int>()),
@@ -149,7 +159,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
             v["keyPoints"]!.AsArray().Select(k => new KeyPointDef(Str(k!, "id"), Str(k!, "nodeId"), Str(k!, "type"))),
             v["guardVisibility"]!.AsArray().Select(g => new GuardVisibilityDef(Str(g!, "guardId"), Strs(g!, "visiblePointIds"))))));
 
-    private static SkeletonDef ToSkeleton(JsonNode s, bool shuffle)
+    internal static SkeletonDef ToSkeleton(JsonNode s, bool shuffle)
     {
         var slots = s["slots"]!.AsArray().Select(x => new SkeletonSlotDef(Str(x!, "slotId"), Strs(x!, "allowedModuleIds"),
             Point(x!["originMm"]!), x["rotation"]!.GetValue<int>()));
@@ -177,10 +187,12 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void WeldedGapKeepsMainRouteForBothM3Presets()
+    public void WeldedGapKeepsMainRouteButRejectsLossOfLastSmallRoute()
     {
         // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot (R33).
         var fixture = new Fixture();
+        fixture.MakeDryRouteShared();
+        Assert.True(fixture.Validate().Passed);
         WeldFenceGap(fixture);
         var withMeasure = fixture.Ctx().WithCountermeasures([new CountermeasureSlot("fence_gap", "greybox")]);
         var report = fixture.Validator().Validate(fixture.Layout(), withMeasure);
@@ -222,13 +234,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         // small class has no exclusive route before any measure. The measure is not the cause, so both the base issue and
         // the plain size-class issue of the substituted layout are reported.
         var fixture = new Fixture();
-        var greybox = fixture.Modules["module.fence_gap"]["variations"]!.AsArray()
-            .Single(v => Str(v!, "variationId") == "greybox")!;
-        foreach (var edge in greybox["graph"]!["edges"]!.AsArray().Where(e => Strs(e!, "routeIds").Contains("route.gap")))
-        {
-            edge!["clearanceMm"]!["width"] = 1200;
-            edge["requirements"] = new JsonArray();
-        }
+        Break(fixture, "gap_widened_without_tag");
         var broken = Assert.Single(fixture.Validate().Issues);
         Assert.Equal("sizeclass.no_exclusive_route", broken.Code);
         WeldFenceGap(fixture);
@@ -246,12 +252,14 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void WorkingPathRejectsWeldedGapAsCountermeasureContentError()
+    public void WorkingPathRejectsWeldedGapWhenDryRouteIsShared()
     {
         // T0 stage with the countermeasure catalog (generation, descriptor load, Test API validate). The host substitutes
         // the replacement variation on a generated layout (ADR-004 ZR-13); the validator reads the applied measure from
         // the descriptor itself and checks the substituted layout with every guarantee.
-        var stage = T0Content.Build();
+        var fixture = new Fixture();
+        fixture.MakeDryRouteShared();
+        var stage = T0Content.Build(new T0LevelValidator(fixture.Validator(), fixture.Ctx(), Countermeasures()));
         var session = new T0Session([stage]);
         Assert.Contains(Countermeasures(), m => m.ModuleId == "module.fence_gap" && m.ReplacementVariationId == "welded_gap");
         for (ulong seed = 1; seed <= 20; seed++)
@@ -275,7 +283,6 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         }
 
         // Without the catalog the same descriptor is rejected by the plain exclusive-route rule.
-        var fixture = new Fixture();
         var plain = T0Content.Build(new T0LevelValidator(fixture.Validator(), fixture.Ctx()));
         var plainSession = new T0Session([plain]);
         plainSession.SetSeed(1);
@@ -286,7 +293,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     }
 
     /// <summary>The host's substitution of countermeasure.welded_gap_v1 on a generated layout.</summary>
-    private static LayoutDescriptor Weld(LayoutDescriptor layout, T0Stage stage)
+    internal static LayoutDescriptor Weld(LayoutDescriptor layout, T0Stage stage)
     {
         Assert.Contains(layout.Slots, p => p.ModuleId == "module.fence_gap" && p.VariationId == "greybox");
         var active = layout.Slots.Select(p => p.ModuleId == "module.fence_gap" && p.VariationId == "greybox"
@@ -298,9 +305,48 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     [Fact]
     public void RunnerHostValidatesWithL1AndCountermeasureCatalog()
     {
-        // Working host: Sim.Runner --mode api loads content/ itself (StageCatalog), so this covers the production wiring of
-        // L1 and the countermeasure catalog, not the test fixture.
-        var replies = RunnerApi(["--mode", "api", "--seeds", "1"],
+        var (validation, load) = RunnerWeldedGap(RepoPaths.Content);
+        Assert.True(validation.GetProperty("valid").GetBoolean(), validation.ToString());
+        Assert.True(load.GetProperty("ok").GetBoolean(), load.ToString());
+
+        var (code, stdout, stderr) = RunRunner(["--mode", "levelgen", "--seeds", "1..20"], null);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Contains("validator=" + ValidationReport.ValidatorVersion, stdout);
+        Assert.Contains("failed=0", stdout);
+    }
+
+    [Fact]
+    public void RunnerHostRejectsWeldedGapWhenDryRouteIsShared()
+    {
+        var copy = Directory.CreateTempSubdirectory("farm1-broken-");
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(RepoPaths.Content, "*", SearchOption.AllDirectories))
+            {
+                string destination = Path.Combine(copy.FullName, Path.GetRelativePath(RepoPaths.Content, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
+            }
+            var fixture = new Fixture();
+            fixture.MakeDryRouteShared();
+            File.WriteAllText(Path.Combine(copy.FullName, "data", "modules", "module.mud_crossing.module.json"),
+                fixture.Modules["module.mud_crossing"].ToJsonString());
+            var (validation, load) = RunnerWeldedGap(copy.FullName);
+            Assert.False(validation.GetProperty("valid").GetBoolean());
+            Assert.Equal("countermeasure.removes_exclusive_route: small", validation.GetProperty("reason").GetString());
+            Assert.Equal("fence_gap", validation.GetProperty("slot").GetString());
+            Assert.False(load.GetProperty("ok").GetBoolean());
+        }
+        finally
+        {
+            copy.Delete(recursive: true);
+        }
+    }
+
+    private (JsonElement Validation, JsonElement Load) RunnerWeldedGap(string content)
+    {
+        string[] args = ["--mode", "api", "--seeds", "1", "--content", content];
+        var replies = RunnerApi(args,
             """{"cmd":"load"}""", """{"cmd":"validate"}""");
         Assert.True(replies[0].GetProperty("ok").GetBoolean(), replies[0].ToString());
         JsonNode layout = JsonNode.Parse(replies[0].GetProperty("layout").GetRawText())!;
@@ -311,19 +357,10 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         var slot = layout["slots"]!.AsArray().Single(s => Str(s!, "moduleId") == "module.fence_gap" && Str(s!, "variationId") == "greybox")!;
         slot["variationId"] = "welded_gap";
         string welded = layout.ToJsonString();
-        var after = RunnerApi(["--mode", "api", "--seeds", "1"],
+        var after = RunnerApi(args,
             """{"cmd":"validate","layout":""" + welded + "}", """{"cmd":"load","layout":""" + welded + "}");
         output.WriteLine(after[0].ToString());
-        Assert.False(after[0].GetProperty("valid").GetBoolean());
-        Assert.Equal("countermeasure.removes_exclusive_route: small", after[0].GetProperty("reason").GetString());
-        Assert.Equal(Str(slot, "slotId"), after[0].GetProperty("slot").GetString());
-        Assert.False(after[1].GetProperty("ok").GetBoolean());
-
-        // Generation in the working host: every seed ends on an L1-valid layout under the same validator.
-        var (code, stdout, stderr) = RunRunner(["--mode", "levelgen", "--seeds", "1..20"], null);
-        Assert.True(code == 0, stdout + stderr);
-        Assert.Contains("validator=" + ValidationReport.ValidatorVersion, stdout);
-        Assert.Contains("failed=0", stdout);
+        return (after[0], after[1]);
     }
 
     private static JsonElement[] RunnerApi(string[] args, params string[] requests)
@@ -460,6 +497,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
                 f.Variation("module.yard")["guardVisibility"] = new JsonArray();
                 break;
             case "gap_widened_without_tag":
+                f.MakeDryRouteShared();
                 foreach (var edge in f.Edges("module.fence_gap").Where(e => Strs(e!, "routeIds").Contains("route.gap")))
                 {
                     edge!["clearanceMm"]!["width"] = 700;
