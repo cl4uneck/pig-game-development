@@ -20,6 +20,10 @@ namespace Pig.Net
         // Only the guest pig is switchable here. NGO server id 0 never claims it (0 = AI).
         public ulong ControllerPeerId { get; private set; }
 
+        // Host only: guest that holds the slot from approval on. NGO calls the approval callback and
+        // processes its answer in a later frame, so a second request must already see the slot taken.
+        private ulong _slotHolder;
+
         public static LoopbackPeer StartHost(Guid lobbyKey) => new LoopbackPeer(lobbyKey, 0, true);
 
         public static LoopbackPeer StartClient(Guid lobbyKey, ushort port)
@@ -53,9 +57,14 @@ namespace Pig.Net
                     Manager.ConnectionApprovalCallback = (request, response) =>
                     {
                         response.CreatePlayerObject = false;
-                        response.Approved = request.ClientNetworkId == NetworkManager.ServerClientId ||
-                            (ControllerPeerId == 0 && request.Payload.Length == 16 &&
-                             new Guid(request.Payload) == lobbyKey);
+                        if (request.ClientNetworkId == NetworkManager.ServerClientId)
+                        {
+                            response.Approved = true;
+                            return;
+                        }
+                        response.Approved = _slotHolder == 0 && request.Payload is { Length: 16 } &&
+                            new Guid(request.Payload) == lobbyKey;
+                        if (response.Approved) _slotHolder = request.ClientNetworkId;
                     };
                     Manager.OnClientConnectedCallback += OnConnected;
                     if (!Manager.StartHost() || Port == 0)
@@ -69,15 +78,14 @@ namespace Pig.Net
             }
             catch
             {
-                if (Manager != null && Manager.IsListening) Manager.Shutdown(true);
-                UnityEngine.Object.Destroy(root);
+                Release(Manager, root);
                 throw;
             }
         }
 
         private void OnConnected(ulong clientId)
         {
-            if (clientId == NetworkManager.ServerClientId) return;
+            if (_slotHolder == 0 || clientId != _slotHolder) return;
             ControllerPeerId = clientId;
             using var writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp);
             writer.WriteValueSafe(clientId);
@@ -93,7 +101,15 @@ namespace Pig.Net
 
         private void OnDisconnected(ulong clientId)
         {
-            if (clientId == ControllerPeerId || !Manager.IsServer) ControllerPeerId = 0;
+            if (!Manager.IsServer)
+            {
+                ControllerPeerId = 0;
+                return;
+            }
+            // Fires for pending clients too, so a cancelled or timed-out approval frees its reservation.
+            if (_slotHolder == 0 || clientId != _slotHolder) return;
+            _slotHolder = 0;
+            ControllerPeerId = 0;
         }
 
         public void Dispose()
@@ -101,9 +117,23 @@ namespace Pig.Net
             if (Manager == null) return;
             Manager.OnClientConnectedCallback -= OnConnected;
             Manager.OnClientDisconnectCallback -= OnDisconnected;
-            if (Manager.IsListening) Manager.Shutdown(true);
+            _slotHolder = 0;
             ControllerPeerId = 0;
-            UnityEngine.Object.Destroy(Manager.gameObject);
+            Release(Manager, Manager.gameObject);
+        }
+
+        // NGO finishes Shutdown on its next network update. Destroying the object earlier lets UnityTransport
+        // free its driver before NetworkManager.OnDestroy disconnects through it, which throws.
+        private static void Release(NetworkManager manager, GameObject root)
+        {
+            if (manager == null || !manager.IsListening)
+            {
+                UnityEngine.Object.Destroy(root);
+                return;
+            }
+            if (manager.IsServer) manager.OnServerStopped += _ => UnityEngine.Object.Destroy(root);
+            else manager.OnClientStopped += _ => UnityEngine.Object.Destroy(root);
+            manager.Shutdown(true);
         }
     }
 }
