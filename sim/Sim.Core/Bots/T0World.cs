@@ -29,6 +29,23 @@ namespace Sim.Core.Bots
     }
 
     /// <summary>
+    /// Game command kinds beyond movement (fork choice, mission systems) on the one T0 command path
+    /// (ADR-003, ADR-008): <see cref="T0World.TryEnqueueInput"/> (player input of the Test API) and
+    /// <see cref="IController.CollectCommands"/> (bots, AI) put them on the same queue, the world drains it in the
+    /// canonical order and hands each command of a registered kind to its handler. A command the handler refuses,
+    /// or of a kind without a handler, counts in <see cref="T0World.RejectedCommands"/>.
+    /// A handler that also implements <see cref="IT0StatefulController"/> writes its state into the state hash.
+    /// </summary>
+    public interface IT0CommandHandler
+    {
+        /// <summary>Applies one drained command of a registered kind for a pig on a player slot; false rejects it.</summary>
+        bool TryApply(T0Pig pig, SimCommand command, long tick);
+
+        /// <summary>Runs once per tick after commands and movement: timers, votes, triggers on pig positions.</summary>
+        void Step(long tick);
+    }
+
+    /// <summary>
     /// T0 world parameters. Defaults follow content tunables (body.move_speed_mps, body.feed_weight_gain_kg,
     /// sibling.offscreen_growth_factor). Values marked as placeholders wait for answers of roadmap 2.12a.
     /// </summary>
@@ -115,6 +132,8 @@ namespace Sim.Core.Bots
         private readonly List<T0Pig> _pigs = new List<T0Pig>();
         private readonly Dictionary<int, T0Pig> _bySlot = new Dictionary<int, T0Pig>();
         private readonly SortedDictionary<int, IController> _controllers = new SortedDictionary<int, IController>();
+        private readonly SortedDictionary<int, IT0CommandHandler> _handlers = new SortedDictionary<int, IT0CommandHandler>();
+        private readonly List<IT0CommandHandler> _stepped = new List<IT0CommandHandler>();
         private readonly Dictionary<int, uint> _apiSequence = new Dictionary<int, uint>();
         private readonly CommandQueue _queue = new CommandQueue();
         private readonly List<SimCommand> _drained = new List<SimCommand>();
@@ -201,13 +220,27 @@ namespace Sim.Core.Bots
         }
 
         /// <summary>
-        /// Test API input: queue a command for a future tick. False for unknown slots, past ticks and off-screen
-        /// siblings of the accumulator model, which neither move nor eat and keep no path in the state.
+        /// Registers the handler of a game command kind beyond movement (see <see cref="IT0CommandHandler"/>);
+        /// null removes it. Built-in kinds of <see cref="T0CommandKind"/> keep their handling.
+        /// </summary>
+        public void SetCommandHandler(int kind, IT0CommandHandler? handler)
+        {
+            if (kind <= T0CommandKind.Stop) throw new ArgumentOutOfRangeException(nameof(kind), "Built-in or invalid command kind " + kind);
+            if (handler == null) _handlers.Remove(kind);
+            else _handlers[kind] = handler;
+        }
+
+        private bool IsKnownKind(int kind) =>
+            (kind >= T0CommandKind.MoveTo && kind <= T0CommandKind.Stop) || _handlers.ContainsKey(kind);
+
+        /// <summary>
+        /// Test API input: queue a command for a future tick. False for unknown slots, past ticks, kinds without
+        /// handling and off-screen siblings of the accumulator model, which neither move nor eat and keep no path
+        /// in the state.
         /// </summary>
         public bool TryEnqueueInput(int slot, long atTick, int kind, int arg0 = 0, int arg1 = 0)
         {
-            if (!_bySlot.TryGetValue(slot, out T0Pig? pig) || IsOffscreen(pig) || atTick <= Tick ||
-                kind < T0CommandKind.MoveTo || kind > T0CommandKind.Stop)
+            if (!_bySlot.TryGetValue(slot, out T0Pig? pig) || IsOffscreen(pig) || atTick <= Tick || !IsKnownKind(kind))
                 return false;
             _apiSequence.TryGetValue(slot, out uint next);
             var command = new SimCommand(atTick, slot, ApiSequenceBase + next, kind, arg0, arg1);
@@ -250,6 +283,15 @@ namespace Sim.Core.Bots
                 Move(pig);
                 if (!pig.IsMoving && pig.IsPlayer && pig.Slot == 1) VisitKeyPoint(pig);
             }
+
+            if (_handlers.Count == 0) return;
+            _stepped.Clear();
+            foreach (KeyValuePair<int, IT0CommandHandler> entry in _handlers)
+            {
+                if (_stepped.Contains(entry.Value)) continue; // one handler of several kinds steps once
+                _stepped.Add(entry.Value);
+                entry.Value.Step(tick);
+            }
         }
 
         /// <summary>An NPC sibling of the accumulator model: grows from the relay only and takes no commands.</summary>
@@ -282,6 +324,9 @@ namespace Sim.Core.Bots
                     pig.PathIndex = 0;
                     break;
                 default:
+                    if (pig.IsPlayer && _handlers.TryGetValue(command.Kind, out IT0CommandHandler? handler) &&
+                        handler.TryApply(pig, command, tick))
+                        break;
                     RejectedCommands++;
                     break;
             }
@@ -387,6 +432,18 @@ namespace Sim.Core.Bots
             w.Write(Escaped ? 1 : 0);
             w.Write(UnreachableGoals);
             w.Write(RejectedCommands);
+            // Worlds without handlers keep the encoding (and the hashes) they had before handlers existed.
+            if (_handlers.Count > 0)
+            {
+                w.Write("handlers");
+                w.Write(_handlers.Count);
+                foreach (KeyValuePair<int, IT0CommandHandler> entry in _handlers)
+                {
+                    w.Write(entry.Key);
+                    if (entry.Value is IT0StatefulController stateful) stateful.WriteState(w);
+                    else w.Write(entry.Value.GetType().FullName ?? "");
+                }
+            }
             return w.ToArray();
         }
 

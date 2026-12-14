@@ -18,22 +18,49 @@ namespace Sim.Core.Bots
     }
 
     /// <summary>
-    /// Binds the same L1 traversal context to generation, descriptor loading and Test API validation.
+    /// Binds the same L1 traversal context to generation, descriptor loading and Test API validation. With the
+    /// countermeasure catalog it reads the applied measures from the layout itself: a slot holding a replacement variation
+    /// (never a base candidate) is passed to L1 as a countermeasure slot, so a saved or generated layout with an active
+    /// measure is checked the same way everywhere (R33, ADR-004 ZR-13).
     /// </summary>
     public sealed class T0LevelValidator : ILayoutValidator
     {
         private readonly LevelValidatorL1 _validator;
         private readonly ValidationContext _context;
+        private readonly Dictionary<(string ModuleId, string VariationId), string> _baseByReplacement =
+            new Dictionary<(string, string), string>();
 
-        public T0LevelValidator(LevelValidatorL1 validator, ValidationContext context)
+        public T0LevelValidator(LevelValidatorL1 validator, ValidationContext context,
+            IEnumerable<CountermeasureVariant>? countermeasures = null)
         {
             _validator = validator ?? throw new ArgumentNullException(nameof(validator));
             _context = context ?? throw new ArgumentNullException(nameof(context));
+            foreach (CountermeasureVariant measure in countermeasures ?? Array.Empty<CountermeasureVariant>())
+            {
+                var key = (measure.ModuleId, measure.ReplacementVariationId);
+                if (_baseByReplacement.TryGetValue(key, out string? known) && known != measure.BaseVariationId)
+                    throw new ArgumentException("Replacement " + measure.ModuleId + "/" + measure.ReplacementVariationId +
+                        " has two base variations");
+                _baseByReplacement[key] = measure.BaseVariationId;
+            }
         }
 
         public string Name => ValidationReport.ValidatorVersion;
 
-        public LayoutRejection? Validate(LayoutDescriptor layout) => _validator.Validate(layout, _context).ToRejection();
+        public LayoutRejection? Validate(LayoutDescriptor layout) =>
+            _validator.Validate(layout, ContextFor(layout)).ToRejection();
+
+        /// <summary>The bound context plus the countermeasure slots actually applied in <paramref name="layout"/>.</summary>
+        public ValidationContext ContextFor(LayoutDescriptor layout)
+        {
+            if (_baseByReplacement.Count == 0) return _context;
+            var applied = new List<CountermeasureSlot>(_context.CountermeasureSlots);
+            foreach (SlotPlacement p in layout.Slots)
+                if (_baseByReplacement.TryGetValue((p.ModuleId, p.VariationId), out string? baseVariation) &&
+                    !applied.Exists(s => s.SlotId == p.SlotId))
+                    applied.Add(new CountermeasureSlot(p.SlotId, baseVariation));
+            return applied.Count == _context.CountermeasureSlots.Count ? _context : _context.WithCountermeasures(applied);
+        }
     }
 
     /// <summary>
