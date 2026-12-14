@@ -55,6 +55,7 @@ internal static class Program
             case RunnerMode.Rewind: return T0Modes.Rewind(options);
             case RunnerMode.Siblings: return T0Modes.Siblings(options);
             case RunnerMode.Api: return TestApiHost.Run(options, Console.In, Console.Out);
+            case RunnerMode.Fork: return ForkMode.Run(options);
         }
 
         int ticksPerRun = options.Bench ? 30 * SimTick.Hz : SimTick.Hz;
@@ -99,7 +100,7 @@ internal static class Program
     internal static string BuildVersion() =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
-    internal static void WriteReport(string path, object report)
+    internal static void WriteReport(string path, object report, JsonSerializerOptions? options = null)
     {
         path = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(path)!;
@@ -110,7 +111,7 @@ internal static class Program
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
             {
-                JsonSerializer.Serialize(stream, report, ReportJson);
+                JsonSerializer.Serialize(stream, report, options ?? ReportJson);
                 stream.WriteByte((byte)'\n');
             }
             File.Move(temporary, path, overwrite: true);
