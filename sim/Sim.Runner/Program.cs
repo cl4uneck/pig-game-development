@@ -16,7 +16,7 @@ namespace Sim.Runner;
 
 internal static class Program
 {
-    private static readonly JsonSerializerOptions ReportJson = new()
+    internal static readonly JsonSerializerOptions ReportJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         WriteIndented = true,
@@ -32,8 +32,7 @@ internal static class Program
 
         try
         {
-            Execute(RunnerOptions.Parse(args));
-            return 0;
+            return Execute(RunnerOptions.Parse(args));
         }
         catch (ArgumentException error)
         {
@@ -48,8 +47,16 @@ internal static class Program
         }
     }
 
-    private static void Execute(RunnerOptions options)
+    private static int Execute(RunnerOptions options)
     {
+        switch (options.Mode)
+        {
+            case RunnerMode.LevelGen: return T0Modes.LevelGen(options);
+            case RunnerMode.Rewind: return T0Modes.Rewind(options);
+            case RunnerMode.Siblings: return T0Modes.Siblings(options);
+            case RunnerMode.Api: return TestApiHost.Run(options, Console.In, Console.Out);
+        }
+
         int ticksPerRun = options.Bench ? 30 * SimTick.Hz : SimTick.Hz;
         HerdBenchmark.WarmUp();
 
@@ -67,9 +74,7 @@ internal static class Program
 
         if (options.ReportPath is not null)
         {
-            string? lobbyKeyHash = options.LobbyKey is null
-                ? null
-                : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(options.LobbyKey)));
+            string? lobbyKeyHash = options.LobbyKey is null ? null : LobbyKeyHash(options.LobbyKey);
             WriteReport(options.ReportPath, new
             {
                 SchemaVersion = 1,
@@ -85,12 +90,16 @@ internal static class Program
             $"Sim.Runner {mode}: {HerdBenchmark.PigCount} pigs at {SimTick.Hz} Hz, {runs.Length} runs × {ticksPerRun} ticks, jobs={options.Jobs}"));
         Console.WriteLine(FormattableString.Invariant(
             $"p50_ms={performance.P50Ms:F6} p95_ms={performance.P95Ms:F6} ticks_per_sec={performance.TicksPerSec:F2} realtime_factor={performance.RealtimeFactor:F2}x"));
+        return 0;
     }
 
-    private static string BuildVersion() =>
+    internal static string LobbyKeyHash(string lobbyKey) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lobbyKey)));
+
+    internal static string BuildVersion() =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
-    private static void WriteReport(string path, object report)
+    internal static void WriteReport(string path, object report)
     {
         path = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(path)!;
@@ -129,9 +138,9 @@ internal sealed record SampledRun(
     ulong Seed, int RepeatIndex, int Ticks, StateHash[] StateHashes,
     long[] TickClockTicks, long ElapsedClockTicks, Performance Performance)
 {
-    public string Outcome => "completed";
-    public string[] Route => [];
-    public string[] Errors => [];
+    public string Outcome { get; init; } = "completed";
+    public string[] Route { get; init; } = [];
+    public string[] Errors { get; init; } = [];
 }
 
 internal sealed record Performance(
