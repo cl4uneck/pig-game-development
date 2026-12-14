@@ -28,17 +28,15 @@ def _task(rows, runs, start, cutoff):
     intervals = defaultdict(list)
     opened = {}
     history = []
-    issue_status = None
     for e in rows:
         state = e.get("action") or e.get("status")
         stamp = e.get("occurred_at")
-        if e.get("source_id") == "github_issues" and state in ("open", "closed"):
-            previous, issue_status = issue_status, state
+        if e.get("source_id") == "github_issues":
+            # Only timeline events date transitions. updated_at may just be a comment.
+            if not e.get("action"):
+                continue
             if state == "closed":
-                stamp = e.get("closed_at") or stamp
                 task["done_at"] = stamp
-            elif previous == "closed":
-                state = "reopened"
         stage = ALIASES.get(state, state)
         if stage and stamp:
             history.append((stamp, state))
@@ -62,6 +60,8 @@ def _task(rows, runs, start, cutoff):
         if starts:
             task.setdefault("started_at", min(starts, key=parse_utc))
     done = task.get("done_at") or task.get("merged_at")
+    if task.get("status") == "closed" and task.get("closed_at"):
+        done = task["closed_at"]
     if task.get("status") in DONE and not done:
         done = task.get("closed_at") or task.get("occurred_at")
     for name, stamp in opened.items():

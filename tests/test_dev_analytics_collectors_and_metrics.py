@@ -229,17 +229,73 @@ class CollectorTests(Sandbox):
                          {43: DEV_REPO_ID + "#41", 44: DEV_REPO_ID + "#42", 45: None, 46: None, 47: None})
         # A retry can fill the link even when GitHub has not changed the PR's updated_at.
         linked = next(row for row in rows if row["pr_id"] == 44)
-        missing = dict(linked, issue_id=None, task_key=None)
+        missing = dict(linked, issue_id=None, task_key=None,
+                       payload=dict(linked["payload"], issue_link_checked=False))
         with AnalyticsStore(self.paths) as store:
             store.upsert_events([missing, linked, missing])
             self.assertEqual([e["task_key"] for e in normalize(store)], [DEV_REPO_ID + "#42"])
+
+    def test_pr_link_survives_graphql_failure_until_confirmed_change(self):
+        pr = dict(number=44, updated_at=AT)
+        links = [42]
+
+        def runner(args, body):
+            path = args[-1].split("?")[0].removeprefix(f"repos/{DEV_REPO_ID}/")
+            data = [pr] if path == "pulls" else []
+            if path == "graphql":
+                if links is None:
+                    return 1, "HTTP/2.0 403 Forbidden\r\n\r\n{}", ""
+                nodes = [dict(number=n, repository=dict(nameWithOwner=DEV_REPO_ID)) for n in links]
+                refs = dict(closingIssuesReferences=dict(nodes=nodes, pageInfo=dict(hasNextPage=False)))
+                data = dict(data=dict(repository=dict(pullRequest=refs)))
+            return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
+
+        with AnalyticsStore(self.paths) as store:
+            def refresh():
+                rows, meta = collect_github(DEV_REPO_ID, runner=runner, max_runs=0)
+                self.assertEqual(meta["status"], "available")
+                store.upsert_events(rows)
+                row, = normalize(store)
+                return row
+            self.assertEqual(refresh()["task_key"], DEV_REPO_ID + "#42")
+            pr.update(updated_at=AFTER, merged_at=AFTER)
+            links = None
+            row = refresh()
+            self.assertEqual(row["merged_at"], AFTER)
+            self.assertEqual((row.get("task_key"), row.get("issue_id")), (DEV_REPO_ID + "#42", "42"))
+            for links, expected in [([43], "#43"), ([42, 43], None), ([42], "#42"), ([], None)]:
+                row = refresh()
+                self.assertEqual(row.get("task_key"), DEV_REPO_ID + expected if expected else None)
+
+    def test_issue_timeline_survives_late_poll_and_rebuild(self):
+        created, closed, reopened, comment = (f"2026-03-0{d}T12:00:00Z" for d in range(4, 8))
+        issue = dict(number=42, created_at=created, state="closed", closed_at=closed,
+                     updated_at=closed, milestone=dict(title="M2"))
+        timeline = [dict(id=101, event="closed", created_at=closed)]
+        fixtures = {"issues": [issue], "issues/42/timeline": timeline}
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events(collect_github(DEV_REPO_ID, runner=fixtures)[0])
+            issue.update(state="open", closed_at=None, updated_at=comment)
+            timeline.extend([dict(id=102, event="reopened", created_at=reopened),
+                             dict(id=103, event="commented", created_at=comment)])
+            rows, _ = collect_github(DEV_REPO_ID, runner=fixtures)
+            for ingest in (store.upsert_events, store.rebuild_from_sources):
+                ingest(rows)
+                self.assertEqual(store.upsert_events(rows)["duplicated"], 3)
+                result = compute_progress(normalize(store), cutoff=comment)
+                tasks = result["tasks"]
+                self.assertEqual((tasks["completed"], tasks["reopened"]), (0, 1))
+                for series in (tasks["backlog"], result["milestones"]["M2"]["burnup"]):
+                    self.assertEqual([d["completed"] for d in series], [0, 1, 0, 0])
 
     def test_issue_reopening_preserves_closed_day_across_refreshes(self):
         created, closed, reopened = (f"2026-03-0{d}T12:00:00Z" for d in (4, 5, 6))
         issue = dict(number=42, created_at=created, closed_at=closed,
                      updated_at="2026-03-06T01:00:00Z", state="closed")
+        timeline = [dict(id=101, event="closed", created_at=closed)]
         def collect():
-            return collect_github(DEV_REPO_ID, runner={"issues": [issue]})[0]
+            fixtures = {"issues": [issue], "issues/42/timeline": timeline}
+            return collect_github(DEV_REPO_ID, runner=fixtures)[0]
         with AnalyticsStore(self.paths) as store:
             old = collect()
             store.upsert_events(old)
@@ -247,14 +303,16 @@ class CollectorTests(Sandbox):
                 return compute_progress(normalize(store), cutoff=reopened)["tasks"]
             self.assertEqual([d["completed"] for d in stats()["backlog"]], [0, 1, 1])
             issue.update(state="open", closed_at=None, updated_at=reopened)
+            timeline.append(dict(id=102, event="reopened", created_at=reopened))
             new = collect()
             store.upsert_events(new)
-            self.assertEqual(store.upsert_events(old + new)["duplicated"], 2)
+            self.assertEqual(store.upsert_events(old + new)["duplicated"], 5)
             result = stats()
             self.assertEqual([d["completed"] for d in result["backlog"]], [0, 1, 0])
             self.assertEqual((result["unique_tasks"], result["completed"], result["reopened"]), (1, 0, 1))
             closed_again = "2026-03-07T12:00:00Z"
             issue.update(state="closed", closed_at=closed_again, updated_at=closed_again)
+            timeline.append(dict(id=103, event="closed", created_at=closed_again))
             store.upsert_events(collect())
             result = compute_progress(normalize(store), cutoff=closed_again)["tasks"]
             self.assertEqual([d["completed"] for d in result["backlog"]], [0, 1, 0, 1])

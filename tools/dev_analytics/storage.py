@@ -106,9 +106,9 @@ _TABLES = {
 }
 
 
-# Issue observations keep their timestamp in the event ID for close/reopen history.
+# Issue snapshots and individual timeline entries have distinct stable keys.
 _SNAPSHOTS = {("github_actions", "ci_workflow_run"), ("github_actions", "ci_job"),
-              ("github_actions", "check_run"), ("github", "pr_event")}
+              ("github_actions", "check_run"), ("github", "pr_event"), ("github_issues", "task_event")}
 
 
 def _snapshot_version(occurred_at, payload):
@@ -213,14 +213,22 @@ class AnalyticsStore:
                 if any(isinstance(v, (list, dict)) for v in values):
                     raise ValueError("Invalid column")
                 if (event["source_id"], event["event_type"]) in _SNAPSHOTS:
-                    previous = self.conn.execute("SELECT occurred_at, payload_json, task_key FROM events WHERE event_id=?",
+                    previous = self.conn.execute("SELECT occurred_at, payload_json, task_key, issue_id FROM events WHERE event_id=?",
                                                  (event["event_id"],)).fetchone()
                     if previous:
                         old = json.loads(previous["payload_json"])
                         current = _snapshot_version(event["occurred_at"], payload)
                         prior = _snapshot_version(previous["occurred_at"], old)
-                        linked = event["event_type"] == "pr_event" and event.get("task_key") and not previous["task_key"]
-                        if current > prior or (current == prior and linked):
+                        link_changed = False
+                        if event["event_type"] == "pr_event":
+                            if payload.get("issue_link_checked") is False:
+                                # Keep the last verified link while accepting newer REST fields.
+                                for column in ("issue_id", "task_key"):
+                                    values[_COLUMNS.index(column)] = previous[column]
+                            else:
+                                link_changed = event.get("task_key") != previous["task_key"] and (
+                                    payload.get("issue_link_checked") or event.get("task_key"))
+                        if current > prior or (current == prior and link_changed):
                             self.conn.execute(sql.replace("OR IGNORE", "OR REPLACE"), values)
                             stats["updated"] = stats.get("updated", 0) + 1
                             continue

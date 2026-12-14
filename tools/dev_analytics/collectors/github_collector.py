@@ -48,7 +48,7 @@ def _closing_issues(gh, repo_id, number):
             return data["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
     except (GitHubError, OSError, KeyError, TypeError, AttributeError):
         pass  # Optional enrichment must not discard the REST results.
-    return {}
+    return None
 
 
 def _linked_issue(marker, detail, repo_id, gh):
@@ -56,19 +56,21 @@ def _linked_issue(marker, detail, repo_id, gh):
         return int(number) if re.fullmatch(r"[1-9][0-9]*", str(number)) else None
     number = valid((marker or {}).get("issue"))
     if number:
-        return number
+        return number, True
     refs = detail.get("closingIssuesReferences")
     default_repo = repo_id if refs is not None else None
     if refs is None and gh is not None:
         refs = _closing_issues(gh, repo_id, detail["number"])
-    if not refs or (isinstance(refs, dict) and refs.get("pageInfo", {}).get("hasNextPage")):
-        return None
+    if refs is None or (isinstance(refs, dict) and not isinstance(refs.get("nodes"), list)):
+        return None, False
+    if isinstance(refs, dict) and refs.get("pageInfo", {}).get("hasNextPage"):
+        return None, True
     nodes = (refs.get("nodes") or []) if isinstance(refs, dict) else refs
     issues = {valid(node.get("number")) for node in nodes
               if isinstance(node, dict) and
               (node.get("repository") or {}).get("nameWithOwner", default_repo) == repo_id}
     issues.discard(None)
-    return next(iter(issues)) if len(issues) == 1 else None
+    return (next(iter(issues)) if len(issues) == 1 else None), True
 
 
 def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_dir: Path | None = None, ttl_sec: int = 300, limit: int = 100, max_runs: int = 10) -> tuple[list[dict], dict]:
@@ -110,6 +112,20 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
             payload.update(created_at=issue.get('created_at'), closed_at=issue.get('closed_at'),
                            labels=labels, status=issue.get('state'), milestone=(issue.get('milestone') or {}).get('title'), mechanic_ids=[x for label in labels for x in re.findall(r'Р(?:[1-9]|[12][0-9]|3[0-5])\b', label)])
             rows.append(dict(event_type='task_event', source_id='github_issues', repository_id=repo_id, task_id=number, task_key=make_scoped_task_key(repo_id, number), occurred_at=issue['updated_at'], unique_key='issue:' + str(number), payload=payload))
+            try:
+                timeline = get(f'issues/{number}/timeline', optional=True, paginate=True)
+            except (GitHubError, OSError):
+                timeline = []
+            for entry in timeline or []:
+                if not isinstance(entry, dict) or entry.get('event') not in ('closed', 'reopened'):
+                    continue
+                if not entry.get('id') or not entry.get('created_at'):
+                    continue
+                rows.append(dict(event_type='task_event', source_id='github_issues',
+                                 repository_id=repo_id, task_id=number,
+                                 task_key=make_scoped_task_key(repo_id, number),
+                                 occurred_at=entry['created_at'], unique_key=f"issue:{number}:timeline:{entry['id']}",
+                                 payload=dict(action=entry['event'])))
         prs = get('pulls', {'state': 'all', 'per_page': min(limit, 100)})
         for pr in prs[:limit]:
             number = pr['number']
@@ -139,7 +155,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                 review_duration_seconds=duration,
                 approvals=sum(r.get('state') == 'APPROVED' for r in reviews),
                 changes_requested=sum(r.get('state') == 'CHANGES_REQUESTED' for r in reviews))
-            issue_id = _linked_issue(marker, detail, repo_id, gh)
+            issue_id, payload["issue_link_checked"] = _linked_issue(marker, detail, repo_id, gh)
             rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id,
                              pr_id=number, issue_id=issue_id,
                              task_key=make_scoped_task_key(repo_id, issue_id) if issue_id else None,
