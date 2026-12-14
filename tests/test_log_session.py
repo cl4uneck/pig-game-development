@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -34,6 +35,72 @@ class TestInitWorktree(unittest.TestCase):
         git(self.clone, "commit", "-q", "-m", "init")
         git(self.clone, "push", "-q", "-u", "origin", "main")
         self.wts = self.tmp / "wts"
+
+    def finished(self, suffix):
+        sid = f"2026-12-13_c_M1_{suffix}"
+        log = self.tmp / "logs/sessions" / (sid + ".json")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_bytes(json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
+                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"})).encode())
+        return log
+
+    @patch.object(log_session, "check_origin")  # local bare fixture, URLs tested in test_guard_main
+    def test_publish_race_retry_and_idempotence(self, _origin):
+        first, other = self.finished("first"), self.finished("other")
+        original = git(self.clone, "rev-parse", "HEAD")
+        run = subprocess.run
+        pushes = []
+
+        def race(cmd, *args, **kwargs):
+            if cmd[:2] == ["git", "push"]:
+                pushes.append(cmd)
+                if len(pushes) == 1:
+                    log_session.publish(self.clone, other)
+            return run(cmd, *args, **kwargs)
+
+        with patch.object(subprocess, "run", race):
+            self.assertFalse(log_session.publish(self.clone, first)["already_published"])
+            self.assertTrue(log_session.publish(self.clone, first)["already_published"])
+        self.assertEqual(pushes, [["git", "push", "origin", "HEAD:refs/heads/main"]] * 3)
+        self.assertEqual(git(self.clone, "rev-list", "--count", "HEAD..origin/main"), "2")
+        self.assertEqual(git(self.clone, "rev-parse", "HEAD"), original)
+        self.assertEqual(git(self.clone, "status", "--porcelain"), "")
+        self.assertEqual(len(git(self.clone, "worktree", "list").splitlines()), 1)
+
+    @patch.object(log_session, "check_origin")
+    def test_publish_failure_preserves_source(self, _origin):
+        log = self.finished("fail")
+        raw = log.read_bytes()
+        git(self.clone, "remote", "set-url", "--push", "origin", str(self.tmp / "missing"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(log_session.main(["--root", str(self.clone), "publish", "--session", str(log)]), 2)
+        self.assertEqual(log.read_bytes(), raw)
+        self.assertEqual(len(git(self.clone, "worktree", "list").splitlines()), 1)
+        self.assertEqual(git(self.clone, "status", "--porcelain"), "")
+
+    def test_canonical_paths_and_mixed_case_contributor(self):
+        from session_log_validator import validate_log
+        data = json.loads(self.finished("abc").read_bytes())
+        data["contributor"] = "Serafym-lab"
+        data["session_id"] = "2026-12-13_Serafym-lab_M1_abc"
+        raw = json.dumps(data).encode()
+        path = "logs/sessions/" + data["session_id"] + ".json"
+        validate_log(path, raw)
+        for bad in (path.lower(), path.upper(), path + ".bak", "extra/" + path,
+                    path.replace("sessions/", "sessions/../"), path.replace("M1", "M1/extra")):
+            with self.subTest(path=bad), self.assertRaises(ValueError):
+                validate_log(bad, raw)
+
+    def test_publish_rejects_before_git(self):
+        log = self.finished("bad")
+        data = json.loads(log.read_bytes())
+        with patch.object(subprocess, "run", side_effect=AssertionError):
+            for changes in (dict(schema_version=1), dict(date="2026-12-14"), dict(contributor="C"),
+                            dict(session_id="bad"), dict(milestone="M2"), dict(swarm={}),
+                            dict(notes="x" * 524288), dict(notes="github_pat_example")):
+                with self.subTest(fields=list(changes)), self.assertRaises(ValueError):
+                    log.write_text(json.dumps({**data, **changes}))
+                    log_session.publish(self.clone, log)
 
     def run_init(self, *extra, root=None):
         out, err = io.StringIO(), io.StringIO()

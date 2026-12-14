@@ -1,0 +1,129 @@
+{
+  "$schema": "../../schemas/module.schema.json",
+  "schemaVersion": 1,
+  "id": "module.feeder_room",
+  "slotType": "objective",
+  "footprint": {
+    "minMm": [
+      0,
+      0,
+      -2000
+    ],
+    "maxMm": [
+      4000,
+      2000,
+      2000
+    ]
+  },
+  "sockets": [
+    {
+      "id": "west",
+      "type": "lane",
+      "positionMm": [
+        0,
+        0,
+        0
+      ],
+      "direction": "west"
+    }
+  ],
+  "variations": [
+    {
+      "variationId": "greybox",
+      "allowedRotations": [
+        0,
+        1
+      ],
+      "geometryRef": "resource.feeder_room_mesh",
+      "collisionRef": "resource.feeder_room_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "feeder",
+            "positionMm": [
+              3000,
+              0,
+              0
+            ]
+          },
+          {
+            "id": "hide",
+            "positionMm": [
+              2000,
+              0,
+              1000
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_feeder",
+            "from": "west",
+            "to": "feeder",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "feeder_to_west",
+            "from": "feeder",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "west_to_hide",
+            "from": "west",
+            "to": "hide",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "hide_to_west",
+            "from": "hide",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "feeder",
+          "nodeId": "feeder",
+          "type": "objective"
+        },
+        {
+          "id": "hide",
+          "nodeId": "hide",
+          "type": "hideout"
+        }
+      ],
+      "guardVisibility": []
+    }
+  ]
+}

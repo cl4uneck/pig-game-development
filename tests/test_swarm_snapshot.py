@@ -14,7 +14,7 @@ from tools import swarm_rules as rules
 
 
 CFG = snap.lib.load_config()
-CFG.update(queue_repo="org/repo", repos={"dev": "org/repo"})
+CFG.update(queue_repo="org/repo", repos={"dev": "org/repo"}, required_checks={"org/repo": ["ci"]})
 
 
 class FakeRunner:
@@ -46,7 +46,7 @@ class FakeRunner:
         elif path.endswith("/activity") or "matching-refs" in path:
             data = []
         elif path.endswith("/check-runs"):
-            data = {"check_runs": [], "total_count": 0}
+            data = {"check_runs": [{"name": "ci", "status": "completed", "conclusion": self.state}], "total_count": 1}
         elif path.endswith("/status"):
             data = {"state": self.state}
         else:
@@ -76,6 +76,7 @@ class SnapshotTests(unittest.TestCase):
         self.now += timedelta(seconds=1)
         code, warm = self.poll()
         self.assertEqual((code, warm["gh_calls"], warm["cache_hits"]), (0, 0, 1))
+        self.assertEqual(warm["prs"][0]["checks"]["passed"], ["ci"])
         self.now += timedelta(seconds=31)
         self.runner.state = "failure"
         code, refreshed = self.poll()
@@ -83,6 +84,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(refreshed["gh_calls"], 8)
         self.assertEqual(refreshed["cache_hits"], 2)
         self.assertEqual(refreshed["prs"][0]["checks"]["state"], "failure")
+        self.assertEqual(refreshed["prs"][0]["checks"]["passed"], [])
         self.assertEqual(refreshed["prs"][0]["files"], ["head1.txt"])
         self.now += timedelta(seconds=31)
         self.runner.sha = "head2"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lint_content.py - JSON Schema and cross-reference gate for content/*.json (needs the tools venv: jsonschema).
+"""lint_content.py - JSON Schema and cross-reference gate for content/*.json.
 
   python tools/content/lint_content.py content/ [--schemas content/schemas] [--known-ids content/known_ids.json]
         [--loc content/loc] [--out report.json] [--strict]
@@ -8,29 +8,42 @@ Default --schemas: <repo>/content/schemas (game repo layout, ADR-007), else tool
 file (toolkit layout). Events (content/events/ and content/narrative/) share content/schemas/event.schema.json.
 Schema choice per file: the "$schema" field if it names a file in --schemas, else the file name <id>.<kind>.json
 -> <kind>.schema.json (trait, event, module, ...). A file with no schema is an error (no silent skips).
+Under content/tunables, plain JSON files can be tunables or acceptance criteria. Example fixtures are
+visited only when their directory or files are passed explicitly. Both ADR-014 kinds run on stdlib Python.
+Other kinds need the tools venv (jsonschema).
 Schemas are JSON Schema 2020-12 with two extra keywords read by this tool:
   "x-ref": "<kind>"   the string must be the id of a <kind> defined in a linted file or in --known-ids
   "x-loc": true       the string is a localization key; with --loc it must exist in a CSV key column
-Kind-specific semantic checks: module passages must connect sockets of the same module; module cells
-inside the footprint.
+Kind-specific checks: module passages and cells, unique tunable keys, min <= value <= max,
+and acceptance tunable references (including keys supplied in --known-ids under "tunables").
 
-Errors (exit 1): json_parse, no_schema, schema (with JSON pointer), duplicate_id, ref_missing, loc_missing, semantic
+Errors (exit 1): json_parse, no_schema, schema (with JSON pointer), duplicate_id, duplicate_key,
+ref_missing, loc_missing, semantic
 Warnings: ref_unchecked (no definitions of that kind were given), loc_unchecked (no --loc)
 Exit codes: 0 no errors, 1 errors (or warnings with --strict), 2 usage error (bad schema dir, missing jsonschema).
 """
+import sys
+
+sys.dont_write_bytecode = True
+
 import argparse
 import csv
 import json
 import os
-import sys
 from collections import Counter
+from pathlib import Path
 
-VERSION = "0.1.0"
+if __package__:
+    from .design_schema import design_errors, is_number
+else:
+    from design_schema import design_errors, is_number
+
+VERSION = "0.2.0"
+DESIGN_KINDS = {"tunables", "acceptance"}
 try:
     from jsonschema import Draft202012Validator, validators
-except ImportError:  # pragma: no cover
-    print(json.dumps({"tool": "lint_content", "error": "jsonschema not installed: use the tools venv (tools/requirements.txt)"}))
-    sys.exit(2)
+except ImportError:
+    Draft202012Validator = None
 
 
 def make_validator_cls(refs, locs):
@@ -48,14 +61,16 @@ def make_validator_cls(refs, locs):
 
 
 def pointer(path):
-    return "/" + "/".join(str(p) for p in path)
+    return "/" + "/".join(str(p).replace("~", "~0").replace("/", "~1") for p in path)
 
 
 def collect_files(paths):
     out = []
     for p in paths:
         if os.path.isdir(p):
-            for root, _d, names in os.walk(p):
+            for root, dirs, names in os.walk(p):
+                if Path(root).resolve().name == "tunables" and "examples" in dirs:
+                    dirs.remove("examples")
                 out += [os.path.join(root, n) for n in sorted(names) if n.endswith(".json") and not n.endswith(".schema.json")]
         elif os.path.isfile(p):
             out.append(p)
@@ -73,6 +88,13 @@ def kind_of(path, data, schemas):
     parts = os.path.basename(path).split(".")
     if len(parts) >= 3 and parts[-2] + ".schema.json" in schemas:
         return parts[-2]
+    if "tunables" in Path(path).resolve().parts[:-1]:
+        criterion_fields = {"kind", "scenario", "expected", "evidence", "check", "tunables"}
+        criterion = parts[0] == "acceptance" or (isinstance(data, dict) and "key" not in data
+                                                and bool(data.keys() & criterion_fields))
+        kind = "acceptance" if criterion else "tunables"
+        if kind + ".schema.json" in schemas:
+            return kind
     return None
 
 
@@ -93,6 +115,13 @@ def _is_int(x):
 
 def semantic(kind, data):
     errs = []
+    if kind == "tunables" and isinstance(data, dict):
+        low, value, high = (data.get(key) for key in ("min", "value", "max"))
+        if all(is_number(number) for number in (low, value, high)):
+            if low > high:
+                errs.append(("/min", "min must be at most max"))
+            elif not low <= value <= high:
+                errs.append(("/value", "value must be between min and max (inclusive)"))
     if kind == "module" and isinstance(data, dict):
         fp = data.get("footprint")
         has_fp = isinstance(fp, dict) and _is_int(fp.get("w")) and _is_int(fp.get("d"))
@@ -147,7 +176,8 @@ def main():
         if n.endswith(".schema.json"):
             with open(os.path.join(a.schemas, n), encoding="utf-8") as f:
                 schemas[n] = json.load(f)
-            Draft202012Validator.check_schema(schemas[n])
+            if Draft202012Validator is not None:
+                Draft202012Validator.check_schema(schemas[n])
     try:
         files = collect_files(a.paths)
     except FileNotFoundError as e:
@@ -160,6 +190,7 @@ def main():
     loc_keys = load_loc_keys(a.loc) if a.loc and os.path.exists(a.loc) else None
 
     findings, ids, defined, all_refs, all_locs, per_kind = [], {}, {}, [], [], Counter()
+    tunable_keys, tunable_refs = {}, []
 
     def add(sev, code, file, ptr, msg):
         findings.append({"severity": sev, "code": code, "file": file, "pointer": ptr, "message": msg})
@@ -176,18 +207,43 @@ def main():
             add("error", "no_schema", path, "", "no schema: name the file <id>.<kind>.json or set $schema")
             continue
         per_kind[kind] += 1
-        refs, locs = [], []
-        v = make_validator_cls(refs, locs)(schemas[kind + ".schema.json"])
-        errs = sorted(
-            v.iter_errors(data),
-            key=lambda e: [(0, x) if isinstance(x, int) else (1, str(x)) for x in e.absolute_path],
-        )
-        for e in errs:
-            add("error", "schema", path, pointer(e.absolute_path), e.message)
-        for ptr, msg in semantic(kind, data):
-            add("error", "semantic", path, ptr, msg)
-        all_refs += [(k, r, path) for k, r in refs]
-        all_locs += [(k, path) for k in locs]
+        schema = schemas[kind + ".schema.json"]
+        if kind in DESIGN_KINDS:
+            try:
+                errors = list(design_errors(schema, data))
+            except (ValueError, KeyError) as e:
+                print(json.dumps({"tool": "lint_content", "error": str(e)}))
+                return 2
+            for ptr, msg in errors:
+                add("error", "schema", path, pointer(ptr), msg)
+            for ptr, msg in semantic(kind, data):
+                add("error", "semantic", path, ptr, msg)
+            if errors:
+                continue
+            if kind == "tunables":
+                key = data["key"]
+                if key in tunable_keys:
+                    add("error", "duplicate_key", path, "/key", f"key {key!r} already defined in {tunable_keys[key]}")
+                else:
+                    tunable_keys[key] = path
+                continue
+            tunable_refs.extend((key, path, i) for i, key in enumerate(data.get("tunables", [])))
+        else:
+            if Draft202012Validator is None:
+                print(json.dumps({"tool": "lint_content", "error": "jsonschema not installed: use the tools venv (tools/requirements.txt)"}))
+                return 2
+            refs, locs = [], []
+            v = make_validator_cls(refs, locs)(schema)
+            errs = sorted(
+                v.iter_errors(data),
+                key=lambda e: [(0, x) if isinstance(x, int) else (1, str(x)) for x in e.absolute_path],
+            )
+            for e in errs:
+                add("error", "schema", path, pointer(e.absolute_path), e.message)
+            for ptr, msg in semantic(kind, data):
+                add("error", "semantic", path, ptr, msg)
+            all_refs += [(k, r, path) for k, r in refs]
+            all_locs += [(k, path) for k in locs]
         did = data.get("id") if isinstance(data, dict) else None
         if isinstance(did, str):
             if did in ids:
@@ -196,6 +252,9 @@ def main():
                 ids[did] = path
             defined.setdefault(kind, set()).add(did)
 
+    for key, path, i in tunable_refs:
+        if key not in tunable_keys and key not in known.get("tunables", ()):
+            add("error", "ref_missing", path, f"/tunables/{i}", f"tunable {key!r} is not defined")
     for kind, ref, path in all_refs:
         pool = defined.get(kind, set()) | known.get(kind, set())
         if not pool:
@@ -212,7 +271,7 @@ def main():
     warnings = [x for x in findings if x["severity"] == "warning"]
     status = "fail" if errors or (a.strict and warnings) else "pass"
     rep = {"tool": "lint_content", "version": VERSION, "status": status,
-           "summary": {"files": len(files), "by_kind": dict(per_kind), "ids": len(ids), "refs": len(all_refs),
+           "summary": {"files": len(files), "by_kind": dict(per_kind), "ids": len(ids), "refs": len(all_refs) + len(tunable_refs),
                        "loc_keys": len(all_locs), "errors": len(errors), "warnings": len(warnings),
                        "codes": dict(Counter(x["code"] for x in findings))},
            "findings": findings}

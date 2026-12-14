@@ -13,6 +13,7 @@
     "gore_level": {"enum": ["none", "cartoon"]},
     "duration_s": {"type": "number", "minimum": 2.0, "maximum": 4.0},
     "skippable": {"const": true},
+    "finale": {"const": "tag_card", "description": "Rubric R4/R6 contract: one cut, then tag (stamp, dur>0) and a separate card (dur = death_clip.card_s, ends the clip); audio_cut at the cut stops all earlier sfx. Checked by lint_deathclip.py (--require-finale makes it mandatory)."},
     "seed": {"type": "integer", "minimum": 0},
     "camera": {
       "type": "object", "required": ["preset"], "additionalProperties": false,
@@ -38,7 +39,7 @@
         "properties": {
           "t": {"type": "number", "minimum": 0},
           "dur": {"type": "number", "minimum": 0},
-          "type": {"enum": ["freeze", "squash", "vfx", "caption", "sfx", "shake", "cut", "fade"]},
+          "type": {"enum": ["freeze", "squash", "vfx", "caption", "sfx", "shake", "cut", "fade", "tag", "card", "audio_cut"]},
           "gore": {"enum": ["none", "cartoon"], "description": "vfx only: the lowest gore_level this effect may appear in"},
           "set": {"type": "string"},
           "key": {"type": "string", "pattern": "^death\\.[a-z0-9_.]+$"},

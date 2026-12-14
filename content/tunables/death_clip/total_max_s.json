@@ -1,0 +1,8 @@
+{
+  "key": "death_clip.total_max_s",
+  "unit": "seconds",
+  "value": 3.5,
+  "min": 1,
+  "max": 5,
+  "source": "killtest-spec ?6, ??-16: default value; min and max are hypothetical tuning bounds, not a decision (Q12)."
+}

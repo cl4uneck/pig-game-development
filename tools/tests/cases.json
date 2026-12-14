@@ -1,0 +1,730 @@
+{
+ "cases": [
+  {
+   "tool": "check_strings",
+   "kind": "help",
+   "name": "help",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "--help"
+   ],
+   "expect_exit": 0
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "planted violations",
+   "why": "13 rows with planted defects (see notes column)",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "--actions",
+    "{fx}/loc/actions.json",
+    "--pseudo-out",
+    "{tmp}/pseudo-red",
+    "{fx}/loc/red/ui.csv"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "missing_ru",
+    "literal_key_name",
+    "input_token_mismatch",
+    "placeholder_mismatch",
+    "plural_missing_form",
+    "plural_count_missing",
+    "over_max_chars",
+    "duplicate_key",
+    "bad_key",
+    "unknown_input_action",
+    "bad_status"
+   ],
+   "expect_json": [
+    {
+     "path": "summary.coverage.ru",
+     "approx": 0.9231,
+     "tol": 0.001
+    }
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "strict mode fails on warnings",
+   "why": "green file has one warning (identical ru forms for 'кг'); --strict turns it red",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "--strict",
+    "--actions",
+    "{fx}/loc/actions.json",
+    "{fx}/loc/green/ui.csv"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "plural_forms_identical"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "build mode requires accepted",
+   "why": "rows with status draft/review may not ship in a build",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "--require-accepted",
+    "{fx}/loc/green/ui.csv"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "not_accepted"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "green",
+   "name": "clean fixture",
+   "why": "same table without defects; pseudo-locale written",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "--actions",
+    "{fx}/loc/actions.json",
+    "--pseudo-out",
+    "{tmp}/pseudo-green",
+    "--out",
+    "{tmp}/loc_report.json",
+    "{fx}/loc/green/ui.csv"
+   ],
+   "expect_exit": 0,
+   "forbid_codes": [
+    "missing_ru",
+    "literal_key_name",
+    "placeholder_mismatch",
+    "input_token_mismatch"
+   ],
+   "expect_json": [
+    {
+     "path": "summary.coverage.en",
+     "equals": 1.0
+    },
+    {
+     "path": "summary.coverage.ru",
+     "equals": 1.0
+    },
+    {
+     "path": "summary.errors",
+     "equals": 0
+    }
+   ]
+  },
+  {
+   "tool": "lint_content",
+   "kind": "help",
+   "name": "help",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{tools}/content/lint_content.py",
+    "--help"
+   ],
+   "expect_exit": 0
+  },
+  {
+   "tool": "lint_content",
+   "kind": "red",
+   "name": "planted violations",
+   "why": "see content/examples/red/PLANTED.md",
+   "argv": [
+    "{py}",
+    "{tools}/content/lint_content.py",
+    "--schemas",
+    "{schemas}",
+    "--known-ids",
+    "{tools}/content/examples/known_ids.json",
+    "--loc",
+    "{tools}/content/examples/loc.csv",
+    "{tools}/content/examples/red"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "schema",
+    "semantic",
+    "duplicate_id",
+    "json_parse",
+    "no_schema",
+    "ref_missing",
+    "loc_missing"
+   ]
+  },
+  {
+   "tool": "lint_content",
+   "kind": "green",
+   "name": "clean examples",
+   "why": "2 traits, 1 event, 1 module; all refs and loc keys resolve",
+   "argv": [
+    "{py}",
+    "{tools}/content/lint_content.py",
+    "--schemas",
+    "{schemas}",
+    "--known-ids",
+    "{tools}/content/examples/known_ids.json",
+    "--loc",
+    "{tools}/content/examples/loc.csv",
+    "--out",
+    "{tmp}/lint_content.json",
+    "{tools}/content/examples/green"
+   ],
+   "expect_exit": 0,
+   "expect_json": [
+    {
+     "path": "summary.errors",
+     "equals": 0
+    },
+    {
+     "path": "summary.files",
+     "equals": 4
+    }
+   ]
+  },
+  {
+   "tool": "audio_analyze",
+   "kind": "help",
+   "name": "help",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{tools}/audio/audio_analyze.py",
+    "--help"
+   ],
+   "expect_exit": 0
+  },
+  {
+   "tool": "audio_analyze",
+   "kind": "red",
+   "name": "planted defects",
+   "why": "clipped, 300 ms lead-in, 1.5 s tail, clicking loop, -14 LUFS music",
+   "argv": [
+    "{py}",
+    "{tools}/audio/audio_analyze.py",
+    "{gen}/audio/red"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "clipping",
+    "true_peak",
+    "leading_silence",
+    "trailing_silence",
+    "loop_seam",
+    "loudness"
+   ],
+   "expect_json": [
+    {
+     "path": "summary.failed",
+     "equals": 5
+    }
+   ]
+  },
+  {
+   "tool": "audio_analyze",
+   "kind": "calib",
+   "name": "BS.1770 calibration: 997 Hz 0 dBFS sine and inter-sample peak",
+   "why": "measurement check, not a gate: -3.01 LUFS and 0 dBTP are the textbook values (fails the oneshot rule on purpose)",
+   "argv": [
+    "{py}",
+    "{tools}/audio/audio_analyze.py",
+    "--profile",
+    "oneshot",
+    "{gen}/audio/calib"
+   ],
+   "expect_exit": 1,
+   "expect_json": [
+    {
+     "path": "files.1.metrics.integrated_lufs",
+     "approx": -3.01,
+     "tol": 0.1
+    },
+    {
+     "path": "files.1.metrics.true_peak_dbtp",
+     "approx": 0.0,
+     "tol": 0.1
+    },
+    {
+     "path": "files.0.metrics.peak_dbfs",
+     "approx": -3.01,
+     "tol": 0.05
+    },
+    {
+     "path": "files.0.metrics.true_peak_dbtp",
+     "approx": 0.0,
+     "tol": 0.25
+    }
+   ]
+  },
+  {
+   "tool": "audio_analyze",
+   "kind": "green",
+   "name": "clean files",
+   "why": "clean one-shot, seamless 20 s loop, -20 LUFS music",
+   "argv": [
+    "{py}",
+    "{tools}/audio/audio_analyze.py",
+    "--out",
+    "{tmp}/audio_analyze.json",
+    "{gen}/audio/green"
+   ],
+   "expect_exit": 0,
+   "expect_json": [
+    {
+     "path": "summary.failed",
+     "equals": 0
+    },
+    {
+     "path": "files.1.metrics.integrated_lufs",
+     "approx": -20.0,
+     "tol": 0.1
+    }
+   ]
+  },
+  {
+   "tool": "steam_assets_check",
+   "kind": "help",
+   "name": "help",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{tools}/store/steam_assets_check.py",
+    "--help"
+   ],
+   "expect_exit": 0
+  },
+  {
+   "tool": "steam_assets_check",
+   "kind": "red",
+   "name": "planted defects",
+   "why": "920x431 header, no small capsule, JPEG in .png, CMYK, logo without alpha, 4 screenshots (one 1280x720)",
+   "argv": [
+    "{py}",
+    "{tools}/store/steam_assets_check.py",
+    "{gen}/steam/red"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "size",
+    "missing",
+    "ext_mismatch",
+    "color_mode",
+    "alpha",
+    "screenshot_size",
+    "screenshots",
+    "unknown_file",
+    "fallback_used"
+   ]
+  },
+  {
+   "tool": "steam_assets_check",
+   "kind": "green",
+   "name": "complete set",
+   "why": "9 images and 5 screenshots at Valve sizes",
+   "argv": [
+    "{py}",
+    "{tools}/store/steam_assets_check.py",
+    "--safe-area-preview",
+    "{tmp}/hero_safe_area.png",
+    "--out",
+    "{tmp}/steam_assets.json",
+    "{gen}/steam/green"
+   ],
+   "expect_exit": 0,
+   "expect_json": [
+    {
+     "path": "summary.errors",
+     "equals": 0
+    },
+    {
+     "path": "summary.assets_checked",
+     "equals": 9
+    }
+   ]
+  },
+  {
+   "tool": "lint_content",
+   "kind": "green",
+   "name": "narrative examples validate against the one event schema",
+   "why": "C3: the 3 events of the narrative-event skill pass lint_content (design-data gate) too",
+   "argv": [
+    "{py}",
+    "{tools}/content/lint_content.py",
+    "--schemas",
+    "{schemas}",
+    "--known-ids",
+    "{tools}/content/examples/known_ids.json",
+    "--loc",
+    "{narrative}/examples/strings",
+    "{narrative}/examples"
+   ],
+   "expect_exit": 0,
+   "expect_json": [
+    {
+     "path": "summary.by_kind.event",
+     "equals": 3
+    },
+    {
+     "path": "summary.errors",
+     "equals": 0
+    }
+   ]
+  },
+  {
+   "tool": "lint_content",
+   "kind": "red",
+   "name": "narrative red examples fail lint_content too",
+   "why": "C3: all 9 planted events fail the shared schema or the loc check",
+   "argv": [
+    "{py}",
+    "{tools}/content/lint_content.py",
+    "--schemas",
+    "{schemas}",
+    "--known-ids",
+    "{tools}/content/examples/known_ids.json",
+    "--loc",
+    "{narrative}/examples/strings",
+    "{narrative}/examples-red"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "schema",
+    "loc_missing"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "localization skill red tables: glossary, origin, table prefix, legal-locked",
+   "why": "the 4 rules ported from the old lint_strings.py, plus the planted plural, literal key, duplicate, length, token defects",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "{locex}/examples-red",
+    "--glossary",
+    "{locex}/examples/glossary.csv",
+    "--baseline",
+    "{locex}/examples",
+    "--actions",
+    "{locex}/examples/input_actions.json"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "glossary_forbidden",
+    "bad_origin",
+    "key_table_mismatch",
+    "legal_locked_changed",
+    "plural_missing_form",
+    "literal_key_name",
+    "missing_ru",
+    "duplicate_key",
+    "input_token_mismatch",
+    "over_max_chars",
+    "bad_input_token"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "legal-locked mark removed together with a text change",
+   "why": "dropping 'legal-locked' from notes does not unlock the row",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "{fx}/loc/legal-unmarked",
+    "--baseline",
+    "{locex}/examples"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "legal_locked_changed"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "red",
+   "name": "legal-locked row deleted",
+   "why": "a removed legal row is an error",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "{fx}/loc/legal-removed",
+    "--baseline",
+    "{locex}/examples"
+   ],
+   "expect_exit": 1,
+   "expect_codes": [
+    "legal_locked_removed"
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "green",
+   "name": "localization skill examples",
+   "why": "4 tables of the skill with glossary, baseline and its input actions",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "{locex}/examples",
+    "--glossary",
+    "{locex}/examples/glossary.csv",
+    "--baseline",
+    "{locex}/examples",
+    "--actions",
+    "{locex}/examples/input_actions.json"
+   ],
+   "expect_exit": 0,
+   "expect_json": [
+    {
+     "path": "summary.errors",
+     "equals": 0
+    }
+   ]
+  },
+  {
+   "tool": "check_strings",
+   "kind": "green",
+   "name": "legal-locked change signed legal-approved:O passes with a warning",
+   "why": "the claim is listed as legal_approval_claimed so accept_check --require-role O can be demanded",
+   "argv": [
+    "{py}",
+    "{tools}/loc/check_strings.py",
+    "{fx}/loc/legal-approved",
+    "--baseline",
+    "{locex}/examples"
+   ],
+   "expect_exit": 0,
+   "expect_codes": [
+    "legal_approval_claimed"
+   ]
+  },
+  {
+   "tool": "lint_event",
+   "kind": "red",
+   "name": "9 planted events",
+   "why": "U evidence, unknown seed, S without source, blank humorSource, id of another stage, 12 s unskippable cut, random without cooldown, text instead of key, missing key",
+   "argv": [
+    "{py}",
+    "{narrative}/lint_event.py",
+    "{narrative}/examples-red",
+    "--schema",
+    "{schemas}/event.schema.json",
+    "--strings",
+    "{narrative}/examples/strings",
+    "--report",
+    "{tmp}/lint_event.red.json"
+   ],
+   "output": "text",
+   "expect_exit": 1,
+   "expect_stdout": [
+    "FAIL: 9 events",
+    "[schema]",
+    "[loc_missing]",
+    "stage1.u_fact.event.json",
+    "stage2.wrong_stage.event.json"
+   ]
+  },
+  {
+   "tool": "lint_event",
+   "kind": "red",
+   "name": "no jsonschema (system python) is a tool error, not a pass",
+   "why": "the check must not silently pass outside the venv",
+   "argv": [
+    "/usr/bin/python3",
+    "{narrative}/lint_event.py",
+    "{narrative}/examples"
+   ],
+   "output": "text",
+   "expect_exit": 2
+  },
+  {
+   "tool": "lint_event",
+   "kind": "green",
+   "name": "3 example events",
+   "why": "random event, prologue beat, fork; keys present",
+   "argv": [
+    "{py}",
+    "{narrative}/lint_event.py",
+    "{narrative}/examples",
+    "--schema",
+    "{schemas}/event.schema.json",
+    "--strings",
+    "{narrative}/examples/strings",
+    "--report",
+    "{tmp}/lint_event.green.json"
+   ],
+   "output": "text",
+   "expect_exit": 0,
+   "expect_stdout": [
+    "PASS: 3 events, 0 problems"
+   ]
+  },
+  {
+   "tool": "lint_event",
+   "kind": "green",
+   "name": "default schema found in this layout",
+   "why": "without --schema the linter finds content/schemas/event.schema.json",
+   "argv": [
+    "{py}",
+    "{narrative}/lint_event.py",
+    "{narrative}/examples",
+    "--strings",
+    "{narrative}/examples/strings"
+   ],
+   "output": "text",
+   "expect_exit": 0,
+   "expect_stdout": [
+    "PASS: 3 events"
+   ]
+  },
+  {
+   "tool": "schema_check",
+   "kind": "red",
+   "name": "event schema on the red events",
+   "why": "schema_check exits 1 on any SCHEMA-FAIL (it used to exit 0)",
+   "argv": [
+    "{py}",
+    "{narrative}/schema_check.py",
+    "{schemas}/event.schema.json",
+    "{narrative}/examples-red"
+   ],
+   "output": "text",
+   "expect_exit": 1,
+   "expect_stdout": [
+    "SCHEMA_CHECK FAIL (8 failing files)"
+   ]
+  },
+  {
+   "tool": "schema_check",
+   "kind": "green",
+   "name": "event schema on the green events",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{narrative}/schema_check.py",
+    "{schemas}/event.schema.json",
+    "{narrative}/examples"
+   ],
+   "output": "text",
+   "expect_exit": 0,
+   "expect_stdout": [
+    "SCHEMA_CHECK PASS (0 failing files)"
+   ]
+  },
+  {
+   "tool": "schema_check",
+   "kind": "red",
+   "name": "death-clip schema on the red clips",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{narrative}/schema_check.py",
+    "{deathclip}/deathclip.schema.json",
+    "{deathclip}/examples-red"
+   ],
+   "output": "text",
+   "expect_exit": 1,
+   "expect_stdout": [
+    "SCHEMA_CHECK FAIL"
+   ]
+  },
+  {
+   "tool": "schema_check",
+   "kind": "green",
+   "name": "death-clip schema on the 6 clips",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{narrative}/schema_check.py",
+    "{deathclip}/deathclip.schema.json",
+    "{deathclip}/examples"
+   ],
+   "output": "text",
+   "expect_exit": 0,
+   "expect_stdout": [
+    "SCHEMA_CHECK PASS (0 failing files)"
+   ]
+  },
+  {
+   "tool": "lint_deathclip",
+   "kind": "red",
+   "name": "planted clips",
+   "why": "5 s clip, cartoon VFX in a none clip, ragdoll without seed, no caption, missing cartoon pair",
+   "argv": [
+    "{py}",
+    "{deathclip}/lint_deathclip.py",
+    "{deathclip}/examples-red",
+    "--causes-file",
+    "{deathclip}/death_causes.example.json",
+    "--report",
+    "{tmp}/deathclip.red.json"
+   ],
+   "output": "text",
+   "expect_exit": 1,
+   "expect_stdout": [
+    "DEATHCLIP_LINT FAIL (7 problems)"
+   ]
+  },
+  {
+   "tool": "lint_deathclip",
+   "kind": "red",
+   "name": "no --causes-file -> exit 2",
+   "why": "the cause list is game data (content/sim/death_causes.json), never a default",
+   "argv": [
+    "{py}",
+    "{deathclip}/lint_deathclip.py",
+    "{deathclip}/examples"
+   ],
+   "output": "text",
+   "expect_exit": 2,
+   "expect_stdout": [
+    "--causes-file is required"
+   ]
+  },
+  {
+   "tool": "lint_deathclip",
+   "kind": "red",
+   "name": "a cause not in the list",
+   "why": "the examples against a list without 'fight'",
+   "argv": [
+    "{py}",
+    "{deathclip}/lint_deathclip.py",
+    "{deathclip}/examples",
+    "--causes-file",
+    "{fx}/deathclip/causes_no_fight.json"
+   ],
+   "output": "text",
+   "expect_exit": 1,
+   "expect_stdout": [
+    "is not in the DeathCause list"
+   ]
+  },
+  {
+   "tool": "lint_deathclip",
+   "kind": "green",
+   "name": "6 clips, 3 causes x 2 gore levels",
+   "why": "",
+   "argv": [
+    "{py}",
+    "{deathclip}/lint_deathclip.py",
+    "{deathclip}/examples",
+    "--causes-file",
+    "{deathclip}/death_causes.example.json",
+    "--report",
+    "{tmp}/deathclip.green.json"
+   ],
+   "output": "text",
+   "expect_exit": 0,
+   "expect_stdout": [
+    "DEATHCLIP_LINT PASS"
+   ]
+  }
+ ]
+}

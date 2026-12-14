@@ -19,22 +19,7 @@ from pathlib import Path
 
 PROTECTED_BRANCHES = {"main", "master"}
 
-PRE_PUSH_HOOK = """#!/usr/bin/env sh
-# Installed by tools/worktree_guard.py — blocks direct pushes to main/master
-# unless the repository owner explicitly authorizes it via PIG_ALLOW_MAIN_PUSH=1.
-if [ "${PIG_ALLOW_MAIN_PUSH:-0}" = "1" ]; then
-  exit 0
-fi
-while read -r local_ref local_sha remote_ref remote_sha; do
-  case "$remote_ref" in
-    refs/heads/main|refs/heads/master)
-      echo "BLOCKED: Direct push to $remote_ref is forbidden by AGENTS.md (owner explicit request required)." >&2
-      exit 1
-      ;;
-  esac
-done
-exit 0
-"""
+PRE_PUSH_HOOK = Path(__file__).resolve().parents[1] / ".githooks/pre-push"
 
 
 def run_git(cwd: Path, *args: str) -> tuple[int, str]:
@@ -88,7 +73,7 @@ def install_pre_push_hook(cwd: Path) -> Path:
     hooks_dir = Path(info["git_common_dir"]) / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "pre-push"
-    hook_path.write_text(PRE_PUSH_HOOK, encoding="utf-8", newline="\n")
+    hook_path.write_bytes(PRE_PUSH_HOOK.read_bytes())
     try:
         mode = hook_path.stat().st_mode
         hook_path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

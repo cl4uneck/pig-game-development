@@ -24,6 +24,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Fetch glTF models from Git LFS (only .glb/.gltf, for gltf-validate)
+        run: git lfs pull --include="*.glb,*.gltf"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      - name: Install glTF-Validator
+        run: npm ci
+        working-directory: tools
       - name: Run the full CI gate
         run: tools/check --ci
       - name: Upload the gate report

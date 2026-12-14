@@ -1,0 +1,255 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-13_cl4uneck_swarm_dc8565",
+  "date": "2026-12-13",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-13T23:03:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 34,
+      "pr": null,
+      "task_id": "A6a",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "revision",
+        "branch": "task/34-a6a-unity-slot",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-13T23:14:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-13T23:19:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 34,
+      "pr": null,
+      "task_id": "A6a",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-13T23:20:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 34,
+      "pr": null,
+      "task_id": "A6a",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 722,
+      "pr": null,
+      "task_id": "M2-2.2-LAYOUT-REPEATABILITY-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M2-2.2-LAYOUT-REPEATABILITY-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 723,
+      "pr": null,
+      "task_id": "M2-2.4-VALIDATOR-AGREEMENT-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M2-2.4-VALIDATOR-AGREEMENT-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 724,
+      "pr": null,
+      "task_id": "M3-B8-FORK-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-B8-FORK-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 725,
+      "pr": null,
+      "task_id": "M3-B10-PAINT-EXCLUSION-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-B10-PAINT-EXCLUSION-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 726,
+      "pr": null,
+      "task_id": "M3-B11-SCORE-TAG-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-B11-SCORE-TAG-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 727,
+      "pr": null,
+      "task_id": "M3-B13-SLEEP-VOTE-RECOUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-B13-SLEEP-VOTE-RECOUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-13T23:24:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 6,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 6,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-13T23:24:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-13T23:25:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 722,
+      "pr": null,
+      "task_id": "M2-2.2-LAYOUT-REPEATABILITY-RECOUNT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/722-m2-layout-repeatability",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-13T23:27:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 723,
+      "pr": null,
+      "task_id": "M2-2.4-VALIDATOR-AGREEMENT-RECOUNT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/723-m2-validator-agreement",
+        "result": "won"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-13T23:28:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 722,
+      "pr": null,
+      "task_id": "M2-2.2-LAYOUT-REPEATABILITY-RECOUNT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "branch": "task/722-m2-layout-repeatability",
+        "head_sha": "c9fb91d3784a9bbbbcd3ab9ee3ee5fe7e883d475"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-13T23:28:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 723,
+      "pr": null,
+      "task_id": "M2-2.4-VALIDATOR-AGREEMENT-RECOUNT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "branch": "task/723-m2-validator-agreement",
+        "head_sha": "c9fb91d3784a9bbbbcd3ab9ee3ee5fe7e883d475"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

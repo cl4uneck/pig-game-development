@@ -7,10 +7,8 @@ Game repo (ADR-007 layout, after migrate_toolkit.py), from the repo root:
   python3 tools/assets/build_models.py --jobs tools/assets/data/jobs.models.json \
       --out .evidence/<task>/models --validator tools/node_modules/gltf-validator [--only id1,id2] [--skip-red]
 
-In place in the research run folder (toolkit/ is the cwd): the same with blender/build_models.py and
-blender/data/jobs.models.json. Relative paths inside the jobs file (generator, --spec, --breed, palette,
-budgets) are looked up next to the jobs file, then next to this script, then in the cwd, so one jobs file
-works in both layouts.
+Relative paths inside tools/assets/data/jobs.models.json (generator, --spec, --breed, palette,
+budgets) are looked up next to the jobs file, then next to tools/assets/build_models.py, then in the cwd.
 
 Per green job: Blender generator -> GLB, Khronos glTF-Validator, glb_lint.py (tris, size, pivot,
 palette dE2000, materials, morph weights, nodes, geo_hash), 4-view TOON contact sheet, a second
@@ -130,6 +128,7 @@ def map_changed(J, jobs_path, res, pal, bud, files):
         gen_of.setdefault(real(res(job["gen"])), set()).add(job["id"])
     data_dir = real(os.path.join(os.path.dirname(os.path.abspath(jobs_path))))
     all_ids = [j["id"] for j in J["green"]]
+    checks_dir = real(os.path.join(os.path.dirname(os.path.abspath(__file__)), "checks")) + os.sep
     ids, why, ignored, unmapped = set(), {}, [], []
     if not files:
         return {"files": [], "ids": []}, "--changed got no files"
@@ -142,7 +141,7 @@ def map_changed(J, jobs_path, res, pal, bud, files):
             hit, reason = spec_of[rf], "spec"
         elif rf in gen_of:
             hit, reason = gen_of[rf], "generator"
-        elif rf.endswith(".py"):
+        elif rf.endswith(".py") or rf.startswith(checks_dir):
             hit, reason = set(all_ids), "shared build code"
         elif rf.endswith(".json") and rf.startswith(data_dir + os.sep):
             unmapped.append(f)

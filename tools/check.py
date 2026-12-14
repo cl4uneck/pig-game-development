@@ -3,6 +3,7 @@
 
     tools/check                 run every check
     tools/check --only a,b      run a subset
+    tools/check --changed-since <base>  select checks for changes since the merge base
     tools/check --ci            hosted Linux: no Unity, no LFS smudge
     tools/check --fix-credits   regenerate CREDITS.md and THIRD_PARTY_NOTICES.md
     tools/check --list          print check names
@@ -23,6 +24,7 @@ import os
 import tempfile
 import time
 import traceback
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import BinaryIO
 
@@ -37,9 +39,79 @@ if sys.version_info < (3, 12):  # tools/versions.json; the sh and .cmd wrappers 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from checks import CHECKS, module_name  # noqa: E402
-from checks.common import git_report_metadata, machine_label, report_tool_versions  # noqa: E402
+from checks.common import git, git_report_metadata, machine_label, report_tool_versions, split_z  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+
+
+def changed_paths(repo: Path, merge_base: str) -> list[str]:
+    # Treat renames as a deletion and an addition so both paths select checks.
+    diff = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
+            "--no-relative", "--ignore-submodules=none")
+    paths = set()
+    for args in ((*diff, merge_base, "HEAD", "--"),
+                 (*diff, "--cached", "HEAD", "--"),
+                 (*diff, "--"),
+                 ("ls-files", "-z", "--others", "--exclude-standard")):
+        paths.update(split_z(git(repo, *args)))
+    return sorted(paths)
+
+
+def load_check_map(repo: Path) -> tuple[list[str], dict[str, list[str]]]:
+    mapping = json.loads((repo / "tools" / "check-map.json").read_text(encoding="utf-8"))
+    if not isinstance(mapping, dict) or set(mapping) != {"always", "paths"}:
+        raise ValueError("expected 'always' and 'paths' in tools/check-map.json")
+    always, rules = mapping["always"], mapping["paths"]
+    if not isinstance(rules, dict) or not rules or not always:
+        raise ValueError("tools/check-map.json requires always-on checks and path rules")
+    mapped = set()
+    for names in (always, *rules.values()):
+        if not isinstance(names, list) or any(name not in CHECKS for name in names):
+            raise ValueError("tools/check-map.json contains an invalid check list")
+        mapped.update(names)
+    if mapped != set(CHECKS):
+        raise ValueError("tools/check-map.json must account for every registered check")
+    return always, rules
+
+
+def select_checks_by_path(paths: list[str], always: list[str],
+                          rules: dict[str, list[str]]) -> dict[str, str]:
+    """Match case-sensitive globs against Git paths, with '*' spanning subdirectories."""
+    selected = dict.fromkeys(always, "always-run file check")
+    for path in paths:
+        if "/" not in path or any(part.startswith(".") for part in path.split("/")):
+            raise ValueError(f"root or configuration path {path!r}")
+        matching = [names for pattern, names in rules.items() if fnmatchcase(path, pattern)]
+        if not matching:
+            raise ValueError(f"unmapped path {path!r}")
+        for names in matching:
+            for name in names:
+                selected.setdefault(name, f"matched changed path {path!r}")
+    return selected
+
+
+def path_selection(repo: Path, base: str, ci: bool) -> dict:
+    merge_base = None
+    if ci or os.environ.get("CI", "").lower() in {"1", "true"}:
+        selected = dict.fromkeys(CHECKS, "full run in CI")
+    else:
+        try:
+            if git(repo, "branch", "--show-current").strip() == b"main":
+                selected = dict.fromkeys(CHECKS, "full run on main")
+            else:
+                commit = git(repo, "rev-parse", "--verify", "--end-of-options",
+                             f"{base}^{{commit}}").decode("ascii").strip()
+                merge_base = git(repo, "merge-base", commit, "HEAD").decode("ascii").strip()
+                always, rules = load_check_map(repo)
+                selected = select_checks_by_path(changed_paths(repo, merge_base), always, rules)
+        except (OSError, RuntimeError, ValueError) as exc:
+            selected = dict.fromkeys(CHECKS, f"full run because path selection failed: {exc}")
+    return {
+        "base": base,
+        "merge_base": merge_base,
+        "selected": {name: selected[name] for name in CHECKS if name in selected},
+        "skipped": {name: "no changed path matched this check" for name in CHECKS if name not in selected},
+    }
 
 
 def acquire_run_lock(lock_file: BinaryIO) -> bool:
@@ -98,7 +170,11 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="tools/check", description=__doc__.splitlines()[0])
-    parser.add_argument("--only", help="comma-separated check names")
+    selection_args = parser.add_mutually_exclusive_group()
+    selection_args.add_argument("--only", help="comma-separated check names")
+    selection_args.add_argument("--changed-since", metavar="BASE",
+                                help="select checks for committed and local changes since the merge base "
+                                     "(full run on main, in CI or when selection is uncertain)")
     parser.add_argument("--ci", action="store_true", help="hosted CI mode")
     parser.add_argument("--fix-credits", action="store_true", help="regenerate credits files and exit")
     parser.add_argument("--list", action="store_true", help="list checks and exit")
@@ -136,11 +212,17 @@ def main(argv: list[str] | None = None) -> int:
             changed = provenance.fix_credits(repo)
             print("updated: " + ", ".join(changed) if changed else "credits are up to date")
             return 0
-        return run_checks(repo, selected, args.ci, partial, argv, args.report or reports_dir / "check.json")
+        selection = None
+        if args.changed_since is not None:
+            selection = path_selection(repo, args.changed_since, args.ci)
+            selected = list(selection["selected"])
+            partial = bool(selection["skipped"])
+        return run_checks(repo, selected, args.ci, partial, argv, args.report or reports_dir / "check.json",
+                          selection=selection)
 
 
 def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: list[str],
-               report_path: Path) -> int:
+               report_path: Path, *, selection: dict | None = None) -> int:
     repo_metadata = git_report_metadata(repo)
     head = (repo_metadata["repo"]["head"] or "unborn")[:12]
     timestamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -175,6 +257,8 @@ def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: l
         "finished_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "checks": results,
     }
+    if selection is not None:
+        report["selection"] = selection
     report_text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     (run_dir / "check.json").write_text(report_text, encoding="utf-8")
     publish_report(report_path, report_text)

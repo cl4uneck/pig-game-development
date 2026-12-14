@@ -1,0 +1,9 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+ui.menu.play,Main menu button,button,16,Play,Играть,,,,,,,ai_translated,ai_draft,accepted,,
+ui.menu.settings,Main menu button,button,16,Settings,Настройки,,,,,,,ai_translated,ai_draft,accepted,,
+ui.hint.push_gate,Tutorial hint near a gate,hint,60,{input:snout_push} Push the gate,{input:snout_push} Толкни калитку,,,,,,,ai_translated,ai_draft,review,bible 5.3,
+ui.hint.dig,Tutorial hint over soft ground,hint,60,Hold {input:snout_dig} to dig,Удерживай {input:snout_dig}: рыть,,,,,,,ai_translated,ai_draft,review,,
+ui.lobby.joined,"Lobby toast, {name} is a Steam persona name",toast,48,{name} joined,{name} в игре,,,,,,,ai_translated,ai_draft,draft,,
+ui.tag.days,"Ear tag line, {n} = days lived",tag,24,,,{n} day,{n} days,{n} день,{n} дня,{n} дней,{n} дня,ai_translated,ai_draft,accepted,,"1/2/5/21 checked"
+ui.tag.weight,"Ear tag line, {n} = weight in kg, may be fractional",tag,24,,,{n} kg,{n} kg,{n} кг,{n} кг,{n} кг,{n} кг,ai_translated,ai_draft,accepted,,"same unit in all forms is fine"
+ui.vote.timer,"Vote widget, {n} seconds left, {option} = option name",vote,40,,,{option}: {n} second,{option}: {n} seconds,{option}: {n} секунда,{option}: {n} секунды,{option}: {n} секунд,{option}: {n} секунды,ai_translated,ai_draft,draft,,

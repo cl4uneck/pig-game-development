@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import swarm_lib as lib  # noqa: E402
 import swarm_queue as sq  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
-from test_swarm_queue import (C, CFG, L, S, cand, claim, codes, issue, refused, run, snap)  # noqa: E402
+from test_swarm_queue import (C, CFG, L, S, cand, claim, codes, issue, pr, refused, run, snap)  # noqa: E402
 
 
 class TestMarkerAndLock(unittest.TestCase):
@@ -76,6 +76,11 @@ class TestZones(unittest.TestCase):
             ("ext:~/.claude/settings.json", "ext:~/.claude/settings.json", True),
             ("ext:~/.claude/settings.json", "ext:~/.claude/other.json", False),
             ("ext:~/.claude/settings.json", "tools/**", False),
+            # Глоб против глоба: сравниваются литеральные префиксы, а не каталоги (#689).
+            ("tools/unity-slot*", "tools/tests/**", False), ("tools/unity-slot*", "tools/assets/data/**", False),
+            ("tools/unity-slot*", "tools/**", True), ("tools/unity-slot*", "tools/unity-slot.py", True),
+            ("tools/unity-slot*", "tools/unity-*/x", True), ("docs/team/**", "docs/team/env/**", True),
+            ("**/*.unity", "tools/*.py", True), ("Assets/[A-Z]*/x", "Assets/Scenes/**", True),
         ]
         for a, b, want in cases:
             with self.subTest(a=a, b=b):
@@ -83,12 +88,25 @@ class TestZones(unittest.TestCase):
                 self.assertEqual(sq.globs_overlap(b, a), want)
 
     def test_claim_without_labels_blocks_zone(self):
-        busy = issue(1, "A0", status="status:ready", files=["Assets/Scenes"])  # метки отстали от ref
+        busy = issue(1, "A0", status="status:ready", files=["Assets/Scenes/*.unity"])  # метки отстали от ref
         s = snap([busy, issue(2, "A1", files=["Assets/Scenes/Main.unity"]), issue(3, "A2", files=["tools/a.py"])],
                  claims=[claim(1, C)])
         res = run(["next", "--handle", L], s)[1]
         self.assertEqual(cand(res), [3])
         self.assertEqual(refused(res, 2)["reasons"][0], {"code": "file_zone_conflict", "detail": 1})
+
+    def test_review_queue_puts_zone_blocking_pr_first(self):
+        # SW-ZONES: `blocks` = зависимости + ready-задачи, которые файлы PR блокируют зоной
+        s = snap([issue(1, "SCENE_REVIEW", status="status:in-review", files=["game/Assets/Scenes/*.unity"]),
+                  issue(2, "TEXT_REVIEW", status="status:in-review", files=["tools/a.py"]),
+                  issue(3, "SCENE", files=["game/Assets/Scenes/Main.unity"]),
+                  issue(4, "TOOLS", files=["tools/**"])],
+                 prs=[pr(7, C, head="a" * 8, issue_n=2, task_id="TEXT_REVIEW", created="2026-12-01T00:00:00Z",
+                         files=["tools/a.py"]),
+                      pr(8, C, head="b" * 8, issue_n=1, task_id="SCENE_REVIEW", created="2026-12-09T00:00:00Z",
+                         files=["game/Assets/Scenes/Main.unity"])])
+        res = run(["review-queue", "--handle", L], s)[1]
+        self.assertEqual([(p["pr"], p["blocks"]) for p in res["prs"]], [(8, 1), (7, 0)])
 
     def test_check_rejects_absolute_paths(self):
         s = snap([issue(1, "A1", files=["/abs/x.py"]), issue(2, "A2", files=["C:\\x\\y.py"]),

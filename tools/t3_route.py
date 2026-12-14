@@ -35,8 +35,9 @@ POOL_EXPIRY = {'pi_packet': '2026-12-15T22:00:00Z',
                'kiro_cli': '2027-01-01T00:00:00Z'}
 QUOTA_MAX_AGE = 900
 PACKET_MODEL = 'packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017'
-CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-sol'}
-AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-3-astra', 'gpt-6-2-astra', 'claude-sonnet-5-5',
+CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-astra', 'gpt-6-3-astra'}
+# Recognize Sol 6.2 in past runs without selecting it for new work.
+AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-2-sol', 'claude-sonnet-5-5',
     'claude-opus-5-5', 'claude-fable', 'gemini-4-neon', 'gemini-4-hydrogen',
     'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner'}
 
@@ -49,6 +50,8 @@ def model_identity(value):
     value = value.rsplit('/', 1)[-1]
     value = re.sub(r'^(?:openai|codex|anthropic|kiro|google)[ :_-]+', '', value)
     value = re.sub(r'[^a-z0-9]+', '-', value).strip('-')
+    if value == 'astra':
+        value = 'gpt-6-3-astra'
     if value == 'deepseek-ai-deepseek-v4-1-flash-1017':
         value = 'deepseek-v4-1-flash'
     return value if value in AUTHOR_MODELS else None
@@ -91,8 +94,8 @@ def admission(c, task, pool):
             return 'invalid_codex_options'
         if identity == 'gpt-6-luna' and (task != 'standalone_runner' or effort not in ('low', 'medium')):
             return 'luna_routine_only'
-        if task == 'final_review' and (identity != 'gpt-6-2-sol' or effort != 'high'):
-            return 'final_review_requires_heavy_high'
+        if identity == 'gpt-6-3-astra' and effort not in ('medium', 'high'):
+            return 'astra_requires_medium_or_high'
     elif pool == 'pi_packet':
         if c['driverKind'] != 'pi' or model != PACKET_MODEL:
             return 'model_not_admitted'

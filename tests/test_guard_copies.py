@@ -47,9 +47,14 @@ class BaseCopiesTest(unittest.TestCase):
         import json
         settings = json.loads((base / ".claude/settings.json").read_text(encoding="utf-8"))
         dev = json.loads((REPO / ".claude/settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(settings["hooks"], dev["hooks"])
-        for rule in dev["permissions"]["deny"]:
-            self.assertIn(rule, settings["permissions"]["deny"])
+        self.assertEqual(settings["hooks"]["PreToolUse"], dev["hooks"]["PreToolUse"])
+        self.assertIn("stop_gate.py", json.dumps(dev["hooks"]["Stop"]))
+        self.assertNotIn("Stop", settings["hooks"])
+        self.assertTrue(set(dev["permissions"]["deny"]) <= set(settings["permissions"]["deny"]))
+        for rule in ("Bash(git push * main)", "Bash(git push *:main)", "Bash(git push --force*)",
+                     "Bash(git push --no-v*)", "Bash(git config core.hooksPath *)"):
+            for config in (dev, settings):
+                self.assertIn(rule, config["permissions"]["deny"])
 
 
 if __name__ == "__main__":

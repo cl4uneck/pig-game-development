@@ -63,6 +63,8 @@ python3 tools/assets/build_models.py --jobs tools/assets/data/jobs.models.json -
 
 Код возврата: 0 — все зелёные прошли и все красные пойманы; 1 — что-то красное; 2 — неизвестный id в `--only` или ноль зелёных задач. `--only id1,id2` пишет `summary.partial.json` (с фильтром), а не `summary.json`; линейка из `--only` сама добавляет свои модели.
 
+Проверка репозитория `tools/check` (имя `gltf-validate`, `tools/checks/gltf_validate.py`) гонит тот же валидатор по каждому `.glb`/`.gltf` в дереве; без `npm ci` локально пропускается, в `--ci` падает. JSON-отчёт: переменная `PIG_GLTF_REPORT=<файл>`. Замер 13 декабря 2026 на lead-mac (M-серия, Blender 5.2): полный прогон `build_models.py` 83 с, `--changed` одной спеки 27 с. Тесты: `tests/game_tools/test_gltf_pipeline.py`.
+
 Гейт `asset-3d` собирает только изменённое: `run_gate` передаёт изменённые файлы задачи в `--changed`.
 
 | Что изменилось | Что собирается |
@@ -82,11 +84,11 @@ python3 tools/assets/checks/glb_lint.py /tmp/p.glb --class pig.piglet --budgets 
 blender --background --factory-startup --python-exit-code 1 --python tools/assets/render_sheet.py -- --glb /tmp/p.glb --engine TOON --palette tools/assets/data/palettes/stage1.json --out /tmp/p.png
 ```
 
-`--python-exit-code 1` всегда **до** `--python`: Blender читает аргументы по порядку, и флаг после скрипта не действует (исключение даёт код 0). Проверено: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/fix-tools-a_probes.log`.
+`--python-exit-code 1` всегда **до** `--python`: Blender читает аргументы по порядку, и флаг после скрипта не действует (исключение даёт код 0). Проверено: `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/fix-tools-a_probes.log`.
 
 ## Что прогнано 9 декабря 2026 (`fix-tools-a`, 13:20–13:22 UTC)
 
-- `build_models.py` полностью: 16 из 16 зелёных прошли все гейты, 14 из 14 красных пойманы, 4 линейки и общий лист отрисованы, `ALL_OK`, код 0, 87 с (`project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/build_run.log`, `summary.json`).
+- `build_models.py` полностью: 16 из 16 зелёных прошли все гейты, 14 из 14 красных пойманы, 4 линейки и общий лист отрисованы, `ALL_OK`, код 0, 87 с (`pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/build_run.log`, `summary.json`).
 - Красные: 10 правил линта и валидатора; `red_corrupt_glb` засчитан только при коде генератора 0 и существующем до обрезки файле; падения генератора (`--inject raise`, код 2), листа, линейки и общего листа (`PG_TEST_RAISE`, код 1, «старый» PNG удалён, нового нет).
 - Пробы `--only`: опечатка в id → код 2; ноль зелёных → код 2 и `summary.partial.json` с `error`; частичный прогон не трогает `summary.json` (`models/probes/fix-tools-a_probes.log`).
 - Время на модель: генерация 0,66–0,83 с, лист TOON 1,9–2,8 с.

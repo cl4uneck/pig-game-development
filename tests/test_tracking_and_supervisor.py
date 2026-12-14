@@ -34,6 +34,16 @@ class TestTrackingAndSupervisor(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_invalid_event_target_reports_loss_without_overwriting(self):
+        import swarm_lib
+        log = self.tmp / "session.json"
+        log.write_text("[]")
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+        self.assertIn(str(log), errors.getvalue())
+        self.assertEqual(log.read_text(), "[]")
+
     def test_contributor_ensure_and_check(self) -> None:
         self.assertEqual(contributor.main(["--root", str(self.tmp), "check", "cl4uneck"]), 2)
         self.assertEqual(contributor.main(["--root", str(self.tmp), "ensure", "cl4uneck"]), 0)
@@ -72,7 +82,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc, 0)
         sfile = self.tmp / "logs" / "sessions" / "s1.json"
 
-        for banned_model in ("codex/gpt-6.2-astra", "anthropic/claude-fable-1", "antigravity/neon"):
+        for banned_model in ("anthropic/claude-fable-1", "antigravity/neon"):
             rc_ban = log_session.main(
                 [
                     "--root",
@@ -96,8 +106,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             )
             self.assertEqual(rc_ban, 2)
 
-        for pr_model, expected in (("codex/gpt-6.2-astra", 2), ("anthropic/claude-fable-1", 2),
-                                   ("codex/gpt-6.2-sol", 0)):
+        for pr_model, expected in (("codex/gpt-6.2-astra", 0), ("anthropic/claude-fable-1", 2),
+                                   ("codex/gpt-6.3-astra", 0), ("antigravity/neon", 2)):
             rc_pr = log_session.main(
                 [
                     "--root",
@@ -300,9 +310,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
 
     def test_v2_init_events_finish(self) -> None:
-        sfile = self._init("sw1", "--machine", "oleksandr-mac", "--vendor", "anthropic")
+        sfile = self._init("sw1", "--machine", "o-mac", "--vendor", "anthropic")
         data = json.loads(sfile.read_text(encoding="utf-8"))
-        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "oleksandr-mac", "anthropic"))
+        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "o-mac", "anthropic"))
 
         def add(*args):
             return log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args])
@@ -321,7 +331,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "tired"])
         data = json.loads(sfile.read_text(encoding="utf-8"))
         self.assertEqual(len(data["swarm_events"]), 2)
-        self.assertEqual(data["swarm_events"][0]["machine"], "oleksandr-mac")  # inherited from the session
+        self.assertEqual(data["swarm_events"][0]["machine"], "o-mac")  # inherited from the session
         self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
                                          "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
         self.assertEqual(list(sfile.parent.glob("*.tmp")), [])

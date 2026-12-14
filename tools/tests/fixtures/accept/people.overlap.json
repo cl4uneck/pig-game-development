@@ -1,0 +1,16 @@
+{
+  "humans": [
+    {
+      "role": "S",
+      "login": "s-human",
+      "confirmed": true
+    }
+  ],
+  "agents": [
+    {
+      "kind": "machine-user",
+      "login": "s-human",
+      "confirmed": true
+    }
+  ]
+}
