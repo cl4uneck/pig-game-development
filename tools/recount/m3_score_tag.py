@@ -4,7 +4,8 @@ Usage: python tools/recount/m3_score_tag.py REPORT.json SETTINGS.json
 
 SETTINGS is an object containing base_escape_score, stage_mult {"stage1": number},
 death_score_factor, breed_mult {breed ID: number, breed ID: number},
-generation_mult and trait_mult. The two breed IDs come from this snapshot.
+generation_mult and trait_mult. The two breed IDs come from this snapshot, and
+each breed multiplier must be >= 1.
 
 REPORT is an object with nonempty manifest and runs arrays. Manifest entries are
 the planned stage-1 results: {seed, breed, outcome, stage}. A seed is an integer
@@ -128,10 +129,15 @@ def read_settings(settings):
     breeds = object_value(settings.get("breed_mult"), "settings.breed_mult")
     if len(breeds) != 2:
         raise ValueError("settings.breed_mult: expected exactly two breeds")
-    values["breed_mult"] = {
-        identifier(breed, "settings.breed_mult key"): number(value, f"settings.breed_mult.{breed}")
-        for breed, value in breeds.items()
-    }
+    breed_multipliers = {}
+    for breed, value in breeds.items():
+        identifier(breed, "settings.breed_mult key")
+        where = f"settings.breed_mult.{breed}"
+        multiplier = number(value, where)
+        if multiplier < 1:
+            raise ValueError(f"{where}: expected multiplier >= 1, got {multiplier}")
+        breed_multipliers[breed] = multiplier
+    values["breed_mult"] = breed_multipliers
     return values
 
 
@@ -246,9 +252,9 @@ def main():
     try:
         result = recount(load_json(args.report), load_json(args.settings))
     except (ValueError, DecimalException) as error:
-        print(json.dumps({"status": "ERROR", "reasons": [str(error)]}, ensure_ascii=False))
+        print(json.dumps({"status": "ERROR", "reasons": [str(error)]}, ensure_ascii=True))
         return 2
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps(result, ensure_ascii=True))
     return 0 if result["status"] == "PASS" else 1
 
 

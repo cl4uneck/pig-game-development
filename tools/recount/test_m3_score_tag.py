@@ -3,6 +3,7 @@
 from copy import deepcopy
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -64,6 +65,17 @@ class RecountTests(unittest.TestCase):
         result = recount(report, settings)
         self.assertEqual(result["status"], "PASS", result)
         self.assertEqual(result["checked_runs"], 4)
+
+    def test_zero_breed_multiplier_with_matching_zero_scores(self):
+        report, settings = map(as_decimals, sample())
+        settings["breed_mult"]["breed.beta"] = 0
+        for run in report["runs"]:
+            if run["breed"] == "breed.beta":
+                run["raw_score"] = 0
+                run["tag"].update(breed_mult=0, total_player_mult=0, raw_score=0)
+
+        with self.assertRaisesRegex(ValueError, r"settings\.breed_mult\.breed\.beta: .*>= 1"):
+            recount(report, settings)
 
     def test_tag_changes_with_correct_log(self):
         for field, value in (
@@ -198,6 +210,30 @@ class RecountTests(unittest.TestCase):
                     self.assertEqual(result["status"], {0: "PASS", 1: "FAIL", 2: "ERROR"}[code])
                     if reason is not None:
                         self.assertIn(reason, "\n".join(result["reasons"]))
+
+    def test_cli_json_diagnostics_with_redirected_cp1251_stdout(self):
+        script = Path(__file__).with_name("m3_score_tag.py")
+        report, settings = sample()
+        report["manifest"][0] = dict(report["manifest"][0], breed="\u732b")
+        with tempfile.TemporaryDirectory() as directory:
+            report_path = Path(directory) / "report.json"
+            settings_path = Path(directory) / "settings.json"
+            settings_path.write_text(json.dumps(settings), encoding="utf-8")
+            for data, code, status, reason in (
+                (json.dumps(report), 1, "FAIL", "'\u732b' missing from settings"),
+                (r'{"\u732b":1,"\u732b":2}', 2, "ERROR", "duplicate JSON key: \u732b"),
+            ):
+                with self.subTest(status=status):
+                    report_path.write_text(data, encoding="utf-8")
+                    proc = subprocess.run(
+                        [sys.executable, "-B", str(script), str(report_path), str(settings_path)],
+                        env={**os.environ, "PYTHONIOENCODING": "cp1251:strict"},
+                        capture_output=True, check=False,
+                    )
+                    self.assertEqual(proc.returncode, code, proc.stderr)
+                    result = json.loads(proc.stdout.decode("ascii"))
+                    self.assertEqual(result["status"], status)
+                    self.assertIn(reason, "\n".join(result["reasons"]))
 
 
 if __name__ == "__main__":
