@@ -23,7 +23,7 @@ internal sealed record RunnerOptions(
     internal const string Usage =
         "Sim.Runner [--mode herd|levelgen|rewind|siblings|api] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
         "[--jobs N] [--repeat K] [--report ABSOLUTE_PATH] [--summary ABSOLUTE_PATH] [--port 0..65535] [--lobby-key KEY] " +
-        "[--content DIR] [--stage STAGE_ID] [--minutes M] [--players P] [--siblings N|N,N] " +
+        "[--content DIR] [--stage STAGE_ID] [--b9] [--minutes M] [--players P] [--siblings N|N,N] " +
         "[--sibling-model accumulator|full] [--policy idle|wander|forage|route]";
 
     private const int MaxRuns = 10_000;
@@ -31,11 +31,12 @@ internal sealed record RunnerOptions(
     private static readonly HashSet<string> KnownOptions = new(StringComparer.Ordinal)
     {
         "--bench", "--pigs", "--seeds", "--jobs", "--repeat", "--port", "--lobby-key", "--report", "--summary", "--mode",
-        "--content", "--stage", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
+        "--content", "--stage", "--b9", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
     };
 
     public RunnerMode Mode { get; init; } = RunnerMode.Herd;
     public string? SummaryPath { get; init; }
+    public bool B9 { get; init; }
     public string? ContentDir { get; init; }
     public string StageId { get; init; } = "stage.farm_1";
     public int Minutes { get; init; } = 15;
@@ -85,11 +86,11 @@ internal sealed record RunnerOptions(
                 throw new ArgumentException($"Unknown option at position {i + 1}");
             if (!seen.Add(flag))
                 throw new ArgumentException($"Duplicate option: {flag}");
-            if (flag == "--bench")
+            if (flag is "--bench" or "--b9")
             {
                 if (inlineValue is not null)
-                    throw new ArgumentException("--bench takes no value");
-                bench = true;
+                    throw new ArgumentException($"{flag} takes no value");
+                if (flag == "--bench") bench = true;
                 reportArguments.Add(flag);
                 continue;
             }
@@ -153,6 +154,9 @@ internal sealed record RunnerOptions(
             }
         }
 
+        if (seen.Contains("--b9") && (mode != RunnerMode.LevelGen || seeds.Length != 1 || repeat != 1 ||
+            summaryPath is null || (seen.Contains("--policy") && policy != T0Bot.Route)))
+            throw new ArgumentException("--b9 requires --mode levelgen, one seed, one run, --summary and route policy");
         if (seeds.Length > MaxRuns / repeat)
             throw new ArgumentException($"--seeds × --repeat may specify at most {MaxRuns} runs");
         if (bench && mode != RunnerMode.Herd)
@@ -163,6 +167,7 @@ internal sealed record RunnerOptions(
         {
             Mode = mode,
             SummaryPath = summaryPath,
+            B9 = seen.Contains("--b9"),
             ContentDir = content,
             StageId = stage,
             Minutes = minutes,

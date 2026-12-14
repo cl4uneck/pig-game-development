@@ -4,8 +4,7 @@
 
     python3 -B tools/recount/m3_countermeasure.py report.json
 
-Один JSON-объект (ввод синтетический, реальные дескрипторы поставит адаптер
-Test API):
+Один JSON-объект из Sim.Runner --mode levelgen --b9 --seeds 42 --summary <абсолютный путь>:
 
 * descriptors: [забег 1, забег 2], каждый {runSeed, contentVersion, stageId,
   slots: [{slotId, variationId}], conditions: [{id, params: {slotId}}]};
@@ -17,9 +16,9 @@ Test API):
 * catalog (необязательно): список известных variationId.
 
 Засчитывается, только если выполнены все условия: дескрипторы различаются
-заменой open_gap на welded_gap ровно в целевом слоте (slotId из условия
+заменой базовой вариации на сваренную из каталога ровно в целевом слоте (slotId из условия
 countermeasure.welded_gap_v1 забега 2); L1 и оба прогона L3 зелёные; в
-контрольном повторе щель осталась open_gap и условий нет. Других условий нет
+контрольном повторе щель осталась открытой и условий нет. Других условий нет
 (ровно одна мера), тег памяти tag.passage.narrow_gap; контрольные слоты равны
 слотам забега 1. Пустой conditions
 при активном снимке - резерв без меры, не засчитано.
@@ -35,10 +34,7 @@ import sys
 
 
 MEASURE_ID = "countermeasure.welded_gap_v1"
-BASE_VARIATION = "open_gap"
-REPLACEMENT = "welded_gap"
-DEFAULT_CATALOG = frozenset({"open_gap", "welded_gap", "plain_fence", "gate_latch"})
-REQUIRED_TAG = "tag.passage.narrow_gap"
+MEASURE_PATH = Path(__file__).resolve().parents[2] / "content" / "data" / "countermeasures" / f"{MEASURE_ID}.json"
 TAG_RE = re.compile(r"^tag\.passage\.[a-z0-9_]+$")
 IDENTITY = ("runSeed", "contentVersion", "stageId")
 
@@ -81,6 +77,7 @@ def descriptor(value, where, catalog):
     if not isinstance(slots, list) or not slots:
         raise ValueError(f"{where}.slots: expected a non-empty array")
     result["slots"] = {}
+    result["placements"] = {}
     for index, slot in enumerate(slots):
         slot = mapping(slot, f"{where}.slots[{index}]")
         slot_id = text(slot.get("slotId"), f"{where}.slots[{index}].slotId")
@@ -90,6 +87,7 @@ def descriptor(value, where, catalog):
         if variation not in catalog:
             raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r}")
         result["slots"][slot_id] = variation
+        result["placements"][slot_id] = (slot.get("moduleId"), slot.get("rotation"))
     conditions = value.get("conditions")
     if not isinstance(conditions, list):
         raise ValueError(f"{where}.conditions: expected an array")
@@ -106,7 +104,11 @@ def descriptor(value, where, catalog):
 
 def recount(data):
     data = mapping(data, "input")
-    catalog = DEFAULT_CATALOG
+    measure = json.loads(MEASURE_PATH.read_text(encoding="utf-8"))
+    base = measure["target"]["variationId"]
+    replacement = measure["effect"]["replacementVariationId"]
+    required_tag = measure["trigger"]["escape_tag"]
+    catalog = {base, replacement, "plain_fence", "gate_latch"}
     if "catalog" in data:
         raw = data["catalog"]
         if not isinstance(raw, list) or not raw:
@@ -129,9 +131,11 @@ def recount(data):
             raise ValueError(f"validators.{key}: expected a boolean")
 
     reasons = []
-    if memory["escape_tag"] != REQUIRED_TAG:
+    if memory["escape_tag"] != required_tag:
         reasons.append(f"escape_tag {memory['escape_tag']!r} does not activate {MEASURE_ID} "
-                       f"(expected {REQUIRED_TAG!r})")
+                       f"(expected {required_tag!r})")
+    if run1["placements"] != run2["placements"] or run1["placements"] != control["placements"]:
+        reasons.append("slot modules or rotations differ")
     others = [cid for cid, _ in run2["conditions"] if cid != MEASURE_ID]
     if others:
         reasons.append(f"run 2 has other active conditions {others!r}, exactly one allowed")
@@ -155,9 +159,12 @@ def recount(data):
     elif target is not None and differing != [target]:
         reasons.append(f"descriptors differ in slots {differing!r}, not only target {target!r}")
     if target is not None:
-        if run1["slots"].get(target) != BASE_VARIATION or run2["slots"][target] != REPLACEMENT:
-            reasons.append(f"target slot {target!r} is not {BASE_VARIATION}->{REPLACEMENT}")
-        if control["slots"].get(target) != BASE_VARIATION:
+        module = run2["placements"][target][0]
+        if module is not None and module != measure["target"]["moduleId"]:
+            reasons.append(f"wrong module in target slot {target!r}")
+        if run1["slots"].get(target) != base or run2["slots"][target] != replacement:
+            reasons.append(f"target slot {target!r} is not {base}->{replacement}")
+        if control["slots"].get(target) != base:
             reasons.append("control run without the tag closed the gap")
     if control["slots"] != run1["slots"]:
         reasons.append("control run slots differ from run 1 (other slots must stay fixed)")
