@@ -187,14 +187,21 @@
       "additionalProperties": false,
       "properties": {
         "tagId": {"$ref": "#/$defs/passageTagId"},
-        "params": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {"crowd_verified": {"type": "boolean"}}
-        }
+        "params": {"type": "object"}
       },
       "if": {"properties": {"tagId": {"const": "tag.passage.crowd"}}},
-      "else": {"properties": {"params": {"maxProperties": 0}}}
+      "then": {"properties": {"params": {
+        "additionalProperties": false,
+        "properties": {"crowd_verified": {"type": "boolean"}}
+      }}},
+      "else": {
+        "if": {"properties": {"tagId": {"const": "tag.passage.latch"}}},
+        "then": {"properties": {"params": {
+          "additionalProperties": false,
+          "properties": {"latch_splint": {"type": "boolean"}}
+        }}},
+        "else": {"properties": {"params": {"maxProperties": 0}}}
+      }
     },
     "keyPoint": {
       "type": "object",

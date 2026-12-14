@@ -7,7 +7,7 @@ namespace Sim.Core.Tests;
 
 public class ValidatorL1EdgePreservingTests
 {
-    private const string Latch = "tag.passage.latch", Prep = "tag.passage.prepare";
+    private const string Latch = "tag.passage.latch", Threshold = "tag.passage.high_threshold";
     private static readonly CountermeasureVariant Splint = new("module.latch_gate", "latch_plain", "latch_splint");
 
     private static EdgeDef Gate(RequirementDef[] requirements, string id = "latch_in", int width = 800, int height = 1000) =>
@@ -30,7 +30,7 @@ public class ValidatorL1EdgePreservingTests
         var rules = new ValidatorRules(2, ["crowd"], ["crowd"], [], exclusive);
         var validator = new LevelValidatorL1(skeleton, [module], rules, [(Splint, "latch_in")]);
         var context = new ValidationContext([new("small", "small", 300, 500, []),
-            new("large", "large", 600, 700, [Latch, Prep, "crowd"])]);
+            new("large", "large", 600, 700, [Latch, Threshold, "crowd"])]);
         var host = new T0LevelValidator(validator, context, [Splint]);
         return validator.Validate(layout, host.ContextFor(layout));
     }
@@ -40,7 +40,7 @@ public class ValidatorL1EdgePreservingTests
     [InlineData(true)]
     public void EqualOrStricterGateKeepsBothExclusiveRoutes(bool requirePreparation)
     {
-        var gate = Gate(requirePreparation ? [new(Prep), new(Latch)] : [new(Latch)]);
+        var gate = Gate([new(Latch, latchSplint: requirePreparation)]);
         var report = Validate(gate);
         Assert.Empty(report.Issues);
         Assert.Equal(["route.latch", "route.main"], report.Profiles[0].MandatoryRoutes);
@@ -66,7 +66,7 @@ public class ValidatorL1EdgePreservingTests
     [InlineData(true, 800, 1001)]
     public void WeakerGateFailsEvenWhenBothProfilesKeepTheirRoutes(bool keepLatch, int width, int height)
     {
-        var report = Validate(Gate(keepLatch ? [new(Latch), new(Prep)] : [new(Prep)], width: width, height: height));
+        var report = Validate(Gate(keepLatch ? [new(Latch, latchSplint: true)] : [new(Threshold)], width: width, height: height));
         var issue = Assert.Single(report.Issues);
         Assert.Equal("countermeasure.requirement_weaker", issue.Code);
         Assert.Equal("gate", issue.SlotId);
