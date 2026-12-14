@@ -60,7 +60,7 @@ class TestWorktreeGuard(unittest.TestCase):
         self.assertTrue(allowed_feat)
 
         hook = wg.install_pre_push_hook(self.repo)
-        self.assertTrue(hook.exists())
+        self.assertEqual(hook.read_bytes(), (ROOT / ".githooks/pre-push").read_bytes())
         self.assertIn("refs/heads/main", hook.read_text(encoding="utf-8"))
 
 

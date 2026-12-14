@@ -1,0 +1,151 @@
+{
+  "schema": "clips.v1",
+  "rig": "pig.grower",
+  "fps": 30,
+  "note": "D2 Landrace. Metres, forward -Y, pitch about X. freq=0 with phase=.25 holds a pose. getup uses a half cosine and its DC offset for a single eased rise from downed.",
+  "clips": [
+    {
+      "id": "idle", "frames": 60, "loop": true, "speed_mps": 0.0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": 0.0, "amp_m": 0.004, "freq": 1, "phase": 0.0},
+      "osc": [
+        {"bone": "spine_02", "axis": "X", "amp_deg": 1.2, "freq": 1, "phase": 0.0},
+        {"bone": "chest", "axis": "X", "amp_deg": 1.0, "freq": 1, "phase": 0.1},
+        {"bone": "neck", "axis": "X", "amp_deg": 4.0, "freq": 1, "phase": 0.2},
+        {"bone": "head", "axis": "Z", "amp_deg": 12.0, "freq": 1, "phase": 0.0},
+        {"bone": "head", "axis": "X", "amp_deg": 4.0, "freq": 2, "phase": 0.0},
+        {"bone": "jaw", "axis": "X", "amp_deg": -4.0, "freq": 3, "phase": 0.0},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 10.0, "freq": 2, "phase": 0.0},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 10.0, "freq": 2, "phase": 0.35},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 15.0, "freq": 2, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 20.0, "freq": 2, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 25.0, "freq": 2, "phase": 0.2}
+      ]
+    },
+    {
+      "id": "walk", "frames": 20, "loop": true, "speed_mps": 0.22, "requiredBy": "M2",
+      "gait": {"duty": 0.65, "phases": {"HL": 0.0, "FL": 0.25, "HR": 0.5, "FR": 0.75}, "lift_m": 0.023, "toe_pitch_deg": 18},
+      "root_z": {"offset_m": -0.005, "amp_m": 0.003, "freq": 2, "phase": 0.0},
+      "osc": [
+        {"bone": "pelvis", "axis": "Y", "amp_deg": 2.5, "freq": 1, "phase": 0.0},
+        {"bone": "pelvis", "axis": "Z", "amp_deg": 2.0, "freq": 1, "phase": 0.25},
+        {"bone": "chest", "axis": "Y", "amp_deg": 2.5, "freq": 1, "phase": 0.5},
+        {"bone": "chest", "axis": "Z", "amp_deg": 2.0, "freq": 1, "phase": 0.75},
+        {"bone": "neck", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.1},
+        {"bone": "head", "axis": "X", "amp_deg": 3.0, "freq": 2, "phase": 0.2},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 7.0, "freq": 2, "phase": 0.3},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 7.0, "freq": 2, "phase": 0.4},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 12.0, "freq": 1, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 16.0, "freq": 1, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 20.0, "freq": 1, "phase": 0.2}
+      ]
+    },
+    {
+      "id": "trot", "frames": 16, "loop": true, "speed_mps": 0.52, "requiredBy": "M2",
+      "gait": {"duty": 0.375, "phases": {"FL": 0.0, "HR": 0.0, "FR": 0.5, "HL": 0.5}, "lift_m": 0.033, "toe_pitch_deg": 22},
+      "root_z": {"offset_m": -0.01, "amp_m": 0.006, "freq": 2, "phase": 0.15},
+      "osc": [
+        {"bone": "pelvis", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.0},
+        {"bone": "chest", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.5},
+        {"bone": "pelvis", "axis": "Y", "amp_deg": 1.5, "freq": 1, "phase": 0.0},
+        {"bone": "neck", "axis": "X", "amp_deg": 3.0, "freq": 2, "phase": 0.2},
+        {"bone": "head", "axis": "X", "amp_deg": 4.0, "freq": 2, "phase": 0.3},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 12.0, "freq": 2, "phase": 0.35},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 12.0, "freq": 2, "phase": 0.45},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 10.0, "freq": 2, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 14.0, "freq": 2, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 18.0, "freq": 2, "phase": 0.2}
+      ]
+    },
+    {
+      "id": "run", "frames": 12, "loop": true, "speed_mps": 0.85, "requiredBy": "M2",
+      "gait": {"duty": 0.3333333333333333, "phases": {"HL": 0, "HR": 0.9166666666666666, "FL": 0.5833333333333334, "FR": 0.5}, "lift_m": 0.041, "toe_pitch_deg": 24},
+      "root_z": {"offset_m": -0.012, "amp_m": 0.011, "freq": 1, "phase": 0.38},
+      "osc": [
+        {"bone": "pelvis", "axis": "X", "amp_deg": 1.8, "freq": 1, "phase": 0.04},
+        {"bone": "spine_01", "axis": "X", "amp_deg": -2.6, "freq": 1, "phase": 0.16},
+        {"bone": "chest", "axis": "X", "amp_deg": 2, "freq": 1, "phase": 0.36},
+        {"bone": "neck", "axis": "X", "amp_deg": -3, "freq": 1, "phase": 0.24},
+        {"bone": "head", "axis": "X", "amp_deg": 4, "freq": 1, "phase": 0.5},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 14, "freq": 1, "phase": 0.42},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 14, "freq": 1, "phase": 0.47},
+        {"bone": "tail_01", "axis": "X", "amp_deg": -12, "freq": 1, "phase": 0.14},
+        {"bone": "tail_02", "axis": "X", "amp_deg": -17, "freq": 1, "phase": 0.23}
+      ]
+    },
+    {
+      "id": "eat", "frames": 48, "loop": true, "speed_mps": 0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": -0.008, "amp_m": 0.002, "freq": 2, "phase": 0.25},
+      "osc": [
+        {"bone": "spine_02", "axis": "X", "amp_deg": 4, "freq": 0, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": 15, "freq": 0, "phase": 0.25},
+        {"bone": "head", "axis": "X", "amp_deg": 8, "freq": 0, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": 2, "freq": 2, "phase": 0.0},
+        {"bone": "head", "axis": "X", "amp_deg": 2.4, "freq": 4, "phase": 0.1},
+        {"bone": "jaw", "axis": "X", "amp_deg": 6, "freq": 4, "phase": 0.4},
+        {"bone": "snout", "axis": "X", "amp_deg": -3, "freq": 4, "phase": 0.28},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 5, "freq": 2, "phase": 0.13},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 7, "freq": 2, "phase": 0.3},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 9, "freq": 1, "phase": 0}
+      ]
+    },
+    {
+      "id": "sniff", "frames": 60, "loop": true, "speed_mps": 0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": 0, "amp_m": 0.002, "freq": 1, "phase": 0},
+      "osc": [
+        {"bone": "neck", "axis": "X", "amp_deg": 7, "freq": 0, "phase": 0.25},
+        {"bone": "neck", "axis": "Z", "amp_deg": 10, "freq": 1, "phase": 0},
+        {"bone": "head", "axis": "Z", "amp_deg": 13, "freq": 1, "phase": 0.07},
+        {"bone": "head", "axis": "X", "amp_deg": 6, "freq": 2, "phase": 0.2},
+        {"bone": "snout", "axis": "X", "amp_deg": -7, "freq": 6, "phase": 0.1},
+        {"bone": "ear.L", "axis": "Y", "amp_deg": 9, "freq": 1, "phase": 0.25},
+        {"bone": "ear.R", "axis": "Y", "amp_deg": -6, "freq": 2, "phase": 0.24},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 14, "freq": 2, "phase": 0.22},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 15, "freq": 2, "phase": 0.3}
+      ]
+    },
+    {
+      "id": "downed", "frames": 60, "loop": true, "speed_mps": 0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": -0.008, "amp_m": 0.0015, "freq": 1, "phase": 0},
+      "osc": [
+        {"bone": "pelvis", "axis": "X", "amp_deg": 11, "freq": 0, "phase": 0.25},
+        {"bone": "spine_02", "axis": "X", "amp_deg": 3, "freq": 0, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": -6, "freq": 0, "phase": 0.25},
+        {"bone": "head", "axis": "Y", "amp_deg": -12, "freq": 0, "phase": 0.25},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 14, "freq": 0, "phase": 0.25},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 10, "freq": 0, "phase": 0.25},
+        {"bone": "tail_01", "axis": "X", "amp_deg": -18, "freq": 0, "phase": 0.25},
+        {"bone": "chest", "axis": "X", "amp_deg": 0.8, "freq": 1, "phase": 0},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 3, "freq": 2, "phase": 0}
+      ]
+    },
+    {
+      "id": "getup", "frames": 60, "loop": false, "speed_mps": 0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": -0.004, "amp_m": -0.004, "freq": 0.5, "phase": 0.25},
+      "osc": [
+        {"bone": "pelvis", "axis": "X", "amp_deg": 5.5, "freq": 0, "phase": 0.25},
+        {"bone": "pelvis", "axis": "X", "amp_deg": 5.5, "freq": 0.5, "phase": 0.25},
+        {"bone": "spine_02", "axis": "X", "amp_deg": 1.5, "freq": 0, "phase": 0.25},
+        {"bone": "spine_02", "axis": "X", "amp_deg": 1.5, "freq": 0.5, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": -3.0, "freq": 0, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": -3.0, "freq": 0.5, "phase": 0.25},
+        {"bone": "head", "axis": "Y", "amp_deg": -6.0, "freq": 0, "phase": 0.25},
+        {"bone": "head", "axis": "Y", "amp_deg": -6.0, "freq": 0.5, "phase": 0.25},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 7.0, "freq": 0, "phase": 0.25},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 7.0, "freq": 0.5, "phase": 0.25},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 5.0, "freq": 0, "phase": 0.25},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 5.0, "freq": 0.5, "phase": 0.25},
+        {"bone": "tail_01", "axis": "X", "amp_deg": -9.0, "freq": 0, "phase": 0.25},
+        {"bone": "tail_01", "axis": "X", "amp_deg": -9.0, "freq": 0.5, "phase": 0.25},
+        {"bone": "neck", "axis": "X", "amp_deg": -7, "freq": 1, "phase": 0},
+        {"bone": "head", "axis": "X", "amp_deg": 3, "freq": 2, "phase": 0},
+        {"bone": "ear.R", "axis": "X", "amp_deg": -8, "freq": 2, "phase": 0},
+        {"bone": "ear.L", "axis": "X", "amp_deg": -6, "freq": 2, "phase": 0}
+      ]
+    }
+  ]
+}
