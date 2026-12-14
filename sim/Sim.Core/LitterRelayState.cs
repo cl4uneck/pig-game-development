@@ -518,6 +518,23 @@ namespace Sim.Core
             return true;
         }
 
+        public bool TrySpendControlledPigWeight(int pigId, float costKg)
+        {
+            if (float.IsNaN(costKg) || float.IsInfinity(costKg) || costKg < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(costKg));
+            }
+
+            if (!_siblingsById.TryGetValue(pigId, out SiblingState? pig) || !pig.IsAlive ||
+                pig.ControllerPeerId == 0 || pig.WeightKg < costKg)
+            {
+                return false;
+            }
+
+            pig.WeightKg -= costKg;
+            return true;
+        }
+
         public bool TryAddControlledPigSkill(int pigId, string skillId)
         {
             if (string.IsNullOrEmpty(skillId)) throw new ArgumentException("Skill ID cannot be null or empty.", nameof(skillId));

@@ -138,14 +138,43 @@ public class SiblingGrowthCasesTests
         Assert.Equal(2, pig.NextThresholdIndex);
     }
 
-    [Fact(Skip = "Случай §7 «вес вниз и вверх» не выразим публичным API Sim.Core: накопители " +
-                 "веса сиблинга только аддитивны (ApplyOffscreenGrowthFromPlayerGain и " +
-                 "TryAddControlledPigWeight не уменьшают вес), сеттер SiblingState.WeightKg internal, " +
-                 "InternalsVisibleTo для тестовой сборки нет. Проверка требует правки рабочего кода " +
-                 "вне зоны файлов задачи #1062.")]
+    [Fact]
     public void WeightDownAndUpAcrossSameThreshold_DoesNotRegrant()
     {
-        // R4: при потере веса навык сохраняется; повторная кормёжка не даёт перевыбор.
+        var state = CreateLitter(runSeed: 7UL, offscreenGrowthFactor: 0.5f);
+        var pig = state.GetSibling(1)!;
+        state.ApplyOffscreenGrowthFromPlayerGain(1f);
+        Assert.Equal(2f, pig.WeightKg);
+        var skill = Assert.Single(pig.Skills);
+        Assert.Equal(1, pig.NextThresholdIndex);
+
+        ControlSiblings(state, 1);
+        Assert.True(state.TrySpendControlledPigWeight(1, 0.5f));
+        Assert.Equal(1.5f, pig.WeightKg);
+        Assert.Equal(skill, Assert.Single(pig.Skills));
+        Assert.Equal(1, pig.NextThresholdIndex);
+
+        Assert.True(state.DisconnectPlayer(100));
+        state.ApplyOffscreenGrowthFromPlayerGain(1f);
+        Assert.Equal(2f, pig.WeightKg);
+        Assert.Equal(skill, Assert.Single(pig.Skills));
+        Assert.Equal(1, pig.NextThresholdIndex);
+    }
+
+    [Fact]
+    public void ControlledWeight_InvalidChangesLeaveWeightUnchanged()
+    {
+        var state = CreateLitter(runSeed: 7UL);
+        ControlSiblings(state, 1);
+        foreach (float invalid in new[] { -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => state.TryAddControlledPigWeight(1, invalid));
+            Assert.Throws<ArgumentOutOfRangeException>(() => state.TrySpendControlledPigWeight(1, invalid));
+        }
+
+        Assert.False(state.TrySpendControlledPigWeight(1, 2f));
+        Assert.False(state.TrySpendControlledPigWeight(2, 0.5f));
+        Assert.All(state.Siblings, pig => Assert.Equal(1.5f, pig.WeightKg));
     }
 
     [Fact]
