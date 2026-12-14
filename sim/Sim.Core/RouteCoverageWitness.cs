@@ -68,7 +68,7 @@ namespace Sim.Core
         public override bool Equals(object? obj) => obj is RouteCoverageFailure other && Equals(other);
 
         public override int GetHashCode() =>
-            unchecked((((int)Kind * 397) ^ (Body?.GetHashCode() ?? 0)) * 397 ^ (RouteId?.GetHashCode() ?? 0));
+            unchecked((int)StableHash.Mix64(StableHash.Mix64(StableHash.Mix64((ulong)(int)Kind) ^ StableHash.Fnv1a64(Body ?? string.Empty)) ^ StableHash.Fnv1a64(RouteId ?? string.Empty)));
 
         public static int Compare(RouteCoverageFailure a, RouteCoverageFailure b)
         {
