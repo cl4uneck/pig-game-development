@@ -170,6 +170,30 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WeldedGapKeepsMainRouteForBothM3Presets()
+    {
+        // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot (R33).
+        var fixture = new Fixture();
+        var slot = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "slotId") == "fence_gap")!;
+        Assert.Equal("module.fence_gap", Str(slot, "moduleId"));
+        slot["variationId"] = "welded_gap";
+        var withMeasure = new ValidationContext(fixture.Profiles, fixture.Closed, fixture.Blocked, ["fence_gap"]);
+        var report = fixture.Validator().Validate(fixture.Layout(), withMeasure);
+        output.WriteLine(Text(report));
+        Assert.True(report.Passed, Text(report));
+        Assert.Equal(2, report.Profiles.Count);
+        Assert.All(report.Profiles, p => Assert.True(p.ReachesExit));
+        Assert.All(report.Profiles, p => Assert.Contains("route.main", p.MandatoryRoutes));
+        Assert.All(report.Profiles, p => Assert.DoesNotContain("route.gap", p.MandatoryRoutes.Concat(p.OptionalRoutes)));
+        // Decision (FU-L1-COUNTERMEASURE-SIZECLASS): the exclusive-route rule (R7) belongs to the base layout. Without the
+        // countermeasure marker the same layout is still rejected, so base content cannot lose the small-class route silently.
+        var base0 = fixture.Validate();
+        var issue = Assert.Single(base0.Issues);
+        Assert.Equal("sizeclass.no_exclusive_route", issue.Code);
+        Assert.Equal("small", issue.Subject);
+    }
+
+    [Fact]
     public void ReportIsCanonicalOrderIndependentAndMatchesGolden()
     {
         var fixture = new Fixture();

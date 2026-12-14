@@ -213,10 +213,17 @@ namespace Sim.Core.Validator
         public IReadOnlyList<TraversalProfile> Profiles { get; }
         public IReadOnlyList<string> ClosedEdges { get; }
         public IReadOnlyList<string> BlockedTags { get; }
+        /// <summary>
+        /// Slots whose variation was substituted by an active countermeasure (R33, ADR-004 ZR-13). A countermeasure closes a
+        /// found route on purpose, so the size-class exclusive-route rule (R7) is checked on the base layout only; every other
+        /// L1 guarantee still applies to the substituted layout.
+        /// </summary>
+        public IReadOnlyList<string> CountermeasureSlots { get; }
 
         public ValidationContext(IEnumerable<TraversalProfile> profiles, IEnumerable<string>? closedEdges = null,
-            IEnumerable<string>? blockedTags = null)
+            IEnumerable<string>? blockedTags = null, IEnumerable<string>? countermeasureSlots = null)
         {
+            CountermeasureSlots = Lists.Copy(countermeasureSlots);
             Profiles = Lists.Copy(profiles);
             ClosedEdges = Lists.Copy(closedEdges);
             BlockedTags = Lists.Copy(blockedTags);

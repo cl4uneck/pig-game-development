@@ -187,7 +187,7 @@ namespace Sim.Core.Validator
                 if (!results.Any(r => r.OptionalRoutes.Contains(route)))
                     issues.Add(new ValidationIssue("route.unreachable", null, route, "no profile can use this route"));
 
-            if (_rules.RequireSizeClassExclusiveRoute)
+            if (_rules.RequireSizeClassExclusiveRoute && context.CountermeasureSlots.Count == 0)
                 CheckExclusiveRoutes(context, results, issues);
 
             return new ValidationReport(layout, issues, results);
