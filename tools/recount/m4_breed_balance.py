@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 from collections import Counter
+from decimal import Decimal
 from fractions import Fraction
 import hashlib
 import json
@@ -59,7 +60,8 @@ def load_json_strict(path):
     def reject(value):
         raise InconclusiveDataError(f'invalid JSON constant {value}')
     with Path(path).open(encoding='utf-8-sig') as handle:
-        return json.load(handle, object_pairs_hook=unique_object, parse_constant=reject)
+        return json.load(handle, object_pairs_hook=unique_object, parse_constant=reject,
+                         parse_float=Decimal)
 
 
 def rows_by_id(rows, field, name):
@@ -86,7 +88,7 @@ def assignment(row, breeds):
 
 
 def band_number(value, name):
-    require(type(value) in (str, int, float), f'{name} must be numeric')
+    require(type(value) in (str, int, float, Decimal), f'{name} must be numeric')
     try:
         number = Fraction(str(value))
     except (ValueError, ZeroDivisionError, OverflowError) as error:
@@ -193,9 +195,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = recount_breed_balance(load_json_strict(args.campaign))
-    except (OSError, ValueError, RecursionError, OverflowError) as error:
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError) as error:
         result = dict(status='INCONCLUSIVE', exit_code=2, m4Accepted=False, errors=[str(error)])
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=True, indent=2))
     return result['exit_code']
 
 

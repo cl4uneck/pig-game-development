@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -78,6 +79,41 @@ class BalanceTests(unittest.TestCase):
         self.assertEqual(recount.recount_breed_balance(self.data)['status'], 'PASS')
         self.data['thresholds']['maxSpreadPp'] = str(spread - Fraction(1, 10**12))
         self.assertEqual(recount.recount_breed_balance(self.data)['status'], 'FAIL')
+
+    def test_cli_exact_json_numeric_threshold(self):
+        # The lower decimal rounds up to the exact spread if parsed as float.
+        for threshold, code in [('5.76231322634200332042058660763', 1),
+                                ('5.76231322634200332042058660764', 0)]:
+            for quoted in (False, True):
+                with self.subTest(threshold=threshold, quoted=quoted):
+                    self.data['thresholds']['maxSpreadPp'] = threshold
+                    content = json.dumps(self.data)
+                    if not quoted:
+                        content = content.replace(json.dumps(threshold), threshold)
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path = Path(tmp) / 'input.json'
+                        path.write_text(content, encoding='utf-8')
+                        p = subprocess.run([sys.executable, '-B', recount.__file__, str(path)],
+                                           capture_output=True, text=True)
+                    self.assertEqual(p.returncode, code, p.stderr)
+                    result = json.loads(p.stdout)
+                    self.assertEqual(result['status'], 'FAIL' if code else 'PASS')
+                    self.assertEqual(Fraction(result['thresholds']['maxSpreadPp']),
+                                     Fraction(threshold))
+
+    def test_cli_duplicate_unicode_key_cp1251(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input.json'
+            path.write_text('{"\\u732a":1,"\\u732a":2}', encoding='ascii')
+            p = subprocess.run([sys.executable, '-B', recount.__file__, str(path)],
+                               capture_output=True,
+                               env={**os.environ, 'PYTHONIOENCODING': 'cp1251'})
+        self.assertEqual(p.returncode, 2, p.stderr)
+        result = json.loads(p.stdout.decode('ascii'))
+        self.assertEqual(result['status'], 'INCONCLUSIVE')
+        self.assertEqual(result['exit_code'], 2)
+        self.assertIn('duplicate JSON key', result['errors'][0])
+        self.assertIn('猪', result['errors'][0])
 
     def test_deviation_boundary(self):
         r = recount.recount_breed_balance(self.data)
@@ -172,6 +208,17 @@ class BalanceTests(unittest.TestCase):
             row['outcome'] = 'escape' if row['players'] == 1 else 'litter_exhausted'
         r = recount.recount_breed_balance(self.data)
         self.assertTrue(all(Fraction(b['standardizedWinrate']) == Fraction(1, 4) for b in r['breeds']))
+
+    def test_cli_noninteger_manifest_players(self):
+        # Decimal parsing must still reject invalid assignments with JSON output.
+        self.data['manifest']['assignments'][0]['players'] = 1.5
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'input.json'
+            path.write_text(json.dumps(self.data), encoding='utf-8')
+            p = subprocess.run([sys.executable, '-B', recount.__file__, str(path)],
+                               capture_output=True, text=True)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertEqual(json.loads(p.stdout)['status'], 'INCONCLUSIVE')
 
     def test_cli_and_strict_json(self):
         for content, code in [(json.dumps(self.data), 0), ('{"a":1,"a":2}', 2),
