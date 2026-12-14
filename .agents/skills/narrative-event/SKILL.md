@@ -1,6 +1,6 @@
 ---
 name: narrative-event
-description: Author a narrative or random event, fork, ending or scripted beat for 180 DAYS as data in content/narrative/<id>.event.json, using the one event schema content/schemas/event.schema.json (ADR-003 fields plus lore seed, evidence labels, humor source, cutscene format, string keys only), and verify it headless with the text-loc gate (tools/narrative/lint_event.py and tools/loc/check_strings.py). Use for cards NR-05, NR-11, NR-12, NR-13 and any new random event or fork.
+description: Author a narrative or random event, fork, ending or scripted beat for 180 DAYS as an .event.json file named after the event ID under content/narrative/, using the one event schema content/schemas/event.schema.json (ADR-003 fields plus lore seed, evidence labels, humor source, cutscene format, string keys only), and verify it headless with the text-loc gate (tools/narrative/lint_event.py and tools/loc/check_strings.py). Use for cards NR-05, NR-11, NR-12, NR-13 and any new random event or fork.
 ---
 
 # Событие как данные (одна схема событий)

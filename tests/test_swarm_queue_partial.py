@@ -182,6 +182,39 @@ class TestUnblockPartial(unittest.TestCase):
 
 
 class TestApplyPartial(unittest.TestCase):
+    def test_batch_rechecks_each_card_after_first_edit(self):
+        for reason in ("in_review_without_pr", "partial_delivery"):
+            for new_activity in (*CFG["repos"].values(), "live_claim"):
+                with self.subTest(reason=reason, new_activity=new_activity):
+                    class ActivityAfterEdit(LabelFake):
+                        def cli(self, *args, input_text=None):
+                            out = super().cli(*args, input_text=input_text)
+                            if args[:3] == ("issue", "edit", "1"):
+                                if new_activity == "live_claim":
+                                    self.refs["refs/heads/claim/2"] = self._make_commit(lib.render_claim_message(
+                                        {"issue": 2, "holder": C, "session": "s", "kind": "claim"}), "tree", [])
+                                else:
+                                    self.add_pr(new_activity, 99, f"Refs {Q}#2", ["tools/a.py"])
+                            return out
+
+                    rows = [issue(n, f"T{n}", status="status:in-review", created=OLD) for n in (1, 2)]
+                    partial = ({n: merged(n, f"Refs #{n}") for n in (1, 2)}
+                               if reason == "partial_delivery" else {})
+                    s = psnap(rows, partial)
+                    self.assertEqual([p["reason"] for p in plan_of(s).values()], [reason, reason])
+                    gh = ActivityAfterEdit()
+                    for row in rows:
+                        gh.add_issue(row["number"], labels=list(row["labels"]))
+
+                    code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+
+                    self.assertEqual((code, res["applied"]), (0, [1]))
+                    expected = "live_claim" if new_activity == "live_claim" else "open_pr"
+                    self.assertEqual(res["skipped"], [{"issue": 2, "reason": expected}])
+                    self.assertIn("status:in-review", gh.issues[2]["labels"])
+                    self.assertNotIn("status:ready", gh.issues[2]["labels"])
+                    self.assertFalse(any(c[2] == "2" for c in gh.cli_calls))
+
     def setUp(self):
         self.issues = [issue(710, "GAP", status="status:in-review", created=OLD, labels=["partial-delivery"]),
                        issue(40, "METRICS", status="status:in-review", created=OLD),
