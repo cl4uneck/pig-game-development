@@ -126,5 +126,35 @@ class TestSharedClaimHelpers(unittest.TestCase):
         self.assertEqual([n for n, _ in lib.claim_refs(gh, gh.repo)], [1, 2, 3])
 
 
+
+class TestExclusiveZones(unittest.TestCase):
+    """SW-ZONES: замок только на несливаемых файлах Unity, явно перечисленных в зоне."""
+
+    def test_exclusive_path(self):
+        globs = lib.DEFAULT_EXCLUSIVE_GLOBS
+        for path, want in (
+            ("game/Assets/Scenes/Main.unity", True), ("game/Assets/**/*.prefab", True),
+            ("game/Assets/Data/Herd.ASSET", True), ("game/ProjectSettings/**", True),
+            ("game/ProjectSettings", True), ("ProjectSettings/TagManager.asset", True),
+            ("game/**", False), ("game/Assets/**", False), ("**", False), ("game/Assets/Scenes", False),
+            ("game/Assets/Scenes/*.unity*", False), ("tools/a.py", False), ("ext:замок", False),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(lib.exclusive_path(path, globs), want)
+
+    def test_file_zone_overlap_only_on_exclusive_files(self):
+        cfg = lib.load_config()
+        cases = (
+            (["game/**"], ["game/Assets/Net/**"], None),
+            (["game/Assets/A.unity"], ["game/Assets/A.unity"], ("game/Assets/A.unity", "game/Assets/A.unity")),
+            (["ext:замок"], ["ext:замок"], ("ext:замок", "ext:замок")),
+            (["tools/swarm_lib.py"], ["tools/**"], None),
+        )
+        for cand_files, active_files, want in cases:
+            with self.subTest(cand=cand_files, active=active_files):
+                got = lib.file_zone_overlap(cfg, {"files": cand_files}, [], {"files": active_files}, [])
+                self.assertEqual(got and (got["candidate_path"], got["active_path"]), want)
+
+
 if __name__ == "__main__":
     unittest.main()

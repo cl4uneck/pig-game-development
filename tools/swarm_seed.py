@@ -375,6 +375,10 @@ def validate_seed(raw_objs: list, known_ids: set[str] | None = None, allow_missi
         for key in ("depends_on", "files"):
             if key not in raw:
                 err(f"нет поля `{key}`")
+        for path in o["files"] if isinstance(o["files"], list) else []:
+            if isinstance(path, str) and too_wide_zone(path):
+                err(f"зона `{path}` слишком широкая: `**` и `<каталог>/**` верхнего уровня запрещены, "
+                    "перечисли каталоги глубже или файлы (несливаемые файлы Unity — явно)")
         if o["human_kind"] is not None and o["human_kind"] not in HUMAN_KINDS:
             err(f"human_kind={o['human_kind']!r}, допустимо: {'|'.join(HUMAN_KINDS)}")
         if o["type"] in ("task", "decision"):
@@ -571,10 +575,21 @@ def zone_verdict(old: list[str], new: list[str]) -> str | None:
     return None if _zone_has_removed_path(old, new) else "zone_wide"
 
 
-def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
-    """Пересечение зон по правилу `swarm_queue` (единственный источник правила)."""
-    from swarm_queue import zones_overlap as overlap  # локально: тяжёлые импорты очереди не нужны
-    return overlap(zone_a, zone_b)
+def zones_overlap(zone_a: list[str], zone_b: list[str], cfg: dict | None = None) -> bool:
+    """Зоны блокируют друг друга по правилу очереди (`swarm_lib.zones_conflict`, единственный источник):
+    только общие несливаемые файлы Unity, явно перечисленные в обеих зонах, или равные `ext:`."""
+    return lib.zones_conflict(zone_a, zone_b, cfg)
+
+
+def too_wide_zone(path: str) -> bool:
+    """`**` или `<каталог>/**` из одного сегмента (кроме `ext:`): такая зона — не план, а весь репозиторий."""
+    g = _glob_norm(path)
+    if not g or g.startswith(lib.EXT_PREFIX):
+        return False
+    if g in ("**", "*", "**/*"):
+        return True
+    _, sep, tail = g.partition("/")
+    return bool(sep) and tail in ("**", "**/*")
 
 
 def target_repo(meta: dict, labels: list[str]) -> str:
@@ -797,7 +812,7 @@ class Seeder:
         for number, (other_repo, other_files) in sorted(active.items()):
             if number == view["number"] or other_repo != repo:
                 continue
-            if zones_overlap(new, other_files):
+            if zones_overlap(new, other_files, self.cfg):
                 return None, None, f"новая зона пересекается с активной задачей #{number}"
         new_body = self._zone_body(view["body"], obj, meta, old)
         if new_body is None:

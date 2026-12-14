@@ -168,10 +168,105 @@ def globs_overlap(a: str, b: str) -> bool:
 
 
 def zones_overlap(zone_a: list[str], zone_b: list[str]) -> bool:
-    """Пустая зона никого не блокирует; иначе пересечение любой пары глобов."""
+    """Пустая зона никого не блокирует; иначе пересечение любой пары глобов (геометрия, не замок)."""
     if not zone_a or not zone_b:
         return False
     return any(globs_overlap(x, y) for x in zone_a for y in zone_b)
+
+
+# --------------------------------------------------------------------------- несливаемые файлы
+
+# Решение 14.12.2026 (SW-ZONES): параллельную работу блокируют только несливаемые файлы Unity.
+# Остальные зоны — план и подсказка для нарезки; текстовый конфликт разрешает автор при слиянии.
+DEFAULT_EXCLUSIVE_GLOBS = ("**/*.unity", "**/*.prefab", "**/*.asset", "**/ProjectSettings/**")
+DEFAULT_IN_REVIEW_GRACE_MINUTES = 60
+_SUFFIX_GLOB_RE = re.compile(r"^(?:\*\*/)?\*(\.[^*?\[/]+)$")
+_DIR_GLOB_RE = re.compile(r"^(?:\*\*/)?([^*?\[/]+)/\*\*$")
+
+
+def exclusive_globs(cfg: dict | None) -> list[str]:
+    """`zones.exclusive_globs` из конфига; без блока `zones` — маски по умолчанию."""
+    zones = (cfg or {}).get("zones")
+    globs = zones.get("exclusive_globs") if isinstance(zones, dict) else None
+    if not isinstance(globs, list):
+        globs = list(DEFAULT_EXCLUSIVE_GLOBS)
+    return [_norm_glob(g) for g in globs if isinstance(g, str) and g.strip()]
+
+
+def in_review_grace_minutes(cfg: dict | None) -> int:
+    zones = (cfg or {}).get("zones")
+    value = zones.get("in_review_grace_minutes") if isinstance(zones, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return DEFAULT_IN_REVIEW_GRACE_MINUTES
+    return value
+
+
+def _exclusive_kinds(globs: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Расширения (`.unity`) и имена каталогов (`projectsettings`) из масок вида `**/*.ext`, `**/Dir/**`."""
+    suffixes, dirs = [], []
+    for g in globs:
+        m = _SUFFIX_GLOB_RE.match(g)
+        if m:
+            suffixes.append(m.group(1).casefold())
+            continue
+        m = _DIR_GLOB_RE.match(g)
+        if m:
+            dirs.append(m.group(1).casefold())
+    return tuple(suffixes), tuple(dirs)
+
+
+def _exclusive_suffix(path: str, suffixes: tuple[str, ...]) -> str | None:
+    last = path.rsplit("/", 1)[-1].casefold()
+    if last.endswith("*"):
+        return None
+    return next((s for s in suffixes if last.endswith(s)), None)
+
+
+def exclusive_path(path: str, globs: list[str] | tuple[str, ...]) -> bool:
+    """Путь зоны явно нацелен на несливаемые файлы.
+
+    Литерал — совпадает с маской `exclusive_globs` или лежит в несливаемом каталоге
+    (`…/ProjectSettings`). Маска — сама ограничена несливаемыми файлами: последний сегмент
+    оканчивается на несливаемое расширение (`Assets/**/*.prefab`) или литеральная часть лежит
+    под несливаемым каталогом (`game/ProjectSettings/**`). Широкая маска (`game/**`) — нет:
+    сцены, префабы, `.asset` и `ProjectSettings/` задача перечисляет в зоне явно."""
+    p = _norm_glob(path)
+    if not p or p.startswith(EXT_PREFIX):
+        return False
+    globs = tuple(globs)
+    suffixes, dirs = _exclusive_kinds(globs)
+    if _exclusive_suffix(p, suffixes):
+        return True
+    if not _has_glob(p):
+        if any(_matches_zone_path(p, g) for g in globs):
+            return True
+        return any(seg.casefold() in dirs for seg in p.split("/"))
+    head = _literal_prefix(p)
+    return any(seg.casefold() in dirs for seg in head.split("/")[:-1])
+
+
+def exclusive_overlap(a: str, b: str, globs: list[str] | tuple[str, ...]) -> bool:
+    """Пара путей зон блокирует параллельную работу.
+
+    `ext:` — логический замок: только точное равенство. Иначе пути должны пересекаться и оба
+    явно указывать на несливаемые файлы; маски разных расширений (`*.unity` и `*.prefab`)
+    общих файлов не имеют."""
+    na, nb = _norm_glob(a), _norm_glob(b)
+    if na.startswith(EXT_PREFIX) or nb.startswith(EXT_PREFIX):
+        return globs_overlap(na, nb)
+    if not (exclusive_path(na, globs) and exclusive_path(nb, globs) and globs_overlap(na, nb)):
+        return False
+    suffixes, _ = _exclusive_kinds(tuple(globs))
+    sa, sb = _exclusive_suffix(na, suffixes), _exclusive_suffix(nb, suffixes)
+    return not (sa and sb and sa != sb)
+
+
+def zones_conflict(zone_a: list[str], zone_b: list[str], cfg: dict | None = None) -> bool:
+    """Зоны блокируют друг друга (правило несливаемых файлов); пустая зона никого не блокирует."""
+    if not zone_a or not zone_b:
+        return False
+    globs = exclusive_globs(cfg)
+    return any(exclusive_overlap(x, y, globs) for x in zone_a for y in zone_b)
 
 
 def _index_append_keys(additions: object, path: str) -> set[str]:
@@ -225,9 +320,10 @@ def file_zone_overlap(cfg: dict, candidate: dict, candidate_labels: list[str],
     additions = candidate.get("index_appends")
     active_additions = active.get("index_appends")
     zone = task_files(candidate)
+    globs = exclusive_globs(cfg)
     for active_path in task_files(active):
         for candidate_path in zone:
-            if (globs_overlap(candidate_path, active_path)
+            if (exclusive_overlap(candidate_path, active_path, globs)
                     and not _append_only_overlap(candidate_path, active_path, indexes,
                                                  additions, active_additions)):
                 return {"candidate_path": candidate_path, "active_path": active_path}

@@ -27,8 +27,14 @@
 - Приоритет без метки `prio:*` — `prio:2`. Задача без метки майлстоуна лимит майлстоунов не затрагивает.
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
-- Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы.
-  Для настроенного индекса пересечение допустимо, если обе задачи явно добавляют
+- Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы. Активная зона задачи
+  с открытым PR (`Closes`, маркер `swarm:pr`, `Refs`) — файлы PR, иначе объявленная зона. Блокирует
+  только пересечение несливаемых файлов Unity (`zones.exclusive_globs`), явно перечисленных в обеих
+  зонах; `ext:` — при точном равенстве. Остальные зоны — план, не замок (SW-ZONES, 14.12.2026).
+- `unblock` возвращает в `status:ready` (или `status:blocked` при невыполненных зависимостях) карточку
+  `status:in-review` без открытого PR и без живого клейма, не менявшуюся дольше
+  `zones.in_review_grace_minutes`, и оставляет комментарий.
+- Для настроенного индекса пересечение допустимо, если обе задачи явно добавляют
   только новые записи и указывают непересекающиеся ключи в `swarm:task`, например
   `"index_appends": {"decisions/README.md": ["ADR-020"]}`.
 - `check` сообщает о карточках `status:in-review` без открытого PR, если числа в `open_pr_counts`
@@ -356,6 +362,14 @@ class Queue:
         self.open_duplicates = {i: [n for n in nums if self.is_open(n)] for i, nums in self.duplicates.items()
                                 if sum(1 for n in nums if self.is_open(n)) > 1}
         self.index: dict[str, int] = {i: self._preferred(nums) for i, nums in self.by_id_all.items()}
+        # Открытые PR по связанным issue (`Closes`, маркер `swarm:pr`, `Refs`): их файлы — активная зона.
+        self.issue_prs: dict[int, list[dict]] = {}
+        queue_repo = str(snapshot.get("queue_repo") or cfg.get("queue_repo", ""))
+        for pr in self.prs if isinstance(self.prs, list) else []:
+            if not isinstance(pr, dict) or not isinstance(pr.get("files"), list):
+                continue
+            for n in linked_issues(pr.get("body"), str(pr.get("repo", "")), queue_repo, include_refs=True):
+                self.issue_prs.setdefault(n, []).append(pr)
 
     def _preferred(self, nums: list[int]) -> int:
         """Дубль ID: открытый (меньший номер), затем закрытый `completed` (последний), затем последний."""
@@ -458,15 +472,27 @@ class Queue:
         return [n for n in sorted(self.issues) if self.is_open(n)
                 and (any(s in self.labels(n) for s in ("status:claimed", "status:in-review")) or n in self.claims)]
 
+    def active_zones(self, m: int) -> list[tuple[dict, int | None]]:
+        """Активная зона задачи: файлы её открытых PR (в репозитории PR), без PR — объявленная зона.
+
+        Задача в ревью меняет только файлы PR, а PR обычно уже объявленной зоны."""
+        prs = self.issue_prs.get(m) or []
+        if not prs:
+            return [(self.meta[m], None)]
+        return [({**self.meta[m], "files": list(pr["files"]), "repo": pr.get("repo")}, pr.get("number"))
+                for pr in prs]
+
     def zone_conflict(self, n: int, blockers: list[int]) -> dict | None:
+        """Первая активная задача, с которой зона `n` делит несливаемые файлы Unity (`zones.exclusive_globs`)."""
         if not self.files(n):
             return None
         for m in blockers:
             if n == m:
                 continue
-            conflict = lib.file_zone_overlap(self.cfg, self.meta[n], self.labels(n), self.meta[m], self.labels(m))
-            if conflict:
-                return {"issue": m, **conflict}
+            for meta, pr_number in self.active_zones(m):
+                conflict = lib.file_zone_overlap(self.cfg, self.meta[n], self.labels(n), meta, self.labels(m))
+                if conflict:
+                    return {"issue": m, **conflict, **({"pr": pr_number} if pr_number else {})}
         return None
 
     def swarm_milestones(self) -> set[str]:
@@ -574,6 +600,18 @@ def cmd_mine(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                      "items": items, "counts": counts}
 
 
+def zone_blocked(q: Queue, pr: dict) -> int:
+    """Сколько ready-задач файлы этого PR блокируют зоной (несливаемые файлы Unity)."""
+    if not isinstance(pr.get("files"), list):
+        return 0
+    meta = {"files": list(pr["files"]), "repo": pr.get("repo")}
+    count = 0
+    for n in ready_issues(q):
+        if q.files(n) and lib.file_zone_overlap(q.cfg, q.meta[n], q.labels(n), meta, []):
+            count += 1
+    return count
+
+
 def cmd_review_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     """Чужие PR, которые `handle` может ревьюить (S3).
 
@@ -591,7 +629,7 @@ def cmd_review_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         if not slot["ok"]:
             continue
         row = q.pr_row(pr)
-        blocked = q.unblocks(row["task_id"]) if row["task_id"] else 0
+        blocked = (q.unblocks(row["task_id"]) if row["task_id"] else 0) + zone_blocked(q, pr)
         rows.append((pr, row, blocked, slot["re_review"]))
     rows.sort(key=lambda t: (0 if t[3] else 1, -t[2], t[0].get("created_at") or "", t[0]["repo"], t[0]["number"]))
     out = []
@@ -1019,8 +1057,36 @@ def cmd_board(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, dic
     return EXIT_OK, result
 
 
+ZOMBIE_COMMENT = (
+    "Задача была в `status:in-review`, но открытого PR по ней нет (PR закрыт или слит с `Refs`), "
+    "живого клейма тоже нет: возвращаю в `{to}` (`swarm_queue.py unblock`, SW-ZONES). "
+    "Если критерии приёмки уже выполнены, закройте issue с доказательством (ссылка на слитый PR и проверки)."
+)
+
+
+def in_review_zombies(q: Queue) -> list[int]:
+    """Карточки `status:in-review` без открытого PR (в обоих репозиториях снимка) и без живого клейма,
+    не менявшиеся дольше `zones.in_review_grace_minutes`. Неполный снимок PR — пустой список."""
+    try:
+        open_pr_issues = open_pr_issue_numbers(q)
+    except QueueError:
+        return []
+    grace = lib.in_review_grace_minutes(q.cfg)
+    out = []
+    for n in sorted(q.issues):
+        if (not q.is_open(n) or "status:in-review" not in q.labels(n) or "status:claimed" in q.labels(n)
+                or n in q.claims or n in open_pr_issues):
+            continue
+        updated = q.issues[n].get("updated_at") or q.issues[n].get("created_at")
+        if not updated or (q.now - lib.parse_iso(updated)).total_seconds() < grace * 60:
+            continue
+        out.append(n)
+    return out
+
+
 def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
     plan, missing = [], []
+    zombies = set(in_review_zombies(q))
     for n in sorted(q.issues):
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or q.missing_task_marker(n):
             continue
@@ -1030,6 +1096,12 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
         gone = q.missing(n)
         if gone:
             missing.append({**_issue_ref(q, n), "missing": gone})
+        if n in zombies and not q.needs_human(n):
+            unmet = q.unmet(n)
+            to = "status:blocked" if unmet else "status:ready"
+            plan.append({**_issue_ref(q, n), "from": "status:in-review", "to": to, "unmet": unmet,
+                         "reason": "in_review_without_pr", "comment": ZOMBIE_COMMENT.format(to=to)})
+            continue
         if q.needs_human(n) or "status:claimed" in labels or "status:in-review" in labels or n in q.claims:
             continue
         unmet = q.unmet(n)
@@ -1077,15 +1149,28 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
             raise QueueError("--apply требует доступ к GitHub (без --snapshot)")
         repo = q.snap["queue_repo"]
         errors, skipped = [], []
+        live: set[int] | None = None
         with session_log(getattr(a, "session_log", None)):
             for item in plan:
                 try:
                     fresh = _fresh_labels(gh, repo, item["issue"])
-                    if item["from"] not in fresh or any(x in fresh for x in STATUS_EXCLUSIVE) or "lock" in fresh:
+                    zombie = item.get("reason") == "in_review_without_pr"
+                    # зомби in-review: метка in-review ожидаема, но не claimed; иначе — никаких эксклюзивных
+                    exclusive = ("status:claimed",) if zombie else STATUS_EXCLUSIVE
+                    if item["from"] not in fresh or any(x in fresh for x in exclusive) or "lock" in fresh:
                         skipped.append({"issue": item["issue"], "reason": "labels_changed", "labels": fresh})
                         continue
+                    if zombie:
+                        if live is None:
+                            prefix = q.cfg.get("claim", {}).get("ref_prefix", "refs/heads/claim/")
+                            live = lib.live_claim_issues(gh, repo, prefix)
+                        if item["issue"] in live:
+                            skipped.append({"issue": item["issue"], "reason": "live_claim"})
+                            continue
                     gh.cli("issue", "edit", str(item["issue"]), "--repo", repo,
                            "--remove-label", item["from"], "--add-label", item["to"])
+                    if zombie:
+                        gh.cli("issue", "comment", str(item["issue"]), "--repo", repo, "--body", item["comment"])
                 except (GitHubError, QueueError) as exc:
                     errors.append({"issue": item["issue"], "error": str(exc)})
                     continue
@@ -1149,12 +1234,14 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             reasons.append(_reason("file_zone_conflict", conflict["issue"]))
         if reasons:
             excluded.append(_refused(q, n, reasons, conflict))
-    minimum = q.limit("queue_min_ready", 6) or 0
+    minimum = q.limit("queue_min_ready", 12) or 0
+    available = len(labelled) - len(excluded)
     return EXIT_OK, {
-        "ready_labelled": len(labelled), "available": len(labelled) - len(excluded), "excluded": excluded,
+        "ready_labelled": len(labelled), "available": available, "excluded": excluded,
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
-        "queue_min_ready": minimum, "needs_slicing": len(ready) < minimum,
+        # Нарезка нужна, когда мало задач, которые агент реально может взять, а не просто с меткой ready.
+        "queue_min_ready": minimum, "needs_slicing": available < minimum,
         "blocked": count("status:blocked"), "claimed": count("status:claimed"),
         "in_review": count("status:in-review"),
         "needs_human": sum(1 for n in opened if q.needs_human(n)),
@@ -1253,6 +1340,7 @@ def open_pr_issue_numbers(q: Queue) -> set[int]:
 def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
     problems: list[dict] = []
     open_pr_issues: set[int] | None = None
+    zombies = set(in_review_zombies(q))
     for ident, nums in sorted(q.open_duplicates.items()):
         problems.append({"type": "duplicate_id", "id": ident, "issues": nums})
     graph = {ident: q.depends_on(n) for ident, n in q.index.items()}
@@ -1280,7 +1368,8 @@ def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             if open_pr_issues is None:
                 open_pr_issues = open_pr_issue_numbers(q)
             if n not in open_pr_issues:
-                problems.append({"type": "in_review_without_pr", **ref})
+                # `stale`: период ожидания истёк и клейма нет — `unblock --apply` вернёт карточку в очередь
+                problems.append({"type": "in_review_without_pr", **ref, "stale": n in zombies})
         if q.unity_editor(n) and not q.files(n):
             problems.append({"type": "unity_without_files", **ref})
     for n, claim in sorted(q.claims.items()):
