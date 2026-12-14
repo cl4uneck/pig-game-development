@@ -1,8 +1,23 @@
-# Среда S: s-mac, 2026-12-13
+# Среда S: s-mac, 2026-12-13; повторная проверка 2026-12-14
 
 Статус: **базовый env-check пройден; полный setup подтверждён частично**.
 Задача: [1.8.1 / #79](https://github.com/cl4uneck/pig-game-development/issues/79).
 Исходный коммит разработки: `d6d814d82d7b0936a7c7508f2a41215182bbf042`.
+
+## Повторная проверка 2026-12-14
+
+В worktree задачи от `origin/main` `861a8c6`:
+
+| Команда | Код | Результат |
+| --- | --- | --- |
+| `tools/env-check --write <tmp>/s-mac.json` | 0 | Вывод побайтно совпадает с `docs/team/env/s-mac.json`: `ok: true`, `missing_or_mismatched: []`, `human_pending: []`, `human_steps.unity.ready: true` |
+| `tools/env-check --role lead` | 1 | `claude-code`, `codex` отсутствуют в PATH (как в `s-mac-lead.json`) |
+| `unity doctor --format json` | 0 | `auth.loggedIn: true`, `sessionState: stale` (как 2026-12-13; человеческий шаг `H-1.9-S`, #83) |
+
+Критерий #79 (`env-check` с кодом 0 и JSON в `docs/team/env/s-mac.json`) выполнен.
+Свежесть Unity-сессии и полный профиль `lead` этим не подтверждаются и остаются
+в [H-1.9-S / #83](https://github.com/cl4uneck/pig-game-development/issues/83) и
+ограничениях ниже.
 
 ## Область и метод
 
