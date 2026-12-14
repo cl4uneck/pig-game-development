@@ -12,8 +12,8 @@ format, third_person_cut skippable, random events need weight > 0 and cooldownRu
 only (never U), S/E need sourceIds, seed from the 11 environmental_event_seeds or null, textKeys are keys,
 humorSource not blank.
 This tool adds what a schema cannot: every textKeys/textKey exists in the string tables (--strings),
-ids are unique, the file name is <id>.event.json.
-Codes in the report: json_parse, schema, loc_missing, duplicate_id, file_name.
+ids are unique, the file name is <id>.event.json, players.min <= players.max.
+Codes in the report: json_parse, schema, loc_missing, duplicate_id, file_name, player_range.
 Exit 0 = green (also: no event files, reported as 0 events), 1 = rule broken, 2 = tool error (no schema, no jsonschema).
 """
 import argparse
@@ -103,6 +103,13 @@ def main():
             add("schema", rel, "/" + "/".join(str(x) for x in e.absolute_path), e.message[:160])
         if not isinstance(ev, dict):
             continue
+        players = ev.get("players")
+        if isinstance(players, dict):
+            minimum, maximum = players.get("min"), players.get("max")
+            # Match JSON Schema integer semantics; malformed bounds stay schema errors.
+            if (v.TYPE_CHECKER.is_type(minimum, "integer")
+                    and v.TYPE_CHECKER.is_type(maximum, "integer") and minimum > maximum):
+                add("player_range", rel, "/players", "players.min must be <= players.max")
         eid = ev.get("id")
         if isinstance(eid, str):
             if os.path.basename(p) != eid + ".event.json":

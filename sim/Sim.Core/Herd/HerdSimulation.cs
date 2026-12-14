@@ -47,7 +47,8 @@ namespace Sim.Core.Herd
         private sealed class Pig
         {
             public int Group, Rank, SizeClass;
-            public Vector2 Position, Velocity;
+            public Vector2 Position, Velocity, Steering;
+            public bool Sleeping, HasSteering;
             public int Waypoint;
             public readonly List<Vector3> Personal = new List<Vector3>();
             public float[] PersonalSuffix = new float[0];
@@ -118,6 +119,23 @@ namespace Sim.Core.Herd
             return new HerdPigState(id, p.Group, p.Rank, p.SizeClass, Lift(p.Position), Lift(p.Velocity), p.Arrived, p.StuckTicks);
         }
 
+        /// <summary>Steering decisions in the last tick, excluding sleeping and coasting pigs.</summary>
+        public int SteeringUpdates { get; private set; }
+
+        /// <summary>Sleep is explicit. A wake event or a group order resumes the route immediately.</summary>
+        public void SetSleeping(int id, bool sleeping)
+        {
+            var p = _pigs[id];
+            if (p.Sleeping == sleeping) return;
+            p.Sleeping = sleeping;
+            p.HasSteering = false;
+            if (sleeping)
+            {
+                p.Velocity = Vector2.Zero;
+                p.ReplanPending = false;
+            }
+        }
+
         public int GetLeader(int group) => _groups[group].Leader;
 
         /// <summary>True once the leader has reached the current goal.</summary>
@@ -135,6 +153,8 @@ namespace Sim.Core.Herd
             foreach (int id in g.Members)
             {
                 var p = _pigs[id];
+                SetSleeping(id, false);
+                p.HasSteering = false;
                 p.Arrived = !g.HasGoal;
                 p.UsingPersonal = false;
                 p.ReplanPending = false;
@@ -157,8 +177,17 @@ namespace Sim.Core.Herd
             return g.HasGoal;
         }
 
-        public void Step()
+        /// <summary>Without LOD inputs all awake pigs steer at full rate.</summary>
+        public void Step() => Step(ReadOnlySpan<Vector3>.Empty, float.PositiveInfinity);
+
+        /// <summary>
+        /// Within nearRadius of any player (XZ) steer every tick. Elsewhere refresh steering at 10 Hz,
+        /// staggered by id. Empty player input means all far. Movement and progress stay at 30 Hz.
+        /// </summary>
+        public void Step(ReadOnlySpan<Vector3> players, float nearRadius)
         {
+            if (!(nearRadius >= 0)) throw new ArgumentOutOfRangeException(nameof(nearRadius));
+            SteeringUpdates = 0;
             int n = _pigs.Count;
             if (_prevPosition.Length < n)
             {
@@ -190,7 +219,23 @@ namespace Sim.Core.Herd
                 g.LeaderSpeedFactor = lagging * 2 > followers ? _t.LeaderWaitSpeedFactor : 1f;
             }
 
-            for (int id = 0; id < n; id++) StepPig(id);
+            for (int id = 0; id < n; id++)
+            {
+                var p = _pigs[id];
+                if (p.Sleeping) continue;
+                bool refresh = !p.HasSteering || float.IsPositiveInfinity(nearRadius) ||
+                    Tick % (SimTick.Hz / 10) == id % (SimTick.Hz / 10);
+                if (!refresh)
+                {
+                    foreach (var player in players)
+                    {
+                        if (Vector2.DistanceSquared(p.Position, Flat(player)) > nearRadius * nearRadius) continue;
+                        refresh = true;
+                        break;
+                    }
+                }
+                StepPig(id, refresh);
+            }
 
             // Stuck pigs queue for a new path; at most herd.max_replans_per_tick run per tick, in id order.
             int replansThisStep = 0;
@@ -211,13 +256,14 @@ namespace Sim.Core.Herd
             _tick.Advance();
         }
 
-        private void StepPig(int id)
+        private void StepPig(int id, bool refresh)
         {
             var p = _pigs[id];
             var g = _groups[p.Group];
             bool isLeader = id == g.Leader;
             Vector2 pos = _prevPosition[id], vel = _prevVelocity[id];
 
+            bool personal = p.UsingPersonal, ghost = p.Ghost;
             Vector2? target = null;
             if (!p.Arrived && g.HasGoal)
             {
@@ -229,6 +275,34 @@ namespace Sim.Core.Herd
                     Arrive(p);
             }
 
+            float maxSpeed = _t.MaxSpeed * (isLeader ? g.LeaderSpeedFactor : 1f);
+            if (refresh || p.Arrived != _prevArrived[id] || p.UsingPersonal != personal || p.Ghost != ghost)
+            {
+                p.Steering = Steer(id, p, g, pos, vel, target, isLeader, maxSpeed);
+                p.HasSteering = true;
+                SteeringUpdates++;
+            }
+            vel += p.Steering * Dt;
+            float speed = vel.Length();
+            if (speed > maxSpeed) vel *= maxSpeed / speed;
+
+            // Walls: move along the segment if visible, otherwise slide along one axis.
+            Vector2 next = pos + vel * Dt;
+            if (!Clear(pos, next, p.SizeClass))
+            {
+                var alongX = new Vector2(next.X, pos.Y);
+                var alongZ = new Vector2(pos.X, next.Y);
+                if (Clear(pos, alongX, p.SizeClass)) { next = alongX; vel.Y = 0; }
+                else if (Clear(pos, alongZ, p.SizeClass)) { next = alongZ; vel.X = 0; }
+                else { next = pos; vel = Vector2.Zero; }
+            }
+            p.Position = next;
+            p.Velocity = vel;
+        }
+
+        private Vector2 Steer(int id, Pig p, Group g, Vector2 pos, Vector2 vel,
+            Vector2? target, bool isLeader, float maxSpeed)
+        {
             // Boids over the previous tick: separation from every pig, alignment and cohesion within the group.
             _hash.Query(pos, _neighbors);
             Vector2 separation = Vector2.Zero, alignment = Vector2.Zero, centre = Vector2.Zero;
@@ -267,7 +341,6 @@ namespace Sim.Core.Herd
                 target = null;
             }
 
-            float maxSpeed = _t.MaxSpeed * (isLeader ? g.LeaderSpeedFactor : 1f);
             Vector2 desired = Vector2.Zero;
             if (target.HasValue && !p.Arrived)
             {
@@ -283,22 +356,7 @@ namespace Sim.Core.Herd
             }
             float a = accel.Length();
             if (a > _t.MaxAccel) accel *= _t.MaxAccel / a;
-            vel += accel * Dt;
-            float speed = vel.Length();
-            if (speed > maxSpeed) vel *= maxSpeed / speed;
-
-            // Walls: move along the segment if visible, otherwise slide along one axis.
-            Vector2 next = pos + vel * Dt;
-            if (!Clear(pos, next, p.SizeClass))
-            {
-                var alongX = new Vector2(next.X, pos.Y);
-                var alongZ = new Vector2(pos.X, next.Y);
-                if (Clear(pos, alongX, p.SizeClass)) { next = alongX; vel.Y = 0; }
-                else if (Clear(pos, alongZ, p.SizeClass)) { next = alongZ; vel.X = 0; }
-                else { next = pos; vel = Vector2.Zero; }
-            }
-            p.Position = next;
-            p.Velocity = vel;
+            return accel;
         }
 
         /// <summary>Advances the pig's waypoint and returns the remaining path length to the group goal.</summary>
@@ -367,6 +425,7 @@ namespace Sim.Core.Herd
         /// <summary>Own path from the pig to the group waypoint it is heading to, for its own size class only.</summary>
         private void Replan(Pig p, Group g)
         {
+            p.HasSteering = false;
             Replans++;
             Vector3 goal = g.Path[p.Waypoint];
             PathQueries++;
@@ -435,7 +494,14 @@ namespace Sim.Core.Herd
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(17), p.Waypoint);
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(21), p.PersonalWaypoint);
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(25), p.StuckTicks);
-                hash = StableHash.Fnv1a64(bytes.Slice(0, 29), hash);
+                bytes[29] = (byte)((p.Sleeping ? 1 : 0) | (p.HasSteering ? 2 : 0));
+                hash = StableHash.Fnv1a64(bytes.Slice(0, 30), hash);
+                if (p.HasSteering)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes, BitConverter.SingleToInt32Bits(p.Steering.X));
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(4), BitConverter.SingleToInt32Bits(p.Steering.Y));
+                    hash = StableHash.Fnv1a64(bytes.Slice(0, 8), hash);
+                }
             }
             foreach (var g in _groups.Values)
             {

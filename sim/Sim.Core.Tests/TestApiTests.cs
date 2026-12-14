@@ -9,11 +9,13 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Sim.Core.Bots;
 using Sim.Core.LevelGen;
+using Sim.Core.Validator;
+using Xunit.Abstractions;
 using Xunit;
 
 namespace Sim.Core.Tests;
 
-/// <summary>Stage 1 catalog from content/, built the same way Sim.Runner builds it.</summary>
+/// <summary>Stage 1 base pool from content/ with the L1 traversal profiles used by the gate.</summary>
 internal static class T0Content
 {
     public const string StageId = "stage.farm_1";
@@ -59,11 +61,13 @@ internal static class T0Content
         var reserve = Read("stage1-skeleton-example.layout.json").GetProperty("slots").EnumerateArray().Select(s => new SlotPlacement(
             s.GetProperty("slotId").GetString()!, s.GetProperty("moduleId").GetString()!,
             s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();
-        string version = new('a', 64);
+        string version = ContentVersion.Compute(Directory.EnumerateFiles(RepoPaths.Content, "*", SearchOption.AllDirectories)
+            .Select(p => KeyValuePair.Create(Path.GetRelativePath(RepoPaths.Content, p), File.ReadAllBytes(p))));
         string context = Convert.ToHexStringLower(SHA256.HashData("{\"players\":1}"u8));
         var skeletonSlots = slots.Select(s => (s.SlotId, s.Rotation, s.Allowed)).ToArray();
-        return new T0Stage(StageId, version, context, LayoutGenerator.FromSkeleton(StageId, version, skeletonSlots, modules, reserve),
-            validator ?? new CatalogLayoutCheck(StageId, skeletonSlots, modules),
+        return new T0Stage(StageId, version, context, LayoutGenerator.FromSkeleton(StageId, version, skeletonSlots, modules, reserve,
+            excludedFromBasePool: LayoutGeneratorTests.CountermeasureReplacements()),
+            validator ?? ValidatorL1Tests.StageOneValidator(),
             slots.ToDictionary(s => s.SlotId, s => (s.Origin[0], s.Origin[2]), StringComparer.Ordinal), graphs,
             skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!);
     }
@@ -92,8 +96,38 @@ internal static class T0Content
     }
 }
 
-public class TestApiTests
+public class TestApiTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void StageOneGateRunsValidatedBotSessionsOnThousandSeeds()
+    {
+        const int ticks = 15 * 60 * SimTick.Hz;
+        var excluded = LayoutGeneratorTests.CountermeasureReplacements();
+        var hashes = new ulong[1000];
+        var watch = Stopwatch.StartNew();
+        Parallel.For(0, hashes.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, index =>
+        {
+            ulong seed = (ulong)index + 1;
+            var session = T0Content.Session(seed);
+            T0World world = session.Load(T0Content.StageId);
+            Assert.Equal(seed, world.Seed);
+            Assert.DoesNotContain(session.Layout!.Slots, slot => excluded.Contains((slot.ModuleId, slot.VariationId)));
+            var verdict = session.Validate();
+            Assert.Equal(ValidationReport.ValidatorVersion, verdict.Validator);
+            Assert.Null(verdict.Rejection);
+            session.Bot(1, T0Bot.Forage);
+            Assert.Equal(ticks, session.Step(ticks));
+            Assert.Equal(0, world.UnreachableGoals);
+            Assert.True(world.Pigs[0].Meals > 0, $"No meals for seed {seed}");
+            hashes[index] = world.StateHash();
+        });
+        watch.Stop();
+        string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(
+            string.Concat(hashes.Select(h => h.ToString("x16"))))));
+        output.WriteLine($"seeds={hashes.Length} jobs=8 ticks={ticks} ms={watch.ElapsedMilliseconds} sha256={digest}");
+        Assert.True(watch.Elapsed <= TimeSpan.FromSeconds(60));
+    }
+
     [Theory]
     [InlineData(SiblingModel.Accumulator)]
     [InlineData(SiblingModel.FullSimulation)]
@@ -186,13 +220,13 @@ public class TestApiTests
         T0World generated = session.Load(T0Content.StageId);
         LayoutDescriptor layout = session.Layout!;
         Assert.Null(session.Validate().Rejection);
-        Assert.Equal("catalog-stub", session.Validate().Validator);
+        Assert.Equal(ValidationReport.ValidatorVersion, session.Validate().Validator);
 
         // Loading the same descriptor gives the same world.
         T0World reloaded = session.Load(layout);
         Assert.Equal(generated.StateHash(), reloaded.StateHash());
 
-        // A wrong rotation fails the stand-in check and load refuses the layout.
+        // A wrong rotation fails L1 and load refuses the layout.
         var slots = layout.Slots.Select(s => s.SlotId == "lane_a" ? new SlotPlacement(s.SlotId, s.ModuleId, s.VariationId, 2) : s).ToArray();
         LayoutDescriptor rotated = new LayoutGenerator(layout.StageId, layout.ContentVersion, slots, slots)
             .Generate(layout.RunSeed, layout.GenerationContextHash, _ => null).Layout;
@@ -202,7 +236,7 @@ public class TestApiTests
         Assert.Throws<ArgumentException>(() => session.Load(rotated));
         Assert.Same(reloaded, session.World);
 
-        // The L1 validator plugs in through ILayoutValidator.
+        // A stricter validator can still replace L1.
         var stage = T0Content.Build(new RejectAll());
         var strict = new T0Session([stage]);
         Assert.Equal("reject-all", strict.Validate(layout).Validator);

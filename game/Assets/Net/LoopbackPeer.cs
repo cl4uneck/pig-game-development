@@ -1,0 +1,171 @@
+using System;
+using Sim.Core;
+using Sim.Core.Snapshot;
+using Unity.Collections;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+
+namespace Pig.Net
+{
+    /// <summary>One endpoint of the T1 host/guest probe. Use one instance per manager.</summary>
+    public sealed class LoopbackPeer : IDisposable
+    {
+        private const string SlotMessage = "Pig.T1.ControllerPeerId";
+        private const string Address = "127.0.0.1";
+        private readonly UnityTransport _transport;
+
+        public NetworkManager Manager { get; }
+        public ushort Port => _transport.GetLocalEndpoint().Port;
+
+        // Only the guest pig is switchable here. NGO server id 0 never claims it (0 = AI).
+        public ulong ControllerPeerId { get; private set; }
+
+        public const int GuestPigId = 2;
+        public const int MoveInputKind = 1;
+        public ISimSnapshot LatestSnapshot => _replication.LatestSnapshot;
+
+        /// <summary>Sends a guest movement command. Application is confirmed in a later snapshot.</summary>
+        public bool TrySendInput(SimCommand command) => _replication.TrySendInput(command);
+
+        private readonly LoopbackReplication _replication;
+
+        // Host only: guest that holds the slot from approval on. NGO calls the approval callback and
+        // processes its answer in a later frame, so a second request must already see the slot taken.
+        private ulong _slotHolder;
+
+        // NGO's answer for the slot holder until NGO applies it. NGO queues the answer (ClientsToApprove) and
+        // still applies Approved = true after the guest has left, adding it to ConnectedClients.
+        private NetworkManager.ConnectionApprovalResponse _slotResponse;
+
+        public static LoopbackPeer StartHost(Guid lobbyKey) => new LoopbackPeer(lobbyKey, 0, true);
+
+        public static LoopbackPeer StartClient(Guid lobbyKey, ushort port)
+        {
+            if (port == 0) throw new ArgumentOutOfRangeException(nameof(port));
+            return new LoopbackPeer(lobbyKey, port, false);
+        }
+
+        private LoopbackPeer(Guid lobbyKey, ushort port, bool host)
+        {
+            if (lobbyKey == Guid.Empty) throw new ArgumentException("Missing lobby key", nameof(lobbyKey));
+            var root = new GameObject(host ? "T1 Host" : "T1 Guest");
+            root.SetActive(false);
+            try
+            {
+                _transport = root.AddComponent<UnityTransport>();
+                _transport.SetConnectionData(true, Address, port, Address);
+                Manager = root.AddComponent<NetworkManager>();
+                Manager.NetworkConfig = new NetworkConfig
+                {
+                    NetworkTransport = _transport,
+                    EnableSceneManagement = false,
+                    TickRate = SimTick.Hz,
+                    ConnectionApproval = true,
+                    ConnectionData = lobbyKey.ToByteArray()
+                };
+                root.SetActive(true);
+                Manager.OnClientDisconnectCallback += OnDisconnected;
+                if (host)
+                {
+                    Manager.ConnectionApprovalCallback = (request, response) =>
+                    {
+                        response.CreatePlayerObject = false;
+                        if (request.ClientNetworkId == NetworkManager.ServerClientId)
+                        {
+                            response.Approved = true;
+                            return;
+                        }
+                        response.Approved = _slotHolder == 0 && request.Payload is { Length: 16 } &&
+                            new Guid(request.Payload) == lobbyKey;
+                        if (!response.Approved) return;
+                        _slotHolder = request.ClientNetworkId;
+                        _slotResponse = response;
+                    };
+                    Manager.OnClientConnectedCallback += OnConnected;
+                    if (!Manager.StartHost() || Port == 0)
+                        throw new InvalidOperationException("UTP host did not bind a localhost port");
+                }
+                else
+                {
+                    if (!Manager.StartClient()) throw new InvalidOperationException("UTP client did not start");
+                    Manager.CustomMessagingManager.RegisterNamedMessageHandler(SlotMessage, ReceiveSlot);
+                }
+                _replication = new LoopbackReplication(this, host);
+            }
+            catch
+            {
+                Release(Manager, root);
+                throw;
+            }
+        }
+
+        private void OnConnected(ulong clientId)
+        {
+            if (_slotHolder == 0 || clientId != _slotHolder) return;
+            _slotResponse = null;
+            ControllerPeerId = clientId;
+            _replication.SetGuestController(clientId);
+            using var writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp);
+            writer.WriteValueSafe(clientId);
+            Manager.CustomMessagingManager.SendNamedMessage(SlotMessage, clientId, writer);
+        }
+
+        private void ReceiveSlot(ulong sender, FastBufferReader reader)
+        {
+            if (sender != NetworkManager.ServerClientId || !reader.TryBeginRead(sizeof(ulong))) return;
+            reader.ReadValue(out ulong peerId);
+            ControllerPeerId = peerId;
+        }
+
+        private void OnDisconnected(ulong clientId)
+        {
+            if (!Manager.IsServer)
+            {
+                ControllerPeerId = 0;
+                _replication?.ResetReplica();
+                return;
+            }
+            // Fires for pending clients too, so a cancelled or timed-out approval frees its reservation.
+            if (_slotHolder == 0 || clientId != _slotHolder) return;
+            if (_slotResponse != null)
+            {
+                // The guest left before NGO applied the approval. A completed refusal makes NGO drop the queued
+                // answer. Reason stays empty: with a reason NGO would message a client that is already gone.
+                _slotResponse.Approved = false;
+                _slotResponse.Reason = null;
+                _slotResponse.Pending = false;
+                _slotResponse = null;
+            }
+            _slotHolder = 0;
+            ControllerPeerId = 0;
+            _replication?.SetGuestController(0);
+        }
+
+        public void Dispose()
+        {
+            if (Manager == null) return;
+            Manager.OnClientConnectedCallback -= OnConnected;
+            Manager.OnClientDisconnectCallback -= OnDisconnected;
+            _replication.Dispose();
+            _slotHolder = 0;
+            _slotResponse = null;
+            ControllerPeerId = 0;
+            Release(Manager, Manager.gameObject);
+        }
+
+        // NGO finishes Shutdown on its next network update. Destroying the object earlier lets UnityTransport
+        // free its driver before NetworkManager.OnDestroy disconnects through it, which throws.
+        private static void Release(NetworkManager manager, GameObject root)
+        {
+            if (manager == null || !manager.IsListening)
+            {
+                UnityEngine.Object.Destroy(root);
+                return;
+            }
+            if (manager.IsServer) manager.OnServerStopped += _ => UnityEngine.Object.Destroy(root);
+            else manager.OnClientStopped += _ => UnityEngine.Object.Destroy(root);
+            manager.Shutdown(true);
+        }
+    }
+}

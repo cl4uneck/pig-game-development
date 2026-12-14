@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Sim.Core.LevelGen;
+using Sim.Core.Bots;
 using Sim.Core.Validator;
 using Xunit;
 using Xunit.Abstractions;
@@ -86,6 +87,33 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         public ValidationReport Validate() => Validator().Validate(Layout(), Ctx());
     }
 
+    internal static T0LevelValidator StageOneValidator()
+    {
+        var fixture = new Fixture();
+        return new T0LevelValidator(fixture.Validator(), fixture.Ctx());
+    }
+
+    [Fact]
+    public void ClosedExitsRejectSavedAndGeneratedLayoutsWithoutReplacingTheWorld()
+    {
+        var stage = T0Content.Build();
+        var session = new T0Session([stage]);
+        var world = session.Load(stage.StageId);
+        var saved = session.Layout!;
+        var fixture = new Fixture();
+        Break(fixture, "farm_memory_closes_last_exit");
+        stage.UseValidator(new T0LevelValidator(fixture.Validator(), fixture.Ctx()));
+
+        var rejection = session.Validate(saved).Rejection;
+        Assert.NotNull(rejection);
+        Assert.Equal(fixture.Validator().Validate(saved, fixture.Ctx()).ToRejection()!.Reason, rejection.Reason);
+        Assert.Null(rejection.SlotId);
+        Assert.Throws<ArgumentException>(() => session.Load(saved));
+        Assert.Throws<LayoutGenerationException>(() => session.Load(stage.StageId));
+        Assert.Same(world, session.World);
+        Assert.Same(saved, session.Layout);
+    }
+
     private static MmPoint Point(JsonNode node)
     {
         var a = node.AsArray();
@@ -139,6 +167,27 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         Assert.DoesNotContain("route.gap", large.MandatoryRoutes);
         Assert.Contains("route.gap", small.MandatoryRoutes);
         Assert.DoesNotContain("route.latch", small.MandatoryRoutes);
+    }
+
+    [Fact]
+    public void WeldedGapKeepsMainRouteForBothM3Presets()
+    {
+        // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot.
+        var fixture = new Fixture();
+        var slot = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "slotId") == "fence_gap")!;
+        Assert.Equal("module.fence_gap", Str(slot, "moduleId"));
+        slot["variationId"] = "welded_gap";
+        var report = fixture.Validate();
+        output.WriteLine(Text(report));
+        Assert.Equal(2, report.Profiles.Count);
+        Assert.All(report.Profiles, p => Assert.True(p.ReachesExit));
+        Assert.All(report.Profiles, p => Assert.Contains("route.main", p.MandatoryRoutes));
+        Assert.All(report.Profiles, p => Assert.DoesNotContain("route.gap", p.MandatoryRoutes.Concat(p.OptionalRoutes)));
+        // Welding removes the only route exclusive to the small class (route.gap), so the size-class rule fires.
+        // Open design question: the layout with the active measure is not L1-clean until that rule is relaxed for countermeasures.
+        var issue = Assert.Single(report.Issues);
+        Assert.Equal("sizeclass.no_exclusive_route", issue.Code);
+        Assert.Equal("small", issue.Subject);
     }
 
     [Fact]
