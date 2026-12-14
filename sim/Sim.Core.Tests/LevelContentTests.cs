@@ -54,6 +54,18 @@ public class LevelContentTests
     }
 
     [Fact]
+    public void Layout_AcceptsWeldedGapConditionOnFenceGapSlot()
+    {
+        const string Skeleton = "data/modules/stage1-skeleton-example.layout.json";
+        var layout = JsonNode.Parse(ReadContent(Skeleton))!;
+        Assert.Contains(layout["slots"]!.AsArray(), s => s!["slotId"]!.GetValue<string>() == "fence_gap");
+        layout["conditions"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"countermeasure.welded_gap_v1","params":{"slotId":"fence_gap"}}"""));
+
+        Assert.Empty(Validate(Skeleton, layout.ToJsonString()));
+    }
+
+    [Fact]
     public void Layout_AcceptsStageConditionAndSlotCountermeasure()
     {
         var layout = JsonNode.Parse(ReadContent(Layout))!;

@@ -170,6 +170,27 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WeldedGapKeepsMainRouteForBothM3Presets()
+    {
+        // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot.
+        var fixture = new Fixture();
+        var slot = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "slotId") == "fence_gap")!;
+        Assert.Equal("module.fence_gap", Str(slot, "moduleId"));
+        slot["variationId"] = "welded_gap";
+        var report = fixture.Validate();
+        output.WriteLine(Text(report));
+        Assert.Equal(2, report.Profiles.Count);
+        Assert.All(report.Profiles, p => Assert.True(p.ReachesExit));
+        Assert.All(report.Profiles, p => Assert.Contains("route.main", p.MandatoryRoutes));
+        Assert.All(report.Profiles, p => Assert.DoesNotContain("route.gap", p.MandatoryRoutes.Concat(p.OptionalRoutes)));
+        // Welding removes the only route exclusive to the small class (route.gap), so the size-class rule fires.
+        // Open design question: the layout with the active measure is not L1-clean until that rule is relaxed for countermeasures.
+        var issue = Assert.Single(report.Issues);
+        Assert.Equal("sizeclass.no_exclusive_route", issue.Code);
+        Assert.Equal("small", issue.Subject);
+    }
+
+    [Fact]
     public void ReportIsCanonicalOrderIndependentAndMatchesGolden()
     {
         var fixture = new Fixture();
