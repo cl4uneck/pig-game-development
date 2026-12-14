@@ -13,15 +13,53 @@ CONTENT = ROOT / "content/deathclips"
 CAUSES = ROOT / "content/sim/death_causes.json"
 
 
-def run(directory, causes):
-    return subprocess.run([sys.executable, "-B", str(LINT), str(directory), "--causes-file", str(causes)],
+def run(directory, causes, *extra):
+    return subprocess.run([sys.executable, "-B", str(LINT), str(directory), "--causes-file", str(causes), *extra],
                           cwd=ROOT, capture_output=True, encoding="utf-8", check=False)
 
 
 class DeathClipLintTest(unittest.TestCase):
     def test_content_green_one_level(self):
-        r = run(CONTENT, CAUSES)
+        r = run(CONTENT, CAUSES, "--require-finale")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def finale_variant(self, name, mutate, expect):
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in CONTENT.glob("*.json"):
+                shutil.copy(f, tmp)
+            p = Path(tmp) / "fight.none.json"
+            spec = json.loads(p.read_text(encoding="utf-8"))
+            mutate(spec)
+            p.write_text(json.dumps(spec), encoding="utf-8")
+            r = run(tmp, CAUSES, "--require-finale")
+            self.assertEqual(r.returncode, 1, name + r.stdout)
+            self.assertIn(expect, r.stdout, name)
+
+    def test_finale_negative_cases(self):
+        def drop(t):
+            return lambda s: s.update(steps=[x for x in s["steps"] if x["type"] != t])
+        self.finale_variant("no audio_cut", drop("audio_cut"), "exactly one 'audio_cut'")
+        self.finale_variant("no tag", drop("tag"), "exactly one 'tag'")
+        self.finale_variant("no card", drop("card"), "exactly one 'card'")
+        self.finale_variant("no finale key", lambda s: s.pop("finale"), "contract required")
+
+        def twice(s):
+            for x in s["steps"]:
+                if x["type"] == "card":
+                    x["type"] = "caption"
+        self.finale_variant("caption twice", twice, "not 'caption'")
+
+        def short(s):
+            for x in s["steps"]:
+                if x["type"] == "card":
+                    x["dur"] = 0.5
+        self.finale_variant("card dur", short, "card_s")
+
+        def late(s):
+            for x in s["steps"]:
+                if x["type"] == "audio_cut":
+                    x["t"] = 0.9
+        self.finale_variant("audio_cut off the cut", late, "exactly at the cut")
 
     def test_examples_still_need_both_levels(self):
         example = ROOT / "tools/anim/deathclip/death_causes.example.json"

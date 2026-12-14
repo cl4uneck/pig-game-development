@@ -5,6 +5,7 @@
   "gore_level": "none",
   "duration_s": 3.3,
   "skippable": true,
+  "finale": "tag_card",
   "camera": {
     "preset": "third_person",
     "offset_m": [
@@ -78,20 +79,24 @@
     },
     {
       "t": 0.8,
+      "type": "audio_cut"
+    },
+    {
+      "t": 0.8,
       "type": "sfx",
       "id": "sfx.stamp_print_01"
     },
     {
       "t": 0.8,
-      "type": "caption",
+      "type": "tag",
       "dur": 1.5,
       "key": "death.electric_fence.title"
     },
     {
       "t": 2.3,
-      "type": "caption",
+      "type": "card",
       "dur": 1.0,
-      "key": "death.electric_fence.title"
+      "key": "death.electric_fence.card"
     }
   ],
   "coop_visibility": "victim_fullscreen_others_inworld",
