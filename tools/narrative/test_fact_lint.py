@@ -48,7 +48,7 @@ class FactLintTests(unittest.TestCase):
     def test_missing_unknown_and_forbidden(self):
         for row, code in [({'evidence': 'S'}, 'missing_source_ref'),
                           ({'evidence': 'E', 'source_ref': 'absent'}, 'unknown_fact'),
-                          ({'source_ref': 'rumor'}, 'unverified_fact'),
+                          ({'evidence': 'S', 'source_ref': 'rumor'}, 'unverified_fact'),
                           ({'notes': '[U]'}, 'unverified_label'),
                           ({'en': '[U] rumor', 'source_ref': 'farm'}, 'unverified_label'),
                           ({'evidence': 'U'}, 'unverified_label'),
@@ -61,16 +61,47 @@ class FactLintTests(unittest.TestCase):
                 self.assertTrue(all(f['key'] == 'tag.bad' for f in findings))
 
     def test_all_references_checked(self):
-        self.write_rows([{'key': 'tag.fact', 'source_ref': 'farm|absent|rumor'}])
+        self.write_rows([{'key': 'tag.fact', 'evidence': 'S', 'source_ref': 'farm|absent|rumor'}])
         self.assertEqual({f['code'] for f in self.run_cli(1)['findings']},
                          {'unknown_fact', 'unverified_fact'})
+
+    def test_factual_claim_cannot_use_fiction_as_source(self):
+        for annotation in [{'evidence': 'S'}, {'evidence': 'E'},
+                           {'notes': '[S]'}, {'en': '[E] claim'}]:
+            with self.subTest(annotation=annotation):
+                self.write_rows([{'key': 'tag.falsepass', 'source_ref': 'fiction',
+                                  **annotation}])
+                findings = self.run_cli(1)['findings']
+                self.assertEqual([f['code'] for f in findings], ['nonfactual_source'])
+                self.assertEqual(findings[0]['key'], 'tag.falsepass')
+                self.assertEqual(findings[0]['line'], 2)
+
+    def test_factual_claim_accepts_supported_and_estimated_sources(self):
+        self.write_rows([{'key': 'tag.' + label, 'evidence': label,
+                          'source_ref': 'farm|estimate'} for label in ['S', 'E']])
+        self.assertEqual(self.run_cli(0)['summary']['rows'], 2)
+
+    def test_mixed_package_preserves_fiction_provenance(self):
+        self.write_rows([
+            {'key': 'events.ventilation_silence.caption',
+             'en': 'The fans stopped. Everyone noticed.',
+             'source_ref': 'seed ventilation_silence'},
+            {'key': 'tag.design', 'evidence': 'D', 'source_ref': 'card escape'},
+            {'key': 'tag.fact', 'evidence': 'S', 'source_ref': 'farm'}])
+        self.assertEqual(self.run_cli(0)['summary']['rows'], 3)
+
+    def test_unverified_label_with_fiction_provenance_is_rejected(self):
+        self.write_rows([{'key': 'tag.rumor', 'notes': '[U]',
+                          'source_ref': 'seed ventilation_silence'}])
+        self.assertEqual([f['code'] for f in self.run_cli(1)['findings']],
+                         ['unverified_label'])
 
     def test_bad_evidence_does_not_pass(self):
         self.write_rows([{'key': 'tag.fact', 'evidence': 's', 'source_ref': 'farm'}])
         self.assertEqual(self.run_cli(1)['findings'][0]['code'], 'bad_evidence')
 
     def test_report_and_legacy_stdout_encodings(self):
-        self.write_rows([{'key': 'tag.🐷', 'source_ref': 'несуществующий🐷'}])
+        self.write_rows([{'key': 'tag.🐷', 'evidence': 'S', 'source_ref': 'несуществующий🐷'}])
         report = self.root / 'report.json'
         for encoding in ['ascii', 'cp1251']:
             with self.subTest(encoding=encoding):

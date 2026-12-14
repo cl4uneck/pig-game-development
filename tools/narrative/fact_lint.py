@@ -7,11 +7,12 @@ Usage: python3 tools/narrative/fact_lint.py CSV_OR_DIR [CSV_OR_DIR ...]
 Catalog (UTF-8 JSON): {"facts": [{"id": "farm.1", "evidence": "S"}]}.
 IDs are unique nonempty strings. Evidence is S (supported), E (estimate),
 D (design/fiction), or U (unverified). U entries may be catalogued but never used.
-CSV uses existing key/source_ref columns; source_ref is a pipe-separated list
-of catalog IDs. Optional evidence contains pipe-separated S/E/D/U (also [S],
-etc.). Bracketed labels in notes, en/ru and plural forms are also annotations.
-S/E require source_ref; D and unannotated fiction do not. Every supplied reference
-is checked, even on a D or otherwise unannotated row. U is always rejected.
+CSV uses existing key/source_ref columns; for S/E claims source_ref is a
+pipe-separated list of catalog IDs with S/E evidence. Optional evidence contains
+pipe-separated S/E/D/U (also [S], etc.). Bracketed labels in notes, en/ru and plural forms are also annotations.
+S/E require source_ref. D and unannotated fiction may use source_ref for event
+or card provenance; these references are not treated as fact IDs. U annotations
+are always rejected; U catalog entries cannot support S/E claims.
 No inference from prose, glossary validation or claim of factual truth is made.
 
 Directories select immediate *.csv except glossary.csv and *.pseudo.csv.
@@ -114,13 +115,16 @@ def lint(files, facts):
                 refs = [r.strip() for r in refs_raw.split('|')] if refs_raw else []
                 if 'U' in labels:
                     add('unverified_label', '[U] may not ship')
-                if labels & {'S', 'E'} and not refs:
+                factual_claim = bool(labels & {'S', 'E'})
+                if factual_claim and not refs:
                     add('missing_source_ref', 'S/E fact claim requires source_ref')
-                for ref in dict.fromkeys(refs):
+                for ref in dict.fromkeys(refs) if factual_claim else ():
                     if ref not in facts:
                         add('unknown_fact', f'fact id not in supplied catalog: {ref}')
                     elif facts[ref] == 'U':
                         add('unverified_fact', f'fact {ref} is [U]')
+                    elif facts[ref] == 'D':
+                        add('nonfactual_source', f'fact {ref} is [D]; S/E claim requires S/E source')
     return {'tool': 'fact_lint', 'status': 'fail' if findings else 'pass',
             'summary': {'files': len(files), 'rows': rows, 'errors': len(findings)},
             'findings': findings}
