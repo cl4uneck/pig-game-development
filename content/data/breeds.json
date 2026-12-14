@@ -16,6 +16,22 @@
       "baseStats": { "speed": 4, "stamina": 8, "strength": 7, "stealth": 3 },
       "permissionTags": [],
       "scoreMult": 1.2
+    },
+    {
+      "id": "breed.large_white",
+      "nameKey": "breed.large_white.name",
+      "sizeClass": "large",
+      "baseStats": { "speed": 4, "stamina": 7, "strength": 7, "stealth": 3 },
+      "permissionTags": [],
+      "scoreMult": 1.0
+    },
+    {
+      "id": "breed.pot_bellied",
+      "nameKey": "breed.pot_bellied.name",
+      "sizeClass": "small",
+      "baseStats": { "speed": 6, "stamina": 5, "strength": 3, "stealth": 7 },
+      "permissionTags": [],
+      "scoreMult": 1.0
     }
   ]
 }

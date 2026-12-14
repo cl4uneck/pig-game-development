@@ -88,6 +88,19 @@ namespace Sim.Core
             return new SnoutLatchOpening(_openingNoise);
         }
 
+        /// <summary>
+        /// Cancels an unfinished hold of this pig exactly as lost input does: the latch stays in
+        /// its last confirmed state and the next hold starts from zero. Returns false when the
+        /// pig is not holding this latch.
+        /// </summary>
+        public bool CancelHold(PigResourceState resources)
+        {
+            if (resources == null) throw new ArgumentNullException(nameof(resources));
+            if (!ReferenceEquals(_holder, resources)) return false;
+            ResetHold();
+            return true;
+        }
+
         private void ResetHold()
         {
             _holder = null;
