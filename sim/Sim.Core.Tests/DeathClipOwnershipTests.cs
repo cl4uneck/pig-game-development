@@ -89,4 +89,30 @@ public class DeathClipOwnershipTests
         Assert.Equal(Run(), Run());
         Assert.Equal("ProceedToSiblingChoice|None|0:1:ProceedToSiblingChoice|None", Run());
     }
+
+    [Fact]
+    public void StartReturnsReadOnlySnapshotAndFinishRemovesEntryWithOneEvent()
+    {
+        var (own, skipAt, total) = Setup();
+        var snapshot = own.Start(A, DeathCause.Crush, 100, true);
+
+        Assert.Equal(100, snapshot.StartTick);
+        Assert.Equal(100 + total, snapshot.EndTick);
+        Assert.Equal(100 + skipAt, snapshot.SkipAvailableTick);
+        Assert.True(snapshot.IsLocalVictim);
+        Assert.Equal(DeathCause.Crush, snapshot.Cause);
+
+        // No way to drive the playback from outside: no Update/Skip and no DeathClipPlayback exposed.
+        Assert.NotEqual(typeof(DeathClipPlayback), typeof(DeathClipSnapshot));
+        Assert.DoesNotContain(typeof(DeathClipSnapshot).GetMethods(), m => m.Name == "Update" || m.Name == "Skip");
+        Assert.DoesNotContain(typeof(DeathClipSnapshot).GetProperties(), p => p.PropertyType == typeof(DeathClipPlayback));
+
+        var events = own.Update(100 + total);
+        Assert.Single(events);
+        Assert.Equal(A, events[0].Key);
+        Assert.False(own.IsActive(A));
+        Assert.Equal(0, own.ActiveCount);
+        Assert.Empty(own.Update(100 + total + 1));
+        Assert.Equal(DeathClipEvent.None, own.Skip(A, 100 + total + 1));
+    }
 }

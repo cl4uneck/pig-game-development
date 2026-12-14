@@ -39,6 +39,25 @@ namespace Sim.Core
         }
     }
 
+    /// <summary>Read-only state of a started clip. Update and Skip stay with the registry only.</summary>
+    public readonly struct DeathClipSnapshot
+    {
+        public DeathCause Cause { get; }
+        public long StartTick { get; }
+        public bool IsLocalVictim { get; }
+        public long EndTick { get; }
+        public long SkipAvailableTick { get; }
+
+        internal DeathClipSnapshot(DeathClipPlayback playback)
+        {
+            Cause = playback.Cause;
+            StartTick = playback.StartTick;
+            IsLocalVictim = playback.IsLocalVictim;
+            EndTick = playback.EndTick;
+            SkipAvailableTick = playback.SkipAvailableTick;
+        }
+    }
+
     /// <summary>
     /// Routes skips to overlapping death clips by (slot, episode id). A skip only ever touches the clip
     /// with exactly that pair; early, foreign, unknown or late skips of an earlier episode change nothing.
@@ -60,14 +79,15 @@ namespace Sim.Core
 
         public bool IsActive(DeathClipKey key) => _active.ContainsKey(key);
 
-        public DeathClipPlayback Start(DeathClipKey key, DeathCause cause, long startTick, bool isLocalVictim)
+        /// <summary>Returns a read-only snapshot; the mutable playback never leaves the registry.</summary>
+        public DeathClipSnapshot Start(DeathClipKey key, DeathCause cause, long startTick, bool isLocalVictim)
         {
             if (key.Slot < 0) throw new ArgumentOutOfRangeException(nameof(key));
             if (_active.ContainsKey(key) || _retired.Contains(key))
                 throw new ArgumentException("Episode ids must be unique per slot and never reused.", nameof(key));
             DeathClipPlayback playback = _timeline.Start(cause, startTick, isLocalVictim);
             _active.Add(key, playback);
-            return playback;
+            return new DeathClipSnapshot(playback);
         }
 
         /// <summary>Skip for exactly this pair. Unknown or already finished pairs yield None.</summary>
