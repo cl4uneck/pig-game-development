@@ -1,9 +1,9 @@
 {
  "version": 1,
  "about": "Where every toolkit file goes in the game repo (ADR-007 layout, contract C4 of the run 2026-12-09-autonomy-readiness). Rules are tried in order; the first whose 'from' matches wins. Globs: ** = any path (also empty), * = one path segment. 'to' uses {1}, {2} ... for the wildcards of 'from' in order; null = not migrated; a list = copied to every target. mode merge-json = deep-merged into an existing JSON file (hook arrays are appended without duplicates).",
- "source": "toolkit/ in project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit",
+ "source": "toolkit/ in pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit",
  "external_about": "external: toolkit-relative path -> real file, relative to toolkit/. check_cards.py lives in tools/toolkit/ of the research repo (trusted dir of the guard hook, SI-05). After the move into the game repo the path points outside the repo and is dropped as missing (expected) and is mapped here as if it were templates/check_cards.py",
- "citation_prefix": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/",
+ "citation_prefix": "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/",
  "sources": {
   "codex_skills": "https://developers.openai.com/codex/skills (Codex scans .agents/skills from the cwd up to the repo root; checked 2026-12-09)",
   "codex_hooks": "https://developers.openai.com/codex/hooks (user layer $CODEX_HOME/hooks.json and project layer .codex/hooks.json; checked 2026-12-09). The project layer is not used: it is silently ignored inside a git worktree, https://github.com/openai/codex/issues/27133 (open on 2026-12-09). tools/harness/codex-hooks.json stays a template that a human copies into $CODEX_HOME/hooks.json",
@@ -207,8 +207,8 @@
    "tools/loc/glyphs.py": "NR-02, M2 2.19",
    "tools/loc/check_font.py": "M2 2.19",
    "tools/narrative/fact_lint.py": "NR-02 (PR loc-gate), M2 2.20",
-   "tools/merge": "roadmap: merge tool that calls tools/harness/accept_check.py",
-   "tools/merge.py": "roadmap: merge tool that calls tools/harness/accept_check.py",
+   "tools/merge": "retired: ADR-017 replaced the merge tool with gh pr merge",
+   "tools/merge.py": "retired: ADR-017 replaced the merge tool with gh pr merge",
    "tools/harness/claim.py": "roadmap: writes .task.json from the issue label",
    "tools/digest": "PROD-S1, M1b 1.17 (digest builder; folder)",
    "tools/digest/build.py": "PROD-S1, M1b 1.17",

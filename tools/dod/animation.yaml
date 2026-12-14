@@ -17,7 +17,7 @@
     "content/sim/death_causes.json"
   ],
   "sources": [
-    "readiness-review.md 6а «Анимация» (project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/readiness-review.md)",
+    "readiness-review.md 6а «Анимация» (pig-game-base/research/architecture/2026-12-09-autonomy-readiness/readiness-review.md)",
     "docs/checks/anim-checks.md",
     "tools/anim/anim-thresholds.json",
     "fix-tools-a 2026-12-09: одна цепочка тела (gen_pig -> fit_rig -> build_anim --body-glb), TOON-лист, веса из .blend"
@@ -28,7 +28,7 @@
       "title": "anim_gate: каждый набор content/anim/<set>/ пересобирается из спеки (тело gen_pig при body.json); glTF-Validator; glb_lint с морфами thin/fat; anim_check на .glb и .fbx (веса из build-report.json, морфы thin/fat читаются из файла) и на .blend (невзвешенные вершины); скольжение, зависание, проникание, петля, скрещивание ног; TOON-лист и ролик; повторная сборка с теми же байтами GLB; отсутствующий выход любого шага = красный",
       "impl": "ready",
       "lane": "blender",
-      "red_test": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/anim/pig-body/run-summary.tsv (дефекты slide, loop, penetration, unweighted, bones, cross, noreport, nomorph и падения build_anim, render_anim, anim_check), anim/gate-red (набор с ригом сверх бюджета: код 1), anim/gate-empty.run.log (код 2)",
+      "red_test": "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/anim/pig-body/run-summary.tsv (дефекты slide, loop, penetration, unweighted, bones, cross, noreport, nomorph и падения build_anim, render_anim, anim_check), anim/gate-red (набор с ригом сверх бюджета: код 1), anim/gate-empty.run.log (код 2)",
       "source": "tools/anim/anim_gate.py + run_all.sh + build_anim.py + fit_rig.py + anim_check.py + render_anim.py; tools/assets/gen_pig.py",
       "cmd": [
         "{python}",
@@ -69,7 +69,7 @@
       "title": "DeathClipSpec: схема, длительность 2–4 с, пропуск, правило gore_level",
       "impl": "ready",
       "lane": "content",
-      "red_test": "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/anim/deathclip/lint-red.log (примеры examples-red); без --causes-file — код 2",
+      "red_test": "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/anim/deathclip/lint-red.log (примеры examples-red); без --causes-file — код 2",
       "source": "tools/anim/deathclip/lint_deathclip.py",
       "cmd": [
         "{python}",
