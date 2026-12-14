@@ -19,7 +19,7 @@ namespace Sim.Core
 
         public bool Equals(DayPhaseEdge other) => Tick == other.Tick && From == other.From && To == other.To;
         public override bool Equals(object obj) => obj is DayPhaseEdge other && Equals(other);
-        public override int GetHashCode() => HashCode.Combine(Tick, From, To);
+        public override int GetHashCode() => unchecked((int)StableHash.Mix64(StableHash.Mix64(StableHash.Mix64((ulong)Tick) ^ (ulong)(int)From) ^ (ulong)(int)To));
     }
 
     /// <summary>Pure rule listing ordered phase transitions inside a tick interval (from, to] of one day.</summary>
