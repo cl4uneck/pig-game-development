@@ -98,6 +98,16 @@ class ScanTests(unittest.TestCase):
         for value in ("76561197960265727", "76561202255233024", "12345678901234567"):
             self.assertEqual(self.counts(json.dumps({"s": value}))["steam_id"], 0, value)
 
+    def test_numeric_steamid_notation_and_boundaries(self):
+        for number in ("76561198000000000", "76561198000000000.0", "7.6561198e16",
+                       "7.656119796026573e16", "7.656120225523301e16"):
+            with self.subTest(number=number):
+                self.assertEqual(self.counts('{"metric":' + number + '}')["steam_id"], 1)
+        for number in ("7.656119796026571e16", "7.656120225523302e16",
+                       "1e16", "1.5", "1e9999", "true"):
+            with self.subTest(number=number):
+                self.assertEqual(self.counts('{"metric":' + number + '}')["steam_id"], 0)
+
     def test_ipv6_after_separator(self):
         for text in ("ip:2001:db8::1", "addr=2001:db8::1", "host:2001:db8::2:", "ip:::1"):
             self.assertEqual(self.counts(json.dumps({"m": text}))["ipv6"], 1, text)

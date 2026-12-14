@@ -26,7 +26,7 @@ decisions:
   coop_gate_b: "4 машины и 4 аккаунта Steam есть"   # встреча 2026-12-09, шлюз B в M4
 
 machines:
-- label: "oleksandr-mac"
+- label: "o-mac"
   owner: "O"
   collected_by: machine-inventory.sh
   collected_on: "2026-12-09"
