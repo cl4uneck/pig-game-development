@@ -8,6 +8,7 @@ using System.Text.Json;
 using Sim.Core;
 using Sim.Core.Bots;
 using Sim.Core.LevelGen;
+using Sim.Core.Validator;
 
 namespace Sim.Runner;
 
@@ -72,16 +73,45 @@ internal sealed class StageCatalog
 
         string version = Sim.Core.ContentVersion.Compute(Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
             .Select(p => KeyValuePair.Create(Path.GetRelativePath(content, p), File.ReadAllBytes(p))));
+        double TunableValue(string group, string name) =>
+            Read(Path.Combine(content, "tunables", group, name + ".json")).GetProperty("value").GetDouble();
+        float Tunable(string group, string name) =>
+            Read(Path.Combine(content, "tunables", group, name + ".json")).GetProperty("value").GetSingle();
+
+        // Countermeasure catalog (R33, ADR-004 ZR-13): replacement variations never enter the base pool, so a replacement
+        // in a layout means the measure was applied; the L1 context reads it from the layout itself.
+        string measuresDir = Path.Combine(content, "data", "countermeasures");
+        var countermeasures = (Directory.Exists(measuresDir)
+                ? Directory.GetFiles(measuresDir, "*.json").Order(StringComparer.Ordinal).Select(Read)
+                : Enumerable.Empty<JsonElement>())
+            .Select(c => new CountermeasureVariant(c.GetProperty("target").GetProperty("moduleId").GetString()!,
+                c.GetProperty("target").GetProperty("variationId").GetString()!,
+                c.GetProperty("effect").GetProperty("replacementVariationId").GetString()!)).ToArray();
+
         var skeletonSlots = slots.Select(s => (s.SlotId, s.Rotation, s.Allowed)).ToArray();
-        var generator = LayoutGenerator.FromSkeleton(stageId, version, skeletonSlots, modules, reserve);
+        var generator = LayoutGenerator.FromSkeleton(stageId, version, skeletonSlots, modules, reserve,
+            excludedFromBasePool: countermeasures.Select(m => (m.ModuleId, m.ReplacementVariationId)));
         // Generation context: the inputs besides the catalog that may change the layout. Canonical JSON, sorted keys.
         string contextJson = $"{{\"players\":{players}}}";
         string contextHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(contextJson)));
-        var stage = new T0Stage(stageId, version, contextHash, generator, new CatalogLayoutCheck(stageId, skeletonSlots, modules),
-            origins, graphs, skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!);
 
-        float Tunable(string group, string name) =>
-            Read(Path.Combine(content, "tunables", group, name + ".json")).GetProperty("value").GetSingle();
+        // Validator L1 (ADR-004) on the same catalog. Profiles: the M3 presets of killtest R7 with widths from tunables,
+        // the same matrix as the ValidatorL1Tests fixture until the profile matrix lives in content (ADR-004).
+        int WidthMm(string breed) => (int)Math.Round(TunableValue("breed", breed + "_capsule_width_m") * 1000);
+        var profiles = new[]
+        {
+            new TraversalProfile("breed.large_white", "large", WidthMm("large_white"), 0,
+                ["tag.passage.latch", "tag.passage.soft_ground", "tag.passage.high_threshold"]),
+            new TraversalProfile("breed.pot_bellied", "small", WidthMm("pot_bellied"), 0,
+                ["tag.passage.narrow_gap", "tag.passage.soft_ground", "tag.passage.high_threshold"]),
+        };
+        var rules = new ValidatorRules((int)TunableValue("layout", "min_routes_per_breed"),
+            ["tag.passage.crowd", "tag.passage.electric_fence"], [], ["spawn", "exit"], true);
+        var l1 = new LevelValidatorL1(ToSkeletonDef(skeleton), moduleFiles.Select(ToModuleDef), rules);
+        var validator = new T0LevelValidator(l1, new ValidationContext(profiles), countermeasures);
+
+        var stage = new T0Stage(stageId, version, contextHash, generator, validator,
+            origins, graphs, skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!);
         var config = new T0Config(players, siblings, model, Tunable("body", "move_speed_mps"),
             Tunable("body", "feed_weight_gain_kg"), Tunable("sibling", "offscreen_growth_factor"));
 
@@ -97,6 +127,43 @@ internal sealed class StageCatalog
     }
 
     private static JsonElement Read(string path) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(path));
+
+    private static string Str(JsonElement e, string key) => e.GetProperty(key).GetString()!;
+    private static IEnumerable<string> Strs(JsonElement e, string key) => e.GetProperty(key).EnumerateArray().Select(v => v.GetString()!);
+    private static IEnumerable<JsonElement> Items(JsonElement e, string key) => e.GetProperty(key).EnumerateArray();
+
+    private static MmPoint Point(JsonElement a) => new(a[0].GetInt32(), a[1].GetInt32(), a[2].GetInt32());
+
+    private static SocketDirection Direction(string value) => value switch
+    {
+        "east" => SocketDirection.East, "south" => SocketDirection.South,
+        "west" => SocketDirection.West, "north" => SocketDirection.North,
+        _ => throw new ArgumentException("Unknown socket direction " + value),
+    };
+
+    /// <summary>Module file (module.schema.json) as the L1 model: sockets, variation graphs, key points, guard visibility.</summary>
+    private static ModuleDef ToModuleDef(JsonElement m) => new(Str(m, "id"),
+        Point(m.GetProperty("footprint").GetProperty("minMm")), Point(m.GetProperty("footprint").GetProperty("maxMm")),
+        Items(m, "sockets").Select(s => new SocketDef(Str(s, "id"), Str(s, "type"), Point(s.GetProperty("positionMm")), Direction(Str(s, "direction")))),
+        Items(m, "variations").Select(v => new VariationDef(Str(v, "variationId"),
+            Items(v, "allowedRotations").Select(r => r.GetInt32()),
+            Items(v.GetProperty("graph"), "nodes").Select(n => new NodeDef(Str(n, "id"),
+                n.TryGetProperty("socketId", out JsonElement socket) && socket.ValueKind == JsonValueKind.String ? socket.GetString() : null)),
+            Items(v.GetProperty("graph"), "edges").Select(e => new EdgeDef(Str(e, "id"), Str(e, "from"), Str(e, "to"),
+                Items(e, "requirements").Select(r => new RequirementDef(Str(r, "tagId"),
+                    r.TryGetProperty("params", out JsonElement p) && p.TryGetProperty("crowd_verified", out JsonElement verified) &&
+                    verified.GetBoolean())),
+                e.GetProperty("clearanceMm").GetProperty("width").GetInt32(), e.GetProperty("clearanceMm").GetProperty("height").GetInt32(),
+                Strs(e, "routeIds"))),
+            Items(v, "keyPoints").Select(k => new KeyPointDef(Str(k, "id"), Str(k, "nodeId"), Str(k, "type"))),
+            Items(v, "guardVisibility").Select(g => new GuardVisibilityDef(Str(g, "guardId"), Strs(g, "visiblePointIds"))))));
+
+    private static SkeletonDef ToSkeletonDef(JsonElement s) => new(Str(s, "stageId"), Str(s, "entrySlotId"), Str(s, "exitSlotId"),
+        Items(s, "slots").Select(x => new SkeletonSlotDef(Str(x, "slotId"), Strs(x, "allowedModuleIds"),
+            Point(x.GetProperty("originMm")), x.GetProperty("rotation").GetInt32())),
+        Items(s, "connections").Select(c => new SkeletonConnectionDef(Str(c, "id"),
+            Str(c.GetProperty("from"), "slotId"), Str(c.GetProperty("from"), "socketId"),
+            Str(c.GetProperty("to"), "slotId"), Str(c.GetProperty("to"), "socketId"), Str(c, "type"))));
 
     /// <summary>content/ next to sim/Sim.sln above the binaries or the working directory.</summary>
     private static string FindContent()
