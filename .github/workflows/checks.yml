@@ -105,12 +105,17 @@ jobs:
         id: scope
         shell: bash
         run: |
-          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          if grep -Eq '^(game/|sim/|tools/checks/unity_gate\.py$|tools/unity_slot\.py$|\.github/workflows/checks\.yml$)' <<< "$changed"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
+          # --no-renames: a file moved out of game/ or sim/ still lists its old path. A bare diff with
+          # -- pathspecs is quoting-safe for non-ASCII names. Exit 0 = no changes, 1 = changes.
+          if git diff --quiet --no-renames "origin/${{ github.base_ref }}...HEAD" -- \
+            game/ sim/ tools/checks/unity_gate.py tools/unity_slot.py \
+            .github/workflows/checks.yml; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "unity-gate: no changes under game/, sim/ or the gate itself; the gate is skipped."
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then exit "$rc"; fi
+            echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
   unity-gate:
