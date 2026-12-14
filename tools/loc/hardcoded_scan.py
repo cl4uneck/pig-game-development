@@ -6,7 +6,7 @@ Default input: game/Assets. Exit: 0 clean, 1 findings, 2 input/usage error.
 
 This is a lexical check, not C# type inference or dataflow analysis. Covered
 sinks: text/tooltip/label/placeholder assignments (including object initializers),
-SetText's first argument, Label/Button/Toggle/Foldout/GUIContent constructors,
+SetText's text argument, Label/Button/Toggle/Foldout/GUIContent constructors,
 and GUI/GUILayout Label, Box, Button, Toggle, TextField and TextArea calls.
 Only literal expressions at those points are checked; indirect variables,
 custom wrappers, reflection and serialized scene text need the runtime audit.
@@ -16,7 +16,8 @@ are allowed. Interpolated strings are always text, even if they look like keys.
 
 UXML delegates to tools/ui/lint_uxml.py and retains localization/input errors.
 Stylesheet and focus rules stay in the UI gate. Explicit {Binding ...} values
-are runtime bindings rather than literal text; input hints follow lint_uxml.
+are runtime bindings. Only validated input tokens and whitespace may appear in
+an input hint without a localization key.
 UXML line numbers identify start tags, as in the existing UI lint.
 """
 import argparse
@@ -36,6 +37,10 @@ PROPERTIES = {'text', 'tooltip', 'label', 'placeholder'}
 CONSTRUCTORS = {'Label', 'Button', 'Toggle', 'Foldout', 'GUIContent'}
 IMGUI = {'Label', 'Box', 'Button', 'Toggle', 'TextField', 'TextArea'}
 BINDING = re.compile(r'^\{[Bb]inding\s+[^{}]+\}$')
+LITERAL_START = re.compile(r'''(?:\$+@?|@\$?)?("{3,}|"|')''')
+IDENTIFIER = re.compile(r'@?[A-Za-z_][A-Za-z_0-9]*')
+ASSIGNMENT_OR_ARROW = re.compile(r'\+=|==|=>|=')
+BRACKET_PAIRS = {')': '(', ']': '[', '}': '{'}
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,84 @@ class Token:
     offset: int
     literal: bool = False
     interpolated: bool = False
+
+    @property
+    def code(self):
+        return '' if self.literal else self.value
+
+
+def skip_comment(source, start):
+    if source.startswith('//', start):
+        end = source.find('\n', start)
+        return len(source) if end < 0 else end
+    if source.startswith('/*', start):
+        end = source.find('*/', start + 2)
+        if end < 0:
+            raise ValueError('unterminated C# comment')
+        return end + 2
+    return start
+
+
+def interpolation_end(source, start, braces):
+    """Skip an interpolation expression and its optional format suffix."""
+    closing = '}' * braces
+    depth = []
+    i = start
+    while i < len(source):
+        if not depth and source.startswith(closing, i):
+            return i + braces
+        after_comment = skip_comment(source, i)
+        if after_comment != i:
+            i = after_comment
+            continue
+        opening = LITERAL_START.match(source, i)
+        if opening:
+            i = literal_end(source, opening) + len(opening[1])
+            continue
+        char = source[i]
+        if char in '([{':
+            depth.append(char)
+        elif char in BRACKET_PAIRS and depth and depth[-1] == BRACKET_PAIRS[char]:
+            depth.pop()
+        elif not depth and char == ':':
+            if source.startswith('::', i):  # Alias qualifier in a C# expression
+                i += 2
+                continue
+            end = source.find(closing, i + 1)
+            if end >= 0:
+                return end + braces
+            break
+        i += 1
+    raise ValueError('unterminated C# interpolation')
+
+
+def literal_end(source, opening):
+    quote = opening[1]
+    raw = len(quote) >= 3
+    verbatim = '@' in opening[0]
+    braces = opening[0].count('$')
+    i = opening.end()
+    while i < len(source):
+        if source.startswith(quote, i):
+            if verbatim and quote == '"' and source.startswith('""', i):
+                i += 2
+                continue
+            return i
+        if not raw and not verbatim and source[i] == '\\':
+            i += 2
+        elif braces and source[i] == '{':
+            if raw:
+                end = i + 1
+                while end < len(source) and source[end] == '{':
+                    end += 1
+                i = interpolation_end(source, end, braces) if end - i >= braces else end
+            elif source.startswith('{{', i):
+                i += 2
+            else:
+                i = interpolation_end(source, i + 1, braces)
+        else:
+            i += 1
+    raise ValueError('unterminated C# literal')
 
 
 def tokens(source):
@@ -54,47 +137,28 @@ def tokens(source):
         if source[i].isspace():
             i += 1
             continue
-        if source.startswith('//', i):
-            end = source.find('\n', i)
-            i = len(source) if end < 0 else end
+        after_comment = skip_comment(source, i)
+        if after_comment != i:
+            i = after_comment
             continue
-        if source.startswith('/*', i):
-            end = source.find('*/', i + 2)
-            if end < 0:
-                raise ValueError('unterminated C# comment')
-            i = end + 2
-            continue
-        start = i
-        prefix = re.match(r'(?:\$+@?|@\$?)?("{3,}|"|\')', source[i:])
-        if prefix:
-            opening = prefix[0]
-            quote = prefix[1]
-            verbatim = '@' in opening
-            interpolated = '$' in opening
-            i += len(opening)
-            content_start = i
-            while i < len(source):
-                if source.startswith(quote, i):
-                    if verbatim and quote == '"' and source.startswith('""', i):
-                        i += 2
-                        continue
-                    value = source[content_start:i]
-                    i += len(quote)
-                    # Character literals are opaque but never player text strings.
-                    result.append(Token(value if quote != "'" else "<char>", start,
-                                        quote != "'", interpolated))
-                    break
-                if len(quote) == 1 and not verbatim and source[i] == '\\':
-                    i += 2
-                else:
-                    i += 1
+        opening = LITERAL_START.match(source, i)
+        if opening:
+            end = literal_end(source, opening)
+            # Character literals are opaque but never player text strings.
+            if opening[1] == "'":
+                result.append(Token('<char>', i))
             else:
-                raise ValueError('unterminated C# literal')
+                result.append(Token(source[opening.end():end], i, True, '$' in opening[0]))
+            i = end + len(opening[1])
             continue
-        identifier = re.match(r'@?[A-Za-z_][A-Za-z_0-9]*', source[i:])
+        identifier = IDENTIFIER.match(source, i)
+        operator = ASSIGNMENT_OR_ARROW.match(source, i)
         if identifier:
-            i += len(identifier[0])
-            result.append(Token(identifier[0].lstrip('@'), start))
+            result.append(Token(identifier[0].lstrip('@'), i))
+            i = identifier.end()
+        elif operator:
+            result.append(Token(operator[0], i))
+            i = operator.end()
         else:
             result.append(Token(source[i], i))
             i += 1
@@ -104,25 +168,90 @@ def tokens(source):
 def expression_end(items, start):
     """Stop at this argument/assignment boundary, preserving nested expressions."""
     depth = []
-    pairs = {')': '(', ']': '[', '}': '{'}
     for i in range(start, len(items)):
-        token = items[i]
-        if token.literal:
-            continue
-        value = token.value
+        value = items[i].code
         if not depth and value in {',', ';', ')', ']', '}'}:
             return i
         if value in {'(', '[', '{'}:
             depth.append(value)
-        elif value in pairs and depth and depth[-1] == pairs[value]:
+        elif value in BRACKET_PAIRS and depth and depth[-1] == BRACKET_PAIRS[value]:
             depth.pop()
     return len(items)
 
 
 def is_constructor(items, index):
-    while index >= 2 and items[index - 1].value == '.':
+    while index >= 2 and items[index - 1].code == '.':
         index -= 2
-    return index > 0 and items[index - 1].value == 'new'
+    return index > 0 and items[index - 1].code == 'new'
+
+
+def call_arguments(items, start):
+    """Return each argument's optional parameter name and expression tokens."""
+    arguments = []
+    while start < len(items) and items[start].code != ')':
+        end = expression_end(items, start)
+        parameter = None
+        if start + 1 < end and items[start + 1].code == ':':
+            parameter = items[start].code
+            start += 2
+        arguments.append((parameter, items[start:end]))
+        if end == len(items) or items[end].code != ',':
+            break
+        start = end + 1
+    return arguments
+
+
+def direct_literals(expression):
+    """Ignore helper call arguments and indexers in an ambiguous image/tooltip slot."""
+    opaque = []
+    previous = ''
+    for token in expression:
+        code = token.code
+        if code in {'(', '[', '{'}:
+            invocation = code == '(' and (IDENTIFIER.fullmatch(previous) is not None
+                                          or previous in {'>', ')', ']'})
+            opaque.append((bool(opaque) and opaque[-1]) or invocation or code == '[')
+        elif code in BRACKET_PAIRS and opaque:
+            opaque.pop()
+        elif token.literal and (not opaque or not opaque[-1]):
+            yield token
+        previous = code
+
+
+def ui_arguments(items, index):
+    name = items[index].code
+    previous = items[index - 1].code if index else ''
+    owner = items[index - 2].code if index >= 2 and previous == '.' else ''
+    constructor = name in CONSTRUCTORS and is_constructor(items, index)
+    if name == 'SetText' and previous == '.':
+        positions, parameters = {0}, {'text', 'sourceText'}
+    elif constructor:
+        positions, parameters = {0}, {'text'}
+    elif name in IMGUI and owner in {'GUI', 'GUILayout'}:
+        positions = {int(owner == 'GUI') + int(name == 'Toggle')}
+        parameters = {'text', 'content'}
+    else:
+        return
+
+    arguments = call_arguments(items, index + 2)
+    gui_content = constructor and name == 'GUIContent'
+    if gui_content:
+        # GUIContent(text|image, tooltip) and GUIContent(text, image, tooltip).
+        positions.add(2 if len(arguments) == 3 else 1)
+        parameters.add('tooltip')
+    for position, (parameter, expression) in enumerate(arguments):
+        if parameter is None:
+            if position not in positions:
+                continue
+        elif parameter not in parameters:
+            continue
+        # Callbacks contain code. The outer loop still visits any sinks inside.
+        if constructor and any(token.code == '=>' for token in expression):
+            continue
+        if gui_content and len(arguments) == 2 and position == 1 and parameter is None:
+            yield from direct_literals(expression)
+        else:
+            yield from expression
 
 
 def scan_cs(path):
@@ -131,39 +260,17 @@ def scan_cs(path):
     findings = []
     seen = set()
     for i, token in enumerate(items):
-        if token.literal:
-            continue
-        name = token.value
-        start = None
-        previous = items[i - 1].value if i else ''
-        following = items[i + 1].value if i + 1 < len(items) else ''
-        if (name in PROPERTIES and following == '='
-                and (previous in {'.', '{', ','})):
-            # Equality tests and expression-bodied lambdas are not assignments.
-            if i + 2 < len(items) and items[i + 2].value not in {'=', '>'}:
-                start = i + 2
+        name = token.code
+        previous = items[i - 1].code if i else ''
+        following = items[i + 1].code if i + 1 < len(items) else ''
+        if name in PROPERTIES and following in {'=', '+='} and previous in {'.', '{', ','}:
+            start = i + 2
+            expression = items[start:expression_end(items, start)]
         elif following == '(':
-            if name == 'SetText' and previous == '.':
-                start = i + 2
-            elif name in CONSTRUCTORS and is_constructor(items, i):
-                start = i + 2
-            elif (name in IMGUI and i >= 2 and previous == '.'
-                  and items[i - 2].value in {'GUI', 'GUILayout'}):
-                start = i + 2
-                if items[i - 2].value == 'GUI':
-                    start = expression_end(items, start) + 1  # Rect argument
-                if name == 'Toggle':
-                    start = expression_end(items, start) + 1  # bool argument
-        if start is None:
+            expression = ui_arguments(items, i)
+        else:
             continue
-        end = expression_end(items, start)
-        # Button(Action) and other callback constructors contain code, not text.
-        # Sinks inside a callback are still visited independently by the outer loop.
-        if name in CONSTRUCTORS and is_constructor(items, i) and any(
-                items[j].value == '=' and items[j + 1].value == '>'
-                for j in range(start, max(start, end - 1))):
-            continue
-        for literal in items[start:end]:
+        for literal in expression:
             if (not literal.literal or literal.offset in seen or not literal.value.strip()
                     or (not literal.interpolated and lint_uxml.KEY_RE.fullmatch(literal.value))):
                 continue
@@ -178,22 +285,35 @@ def scan_cs(path):
 def scan_uxml(path, keys, actions):
     report = lint_uxml.Report()
     lint_uxml.lint(path, keys, actions, report)
+    if any(item['code'] in {'invalid_uxml', 'input_error'} for item in report.findings):
+        return [{**item, 'sink': 'UXML'} for item in report.findings
+                if item['code'] in {'invalid_uxml', 'input_error'}]
+
+    nodes = lint_uxml.read_uxml(path)
+    allowed_bindings = {
+        (line, f'{sink}: expected a localization key, got {value!r}')
+        for _, attrs, line in nodes
+        for sink in lint_uxml.TEXT_ATTRIBUTES
+        if BINDING.fullmatch(value := attrs.get(sink, '').strip())
+    }
     findings = []
-    nodes = None
     for item in report.findings:
-        if item['code'] not in {'hardcoded_text', 'unknown_loc_key', 'invalid_uxml', 'input_error'}:
+        if item['code'] not in {'hardcoded_text', 'unknown_loc_key'}:
             continue
-        sink = item['message'].split(':', 1)[0] if item['code'] in {
-            'hardcoded_text', 'unknown_loc_key'} else 'UXML'
-        # Read values from the same parsed nodes; do not build a parallel XML parser.
-        if item['code'] == 'hardcoded_text':
-            if nodes is None:
-                nodes = lint_uxml.read_uxml(path)
-            values = [attrs.get(sink, '').strip() for _, attrs, line in nodes
-                      if line == item['line']]
-            if any(BINDING.fullmatch(value) and repr(value) in item['message'] for value in values):
+        if (item['line'], item['message']) in allowed_bindings:
+            continue
+        findings.append({**item, 'sink': item['message'].split(':', 1)[0]})
+
+    for _, attrs, line in nodes:
+        for sink in lint_uxml.TEXT_ATTRIBUTES:
+            value = attrs.get(sink, '').strip()
+            if not lint_uxml.is_input_hint(value, actions):
                 continue
-        findings.append({**item, 'sink': sink})
+            remaining = lint_uxml.PH_RE.sub(
+                lambda match: '' if lint_uxml.INPUT_RE.fullmatch(match[0]) else match[0], value)
+            if remaining.strip():
+                findings.append(dict(file=path.as_posix(), line=line, code='hardcoded_text',
+                                     sink=sink, message=f'{sink}: expected a localization key, got {value!r}'))
     return findings
 
 
@@ -239,7 +359,7 @@ def main(argv=None):
     exit_code = 2 if any(f['code'] == 'input_error' for f in findings) else int(bool(findings))
     if args.json:
         print(json.dumps(dict(tool='hardcoded_scan', checked_files=checked,
-                              findings=findings, exit_code=exit_code), ensure_ascii=False, indent=2))
+                              findings=findings, exit_code=exit_code), ensure_ascii=True, indent=2))
     else:
         for item in findings:
             print('{file}:{line}: {code}: {message}'.format(**item))
@@ -248,4 +368,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(errors='backslashreplace')
     sys.exit(main())

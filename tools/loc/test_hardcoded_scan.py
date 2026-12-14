@@ -1,5 +1,6 @@
 """Headless localization scan contract, using isolated C#/UXML fixtures."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -79,6 +80,52 @@ other.text = Loc.Get("ui.menu.play") + "!";
         report = self.scan('tmp.SetText("Day {0}", Get("technical")); Debug.Log("Diagnostic");')
         self.assertEqual([x['value'] for x in report['findings']], ['Day {0}'])
 
+    def test_operator_like_literals_and_compound_assignment(self):
+        for code, values in (
+            ('label.text = "=" + "Play";', ['=', 'Play']),
+            ('label.text = ">" + "Play";', ['>', 'Play']),
+            ('label.text += "Play";', ['Play']),
+            ('new Label("=" + ">" + "Play");', ['=', '>', 'Play']),
+        ):
+            with self.subTest(code=code):
+                self.assertEqual([x['value'] for x in self.scan(code)['findings']], values)
+
+    def test_imgui_named_arguments_and_content_overloads(self):
+        for code, values in (
+            ('new UnityEngine.GUIContent("ui.menu.play", "Click to play");', ['Click to play']),
+            ('new GUIContent(Icons.Play, "Click to play");', ['Click to play']),
+            ('new GUIContent("ui.menu.play", (ready ? "Play" : "Wait"));', ['Play', 'Wait']),
+            ('new GUIContent("ui.menu.play", Icons.Play, "Click to play");', ['Click to play']),
+            ('new GUIContent(tooltip: "Click to play", text: "ui.menu.play");', ['Click to play']),
+            ('GUI.Label(text: "Play", position: rect);', ['Play']),
+            ('GUI.Label(content: new GUIContent("Play"), position: rect);', ['Play']),
+            ('GUI.Toggle(text: "Play", position: rect, value: false);', ['Play']),
+            ('GUILayout.Toggle(text: "Play", value: false);', ['Play']),
+        ):
+            with self.subTest(code=code):
+                self.assertEqual([x['value'] for x in self.scan(code)['findings']], values)
+        self.scan('GUI.Label(position: GetRect("layout-id"), text: "ui.menu.play");', 0)
+        self.scan('new GUIContent(image: GetIcon("asset-id"), text: "ui.menu.play");', 0)
+        self.scan('new GUIContent("ui.menu.play", Resources.Load<Texture>("asset-id"));', 0)
+        self.scan('new GUIContent("ui.menu.play", icons["asset-id"]);', 0)
+
+    def test_interpolation_expressions_keep_quoted_text_opaque(self):
+        for literal in (
+            '$"{Get("/*")}"',
+            '$@"{{escaped}} {Get(@"/*")}"',
+            '$"{Get($"nested {Get("/*")}")}"',
+            '$"{Get(/* } */ new { Pattern = "/*" })}"',
+            '$$"""{{Get("""/*""")}}"""',
+            '$"{hours:hh\'h\'mm}"',
+        ):
+            with self.subTest(literal=literal):
+                report = self.scan(f'Debug.Log({literal});\nlabel.text = "Play";')
+                self.assertEqual([(x['line'], x['value']) for x in report['findings']], [(2, 'Play')])
+
+    def test_interpolated_ui_literal_is_reported_as_one_value(self):
+        report = self.scan('label.text = $"Play {Get("/*")}";')
+        self.assertEqual([x['value'] for x in report['findings']], ['Play {Get("/*")}'])
+
     def test_uxml_uses_existing_linter(self):
         report = self.scan('<UXML>\n<Label text="Play" tooltip="Wait" />\n</UXML>', name='UI.uxml')
         self.assertEqual(len(report['findings']), 2)
@@ -90,6 +137,17 @@ other.text = Loc.Get("ui.menu.play") + "!";
 <Label name="technical-id" text="ui.menu.play" />
 <Label text="{Binding player.Name}" tooltip="{input:interact}" />
 </UXML>''', 0, 'UI.uxml')
+
+    def test_uxml_input_tokens_cannot_hide_visible_text(self):
+        code = ('<UXML>\n<Label text="Press {input:interact} to open" '
+                'tooltip="{input:interact} / {input:interact}" />\n</UXML>')
+        findings = self.scan(code, name='UI.uxml')['findings']
+        self.assertEqual([(x['line'], x['sink']) for x in findings],
+                         [(2, 'text'), (2, 'tooltip')])
+        self.scan('<UXML><Label text="{input:interact} {input:interact}" /></UXML>',
+                  0, 'UI.uxml')
+        invalid = self.scan('<UXML><Label text="{input:invalid-action}" /></UXML>', name='UI.uxml')
+        self.assertEqual([x['code'] for x in invalid['findings']], ['hardcoded_text'])
 
     def test_unknown_uxml_key_and_malformed_xml(self):
         self.assertEqual(self.scan('<UXML><Label text="ui.menu.absent" /></UXML>',
@@ -152,6 +210,24 @@ other.text = Loc.Get("ui.menu.play") + "!";
         self.assertIn('text', run.stdout)
         run = subprocess.run([sys.executable, '-B', str(CLI), '--invalid'], capture_output=True)
         self.assertEqual(run.returncode, 2)
+
+    def test_reports_under_cp1251(self):
+        path = self.write('UI.cs', 'label.text = "Играть □";')
+        for args in (['--json'], []):
+            with self.subTest(args=args):
+                run = subprocess.run([sys.executable, '-B', str(CLI), str(path), *args],
+                                     capture_output=True, encoding='cp1251',
+                                     env={**os.environ, 'PYTHONIOENCODING': 'cp1251'})
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual(run.stderr, '')
+                if args:
+                    finding, = json.loads(run.stdout)['findings']
+                    self.assertTrue(finding['file'].endswith('UI.cs'))
+                    self.assertEqual((finding['line'], finding['sink'], finding['value']),
+                                     (1, 'text', 'Играть □'))
+                else:
+                    self.assertIn('UI.cs:1: hardcoded_text: text:', run.stdout)
+                    self.assertIn('Играть \\u25a1', run.stdout)
 
 
 if __name__ == '__main__':
