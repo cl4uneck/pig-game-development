@@ -69,6 +69,7 @@ description: Основной цикл роя агентов «продолжи 
 | Свои клеймы | `PY tools/swarm_claim.py heartbeat <N> --handle <H> --session <S> --machine <M> --session-log <LOG>` → `PY tools/swarm_claim.py checkpoint <N> --latest` → сверь ветку и SHA (`git fetch`, `git rev-parse`) → продолжай с «Точного следующего шага». Код 4 `live_session_other_machine` — задачей занята другая твоя сессия: не трогай |
 | `heartbeat`: «клейм чужой» (код 4) | Задачу перехватили: сними её из плана, ветку не удаляй |
 | PR открыт, замок держишь | `PY tools/swarm_claim.py release <N> --handle <H> --machine <M> --to in-review --session-log <LOG>` |
+| Остаток своей частичной поставки (`partial_revision`) | Задача в `status:ready` с меткой `partial-delivery`, твой PR слит с `Refs`. Клейм как в шаге 5, п. 3; остаток — в последнем комментарии задачи. Сутки после слияния `next` отдаёт её только тебе |
 | Свои PR, готовые к слиянию (`ready_to_merge`) | Слей по шагу 4 |
 | Свои задачи `needs-human` | Только в отчёт |
 
@@ -99,7 +100,7 @@ description: Основной цикл роя агентов «продолжи 
 1. Воркер сверяет готовность и возвращает SHA головы из `gh pr view <PR> --repo <repo> --json headRefOid,mergeable,reviewDecision`.
 2. Менеджер выполняет слияние на этом SHA. В разработке — `gh pr merge <PR> --repo cl4uneck/pig-game-development --merge --delete-branch --match-head-commit <SHA>`. В базе — `gh pr merge <PR> --repo cl4uneck/pig-game-base --squash --delete-branch --match-head-commit <SHA>`.
 3. Отказ (голова сдвинулась, конфликт, красные проверки) — не обходи: свой PR чини (шаг 2), чужой оставь, в отчёт.
-4. После слияний: `PY tools/swarm_queue.py unblock --apply --handle <H> --session-log <LOG>`.
+4. После слияний: `PY tools/swarm_queue.py unblock --apply --handle <H> --session-log <LOG>`. Слитый PR с `Refs` (частичная поставка, `AGENTS.md` §8 п. 1): `unblock` ставит задаче `partial-delivery`, пишет «сдано / остаток / чего ждёт» по разделу «Остаток» PR и переводит её в `status:ready` (доработка автора) или `status:blocked` (ждёт задачу или дату; вернёт в ready сам). Раздела «Остаток» нет — задача уходит в ready с просьбой сверить критерии.
 
 ## Шаг 5. Захват задачи
 

@@ -34,6 +34,12 @@
 - `unblock` возвращает в `status:ready` (или `status:blocked` при невыполненных зависимостях) карточку
   `status:in-review` без открытого PR и без живого клейма, не менявшуюся дольше
   `zones.in_review_grace_minutes`, и оставляет комментарий.
+- Частичная поставка (SW-PARTIAL, 14.12.2026): если последний слитый PR такой карточки ссылается на неё
+  `Refs` без `Closes` (`partial_prs` снимка — из ленты issue), `unblock` ставит `partial-delivery`, пишет
+  комментарий «сдано / остаток / чего ждёт» по разделу «Остаток» PR и переводит: есть что делать, остаток
+  не описан или не размечен — `status:ready` (`mine` и `next` отдают задачу автору PR первой, другим она
+  закрыта `claim.revision_takeover_hours` после слияния); каждый пункт ждёт `#N`, `[ID]` или дату —
+  `status:blocked`, обратно в ready, когда наступит любое условие. С закрытых issue метку снимает `unblock`.
 - Для настроенного индекса пересечение допустимо, если обе задачи явно добавляют
   только новые записи и указывают непересекающиеся ключи в `swarm:task`, например
   `"index_appends": {"decisions/README.md": ["ADR-020"]}`.
@@ -59,6 +65,7 @@ import os
 import platform
 import re
 import subprocess
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +91,8 @@ TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
 REFS_RE = re.compile(r"^[ \t]{0,3}refs[ \t]*:?[ \t]+(?:([\w.-]+/[\w.-]+))?#(\d+)\b",
                      re.IGNORECASE | re.MULTILINE)
 NEXT_ISSUE_REF_RE = re.compile(r"[ \t]*,[ \t]*(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+
+PARTIAL_LABEL = "partial-delivery"
 
 BOARD_MARKER = "<!-- swarm:board -->"
 BOARD_START, BOARD_END = "<!-- swarm:board:start -->", "<!-- swarm:board:end -->"
@@ -207,6 +216,17 @@ def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = Tr
     return data if want is None or isinstance(data, want) else None
 
 
+def _listed_refs(pattern: re.Pattern[str], text: str, repo: str, queue_repo: str, out: list[int]) -> None:
+    """Дописать в `out` issue очереди из ссылок `pattern` и следующих за ними списков `, #N`."""
+    for first in pattern.finditer(text):
+        match = first
+        while match:
+            target, number = match.group(1) or repo, int(match.group(2))
+            if target.lower() == queue_repo.lower() and number not in out:
+                out.append(number)
+            match = NEXT_ISSUE_REF_RE.match(text, match.end())
+
+
 def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs: bool = False) -> list[int]:
     """Issue очереди из `Closes`, маркера `swarm:pr` и, для диагностики, `Refs` и списков ссылок."""
     out = rules.closes_refs(body, repo, queue_repo)
@@ -215,14 +235,17 @@ def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs:
         out.append(marked)
     if include_refs:
         for pattern, text in ((rules.CLOSES_RE, rules.unquoted(body)), (REFS_RE, body or "")):
-            for first in pattern.finditer(text):
-                match = first
-                while match:
-                    target, number = match.group(1) or repo, int(match.group(2))
-                    if target.lower() == queue_repo.lower() and number not in out:
-                        out.append(number)
-                    match = NEXT_ISSUE_REF_RE.match(text, match.end())
+            _listed_refs(pattern, text, repo, queue_repo, out)
     return out
+
+
+def refs_only(body: str | None, repo: str, queue_repo: str, n: int) -> bool:
+    """PR ссылается на issue `n` строкой `Refs` и не закрывает её (`Closes`): частичная поставка."""
+    refs: list[int] = []
+    _listed_refs(REFS_RE, body or "", repo, queue_repo, refs)
+    closes: list[int] = []
+    _listed_refs(rules.CLOSES_RE, rules.unquoted(body), repo, queue_repo, closes)
+    return n in refs and n not in closes
 
 
 def collect_review_details(gh: Any, row: dict) -> str | None:
@@ -287,7 +310,49 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
         claim["checkpoint"] = ({"url": cp.get("url"), "marker": cp["marker"]} if cp else None)
     return {"schema": SNAPSHOT_SCHEMA, "now": lib.iso(gh.now()), "queue_repo": queue_repo,
             "repos": dict(cfg["repos"]), "issues": issues, "prs": prs,
-            "open_pr_counts": open_pr_counts, "claims": claims}
+            "open_pr_counts": open_pr_counts, "claims": claims,
+            "partial_prs": collect_partial_prs(gh, queue_repo, issues, prs)}
+
+
+def latest_merged_pr(timeline: list, n: int, queue_repo: str) -> dict | None:
+    """Последний слитый PR из перекрёстных ссылок ленты issue, который связан с ней (`Closes`, `Refs`, маркер)."""
+    best = None
+    for event in timeline:
+        if not isinstance(event, dict) or event.get("event") != "cross-referenced":
+            continue
+        source = (event.get("source") or {}).get("issue")
+        if not isinstance(source, dict):
+            continue
+        merged_at = (source.get("pull_request") or {}).get("merged_at")
+        repo = (source.get("repository") or {}).get("full_name")
+        if not merged_at or not isinstance(repo, str) or not isinstance(source.get("number"), int):
+            continue
+        body = source.get("body") or ""
+        if n not in linked_issues(body, repo, queue_repo, include_refs=True):
+            continue
+        row = {"repo": repo, "number": source["number"], "author": _login(source.get("user")),
+               "merged_at": merged_at, "body": body, "url": source.get("html_url")}
+        if best is None or merged_at > best["merged_at"]:
+            best = row
+    return best
+
+
+def collect_partial_prs(gh: Any, queue_repo: str, issues: list[dict], prs: list[dict]) -> dict[str, dict | None]:
+    """Последний слитый PR для открытых issue `status:in-review` без открытого PR и с меткой `partial-delivery`.
+
+    Ключ — номер issue строкой; `null` — лента прочитана, слитого PR нет; нет ключа — лента не прочитана."""
+    linked = {n for pr in prs for n in linked_issues(pr.get("body"), pr["repo"], queue_repo, include_refs=True)}
+    out: dict[str, dict | None] = {}
+    for issue in issues:
+        n, labels = issue["number"], issue.get("labels") or []
+        if issue.get("state") != "open":
+            continue
+        if not (PARTIAL_LABEL in labels or ("status:in-review" in labels and n not in linked)):
+            continue
+        timeline = _try_get(gh, f"repos/{queue_repo}/issues/{n}/timeline", None, True, want=list)
+        if timeline is not None:
+            out[str(n)] = latest_merged_pr(timeline, n, queue_repo)
+    return out
 
 
 # =========================================================================== чистая логика
@@ -319,6 +384,150 @@ def pr_return(pr: dict) -> dict | None:
 
 def checks_state(pr: dict) -> str:
     return (pr.get("checks") or {}).get("state", "none")
+
+
+# --------------------------------------------------------------------------- частичная поставка
+
+REMAINDER_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s*Остаток\b", re.IGNORECASE)
+HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
+ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+CAN_DO_RE = re.compile(r"можно\s+делать", re.IGNORECASE)
+WAITS_RE = re.compile(r"жд[её]т\s*:\s*(.+)$", re.IGNORECASE)
+WAIT_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+WAIT_ISSUE_RE = re.compile(r"(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+WAIT_ID_RE = re.compile(r"\[([^\]\s]+)\]")
+ITEM_TAIL_RE = re.compile(r"[\s—–:(,;-]+$")
+
+
+def _clean(text: str, limit: int = 200) -> str:
+    """Текст PR в комментарии — данные: одна строка, без упоминаний и разметки ссылок, с обрезкой."""
+    text = re.sub(r"\s+", " ", text).strip().replace("@", "@\u200b").replace("<", "‹").replace(">", "›")
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def parse_remainder(body: str | None) -> list[dict] | None:
+    """Раздел «Остаток» тела PR: пункты списка до следующего заголовка. Нет раздела — None.
+
+    Пункт: `<критерий> — можно делать` или `<критерий> — ждёт: #N | owner/repo#N | YYYY-MM-DD | [ID]`
+    (несколько условий через запятую). `state`: `can_do`, `waits` или `unmarked` (статус не распознан)."""
+    lines = HTML_COMMENT_RE.sub("", body or "").splitlines()
+    start = next((i for i, line in enumerate(lines) if REMAINDER_HEADING_RE.match(line)), None)
+    if start is None:
+        return None
+    items: list[dict] = []
+    for line in lines[start + 1:]:
+        if HEADING_RE.match(line):
+            break
+        m = ITEM_RE.match(line)
+        if not m:
+            continue
+        text = m.group(1)
+        wait = WAITS_RE.search(text)
+        can = CAN_DO_RE.search(text)
+        if wait:
+            cond = wait.group(1)
+            waits = ([{"date": d} for d in WAIT_DATE_RE.findall(cond)]
+                     + [{"repo": r or None, "issue": int(x)} for r, x in WAIT_ISSUE_RE.findall(cond)]
+                     + [{"id": i} for i in WAIT_ID_RE.findall(cond)])
+            item = {"text": ITEM_TAIL_RE.sub("", text[:wait.start()]), "state": "waits" if waits else "unmarked",
+                    "waits": waits, "condition": cond.strip()}
+        elif can:
+            item = {"text": ITEM_TAIL_RE.sub("", text[:can.start()]), "state": "can_do", "waits": []}
+        else:
+            item = {"text": text, "state": "unmarked", "waits": []}
+        item["text"] = item["text"] or text
+        items.append(item)
+    return items
+
+
+def wait_met(q: "Queue", wait: dict) -> bool | None:
+    """Условие ожидания наступило: дата прошла, issue закрыта, задача с ID выполнена. None — не проверить."""
+    if "date" in wait:
+        try:
+            return q.now.date() >= date.fromisoformat(wait["date"])
+        except ValueError:
+            return None
+    if "issue" in wait:
+        repo = wait.get("repo") or q.snap.get("queue_repo")
+        if str(repo).lower() != str(q.snap.get("queue_repo", "")).lower() or wait["issue"] not in q.issues:
+            return None
+        return q.issues[wait["issue"]].get("state") == "closed"
+    if "id" in wait:
+        return q.done(wait["id"]) if wait["id"] in q.index else None
+    return None
+
+
+def assess_remainder(q: "Queue", items: list[dict] | None, n: int) -> dict:
+    """Куда идёт задача с частичной поставкой: `ready` (есть что делать, условие наступило, остаток не описан
+    или не размечен) или `blocked` (каждый пункт ждёт непроверенного ещё условия)."""
+    if not items:
+        return {"to": "status:ready", "described": False, "items": items or [], "waiting": [], "met": []}
+    waiting, met, blocked = [], [], True
+    for item in items:
+        states = [wait_met(q, w) for w in item["waits"]]
+        for wait, state in zip(item["waits"], states):
+            (met if state else waiting).append(wait)
+        # пункт держит задачу, только пока все его условия проверяемы и ни одно не наступило
+        item["unverifiable"] = item["state"] == "waits" and all(st is None for st in states)
+        if item["state"] != "waits" or item["unverifiable"] or any(states):
+            blocked = False
+    return {"to": "status:blocked" if blocked else "status:ready", "described": True, "items": items,
+            "waiting": waiting, "met": met}
+
+
+def _wait_text(wait: dict) -> str:
+    if "date" in wait:
+        return wait["date"]
+    if "issue" in wait:
+        return f"{wait['repo']}#{wait['issue']}" if wait.get("repo") else f"#{wait['issue']}"
+    return f"[{wait.get('id')}]"
+
+
+ITEM_STATE_TEXT = {"can_do": "можно делать", "unmarked": "статус не размечен"}
+
+
+def partial_comment(q: Queue, n: int, pr: dict, verdict: dict, to: str, unmet: list[str]) -> str:
+    """Комментарий «сдано / остаток / чего ждёт» по разделу «Остаток» слитого PR."""
+    ref = f"{pr['repo']}#{pr['number']}"
+    lines = [f"**Частичная поставка (`{PARTIAL_LABEL}`)** — `swarm_queue.py unblock`, SW-PARTIAL.", "",
+             f"- **Сдано:** PR {ref} (слит {str(pr.get('merged_at') or '')[:10]} с `Refs`, автор `{pr.get('author')}`).",
+             "- **Остаток:**" if verdict["described"] else
+             "- **Остаток:** не описан (в PR нет раздела «Остаток»), сверь критерии приёмки с тем, что слито."]
+    for item in verdict["items"]:
+        state = ("ждёт: " + ", ".join(_wait_text(w) for w in item["waits"])) if item["state"] == "waits" \
+            else ITEM_STATE_TEXT[item["state"]]
+        if item.get("unverifiable"):
+            state += " (условие не проверить автоматически, сверь вручную)"
+        lines.append(f"  - {_clean(item['text'])} — {state}")
+    waits = verdict["waiting"]
+    if unmet:
+        lines.append("- **Чего ждёт:** зависимостей " + ", ".join(f"`{d}`" for d in unmet) + ".")
+    elif not verdict["described"]:
+        lines.append("- **Чего ждёт:** неизвестно. Если остаток ждёт срока или задачи, добавь в описание слитого PR "
+                     "раздел «Остаток» (`ждёт: #N`, `[ID]` или `YYYY-MM-DD`) и поставь `status:blocked`: "
+                     "`unblock` вернёт задачу в ready, когда условие наступит.")
+    elif to == "status:blocked":
+        lines.append("- **Чего ждёт:** " + ", ".join(_wait_text(w) for w in waits)
+                     + ". Наступит любое условие — `unblock` вернёт задачу в `status:ready`.")
+    elif waits:
+        lines.append("- **Чего ждёт:** часть остатка можно делать сейчас, остальное ждёт "
+                     + ", ".join(_wait_text(w) for w in waits) + ".")
+    else:
+        lines.append("- **Чего ждёт:** ничего, остаток можно делать.")
+    if to == "status:ready":
+        author = pr.get("author")
+        lines.append(f"\nПеревожу в `status:ready`: доработка, `next` и `mine` отдают задачу автору `{author}` первой.")
+    else:
+        lines.append("\nПеревожу в `status:blocked`: задача не держит зону файлов.")
+    lines.append("Когда критерии выполнены, закройте issue с доказательством (PR `Closes` или ссылка на проверки).")
+    return "\n".join(lines)
+
+
+def partial_ready_comment(verdict: dict) -> str:
+    met = ", ".join(_wait_text(w) for w in verdict["met"]) or "условие"
+    return (f"Частичная поставка: наступило {met} — возвращаю в `status:ready` (`swarm_queue.py unblock`, "
+            "SW-PARTIAL). Остаток — в последнем комментарии с меткой `partial-delivery`.")
 
 
 class Queue:
@@ -370,6 +579,12 @@ class Queue:
                 continue
             for n in linked_issues(pr.get("body"), str(pr.get("repo", "")), queue_repo, include_refs=True):
                 self.issue_prs.setdefault(n, []).append(pr)
+        # Последний слитый PR по issue (`collect_partial_prs`): нет ключа — не прочитан, None — слитого PR нет.
+        raw = snapshot.get("partial_prs")
+        self.partial_prs: dict[int, dict | None] = {}
+        for key, row in (raw.items() if isinstance(raw, dict) else []):
+            if str(key).isdigit() and (row is None or isinstance(row, dict)):
+                self.partial_prs[int(key)] = row
 
     def _preferred(self, nums: list[int]) -> int:
         """Дубль ID: открытый (меньший номер), затем закрытый `completed` (последний), затем последний."""
@@ -559,6 +774,35 @@ class Queue:
     def issue_url(self, n: int) -> str:
         return f"https://github.com/{self.snap['queue_repo']}/issues/{n}"
 
+    # ---- частичная поставка (SW-PARTIAL)
+    def partial_pr(self, n: int) -> dict | None:
+        """Последний слитый PR по issue, если он только ссылается на неё (`Refs` без `Closes`)."""
+        pr = self.partial_prs.get(n)
+        if not pr or not isinstance(pr.get("number"), int):
+            return None
+        queue_repo = str(self.snap.get("queue_repo") or self.cfg.get("queue_repo", ""))
+        return pr if refs_only(pr.get("body"), str(pr.get("repo", "")), queue_repo, n) else None
+
+    def remainder(self, n: int) -> dict | None:
+        pr = self.partial_pr(n)
+        return assess_remainder(self, parse_remainder(pr.get("body")), n) if pr else None
+
+    def revision_author(self, n: int) -> str | None:
+        """Автор частичной поставки, если задача ждёт доработки (`status:ready` + `partial-delivery`)."""
+        if not self.is_open(n) or PARTIAL_LABEL not in self.labels(n) or "status:ready" not in self.labels(n):
+            return None
+        pr = self.partial_pr(n)
+        return pr.get("author") if pr else None
+
+    def revision_reserved_for(self, n: int) -> str | None:
+        """Автор частичной поставки, за которым задача закреплена `claim.revision_takeover_hours` после слияния."""
+        author = self.revision_author(n)
+        merged = (self.partial_pr(n) or {}).get("merged_at")
+        if not author or not merged:
+            return None
+        age = (self.now - lib.parse_iso(merged)).total_seconds() / 3600.0
+        return author if age < self.review_hours() else None
+
 
 # =========================================================================== команды
 
@@ -584,6 +828,13 @@ def cmd_mine(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                       "state": c.get("state"), "age_hours": c.get("age_hours"), "branch": c.get("branch"),
                       "session": c.get("session"), "checkpoint_url": cp.get("url"),
                       "checkpoint": cp.get("marker")})
+    for n in sorted(q.issues):
+        # SW-PARTIAL: остаток своей частичной поставки — доработка, берётся обычным `claim`
+        if q.revision_author(n) == handle and n not in q.claims:
+            pr = q.partial_pr(n) or {}
+            items.append({"priority": 3, "kind": "partial_revision", **_issue_ref(q, n),
+                          "pr": pr.get("number"), "pr_repo": pr.get("repo"), "merged_at": pr.get("merged_at"),
+                          "url": q.issue_url(n)})
     for pr in own:
         ok, ev = q.ready(pr)
         if ok:
@@ -701,6 +952,9 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
     target = q.for_letter(n)
     if target and target != letter:
         reasons.append(_reason("for_other", target))
+    reserved = q.revision_reserved_for(n)
+    if reserved and reserved != a.handle:
+        reasons.append(_reason("partial_revision_reserved", reserved))
     if q.unity_editor(n) and a.unity_slots_free <= 0:
         reasons.append(_reason("no_unity_slot"))
     if conflict:
@@ -723,11 +977,14 @@ def shift_ties(candidates: list[dict], letter: str | None, all_letters: list[str
     offset = LETTER_SHIFT.get(letter or "", all_letters.index(letter) if letter in all_letters else 0)
     out: list[dict] = []
     i = 0
+
+    def tie(c: dict) -> tuple:
+        return (bool(c.get("revision")), c["prio"], c["unblocks"], c["milestone"])
+
     while i < len(candidates):
-        key = (candidates[i]["prio"], candidates[i]["unblocks"], candidates[i]["milestone"])
+        key = tie(candidates[i])
         j = i
-        while j < len(candidates) and (candidates[j]["prio"], candidates[j]["unblocks"],
-                                       candidates[j]["milestone"]) == key:
+        while j < len(candidates) and tie(candidates[j]) == key:
             j += 1
         group = candidates[i:j]
         k = offset % len(group)
@@ -737,8 +994,9 @@ def shift_ties(candidates: list[dict], letter: str | None, all_letters: list[str
 
 
 def candidate_key(c: dict) -> tuple:
-    """Порядок кандидатов `next`: приоритет, сколько задач разблокирует, майлстоун, номер."""
-    return (c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"])
+    """Порядок кандидатов `next`: своя доработка частичной поставки, приоритет, сколько задач разблокирует,
+    майлстоун, номер."""
+    return (0 if c.get("revision") else 1, c["prio"], -c["unblocks"], milestone_key(c["milestone"]), c["issue"])
 
 
 def select_batch(q: Queue, candidates: list[dict], refused: list[dict], size: int,
@@ -805,7 +1063,8 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         candidates.append({**_issue_ref(q, n), "repo": q.target_repo(n), "prio": q.prio(n),
                            "unblocks": q.unblocks(ident), "milestone": ms[0] if ms else None,
                            "files": q.files(n), "unity_editor": q.unity_editor(n),
-                           "role": meta.get("role"), "size": meta.get("size"), "url": q.issue_url(n)})
+                           "role": meta.get("role"), "size": meta.get("size"), "url": q.issue_url(n),
+                           "revision": q.revision_author(n) == handle})
     candidates.sort(key=candidate_key)
     candidates = shift_ties(candidates, letter, sorted(set(q.participants.values())))
     ordinary_empty = not candidates
@@ -1088,6 +1347,11 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
     plan, missing = [], []
     zombies = set(in_review_zombies(q))
     for n in sorted(q.issues):
+        if not q.is_open(n) and PARTIAL_LABEL in q.labels(n):
+            # закрытая задача: остаток сдан или снят — метка частичной поставки больше не нужна
+            plan.append({**_issue_ref(q, n), "from": PARTIAL_LABEL, "to": None, "unmet": [],
+                         "reason": "partial_closed"})
+            continue
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or q.missing_task_marker(n):
             continue
         labels = q.labels(n)
@@ -1098,6 +1362,17 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
             missing.append({**_issue_ref(q, n), "missing": gone})
         if n in zombies and not q.needs_human(n):
             unmet = q.unmet(n)
+            pr = q.partial_pr(n)
+            if pr:
+                # SW-PARTIAL: последний слитый PR — с `Refs`; остаток из его раздела «Остаток»
+                verdict = q.remainder(n)
+                to = "status:blocked" if unmet else verdict["to"]
+                plan.append({**_issue_ref(q, n), "from": "status:in-review", "to": to, "unmet": unmet,
+                             "reason": "partial_delivery", "add_labels": [PARTIAL_LABEL],
+                             "pr": {k: pr.get(k) for k in ("repo", "number", "author", "merged_at")},
+                             "remainder_described": verdict["described"],
+                             "comment": partial_comment(q, n, pr, verdict, to, unmet)})
+                continue
             to = "status:blocked" if unmet else "status:ready"
             plan.append({**_issue_ref(q, n), "from": "status:in-review", "to": to, "unmet": unmet,
                          "reason": "in_review_without_pr", "comment": ZOMBIE_COMMENT.format(to=to)})
@@ -1105,6 +1380,17 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
         if q.needs_human(n) or "status:claimed" in labels or "status:in-review" in labels or n in q.claims:
             continue
         unmet = q.unmet(n)
+        if PARTIAL_LABEL in labels and "status:blocked" in labels and not unmet:
+            # ожидание частичной поставки: в ready, когда наступило условие из «Остатка»; без данных — не трогаем
+            if n not in q.partial_prs:
+                continue
+            verdict = q.remainder(n)
+            if verdict is not None:
+                # только наступившее условие: блокировку вручную (остаток не описан или «можно делать») не снимаем
+                if verdict["to"] == "status:ready" and verdict["met"]:
+                    plan.append({**_issue_ref(q, n), "from": "status:blocked", "to": "status:ready", "unmet": [],
+                                 "reason": "partial_wait_over", "comment": partial_ready_comment(verdict)})
+                continue
         if not unmet and "status:blocked" in labels:
             plan.append({**_issue_ref(q, n), "from": "status:blocked", "to": "status:ready", "unmet": []})
         elif unmet and "status:ready" in labels:
@@ -1154,9 +1440,11 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
             for item in plan:
                 try:
                     fresh = _fresh_labels(gh, repo, item["issue"])
-                    zombie = item.get("reason") == "in_review_without_pr"
+                    zombie = item.get("reason") in ("in_review_without_pr", "partial_delivery")
                     # зомби in-review: метка in-review ожидаема, но не claimed; иначе — никаких эксклюзивных
                     exclusive = ("status:claimed",) if zombie else STATUS_EXCLUSIVE
+                    if item.get("reason") == "partial_closed":
+                        exclusive = ()
                     if item["from"] not in fresh or any(x in fresh for x in exclusive) or "lock" in fresh:
                         skipped.append({"issue": item["issue"], "reason": "labels_changed", "labels": fresh})
                         continue
@@ -1167,9 +1455,10 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
                         if item["issue"] in live:
                             skipped.append({"issue": item["issue"], "reason": "live_claim"})
                             continue
-                    gh.cli("issue", "edit", str(item["issue"]), "--repo", repo,
-                           "--remove-label", item["from"], "--add-label", item["to"])
-                    if zombie:
+                    add = [x for x in [item["to"], *item.get("add_labels", [])] if x and x not in fresh]
+                    gh.cli("issue", "edit", str(item["issue"]), "--repo", repo, "--remove-label", item["from"],
+                           *(("--add-label", ",".join(add)) if add else ()))
+                    if item.get("comment"):
                         gh.cli("issue", "comment", str(item["issue"]), "--repo", repo, "--body", item["comment"])
                 except (GitHubError, QueueError) as exc:
                     errors.append({"issue": item["issue"], "error": str(exc)})
@@ -1369,7 +1658,11 @@ def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                 open_pr_issues = open_pr_issue_numbers(q)
             if n not in open_pr_issues:
                 # `stale`: период ожидания истёк и клейма нет — `unblock --apply` вернёт карточку в очередь
-                problems.append({"type": "in_review_without_pr", **ref, "stale": n in zombies})
+                row = {"type": "in_review_without_pr", **ref, "stale": n in zombies}
+                partial = q.partial_pr(n)
+                if partial:  # `unblock --apply` переведёт по разделу «Остаток» этого PR
+                    row["partial_pr"] = f"{partial.get('repo')}#{partial.get('number')}"
+                problems.append(row)
         if q.unity_editor(n) and not q.files(n):
             problems.append({"type": "unity_without_files", **ref})
     for n, claim in sorted(q.claims.items()):
