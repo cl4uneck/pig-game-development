@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Sim.Core.Bots
+{
+    /// <summary>Little-endian canonical writer for T0 state; floats use canonical bits (-0 equals +0).</summary>
+    public sealed class T0StateWriter
+    {
+        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+        private readonly MemoryStream _stream = new MemoryStream();
+        private readonly BinaryWriter _writer;
+
+        public T0StateWriter() => _writer = new BinaryWriter(_stream, Utf8);
+
+        public void Write(int value) => _writer.Write(value);
+        public void Write(uint value) => _writer.Write(value);
+        public void Write(long value) => _writer.Write(value);
+        public void Write(ulong value) => _writer.Write(value);
+
+        public void Write(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) throw new InvalidOperationException("Non-finite float in T0 state.");
+            _writer.Write(value == 0f ? 0 : BitConverter.SingleToInt32Bits(value));
+        }
+
+        public void Write(string value)
+        {
+            byte[] bytes = Utf8.GetBytes(value);
+            _writer.Write(bytes.Length);
+            _writer.Write(bytes);
+        }
+
+        public byte[] ToArray()
+        {
+            _writer.Flush();
+            return _stream.ToArray();
+        }
+    }
+
+    /// <summary>A controller whose private state decides its future commands and so belongs to the state hash.</summary>
+    public interface IT0StatefulController
+    {
+        void WriteState(T0StateWriter writer);
+    }
+
+    /// <summary>
+    /// Test bot and NPC sibling AI on the shared controller interface (ADR-003, ADR-008): the same class
+    /// drives a bot on a player slot (Kind = Bot) and a fully simulated sibling (Kind = Ai).
+    /// Policies:
+    /// <list type="bullet">
+    /// <item><c>idle</c>: no commands.</item>
+    /// <item><c>wander</c>: seeded random key point, dwell, repeat.</item>
+    /// <item><c>forage</c>: feeder when the meal cooldown is over, otherwise a seeded hideout; eats on arrival.</item>
+    /// <item><c>route</c>: spawn, every objective (eats), then the first exit; idle afterwards.</item>
+    /// </list>
+    /// Parameter <c>dwell_ticks</c> (default 60) sets the pause at each reached point.
+    /// </summary>
+    public sealed class T0Bot : IController, IT0StatefulController
+    {
+        public const string Idle = "idle";
+        public const string Wander = "wander";
+        public const string Forage = "forage";
+        public const string Route = "route";
+        public const int DefaultDwellTicks = 60;
+
+        private static readonly string[] Policies = { Idle, Wander, Forage, Route };
+
+        private readonly T0World _world;
+        private readonly Pcg32 _rng;
+        private readonly int _dwellTicks;
+        private uint _sequence;
+        private long _waitUntil;
+        private bool _travelling;
+        private int _routeStep;
+        private string _target = "";
+
+        public ControllerKind Kind { get; }
+        public int PlayerSlot { get; }
+        public string Policy { get; }
+
+        public T0Bot(T0World world, int slot, string policy, IReadOnlyDictionary<string, string>? parameters,
+            ControllerKind kind = ControllerKind.Bot)
+        {
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+            if (Array.IndexOf(Policies, policy) < 0) throw new ArgumentException("Unknown bot policy: " + policy);
+            if (world.GetPigBySlot(slot) == null) throw new ArgumentException("Unknown controller slot " + slot);
+            Policy = policy;
+            PlayerSlot = slot;
+            Kind = kind;
+            _dwellTicks = DefaultDwellTicks;
+            if (parameters != null)
+            {
+                foreach (KeyValuePair<string, string> p in parameters)
+                {
+                    if (p.Key != "dwell_ticks") throw new ArgumentException("Unknown bot parameter: " + p.Key);
+                    if (!int.TryParse(p.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _dwellTicks) ||
+                        _dwellTicks > 100_000)
+                        throw new ArgumentException("dwell_ticks requires an integer from 0 to 100000");
+                }
+            }
+            _rng = RngStreams.Create(world.Seed, "t0.bot/" + slot.ToString(CultureInfo.InvariantCulture));
+        }
+
+        public void CollectCommands(long tick, CommandQueue queue)
+        {
+            if (Policy == Idle) return;
+            T0Pig pig = _world.GetPigBySlot(PlayerSlot)!;
+            if (pig.IsMoving) return;
+
+            if (_travelling)
+            {
+                _travelling = false;
+                _waitUntil = tick + _dwellTicks;
+                T0KeyPoint? at = _world.Map.KeyPointAt(pig.X, pig.Z);
+                if (at != null && at.Type == "objective" && tick >= pig.NextEatTick && Policy != Wander)
+                    Send(queue, tick, T0CommandKind.Eat, 0, 0);
+            }
+            if (tick < _waitUntil) return;
+
+            T0KeyPoint? next = NextTarget(pig, tick);
+            if (next == null) return;
+            _target = next.Id;
+            _travelling = true;
+            Send(queue, tick, T0CommandKind.MoveTo, next.X, next.Z);
+        }
+
+        private T0KeyPoint? NextTarget(T0Pig pig, long tick)
+        {
+            T0Map map = _world.Map;
+            switch (Policy)
+            {
+                case Wander:
+                    return map.KeyPoints[_rng.NextInt(map.KeyPoints.Count)];
+                case Forage:
+                    if (tick >= pig.NextEatTick) return map.Feeders[_rng.NextInt(map.Feeders.Count)];
+                    return map.Hideouts.Count > 0
+                        ? map.Hideouts[_rng.NextInt(map.Hideouts.Count)]
+                        : map.KeyPoints[_rng.NextInt(map.KeyPoints.Count)];
+                default:
+                    int step = _routeStep++;
+                    if (step == 0) return map.Spawn;
+                    if (step <= map.Feeders.Count) return map.Feeders[step - 1];
+                    return step == map.Feeders.Count + 1 ? map.Exits[0] : null;
+            }
+        }
+
+        private void Send(CommandQueue queue, long tick, int kind, int arg0, int arg1)
+        {
+            queue.TryEnqueue(new SimCommand(tick, PlayerSlot, _sequence, kind, arg0, arg1));
+            _sequence++;
+        }
+
+        public void WriteState(T0StateWriter writer)
+        {
+            writer.Write(Policy);
+            writer.Write(_dwellTicks);
+            writer.Write(_rng.State);
+            writer.Write(_sequence);
+            writer.Write(_waitUntil);
+            writer.Write(_travelling ? 1 : 0);
+            writer.Write(_routeStep);
+            writer.Write(_target);
+        }
+    }
+}

@@ -356,7 +356,12 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         var slots = skeleton["slots"]!.AsArray().Select(s => (Str(s!, "slotId"), s!["rotation"]!.GetValue<int>(), Strs(s!, "allowedModuleIds").ToArray()));
         var reserve = fixture.Reserve["slots"]!.AsArray().Select(s => new SlotPlacement(Str(s!, "slotId"), Str(s!, "moduleId"),
             Str(s!, "variationId"), s!["rotation"]!.GetValue<int>()));
-        var generator = LayoutGenerator.FromSkeleton(Str(skeleton, "stageId"), Version, slots, modules, reserve);
+        // Countermeasure replacements enter the layout only when farm memory activates them.
+        var excluded = Directory.GetFiles(Path.Combine(RepoPaths.Content, "data", "countermeasures"), "*.json")
+            .Select(ReadNode)
+            .Select(c => (Str(c["target"]!, "moduleId"), Str(c["effect"]!, "replacementVariationId"))).ToHashSet();
+        var generator = LayoutGenerator.FromSkeleton(Str(skeleton, "stageId"), Version, slots, modules, reserve,
+            excludedFromBasePool: excluded);
         var validator = fixture.Validator();
         var context = fixture.Ctx();
         int candidates = 0, rejected = 0, reserveUsed = 0;
@@ -367,6 +372,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
             ValidationReport? last = null;
             var result = generator.Generate(seed, Context, layout =>
             {
+                Assert.DoesNotContain(layout.Slots, p => excluded.Contains((p.ModuleId, p.VariationId)));
                 candidates++;
                 last = validator.Validate(layout, context);
                 if (!last.Passed) rejected++;
