@@ -17,7 +17,10 @@ Conventions (assumptions, see issue notes):
     the 30% ancestor trigger). R32: G2 time on the shared axis is
     min(G1 time * trait time mult, ability time), never their product; noise is
     base noise (ability noise if an ability is used, else G1 noise) times the
-    trait noise_mult. The countermeasure record must not be faster or quieter
+    trait noise_mult. The countermeasure record (splint for large_white, grate
+    for pot_bellied; other names are rejected) has timeSeconds = full time:
+    the R32 G2 action time plus the mandatory 12 s preparation/detour (ZR-12,
+    design/breed-progression "Minimum spec 2.12"), and must not be quieter
     than G2. Tunables are read from content/tunables.
 
 Exit codes: 0 PASS, 1 FAIL, 2 invalid input.
@@ -31,13 +34,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 BREEDS = {
-    "large_white": {"trait": "broad_snout", "ability": "lever",
+    "large_white": {"trait": "broad_snout", "ability": "lever", "countermeasure": "splint",
                     "time_mult": ("trait", "broad_snout_latch_time_mult"),
                     "noise_mult": ("trait", "broad_snout_noise_mult")},
-    "pot_bellied": {"trait": "low_profile", "ability": "squeeze",
+    "pot_bellied": {"trait": "low_profile", "ability": "squeeze", "countermeasure": "grate",
                     "time_mult": ("trait", "low_profile_small_gap_time_mult"),
                     "noise_mult": None},
 }
+# ZR-12: splint preparation / grate detour; not yet a tunable.
+COUNTERMEASURE_EXTRA_S = Fraction(12)
 VARIANTS = ("G1", "G2", "G2+countermeasure")
 FIELDS = ("seed", "breed", "generation", "discovery", "traitSource", "ability",
           "weightBefore", "weightAfter", "staminaBefore", "staminaAfter",
@@ -168,8 +173,14 @@ def check_breed(breed, group, tun, reasons):
     expected_noise = tun[f"{spec['ability']}_noise"] * noise_mult
     if n2["noise"] != expected_noise:
         reasons.append(f"{breed}: G2 noise {fmt(n2['noise'])} is not ability noise x trait noise_mult = {fmt(expected_noise)}")
-    if ncm["timeSeconds"] < n2["timeSeconds"] or ncm["noise"] < n2["noise"]:
-        reasons.append(f"{breed}: countermeasure record is faster or quieter than G2")
+    if cm[0]["countermeasure"] != spec["countermeasure"]:
+        reasons.append(f"{breed}: unknown countermeasure {cm[0]['countermeasure']!r}, expected {spec['countermeasure']}")
+    expected_cm = expected_time + COUNTERMEASURE_EXTRA_S
+    if ncm["timeSeconds"] != expected_cm:
+        reasons.append(f"{breed}: countermeasure time {fmt(ncm['timeSeconds'])} is not G2 action {fmt(expected_time)} "
+                       f"+ {fmt(COUNTERMEASURE_EXTRA_S)} s preparation/detour = {fmt(expected_cm)}")
+    if ncm["noise"] < n2["noise"]:
+        reasons.append(f"{breed}: countermeasure record is quieter than G2")
     return {"G1": fmt(n1["timeSeconds"]), "G2": fmt(n2["timeSeconds"]),
             "G2+countermeasure": fmt(ncm["timeSeconds"])}
 

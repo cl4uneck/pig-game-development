@@ -45,6 +45,23 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(result["status"], "FAIL")
         self.assertTrue(any("not the minimum" in r for r in result["reasons"]))
 
+    def test_countermeasure_without_extra_12s_fails(self):
+        for index in (2, 5):
+            for time in (8, 19, 21):
+                data = sample()
+                data["records"][index]["timeSeconds"] = time
+                result = recount(data)
+                with self.subTest(index=index, time=time):
+                    self.assertEqual(result["status"], "FAIL")
+                    self.assertTrue(any("preparation/detour" in r for r in result["reasons"]))
+
+    def test_unknown_countermeasure_fails(self):
+        data = sample()
+        data["records"][2]["countermeasure"] = "other"
+        result = recount(data)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("unknown countermeasure" in r for r in result["reasons"]))
+
     def test_g2_slower_than_g1_fails(self):
         data = sample()
         data["records"][4]["timeSeconds"] = 13
