@@ -1,5 +1,5 @@
 {
     "name": "Pig.Net.PlayMode.Tests",
-    "references": ["Pig.Net", "Unity.Netcode.Runtime"],
+    "references": ["Pig.Net", "Sim.Core", "Unity.Netcode.Runtime"],
     "optionalUnityReferences": ["TestAssemblies"]
 }
