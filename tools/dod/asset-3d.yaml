@@ -27,7 +27,7 @@
       "title": "Сборка изменённых ассетов из спеки в Blender headless (--changed: спека -> её задачи, генератор -> его задачи, общий код -> все; плюс линейки с ними и все красные задачи); glTF-Validator 0 ошибок; glb_lint (треугольники, размер, пивот, палитра dE2000, материалы, морфы, узлы); повторная сборка даёт тот же geo_hash; лист 4 вида на модель (models/sheets/<id>.png), линейки и models/contact_sheet.png только из изменённых ассетов (~320 px на ассет); падение любого шага Blender, отсутствующий или устаревший файл = красный; спека вне jobs.models.json или ноль зелёных задач = код 2",
       "impl": "ready",
       "lane": "blender",
-      "red_test": "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/summary.json (14 заложенных дефектов: 10 правил glb_lint и валидатора, падения генератора, листа, линейки и общего листа) и models/probes/fix-tools-a_probes.log",
+      "red_test": "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/final/models-full/summary.json (14 заложенных дефектов: 10 правил glb_lint и валидатора, падения генератора, листа, линейки и общего листа)",
       "source": "tools/assets/build_models.py + tools/assets/render_sheet.py + tools/assets/lib/pg_toon.py + tools/assets/checks/glb_lint.py + tools/assets/checks/gltf_validate.js",
       "cmd": [
         "{python}",
