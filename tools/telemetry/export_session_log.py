@@ -72,6 +72,13 @@ INPUT_CLASSES = sorted(set(REMOVED_CLASSES.values()) | {"ipv4", "ipv6"})
 SAFE_FILENAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\.jsonl")
 DNS_NAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}\b", re.I)
 
+# Exempt only a complete numeric release version, with optional prerelease/build
+# identifiers. Other PII classes and known private labels still run normally.
+RELEASE_VERSION = re.compile(
+    r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?"
+    r"(?:\+[a-z0-9-]+(?:\.[a-z0-9-]+)*)?", re.I,
+)
+
 
 class ExportError(Exception):
     def __init__(self, report, status=1):
@@ -181,8 +188,13 @@ def verify_export(lines, schema, labels, filename):
         counts = pii_scan.scan_lines(lines, labels, filename)["counts"]
     except pii_scan.ScanError:
         raise ExportError("scan_error") from None
-    # gameVersion permits dotted names. The scanner already handles URL and IP forms.
-    counts["network_name"] += sum(bool(DNS_NAME.search(obj["gameVersion"])) for obj in events)
+    # gameVersion permits dotted names. Exempt release syntax only from DNS
+    # detection; the scanner above still checks IPs, secrets and private labels.
+    counts["network_name"] += sum(
+        bool(DNS_NAME.search(obj["gameVersion"]))
+        and not RELEASE_VERSION.fullmatch(obj["gameVersion"])
+        for obj in events
+    )
     findings = {key: count for key, count in counts.items() if count}
     if findings:
         raise ExportError(findings)

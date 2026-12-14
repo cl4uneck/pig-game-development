@@ -195,6 +195,33 @@ class ExportTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_blocked(jsonl([dict(base, gameVersion=value)]), expected)
 
+    def test_numeric_steamid_in_export_and_check(self):
+        base = records(FIXTURES["A"][1])[-1]
+        for number in ("76561198000000000", "76561198000000000.0", "7.6561198e16"):
+            for check in (False, True):
+                with self.subTest(number=number, check=check):
+                    event = dict(base, tick=0)
+                    text = jsonl([event]).replace('"tick": 0', '"tick": ' + number)
+                    self.assert_blocked(text, "steam_id", check=check)
+
+    def test_version_metadata_passes_export_and_check(self):
+        for version in ("1.2.3-rc.1+build.ci", "1.2.3+build.ci"):
+            with self.subTest(version=version):
+                events = [dict(event, gameVersion=version)
+                          for event in records(FIXTURES["A"][1])]
+                report = self.assert_report(self.invoke(jsonl(events)), 0)
+                self.assertEqual(records(self.output.read_text("ascii")), events)
+                self.assertFalse(any(report["output"].values()))
+                self.assert_report(self.invoke(jsonl(events), check=True), 0, report["output"])
+
+    def test_dns_version_is_blocked_in_export_and_check(self):
+        base = records(FIXTURES["A"][1])[0]
+        for version in ("build.ci", "fixture-host.invalid", "1.2.3.build.ci"):
+            for check in (False, True):
+                with self.subTest(version=version, check=check):
+                    self.assert_blocked(jsonl([dict(base, gameVersion=version)]),
+                                        "network_name", check=check)
+
     def test_filename_is_checked_before_publication(self):
         raw = FIXTURES["A"][0]
         for name, expected in (
