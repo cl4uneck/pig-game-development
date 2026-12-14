@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tunables.schema.json",
+  "title": "Tunable (ADR-014)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "key",
+    "unit",
+    "value",
+    "min",
+    "max",
+    "source"
+  ],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+    "unit": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "value": {
+      "type": "number"
+    },
+    "min": {
+      "type": "number"
+    },
+    "max": {
+      "type": "number"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

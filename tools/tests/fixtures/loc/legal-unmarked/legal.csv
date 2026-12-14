@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+legal.consent.log,Метка legal-locked снята и текст изменён,body,200,The game keeps a log.,Игра ведёт журнал.,,,,,,,human,human,accepted,PROD-L2,

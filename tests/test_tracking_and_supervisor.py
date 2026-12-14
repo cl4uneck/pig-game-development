@@ -1,0 +1,527 @@
+import contextlib
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import contributor  # noqa: E402
+import log_session  # noqa: E402
+import supervisor_sync  # noqa: E402
+import timer  # noqa: E402
+
+
+class TestTrackingAndSupervisor(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_track_"))
+        for fname in ("AGENTS.md", "CLAUDE.md", "GEMINI.md", "library.md", "subagents.md", "skills.md", "README.md"):
+            shutil.copy2(ROOT / fname, self.tmp / fname)
+        (self.tmp / "tools").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "tools" / "pricing.json", self.tmp / "tools" / "pricing.json")
+        shutil.copytree(ROOT / "templates", self.tmp / "templates")
+        if (ROOT / "tools" / "swarm_config.json").is_file():
+            shutil.copy2(ROOT / "tools" / "swarm_config.json", self.tmp / "tools" / "swarm_config.json")
+        if (ROOT / ".github").is_dir():
+            shutil.copytree(ROOT / ".github", self.tmp / ".github")
+        if (ROOT / "docs").is_dir():  # цели ссылок из library.md/AGENTS.md (docs/swarm/calibration.md)
+            shutil.copytree(ROOT / "docs", self.tmp / "docs")
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_invalid_event_target_reports_loss_without_overwriting(self):
+        import swarm_lib
+        log = self.tmp / "session.json"
+        log.write_text("[]")
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+        self.assertIn(str(log), errors.getvalue())
+        self.assertEqual(log.read_text(), "[]")
+
+    def test_contributor_ensure_and_check(self) -> None:
+        self.assertEqual(contributor.main(["--root", str(self.tmp), "check", "cl4uneck"]), 2)
+        self.assertEqual(contributor.main(["--root", str(self.tmp), "ensure", "cl4uneck"]), 0)
+        self.assertEqual(contributor.main(["--root", str(self.tmp), "check", "cl4uneck"]), 0)
+
+    def test_timer_from_runs_excludes_idle_gaps(self) -> None:
+        runs = [
+            {"startedAt": "2026-12-09T10:00:00Z", "completedAt": "2026-12-09T10:02:00Z"},
+            # 2-hour human idle gap excluded!
+            {"startedAt": "2026-12-09T12:00:00Z", "completedAt": "2026-12-09T12:03:00Z"},
+        ]
+        res = timer.compute_runs_seconds(runs, merge_overlaps=False)
+        self.assertEqual(res["runs_counted"], 2)
+        self.assertEqual(res["agent_seconds_total"], 300)
+
+    def test_banned_ultra_models_rejected_for_subagents(self) -> None:
+        rc = log_session.main(
+            [
+                "--root",
+                str(self.tmp),
+                "init",
+                "--contributor",
+                "cl4uneck",
+                "--milestone",
+                "M0",
+                "--branch",
+                "m0/test",
+                "--orchestrator-model",
+                "antigravity/gemini-4-neon",
+                "--orchestrator-effort",
+                "high",
+                "--session-id",
+                "s1",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        sfile = self.tmp / "logs" / "sessions" / "s1.json"
+
+        for banned_model in ("anthropic/claude-fable-1", "antigravity/neon"):
+            rc_ban = log_session.main(
+                [
+                    "--root",
+                    str(self.tmp),
+                    "add-task",
+                    "--session",
+                    str(sfile),
+                    "--task-id",
+                    "M0-T99",
+                    "--title",
+                    "Banned test",
+                    "--role",
+                    "gameplay-programmer",
+                    "--model",
+                    banned_model,
+                    "--effort",
+                    "high",
+                    "--active-sec",
+                    "60",
+                ]
+            )
+            self.assertEqual(rc_ban, 2)
+
+        for pr_model, expected in (("codex/gpt-6.2-astra", 0), ("anthropic/claude-fable-1", 2),
+                                   ("codex/gpt-6.3-astra", 0), ("antigravity/neon", 2)):
+            rc_pr = log_session.main(
+                [
+                    "--root",
+                    str(self.tmp),
+                    "add-task",
+                    "--session",
+                    str(sfile),
+                    "--task-id",
+                    "M0-PR",
+                    "--title",
+                    "Milestone M0 PR review",
+                    "--role",
+                    "pr-reviewer",
+                    "--model",
+                    pr_model,
+                    "--effort",
+                    "high",
+                    "--active-sec",
+                    "120",
+                    "--tokens-in",
+                    "50000",
+                    "--tokens-cached",
+                    "10000",
+                    "--tokens-out",
+                    "4000",
+                    "--accuracy",
+                    "exact",
+                ]
+            )
+            self.assertEqual(rc_pr, expected)
+
+        self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--dry-run"]), 0)
+
+    def test_multi_contributor_supervisor_sync(self) -> None:
+        contributor.ensure_profile(self.tmp, "cl4uneck")
+        contributor.ensure_profile(self.tmp, "teammate2")
+
+        # Session 1 by cl4uneck
+        log_session.main(
+            [
+                "--root",
+                str(self.tmp),
+                "init",
+                "--contributor",
+                "cl4uneck",
+                "--milestone",
+                "M0",
+                "--branch",
+                "m0/setup",
+                "--orchestrator-model",
+                "antigravity/gemini-4-neon",
+                "--orchestrator-effort",
+                "high",
+                "--session-id",
+                "2026-12-09_cl4uneck_M0_01",
+            ]
+        )
+        s1 = self.tmp / "logs" / "sessions" / "2026-12-09_cl4uneck_M0_01.json"
+        rc1 = log_session.main(
+            [
+                "--root",
+                str(self.tmp),
+                "add-task",
+                "--session",
+                str(s1),
+                "--task-id",
+                "M0-T1",
+                "--title",
+                "Init movement",
+                "--role",
+                "gameplay-programmer",
+                "--model",
+                "codex/gpt-6.1-terra",
+                "--effort",
+                "medium",
+                "--active-sec",
+                "600",
+                "--tokens-in",
+                "100000",
+                "--tokens-cached",
+                "50000",
+                "--tokens-out",
+                "10000",
+                "--accuracy",
+                "exact",
+                "--skills",
+                "task-delegation,my-personal-skill",
+                "--tools",
+                "parallel_test_runner.py,custom-helper.sh",
+                "--parallel-tests",
+                "--suites-total",
+                "4",
+                "--suites-passed",
+                "4",
+            ]
+        )
+        self.assertEqual(rc1, 0)
+
+        # Session 2 by teammate2
+        log_session.main(
+            [
+                "--root",
+                str(self.tmp),
+                "init",
+                "--contributor",
+                "teammate2",
+                "--milestone",
+                "M1",
+                "--branch",
+                "m1/netcode",
+                "--orchestrator-model",
+                "anthropic/claude-opus-5-5",
+                "--orchestrator-effort",
+                "medium",
+                "--session-id",
+                "2026-12-09_teammate2_M1_01",
+            ]
+        )
+        s2 = self.tmp / "logs" / "sessions" / "2026-12-09_teammate2_M1_01.json"
+        rc2 = log_session.main(
+            [
+                "--root",
+                str(self.tmp),
+                "add-task",
+                "--session",
+                str(s2),
+                "--task-id",
+                "M1-T1",
+                "--title",
+                "Lobby sync",
+                "--role",
+                "netcode-programmer",
+                "--model",
+                "deepseek/deepseek-v4.1-reasoner",
+                "--effort",
+                "high",
+                "--active-sec",
+                "300",
+                "--tokens-in",
+                "80000",
+                "--tokens-cached",
+                "20000",
+                "--tokens-out",
+                "5000",
+                "--accuracy",
+                "exact",
+                "--skills",
+                "task-delegation",
+                "--tools",
+                "kb_lookup.py",
+            ]
+        )
+        self.assertEqual(rc2, 0)
+
+        rc_sync = supervisor_sync.main(["--root", str(self.tmp), "--check-links"])
+        self.assertEqual(rc_sync, 0)
+
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| `cl4uneck` | 1 / 1 / 1 | M0 | 10m | 67% | `codex/gpt-6.1-terra` (`medium`) |", readme)
+        self.assertIn("| `teammate2` | 1 / 1 / 1 | M1 | 5m | 33% | `deepseek/deepseek-v4.1-reasoner` (`high`) |", readme)
+        self.assertIn("| `skill` | `my-personal-skill` | `external` | 1 | 1 |", readme)
+        self.assertIn("| `skill` | `task-delegation` | `home` | 2 | 2 |", readme)
+        self.assertIn("| `tool` | `custom-helper.sh` | `external` | 1 | 1 |", readme)
+        self.assertIn("### Расход токенов (внизу, по контрибьюторам и итого)", readme)
+
+        p1 = json.loads((self.tmp / "logs" / "contributors" / "cl4uneck.json").read_text(encoding="utf-8"))
+        self.assertEqual(p1["top_effort"], "medium")
+        self.assertGreater(p1["estimated_api_cost_usd"], 0.0)
+
+    # ------------------------------------------------------------------ swarm (schema v2)
+
+    def _init(self, sid="sw1", *extra):
+        rc = log_session.main(["--root", str(self.tmp), "init", "--contributor", "l", "--milestone", "swarm",
+                               "--branch", "b", "--orchestrator-model", "anthropic/claude-opus-5-5",
+                               "--session-id", sid, *extra])
+        self.assertEqual(rc, 0)
+        return self.tmp / "logs" / "sessions" / f"{sid}.json"
+
+    def test_v1_log_still_valid(self) -> None:
+        v1 = json.loads((ROOT / "templates" / "session-log.json").read_text(encoding="utf-8"))
+        for key in ("machine", "vendor", "swarm", "swarm_events"):
+            v1.pop(key)
+        v1["schema_version"] = 1
+        out = log_session.validate_and_enrich_session(v1, self.tmp)
+        self.assertEqual(out["schema_version"], 1)
+        # v1 must not carry v2 fields
+        bad = dict(v1, swarm_events=[])
+        with self.assertRaises(ValueError):
+            log_session.validate_and_enrich_session(bad, self.tmp)
+        with self.assertRaises(ValueError):
+            log_session.validate_and_enrich_session(dict(v1, schema_version=3), self.tmp)
+
+    def test_real_logs_and_template_validate(self) -> None:
+        files = [ROOT / "templates" / "session-log.json", *sorted((ROOT / "logs" / "sessions").glob("*.json"))]
+        for f in files:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            log_session.validate_and_enrich_session(data, self.tmp)
+        tpl = json.loads(files[0].read_text(encoding="utf-8"))
+        self.assertEqual(tpl["schema_version"], 2)
+        self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
+
+    def test_v2_init_events_finish(self) -> None:
+        sfile = self._init("sw1", "--machine", "o-mac", "--vendor", "anthropic")
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "o-mac", "anthropic"))
+
+        def add(*args):
+            return log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args])
+
+        self.assertEqual(add("--type", "claim", "--repo", "o/r", "--issue", "7", "--task-id", "A1",
+                             "--actor", "l", "--details", '{"result": "won"}', "--at", "2026-12-10T10:00:00Z"), 0)
+        self.assertEqual(add("--type", "pr_open", "--issue", "7", "--pr", "3"), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(add("--type", "bogus", "--issue", "7"), 2)
+            self.assertEqual(add("--type", "claim", "--details", "not-json"), 2)
+            self.assertEqual(add("--type", "claim", "--at", "never"), 2)
+        rc = log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "quota",
+                               "--limit-start-pct", "90", "--limit-end-pct", "19.5"])
+        self.assertEqual(rc, 0)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            log_session.main(["--root", str(self.tmp), "finish", "--session", str(sfile), "--stop-reason", "tired"])
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["swarm_events"]), 2)
+        self.assertEqual(data["swarm_events"][0]["machine"], "o-mac")  # inherited from the session
+        self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
+                                         "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
+        self.assertEqual(list(sfile.parent.glob("*.tmp")), [])
+
+    def test_add_event_upgrades_v1_log(self) -> None:
+        sfile = self._init("sw_old")
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        data["schema_version"] = 1
+        sfile.write_text(json.dumps(data), encoding="utf-8")
+        rc = log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), "--type", "stop"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(sfile.read_text(encoding="utf-8"))["schema_version"], 2)
+
+    def test_emit_event_compatible_format(self) -> None:
+        try:
+            import swarm_lib
+        except ImportError:
+            self.skipTest("swarm_lib is not available")
+        import os
+        sfile = self._init("sw_emit")
+        os.environ["PIG_SESSION_LOG"] = str(sfile)
+        try:
+            self.assertTrue(swarm_lib.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
+                                                  "task_id": "A", "actor": "l", "machine": None, "details": {}}))
+        finally:
+            os.environ.pop("PIG_SESSION_LOG", None)
+        data = json.loads(sfile.read_text(encoding="utf-8"))
+        log_session.validate_and_enrich_session(data, self.tmp)
+        self.assertEqual(len(data["swarm_events"]), 1)
+
+    def test_supervisor_swarm_table(self) -> None:
+        sync = lambda: supervisor_sync.main(["--root", str(self.tmp), "--check-links"])  # noqa: E731
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync(), 0)  # no events: table with dashes, not an error
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("## 4. Рой", readme)
+        self.assertIn("*(Нет событий роя)*", readme)
+        self.assertIn("## 3. Журнал задач и запусков", readme)
+
+        sfile = self._init("sw_tbl", "--machine", "m1")
+        def add(*args):
+            self.assertEqual(log_session.main(["--root", str(self.tmp), "add-event", "--session", str(sfile), *args]), 0)
+        base = ["--repo", "o/r", "--issue", "1", "--actor", "l"]
+        add("--type", "claim", *base, "--at", "2026-12-10T10:00:00Z")
+        add("--type", "pr_open", *base, "--pr", "5", "--at", "2026-12-10T11:00:00Z")
+        add("--type", "review", *base, "--pr", "5", "--at", "2026-12-10T11:10:00Z")
+        add("--type", "merge", *base, "--pr", "5", "--at", "2026-12-10T12:00:00Z")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync(), 0)
+        readme = (self.tmp / "README.md").read_text(encoding="utf-8")
+        self.assertIn("| `l` | 1 | 1 | 1 | 0 | 0 | 2h 0m | — | — |", readme)
+        self.assertIn("- **Рой:** событий `4`, слито задач `1`", readme)
+        self.assertIn("<!-- STATS:START -->", readme)
+        self.assertIn("<!-- STATS:END -->", readme)
+
+    def test_check_links_ignores_stale_links_in_old_readme(self) -> None:
+        # a README generated in another checkout may link to profiles that are absent here;
+        # links must be checked against the regenerated README
+        text = (self.tmp / "README.md").read_text(encoding="utf-8")
+        (self.tmp / "README.md").write_text(text.replace("<!-- STATS:END -->", "[x](logs/contributors/ghost.json)\n<!-- STATS:END -->"), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--check-links"]), 0)
+        (self.tmp / "AGENTS.md").write_text("[broken](nope.md)\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(supervisor_sync.main(["--root", str(self.tmp), "--check-links"]), 2)
+
+    # --- честная сводка: попытки / завершённые / уникальные, стоимость, лимиты ---
+
+    def _write_session(self, name: str, handle: str, tasks: list[dict]) -> None:
+        d = self.tmp / "logs" / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.json").write_text(
+            json.dumps({"session_id": name, "date": "2026-12-12", "contributor": handle, "milestone": "M0", "tasks": tasks}),
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _run(cost=None, acc="exact", sec=60) -> dict:
+        run = {"role": "tooling", "model": "anthropic/claude-sonnet-5-5", "effort": "medium", "active_time_sec": sec,
+               "tokens": {"accuracy": acc}}
+        if cost is not None:
+            run["estimated_api_cost_usd"] = cost
+        return run
+
+    def test_stats_cancelled_not_completed_and_unique_by_task_id(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(1.0)]},
+            {"task_id": "T-2", "status": "cancelled", "runs": [self._run(1.0)]},
+            {"task_id": "T-3", "status": "In-Review", "runs": [self._run(1.0)]},
+        ])
+        self._write_session("b", "bob", [
+            {"task_id": "t-1", "status": "completed", "runs": [self._run(1.0)]},
+            {"task_id": "T-1", "status": "complete", "runs": [self._run(1.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        ts = summary["task_stats"]
+        self.assertEqual(ts["attempted"], 5)
+        self.assertEqual(ts["completed_records"], 3)
+        self.assertEqual(ts["unique_completed"], 1)  # T-1 в двух сессиях и у двух участников
+        self.assertEqual(summary["profiles"]["alice"]["tasks_completed"], 1)
+        self.assertEqual(summary["profiles"]["alice"]["tasks_attempted"], 3)
+        self.assertEqual(summary["profiles"]["bob"]["tasks_unique_completed"], 1)
+        self.assertEqual(ts["statuses"]["in_review"], 1)
+
+    def test_stats_unknown_cost_does_not_lower_average(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(2.0)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(None, acc="n/a")]},
+            {"task_id": "T-3", "status": "done", "runs": [self._run(4.0, acc="estimated")]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        cs = summary["cost_stats"]
+        self.assertEqual((cs["runs_total"], cs["runs_exact"], cs["runs_estimated"], cs["runs_unknown"]), (3, 1, 1, 1))
+        self.assertEqual(cs["full_cost_tasks"], 2)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("`$3.00`", text)  # (2+4)/2, а не 6/3
+        self.assertIn("`2` из `3` запусков", text)
+        self.assertIn("н/д", text)  # у задачи без стоимости в журнале не $0.00
+        self.assertIn(summary["snapshot_date"], text)
+
+        # P1: неизвестная стоимость не выглядит как $0.00
+        self._write_session("c", "carol", [
+            {"task_id": "C-1", "status": "done", "runs": [self._run(None, acc="n/a"), self._run(None, acc="n/a")]},
+        ])
+        self._write_session("d", "dave", [
+            {"task_id": "D-1", "status": "done", "runs": [self._run(1.5), self._run(None, acc="n/a")]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        carol_row = next(l for l in text.splitlines() if l.startswith("| `carol`"))
+        self.assertIn("| н/д |", carol_row)
+        self.assertNotIn("$0.00", carol_row)
+        self.assertIn("`carol`: 2m / н/д", text)
+        dave_row = next(l for l in text.splitlines() if l.startswith("| `dave`"))
+        self.assertIn("$1.50+ (1/2)", dave_row)
+        self.assertIn("/ $1.50+ (1/2)", text)
+
+    def test_stats_average_cost_per_known_cost_run(self) -> None:
+        # P1 (#307): среднее считается по запускам с известной стоимостью, а не по записям
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(2.0), self._run(4.0)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(16.0), self._run(None, acc="n/a")]},
+            {"task_id": "T-3", "status": "cancelled", "runs": [self._run(6.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("средняя стоимость запуска с известной стоимостью: `$7.00`", text)  # (2+4+16+6)/4
+        self.assertNotIn("`$6.00`", text)
+        self.assertIn("`4` из `5` запусков", text)
+
+    def test_stats_average_time_counts_only_measured(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "done", "runs": [self._run(1.0, sec=600)]},
+            {"task_id": "T-2", "status": "done", "runs": [self._run(1.0, sec=0)]},
+            {"task_id": "T-3", "status": "cancelled", "runs": [self._run(1.0, sec=60)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["task_stats"]["completed_timed"], 1)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("`10m` по 1 записям с измеренным временем из 2", text)
+        self.assertIn("уникальных `task_id`", text)
+        self.assertIn("отдельным id считаются отдельно", text)
+
+    def test_stats_journal_shows_status(self) -> None:
+        self._write_session("a", "alice", [
+            {"task_id": "T-1", "status": "cancelled", "runs": [self._run(1.0)]},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| Статус |", text)
+        self.assertIn("| `cancelled` |", text)
+
+    def test_stats_limits_text_follows_config(self) -> None:
+        both_null = supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None})
+        self.assertIn("без предела (снят)", both_null)
+        self.assertIn("calibration.md", both_null)
+        self.assertIn("субагенты на сессию: нет данных", both_null)  # ключа нет -> не «без предела»
+        capped = supervisor_sync.limits_text({"milestones_global": 2, "tasks_per_contributor": 4, "subagents_per_session": 6})
+        self.assertIn("до 2 майлстоунов", capped)
+        self.assertIn("до 4 тасков", capped)
+        self.assertIn("до 6 субагентов на сессию", capped)
+        self.assertNotIn("сняты", capped)
+        (self.tmp / "tools" / "swarm_config.json").write_text(
+            json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None, "subagents_per_session": 6}}), encoding="utf-8")
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("до 5 майлстоунов", text)
+        self.assertIn("до 6 субагентов на сессию", text)
+        self.assertNotIn("до 3 майлстоунов, до 3 тасков", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

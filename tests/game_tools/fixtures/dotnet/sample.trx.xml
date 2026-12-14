@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results>
+    <UnitTestResult testName="Sim.Core.Tests.RngTests.Golden" outcome="Passed" />
+    <UnitTestResult testName="Sim.Core.Tests.ContentTests.RepoContent_IsValid" outcome="Failed">
+      <Output>
+        <ErrorInfo>
+          <Message>Content errors:
+data/breeds.json: /items/0/scoreMult: maximum: 9 is greater than 3</Message>
+          <StackTrace>at Sim.Core.Tests.ContentTests.RepoContent_IsValid()</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <ResultSummary outcome="Failed">
+    <Counters total="2" executed="2" passed="1" failed="1" />
+  </ResultSummary>
+</TestRun>

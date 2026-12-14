@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.fatigue_tiers.tier1.min",
+  "unit": "fatigue points",
+  "value": 0,
+  "min": 0,
+  "max": 0,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); lower F bound of tier tier1, tiers are checked at F >= min (0, 40, 70); a threshold, not a range, so min = max = value"
+}
