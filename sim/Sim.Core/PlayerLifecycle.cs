@@ -95,19 +95,14 @@ namespace Sim.Core
                 return null;
 
             SiblingState? previous = FindReturnPig(player);
-            if (previous != null && _joinGate.IsPending(peerId))
-            {
-                if (!TryReturn(player, previous.Id, tick)) return null;
-                _joinGate.Cancel(peerId);
-                return new SafeJoinDecision(SafeJoinStatus.Admitted, SafeJoinReason.ReturningToOwnPig,
-                    FreeSlots, 0, false);
-            }
-
             SafeJoinDecision decision = _joinGate.Request(peerId, tick, FreeSlots, previous != null);
-            if (decision.Reason == SafeJoinReason.ReturningToOwnPig && !TryReturn(player, previous!.Id, tick))
-                return null;
+            if (previous == null) return decision;
+            if (!TryReturn(player, previous.Id, tick))
+                return decision.Status == SafeJoinStatus.Waiting ? decision : (SafeJoinDecision?)null;
 
-            return decision;
+            _joinGate.Cancel(peerId);
+            return new SafeJoinDecision(SafeJoinStatus.Admitted, SafeJoinReason.ReturningToOwnPig,
+                decision.FreeSlots, decision.WaitedTicks, false);
         }
 
         public IReadOnlyList<SafeJoinResolution> ResolveJoins(long tick, JoinUnsafeFlags unsafeFlags)
