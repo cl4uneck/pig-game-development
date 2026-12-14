@@ -107,6 +107,45 @@ public class PlayerLifecycleTests
         AssertChange(f.Assignments.Changes[1], 11, 1, 0, ControllerKind.Ai);
     }
 
+    [Fact]
+    public void LeavingDuringDeathClipKeepsSiblingFreeAndRequiresSafeRejoin()
+    {
+        var f = new Fixture(2);
+        f.ChooseFirst();
+        Assert.True(f.Lifecycle.ReportDeath(Guest, DeathCause.Crush, 10));
+
+        Assert.True(f.Lifecycle.Disconnect(Guest, 20));
+        Assert.Equal(PlayerLifecycleState.AwayFromSession, f.Player.State);
+        Assert.Null(f.Player.PigId);
+        Assert.Equal(2, f.Assignments.Changes.Count);
+
+        Assert.Equal(PlayerLifecycleEvent.None, f.Lifecycle.AdvanceDeathClip(Guest, 25, skip: true));
+        Assert.Equal(PlayerLifecycleEvent.None, f.Lifecycle.AdvanceDeathClip(Guest, 115));
+        f.Lifecycle.AdvanceChoices(715, NoPositions);
+
+        Assert.Equal(PlayerLifecycleState.AwayFromSession, f.Player.State);
+        Assert.False(f.Litter.IsAwaitingChoice(Guest));
+        Assert.Equal(0UL, f.Litter.GetSibling(2)!.ControllerPeerId);
+        Assert.Equal(2, f.Assignments.Changes.Count);
+
+        Assert.Equal(SafeJoinStatus.Waiting, f.Lifecycle.RequestJoin(Guest, 716)!.Value.Status);
+        Assert.Empty(f.Lifecycle.ResolveJoins(717, JoinUnsafeFlags.Chase));
+        Assert.Equal(PlayerLifecycleState.AwayFromSession, f.Player.State);
+        var decision = Assert.Single(f.Lifecycle.ResolveJoins(718, JoinUnsafeFlags.None)).Decision;
+        Assert.Equal(SafeJoinStatus.Admitted, decision.Status);
+        Assert.True(decision.RequiresSiblingChoice);
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, f.Player.State);
+        Assert.Equal(2, f.Assignments.Changes.Count);
+
+        f.Lifecycle.QueueChoice(Guest, 2, 719);
+        f.Lifecycle.AdvanceChoices(719, NoPositions);
+        Assert.Equal(PlayerLifecycleState.Controlling, f.Player.State);
+        Assert.Equal(2, f.Player.PigId);
+        Assert.Equal(Guest, f.Litter.GetSibling(2)!.ControllerPeerId);
+        Assert.Equal(3, f.Assignments.Changes.Count);
+        AssertChange(f.Assignments.Changes[2], 720, 2, Guest, ControllerKind.Remote);
+    }
+
     [Theory]
     [InlineData(true, 25)]
     [InlineData(false, 115)]
@@ -325,6 +364,33 @@ public class PlayerLifecycleTests
         Assert.Equal(PlayerLifecycleState.Controlling, f.Player.State);
         Assert.Equal(1, f.Player.PigId);
         AssertChange(Assert.Single(f.Assignments.Changes), 602, 1, Guest, ControllerKind.Remote);
+    }
+
+    [Theory]
+    [InlineData(1, PlayerLifecycleState.Eliminated)]
+    [InlineData(2, PlayerLifecycleState.ChoosingSibling)]
+    public void AutomaticChoiceDoesNotRetryBindingADeadSibling(int siblings, PlayerLifecycleState expectedState)
+    {
+        var f = new Fixture(siblings);
+        f.Join(Guest, 0);
+        f.Assignments.Reject = true;
+        f.Lifecycle.AdvanceChoices(600, NoPositions);
+        Assert.Equal(1, f.Litter.GetControlledPigId(Guest));
+
+        f.Litter.ReportPigDeath(1, 601);
+        f.Assignments.Reject = false;
+        f.Lifecycle.AdvanceChoices(601, NoPositions);
+
+        Assert.Equal(expectedState, f.Player.State);
+        Assert.Null(f.Player.PigId);
+        Assert.Empty(f.Assignments.Changes);
+        if (siblings == 2)
+        {
+            f.Lifecycle.QueueChoice(Guest, 2, 602);
+            f.Lifecycle.AdvanceChoices(602, NoPositions);
+            Assert.Equal(2, f.Player.PigId);
+            AssertChange(Assert.Single(f.Assignments.Changes), 603, 2, Guest, ControllerKind.Remote);
+        }
     }
 
     private static void AssertChange(Change change, long tick, int pigId, ulong peer, ControllerKind kind)

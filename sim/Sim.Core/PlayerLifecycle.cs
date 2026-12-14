@@ -85,7 +85,10 @@ namespace Sim.Core
             return player;
         }
 
-        /// <summary>Returns null when the player cannot request a join in their current state.</summary>
+        /// <summary>
+        /// Returns null when joining is disallowed or an immediate return could not schedule its
+        /// controller change. A guest already waiting at the gate keeps their place if the change fails.
+        /// </summary>
         public SafeJoinDecision? RequestJoin(ulong peerId, long tick)
         {
             ValidateTick(tick);
@@ -191,12 +194,16 @@ namespace Sim.Core
 
                 // The litter has reserved this pig. If the binding cannot be scheduled on this
                 // tick, retry the same binding before exposing the player as controlling it.
-                if (player.PendingAutomaticPigId is int pigId)
+                if (player.PendingAutomaticPigId is int pigId &&
+                    _litter.GetSibling(pigId) is { IsAlive: true })
                 {
                     if (ScheduleChange(tick, pigId, player.PeerId))
                         TakeControl(player, pigId);
+                    continue;
                 }
-                else if (_litter.IsPlayerEliminated(player.PeerId))
+
+                player.PendingAutomaticPigId = null;
+                if (_litter.IsPlayerEliminated(player.PeerId))
                 {
                     player.Choice = null;
                     player.State = PlayerLifecycleState.Eliminated;
@@ -214,12 +221,14 @@ namespace Sim.Core
             {
                 if (!ScheduleChange(tick, player.PigId!.Value, 0)) return false;
             }
-            else if (player.State != PlayerLifecycleState.ChoosingSibling)
+            else if (player.State != PlayerLifecycleState.ChoosingSibling &&
+                player.State != PlayerLifecycleState.DeathClip)
             {
                 return false;
             }
 
             _litter.DisconnectPlayer(peerId);
+            player.Clip = null;
             player.PreviousPigId = player.PigId ?? player.PendingAutomaticPigId;
             player.PigId = null;
             player.PendingAutomaticPigId = null;
@@ -249,7 +258,10 @@ namespace Sim.Core
             return true;
         }
 
-        /// <summary>Advance the victim's clip. Only pass skip for the victim's local playback.</summary>
+        /// <summary>
+        /// Advances the victim's clip. Pass skip only for local playback. The host can accept
+        /// a remote guest's choice once its own clip timer has completed.
+        /// </summary>
         public PlayerLifecycleEvent AdvanceDeathClip(ulong peerId, long tick, bool skip = false)
         {
             ValidateTick(tick);
