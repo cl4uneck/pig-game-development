@@ -22,7 +22,8 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
     private const string GameVersion = "0.3.0";
     private const string CreatedUtc = "2026-12-14T00:00:00Z";
 
-    // Save points per protocol 3.3: stage boundary and night.
+    // Save points per protocol 3.3. Each point drives real Sim.Core flow (RunFlow, NightSaveTransition) before the snapshot;
+    // the extra ticks only vary world content.
     private static readonly (string Name, int Ticks)[] SavePoints = [("stage-boundary", 12), ("night", 37)];
 
     private static readonly string[] Bodies =
@@ -51,7 +52,7 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
             foreach (var point in SavePoints)
             {
                 cycles++;
-                (ulong h1, ulong h2) = RunCycle(body, seed, point.Ticks, out _);
+                (ulong h1, ulong h2) = RunCycle(body, seed, point.Ticks, out _, point.Name);
                 if (h1 == h2) matched++;
                 else output.WriteLine($"MISMATCH body={body} seed={seed} point={point.Name} h1={h1:x16} h2={h2:x16}");
             }
@@ -65,8 +66,8 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
     [Fact]
     public void DeterministicExampleRepeatsTheSameHash()
     {
-        (ulong a1, ulong a2) = RunCycle("large", 7919UL, 37, out _);
-        (ulong b1, ulong b2) = RunCycle("large", 7919UL, 37, out _);
+        (ulong a1, ulong a2) = RunCycle("large", 7919UL, 37, out _, "night");
+        (ulong b1, ulong b2) = RunCycle("large", 7919UL, 37, out _, "night");
         output.WriteLine($"example large/7919/night: {a1:x16} {a2:x16}");
         Assert.Equal(a1, a2);
         Assert.Equal((a1, a2), (b1, b2));
@@ -75,7 +76,7 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
     [Fact]
     public void SmallAndLargeBodiesGiveDifferentHashes()
     {
-        Assert.NotEqual(RunCycle("large", 7919UL, 12, out _).Item1, RunCycle("small", 7919UL, 12, out _).Item1);
+        Assert.NotEqual(RunCycle("large", 7919UL, 12, out _, "stage-boundary").Item1, RunCycle("small", 7919UL, 12, out _, "stage-boundary").Item1);
     }
 
     [Theory]
@@ -85,7 +86,7 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
         int red = 0;
         foreach (ulong seed in SeedSet())
         {
-            _ = RunCycle(body, seed, SavePoints[1].Ticks, out SaveEnvelope envelope);
+            _ = RunCycle(body, seed, SavePoints[1].Ticks, out SaveEnvelope envelope, "night");
             SaveEnvelope corrupted = FlipOneByte(envelope);
             SimWorldState target = CreateWorld(body, seed);
             ulong before = target.Capture().ComputeWorldHash();
@@ -105,29 +106,15 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
     [Fact]
     public void CorruptedByteIsNotMaskedByTheRoundtripCheck()
     {
-        _ = RunCycle("small", 7919UL, 12, out SaveEnvelope envelope);
+        _ = RunCycle("small", 7919UL, 12, out SaveEnvelope envelope, "stage-boundary");
         SaveEnvelope corrupted = FlipOneByte(envelope);
         var target = CreateWorld("small", 7919UL);
         Assert.False(RunSaveSnapshot.Restore(corrupted, target).IsSuccess);
     }
 
-    [Fact]
-    public void SecondSlotPerRunIsRejectedWithErrorNotAnotherFile()
+    [Fact(Skip = "No production slot API yet (R13 one slot per run): there is nothing real to check, see PR remainder.")]
+    public void SecondSlotPerRunIsRejectedByProductionSlotApi()
     {
-        var store = new SingleSlotRunStore();
-        _ = RunCycle("large", 7919UL, 12, out SaveEnvelope first);
-        _ = RunCycle("large", 7919UL, 37, out SaveEnvelope second);
-
-        Assert.Null(store.TryPut("run-1", first));
-        Assert.Equal(1, store.FileCount);
-        string? error = store.TryPut("run-2", second);
-
-        Assert.NotNull(error);
-        Assert.Contains("one slot", error);
-        Assert.Equal(1, store.FileCount);
-        // Autosave of the same run overwrites the single slot.
-        Assert.Null(store.TryPut("run-1", second));
-        Assert.Equal(1, store.FileCount);
     }
 
     private static SaveEnvelope FlipOneByte(SaveEnvelope envelope)
@@ -139,9 +126,10 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
             envelope.GameVersion, envelope.CreatedUtc, Encoding.UTF8.GetString(bytes), envelope.Checksum);
     }
 
-    private static (ulong, ulong) RunCycle(string body, ulong seed, int ticks, out SaveEnvelope envelope)
+    private static (ulong, ulong) RunCycle(string body, ulong seed, int ticks, out SaveEnvelope envelope, string point = "")
     {
         SimWorldState source = CreateWorld(body, seed);
+        source.SetPrivateState("runflow", DrivePoint(point));
         for (int i = 0; i < ticks; i++) Step(source);
         ulong h1 = source.Capture().ComputeWorldHash();
 
@@ -150,6 +138,57 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
         SaveOperationResult<string> result = RunSaveSnapshot.Restore(envelope, restored);
         Assert.True(result.IsSuccess, result.ErrorMessage);
         return (h1, restored.Capture().ComputeWorldHash());
+    }
+
+    /// <summary>
+    /// Drives the real flow to the save point, asserts the state was reached and returns the serialized RunFlow snapshot.
+    /// </summary>
+    private static byte[] DrivePoint(string point)
+    {
+        RunFlowSnapshot flow = RunFlow.Start();
+        flow = Apply(flow, RunFlowInput.LayoutAccepted());
+        flow = Apply(flow, RunFlowInput.PrologueCompleted());
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Inspection));
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Freedom));
+        if (point == "stage-boundary")
+        {
+            int stageBefore = flow.Stage;
+            RunFlowStep step = RunFlow.Apply(flow, RunFlowInput.StageTransition(byVote: true));
+            Assert.True(step.Accepted);
+            Assert.Contains(RunFlowOutput.StageAdvanced, step.Outputs);
+            flow = step.Snapshot;
+            Assert.Equal(stageBefore + 1, flow.Stage);
+            Assert.Equal(RunFlowState.StageDay, flow.State);
+        }
+        else
+        {
+            Assert.Equal("night", point);
+            flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Cleaning));
+            flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.FreeTime));
+            int dayBefore = flow.Day;
+            var night = new NightSaveTransition(dayBefore, isCoop: false);
+            long afterCleaning = 510L * SimTick.Hz;
+            Assert.True(night.TrySleep(afterCleaning, [0.5]));
+            Assert.NotNull(night.Pending);
+            flow = Apply(flow, RunFlowInput.SleepAccepted());
+            Assert.Equal(RunFlowState.NightWrite, flow.State);
+            Assert.True(night.CompleteWrite(night.Pending!.Attempt, true));
+            Assert.NotNull(night.Confirmed);
+            RunFlowStep saved = RunFlow.Apply(flow, RunFlowInput.SaveWritten());
+            Assert.True(saved.Accepted);
+            Assert.Contains(RunFlowOutput.NightSaveConfirmed, saved.Outputs);
+            flow = saved.Snapshot;
+            Assert.Equal(dayBefore + 1, flow.Day);
+            Assert.Equal(night.Confirmed!.Day, flow.Day);
+        }
+        return flow.Serialize();
+    }
+
+    private static RunFlowSnapshot Apply(RunFlowSnapshot flow, RunFlowInput input)
+    {
+        RunFlowStep step = RunFlow.Apply(flow, input);
+        Assert.True(step.Accepted, $"{input.Kind} rejected: {step.Rejection}");
+        return step.Snapshot;
     }
 
     private static SimWorldState CreateWorld(string body, ulong seed)
@@ -179,23 +218,5 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
         var generator = new LayoutGenerator("stage.barn", ContentVersion, slots, slots);
         LayoutDescriptor layout = generator.Generate(seed, new string('b', 64), _ => null, rainIntensity: 3).Layout;
         return Encoding.UTF8.GetString(layout.CanonicalBytes());
-    }
-
-    /// <summary>
-    /// Test model of Р13 "one slot per run": production has no slot API yet, so this only pins the expected
-    /// contract (second run is refused with an error, file count stays 1).
-    /// </summary>
-    private sealed class SingleSlotRunStore
-    {
-        private string? _runId;
-        public int FileCount => _runId == null ? 0 : 1;
-
-        public string? TryPut(string runId, SaveEnvelope envelope)
-        {
-            if (!envelope.Validate().IsSuccess) return "invalid envelope";
-            if (_runId != null && _runId != runId) return "Only one slot per run is allowed.";
-            _runId = runId;
-            return null;
-        }
     }
 }
