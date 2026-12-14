@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Sim.Core.Bots;
 using Sim.Core.Validator;
 using Xunit;
 using Xunit.Abstractions;
@@ -115,7 +116,7 @@ public class FeedYardForkAcceptanceTests(ITestOutputHelper output)
     {
         // Same fixture, same bots, but the bots never send the game input that picks a branch: no vote, no lock.
         ForkFixture fixture = Clean.Value;
-        ContextResult context = ForkAcceptance.RunContext(fixture, fixture.Profiles.Single(p => p.Id == profileId), players, botsChoose: false);
+        ContextResult context = ForkAcceptance.RunContext(fixture, fixture.Profiles.Single(p => p.Id == profileId), players, ForkChoiceMode.Silent);
         Assert.False(context.Passed);
         Assert.All(context.Runs, r =>
         {
@@ -125,6 +126,80 @@ public class FeedYardForkAcceptanceTests(ITestOutputHelper output)
             Assert.Contains(r.Errors, e => e.StartsWith("fork not locked: no ChooseBranch command", StringComparison.Ordinal));
             Assert.All(r.PlayerRuns, p => Assert.False(p.ReachedExit));
         });
+    }
+
+    [Theory]
+    [InlineData("breed.large_white", 1)]
+    [InlineData("breed.pot_bellied", 4)]
+    public void PlayerInputChooseBranchGoesThroughTheSameWorldPath(string profileId, int players)
+    {
+        // Bots only walk; the players pick the branch through Test API input (T0Session.Input), which lands on the
+        // same world queue and the same fork handler as the bots' ChooseBranch.
+        ForkFixture fixture = Clean.Value;
+        ContextResult context = ForkAcceptance.RunContext(fixture, fixture.Profiles.Single(p => p.Id == profileId), players, ForkChoiceMode.PlayerInput);
+        foreach (BranchRun run in context.Runs) output.WriteLine(ForkAcceptance.Text(ForkAcceptance.ToJson(run)));
+        Assert.True(context.Passed, string.Join("\n", context.Errors.Concat(context.Runs.SelectMany(r => r.Errors))));
+        Assert.All(context.Runs, r => Assert.True(r.LockTick > 0));
+        Assert.Equal(43_000, context.Runs.Single(r => r.BranchId == "service").DistanceMm);
+        Assert.Equal(31_000, context.Runs.Single(r => r.BranchId == "yard").DistanceMm);
+    }
+
+    [Theory]
+    [InlineData(ForkChoiceMode.Unhandled)]
+    [InlineData(ForkChoiceMode.InvalidBranch)]
+    public void ChooseBranchRejectedByTheWorldFails(ForkChoiceMode mode)
+    {
+        // The bots send ChooseBranch, but the world command path rejects it: no handler for the kind, or the fork
+        // refuses a branch it does not have. The rejection must turn the run into FAIL, never into a silent lock.
+        ForkFixture fixture = Clean.Value;
+        foreach (TraversalProfile profile in fixture.Profiles)
+            foreach (int players in new[] { 1, 4 })
+            {
+                ContextResult context = ForkAcceptance.RunContext(fixture, profile, players, mode);
+                Assert.False(context.Passed);
+                Assert.All(context.Runs, r =>
+                {
+                    output.WriteLine(ForkAcceptance.Text(ForkAcceptance.ToJson(r)));
+                    Assert.Equal(ForkAcceptance.Fail, r.Outcome);
+                    Assert.Equal(-1, r.LockTick);
+                    Assert.Contains(r.Errors, e => e == $"{players} command(s) rejected");
+                    Assert.Contains(r.Errors, e => e.StartsWith("fork not locked: no ChooseBranch command", StringComparison.Ordinal));
+                    if (mode == ForkChoiceMode.InvalidBranch)
+                        Assert.Contains(r.Errors, e => e == $"{players} ChooseBranch command(s) refused by the fork");
+                    Assert.All(r.PlayerRuns, p => Assert.False(p.ReachedExit));
+                });
+            }
+    }
+
+    [Fact]
+    public void TestApiInputTakesChooseBranchOnlyThroughTheForkHandler()
+    {
+        // The reviewer's probe of #825: Test API input of kind 101. Without the fork registered on the world the input
+        // is refused; with it the input is queued, and a choice before the fork opens is a rejected world command.
+        ForkFixture fixture = Clean.Value;
+        T0Stage stage = fixture.Stage(fixture.Profiles[0].Id, 2);
+        var session = new T0Session([stage], new T0Config(players: 2, siblings: 0, moveSpeedMps: fixture.MoveSpeedMps));
+        session.SetSeed(fixture.Seed);
+        T0World world = session.Load(stage.StageId);
+        (int, int, int)[] choose = [(ForkCommandKind.ChooseBranch, 0, 0)];
+        Assert.False(session.Input(1, 5, choose));
+        Assert.True(session.Input(1, 5, [(T0CommandKind.Stop, 0, 0)]));
+
+        string[] branchIds = fixture.Branches.Select(b => b.Id).ToArray();
+        var gate = new ForkGate(new IrreversibleForkState(fixture.ForkId, branchIds), fixture.StaggerTicks);
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(1, ControllerKind.Local);
+        vote.SetParticipant(2, ControllerKind.Local);
+        var handler = new ForkCommandHandler(world, gate, vote, fixture.ForkId, branchIds,
+            world.Map.FindKeyPoint(fixture.TriggerKeyPointId)!);
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.SetCommandHandler(T0CommandKind.Stop, handler));
+        world.SetCommandHandler(ForkCommandKind.ChooseBranch, handler);
+        Assert.True(session.Input(1, 5, choose));
+        Assert.True(session.Input(2, 5, choose));
+        session.Step(5);
+        Assert.Equal(2, world.RejectedCommands);
+        Assert.Equal(2, handler.Refused);
+        Assert.False(gate.Fork.IsOpened);
     }
 
     [Fact]

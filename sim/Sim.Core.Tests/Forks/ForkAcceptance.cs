@@ -10,6 +10,25 @@ using Sim.Core.Validator;
 
 namespace Sim.Core.Tests.Forks;
 
+/// <summary>Who sends ChooseBranch in a run, and the broken variants that must FAIL.</summary>
+public enum ForkChoiceMode
+{
+    /// <summary>Every bot sends ChooseBranch for its branch once the fork is open.</summary>
+    Bots,
+
+    /// <summary>Bots stay silent; the choice comes as player input through the Test API (T0Session.Input).</summary>
+    PlayerInput,
+
+    /// <summary>Nobody sends ChooseBranch: the fork never locks.</summary>
+    Silent,
+
+    /// <summary>Bots send ChooseBranch, but the world has no handler for that kind: the world rejects the command.</summary>
+    Unhandled,
+
+    /// <summary>Bots send ChooseBranch with a branch index outside the fork: the fork handler refuses it.</summary>
+    InvalidBranch,
+}
+
 /// <summary>What one player did in a branch run.</summary>
 internal sealed record PlayerRun(int Slot, bool ReachedExit, long ExitTick, long BranchEntryTick, long DistanceMm,
     long GuardExposureTicks, IReadOnlyList<string> RouteIds, int MinClearanceMm);
@@ -137,9 +156,9 @@ internal static class ForkAcceptance
     }
 
     /// <summary>Both branches with the same seed, layout, profile, farm memory and player count, then the pair checks.</summary>
-    public static ContextResult RunContext(ForkFixture fixture, TraversalProfile profile, int players, bool botsChoose = true)
+    public static ContextResult RunContext(ForkFixture fixture, TraversalProfile profile, int players, ForkChoiceMode mode = ForkChoiceMode.Bots)
     {
-        var runs = fixture.Branches.Select(b => RunBranch(fixture, profile, players, b.Id, botsChoose)).ToArray();
+        var runs = fixture.Branches.Select(b => RunBranch(fixture, profile, players, b.Id, mode)).ToArray();
         var errors = new List<string>();
         if (fixture.ExpectDistinctRouteIds)
         {
@@ -167,7 +186,8 @@ internal static class ForkAcceptance
         return new ContextResult(profile.Id, players, runs, errors);
     }
 
-    public static BranchRun RunBranch(ForkFixture fixture, TraversalProfile profile, int players, string branchId, bool botsChoose = true)
+    public static BranchRun RunBranch(ForkFixture fixture, TraversalProfile profile, int players, string branchId,
+        ForkChoiceMode mode = ForkChoiceMode.Bots)
     {
         ForkBranch branch = fixture.Branch(branchId);
         T0Stage stage = fixture.Stage(profile.Id, players);
@@ -190,15 +210,20 @@ internal static class ForkAcceptance
         var gate = new ForkGate(new IrreversibleForkState(fixture.ForkId, fixture.Branches.Select(b => b.Id).ToArray()), fixture.StaggerTicks);
         var vote = new CoopVoteSession();
         string[] branchIds = fixture.Branches.Select(b => b.Id).ToArray();
-        var router = new ForkInputRouter(gate, vote, fixture.ForkId, branchIds);
-        int branchIndex = Array.IndexOf(branchIds, branchId);
+        var handler = new ForkCommandHandler(world, gate, vote, fixture.ForkId, branchIds, safeArea);
+        // Unhandled: the fork still runs with the world (opens, ticks), but on another kind, so the world has no
+        // handler for the bots' ChooseBranch and rejects it.
+        world.SetCommandHandler(mode == ForkChoiceMode.Unhandled ? ForkCommandKind.ChooseBranch + 1 : ForkCommandKind.ChooseBranch, handler);
+        int branchIndex = mode == ForkChoiceMode.InvalidBranch ? branchIds.Length : Array.IndexOf(branchIds, branchId);
+        bool botsChoose = mode is ForkChoiceMode.Bots or ForkChoiceMode.Unhandled or ForkChoiceMode.InvalidBranch;
+        bool inputSent = false;
         var bots = new ForkBot[players];
         var walked = new HashSet<int>[players];
         var exposure = new long[players];
         for (int i = 0; i < players; i++)
         {
             int slot = i + 1;
-            bots[i] = new ForkBot(world, slot, gate, branchId, safeArea, exit, waypoints, router, branchIndex, botsChoose);
+            bots[i] = new ForkBot(world, slot, gate, branchId, safeArea, exit, waypoints, branchIndex, botsChoose);
             world.SetController(slot, bots[i]);
             vote.SetParticipant(slot, ControllerKind.Bot);
             walked[i] = new HashSet<int> { map.CellOf(world.Pigs[i].X, world.Pigs[i].Z) };
@@ -207,9 +232,16 @@ internal static class ForkAcceptance
         long radius2 = (long)fixture.GuardSightRadiusMm * fixture.GuardSightRadiusMm;
         while (world.Tick < fixture.TimeLimitTicks && bots.Any(b => b.State is not (ForkBot.Phase.Done or ForkBot.Phase.Failed)))
         {
+            if (mode == ForkChoiceMode.PlayerInput && !inputSent && gate.Fork.IsOpened)
+            {
+                // Players press "choose" for the next tick: the same command kind and queue the bots use.
+                inputSent = true;
+                for (int slot = 1; slot <= players; slot++)
+                    if (!session.Input(slot, world.Tick + 1, [(ForkCommandKind.ChooseBranch, branchIndex, 0)]))
+                        errors.Add($"player {slot}: Test API input ChooseBranch refused");
+            }
             world.Step(1);
             long tick = world.Tick;
-            router.Step(tick);
             for (int i = 0; i < players; i++)
             {
                 T0Pig pig = world.Pigs[i];
@@ -219,9 +251,6 @@ internal static class ForkAcceptance
                 if (bots[i].BranchEntryTick == tick && !gate.Fork.TryPassThrough(bots[i].PlayerSlot, branchId))
                     errors.Add($"player {bots[i].PlayerSlot}: branch {branchId} closed behind an earlier player");
             }
-            // R28: the fork opens when every active player stands in the safe area. The branch is chosen only by the
-            // players' ChooseBranch commands (ForkInputRouter): the harness neither proposes, votes nor locks.
-            if (!gate.Fork.IsOpened && bots.All(b => b.State == ForkBot.Phase.InSafeArea)) gate.Fork.TryOpen(true);
         }
 
         if (!gate.Fork.IsLocked)
@@ -230,7 +259,7 @@ internal static class ForkAcceptance
                 : "fork not locked: not every player reached the safe area " + fixture.TriggerKeyPointId);
         else if (gate.Fork.LockedBranchId != branchId)
             errors.Add($"fork locked on {gate.Fork.LockedBranchId}, bots chose {branchId}");
-        if (router.Rejected > 0) errors.Add($"{router.Rejected} fork command(s) rejected");
+        if (handler.Refused > 0) errors.Add(Invariant($"{handler.Refused} ChooseBranch command(s) refused by the fork"));
         foreach (ForkBranch other in fixture.Branches.Where(b => b.Id != branchId))
             if (gate.Fork.IsBranchOpen(other.Id)) errors.Add($"branch {other.Id} is open after locking {branchId}");
 
