@@ -17,13 +17,13 @@ namespace Pig.Probes.GreyPigs.Building
     public static class GreyPigsPerfReport
     {
         public const string ReportFolder = GreyPigsProbeRecipe.Folder + "/Reports";
-        public const string Scenario = "2.3.2 grey pigs: 60 animated grey pigs (idle/walk/trot/eat/sniff), Unity Editor play mode, vsync off";
+        private const string ScenarioPrefix = "2.3.2 grey pigs: 60 animated grey pigs (idle/walk/trot/eat/sniff), Unity ";
         public const double BudgetMs = 16.7;
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        private static string RunFolder =>
-            Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", GreyPigsFrameRecorder.RunFolder);
+        private static string ProjectRoot => Path.GetDirectoryName(Application.dataPath) ?? ".";
+        private static string RunFolder => Path.Combine(ProjectRoot, GreyPigsFrameRecorder.RunFolder);
 
         /// <summary>Удаляет сырые повторы прошлого замера.</summary>
         public static string Reset()
@@ -43,7 +43,9 @@ namespace Pig.Probes.GreyPigs.Building
         }
 
         /// <summary>Пишет <c>perf-&lt;machine&gt;.json</c> и <c>conditions-&lt;machine&gt;.json</c>, возвращает сводку p95.</summary>
-        public static string Write(string buildSha, string machine)
+        public static string Write(string buildSha, string machine) => WriteFromRoot(ProjectRoot, buildSha, machine);
+
+        private static string WriteFromRoot(string projectRoot, string buildSha, string machine)
         {
             if (string.IsNullOrWhiteSpace(machine) || machine.Any(c => !(char.IsLetterOrDigit(c) || c == '-')))
             {
@@ -53,7 +55,7 @@ namespace Pig.Probes.GreyPigs.Building
             var runs = new List<Run>();
             for (int i = 0; i < 3; i++)
             {
-                var path = Path.Combine(RunFolder, $"run-{i}.txt");
+                var path = Path.Combine(projectRoot, GreyPigsFrameRecorder.RunFolder, $"run-{i}.txt");
                 if (!File.Exists(path))
                 {
                     throw new InvalidOperationException($"GreyPigsPerf: нет повтора {path}");
@@ -63,7 +65,7 @@ namespace Pig.Probes.GreyPigs.Building
             var first = runs[0];
             foreach (var run in runs)
             {
-                if (run.Header["device"] != first.Header["device"] || run.Width != first.Width ||
+                if (run.Editor != first.Editor || run.Header["device"] != first.Header["device"] || run.Width != first.Width ||
                     run.Height != first.Height || run.WarmupS != first.WarmupS || run.WindowS != first.WindowS ||
                     run.Header["vsync"] != first.Header["vsync"] || run.Header["quality"] != first.Header["quality"])
                 {
@@ -71,12 +73,13 @@ namespace Pig.Probes.GreyPigs.Building
                 }
             }
 
-            var projectRoot = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            var (mode, launch) = first.Editor ? ("editor-playmode", "Editor play mode") : ("player", "Player");
+            var scenario = $"{ScenarioPrefix}{launch}, vsync off";
             var folder = Path.Combine(projectRoot, ReportFolder);
             Directory.CreateDirectory(folder);
             var perfPath = Path.Combine(folder, $"perf-{machine}.json");
             PerfCapture.Write(perfPath, runs.Select(r => (IReadOnlyList<double>)r.Frames).ToList(), buildSha,
-                Scenario, GreyPigLayout.DefaultSeed, $"{machine}: {first.Header["device"]}", first.Width,
+                scenario, GreyPigLayout.DefaultSeed, $"{machine}: {first.Header["device"]}", first.Width,
                 first.Height, first.WarmupS, first.WarmupS + first.WindowS);
 
             var p95 = runs.Select(r => P95(r.WindowFrames())).ToArray();
@@ -90,7 +93,7 @@ namespace Pig.Probes.GreyPigs.Building
             Field(json, "perf_json", $"perf-{machine}.json");
             Field(json, "measured_utc", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", Inv));
             Field(json, "unity", first.Header["unity"]);
-            Field(json, "mode", first.Header["editor"] == "true" ? "editor-playmode" : "player");
+            Field(json, "mode", mode);
             Field(json, "device", first.Header["device"]);
             Field(json, "quality_level", first.Header["quality"]);
             Raw(json, "vsync_count", first.Header["vsync"]);
@@ -163,6 +166,7 @@ namespace Pig.Probes.GreyPigs.Building
         {
             public readonly Dictionary<string, string> Header = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly List<double> Frames = new List<double>();
+            public bool Editor;
             public int Width;
             public int Height;
             public double WarmupS;
@@ -190,6 +194,10 @@ namespace Pig.Probes.GreyPigs.Building
                     }
                     int eq = line.IndexOf('=');
                     run.Header[line.Substring(0, eq)] = line.Substring(eq + 1);
+                }
+                if (!run.Header.TryGetValue("editor", out var editor) || !bool.TryParse(editor, out run.Editor))
+                {
+                    throw new InvalidOperationException($"GreyPigsPerf: некорректный режим editor в {path}");
                 }
                 run.Width = int.Parse(run.Header["width"], Inv);
                 run.Height = int.Parse(run.Header["height"], Inv);

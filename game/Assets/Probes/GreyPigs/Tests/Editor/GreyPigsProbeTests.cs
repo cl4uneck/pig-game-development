@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -7,6 +9,59 @@ using UnityEngine;
 
 namespace Pig.Probes.GreyPigs.Tests
 {
+    public sealed class GreyPigsPerfReportTests
+    {
+        private delegate string WriteFromRoot(string projectRoot, string buildSha, string machine);
+        private string root;
+        private string Reports => Path.Combine(root, "Assets/Probes/GreyPigs/Reports");
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "GreyPigs-" + System.Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(root, GreyPigsFrameRecorder.RunFolder));
+        }
+
+        [TearDown]
+        public void TearDown() => Directory.Delete(root, true);
+
+        private void WriteReport(params string[] modes)
+        {
+            for (int index = 0; index < modes.Length; index++)
+            {
+                File.WriteAllText(Path.Combine(root, GreyPigsFrameRecorder.RunFolder, $"run-{index}.txt"),
+                    $"device=test\nwidth=800\nheight=600\neditor={modes[index]}\nunity=test\nvsync=0\n" +
+                    "warmup_s=0\nwindow_s=0.02\nquality=test\nframes_ms\n10\n10\n10\n");
+            }
+
+            var report = System.Type.GetType("Pig.Probes.GreyPigs.Building.GreyPigsPerfReport, Assembly-CSharp-Editor", true);
+            var method = report.GetMethod(nameof(WriteFromRoot), BindingFlags.Static | BindingFlags.NonPublic);
+            var write = (WriteFromRoot)method.CreateDelegate(typeof(WriteFromRoot));
+            write(root, "abcdef0", "test");
+        }
+
+        [TestCase("true", "editor-playmode", "Unity Editor play mode")]
+        [TestCase("false", "player", "Unity Player")]
+        public void ConsistentRuns_IdentifySameModeInBothReports(string editor, string mode, string launch)
+        {
+            WriteReport(editor, editor, editor);
+            var perf = File.ReadAllText(Path.Combine(Reports, "perf-test.json"));
+            var conditions = File.ReadAllText(Path.Combine(Reports, "conditions-test.json"));
+            StringAssert.Contains($"\"scenario\":\"2.3.2 grey pigs: 60 animated grey pigs (idle/walk/trot/eat/sniff), {launch}, vsync off\"", perf);
+            StringAssert.Contains($"\"mode\": \"{mode}\"", conditions);
+        }
+
+        [TestCase("true", "false", "false")]
+        [TestCase("false", "true", "false")]
+        [TestCase("true", "true", "false")]
+        [TestCase("unknown", "unknown", "unknown")]
+        public void InconsistentOrInvalidMode_RejectsBeforeWriting(string first, string second, string third)
+        {
+            Assert.Throws<System.InvalidOperationException>(() => WriteReport(first, second, third));
+            Assert.IsFalse(Directory.Exists(Reports));
+        }
+    }
+
     // Проба 2.3.2: раскладка стада детерминирована, а собранные рецептом ассеты дают серую
     // анимированную свинью (Generic-аватар с root motion, зацикленные клипы, серый материал).
     public sealed class GreyPigsProbeTests
