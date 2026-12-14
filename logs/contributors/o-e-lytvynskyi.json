@@ -4,30 +4,43 @@
   "display_name": "o-e-lytvynskyi",
   "created_at": "2026-12-09",
   "updated_at": "2026-12-14",
-  "sessions_count": 25,
-  "tasks_completed": 167,
+  "sessions_count": 34,
+  "tasks_completed": 233,
   "milestones": [
     "M0",
     "M2",
     "swarm"
   ],
-  "active_time_sec": 83115,
+  "active_time_sec": 84045,
   "top_model": "anthropic/claude-sonnet-5-5",
   "top_effort": "medium",
   "estimated_api_cost_usd": 338.293974,
   "models_breakdown": {
     "anthropic/claude-sonnet-5-5 (medium)": 82,
     "anthropic/claude-opus-5-5 (high)": 42,
+    "gpt-6.3-astra (medium)": 32,
     "anthropic/claude-opus-5-5 (medium)": 17,
     "anthropic/claude-opus-5-5 (default)": 16,
+    "gpt-6.3-astra (high)": 16,
+    "gpt-6.1-terra (medium)": 13,
     "anthropic/claude-sonnet-5-5 (low)": 9,
+    "gpt-6-luna (medium)": 6,
     "anthropic/claude-sonnet-5-5 (high)": 4,
+    "gpt-6-luna (low)": 4,
     "anthropic/claude-haiku-5-5 (low)": 2,
     "anthropic/claude-fable-5-2 (high)": 2,
+    "claude-opus-5-5 (medium)": 2,
+    "gpt-6.2-sol (medium)": 2,
+    "openai/gpt-6.3-astra (high)": 2,
     "claude-opus-5-5 (high)": 1,
     "anthropic/claude-fable-5-2 (medium)": 1,
     "anthropic/claude-sonnet-5-5 (default)": 1,
-    "claude-opus-5-5 (medium)": 1
+    "openai/gpt-6.2-sol (medium)": 1,
+    "Codex Luna (low)": 1,
+    "Codex Luna low (low)": 1,
+    "Codex Terra (medium)": 1,
+    "Codex Luna medium (medium)": 1,
+    "codex/gpt-6.3-astra (high)": 1
   },
   "tokens": {
     "input": 69089711,
@@ -36,8 +49,8 @@
     "total": 71682887,
     "accuracy": "mixed (exact+est.)"
   },
-  "tasks_attempted": 178,
-  "runs_total": 178,
+  "tasks_attempted": 260,
+  "runs_total": 260,
   "runs_cost_known": 100,
-  "tasks_unique_completed": 128
+  "tasks_unique_completed": 187
 }
