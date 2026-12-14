@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.recount import m4_herd_leader_loss as recount
 
@@ -136,6 +137,40 @@ class RecountTests(unittest.TestCase):
         row['observationComplete'] = False
         self.assertEqual(report(row)['exit_code'], 2)
 
+    def test_s04_requires_detector_episode(self):
+        row = record('S04')
+        row['discrepancy'] = dict(type='none', episodes=[])
+        self.assertEqual(report(row)['exit_code'], 2)
+        self.assertEqual(report(row)['records'][0]['verdict'], 'INCONCLUSIVE')
+
+    def test_s02_mixed_episodes_use_only_post_reopen_evidence(self):
+        row = record('S02', 360)
+        before = deepcopy(row['discrepancy'])
+        after = deepcopy(before)
+        after.update(startTick=150, endTick=510)
+        row.update(pathAvailability='reachable_after_reopen', reopenTick=100)
+        row['discrepancy'] = dict(type='group_split_unresolved', episodes=[before, after])
+        for episodes in itertools.permutations([before, after]):
+            row['discrepancy']['episodes'] = list(episodes)
+            result = report(row)
+            self.assertEqual(result['exit_code'], 1)
+            self.assertEqual(result['records'][0]['verdict'], 'FAIL')
+        after.update(endTick=450, durationSec=10)
+        row['verdict'] = 'PASS'
+        self.assertEqual(report(row)['exit_code'], 0)
+
+    def test_s02_qualitative_window_is_checked_even_with_episodes(self):
+        row = record('S02')
+        episode = row['discrepancy']
+        episode.update(startTick=100, endTick=400)
+        row.update(pathAvailability='reachable_after_reopen', reopenTick=100,
+                   verdict='FAIL', discrepancy=dict(type='movement_not_resumed', episodes=[episode]))
+        for start in (None, 0, 1000):
+            row['observationStartTick'] = start
+            self.assertEqual(report(row)['exit_code'], 2)
+        row['observationStartTick'] = 100
+        self.assertEqual(report(row)['exit_code'], 1)
+
     def test_multiple_episodes_and_subgroups(self):
         for case in ('S01', 'S03'):
             row = record(case)
@@ -180,9 +215,32 @@ class RecountTests(unittest.TestCase):
         row['repeat']['verdict'] = 'PASS'
         self.assertEqual(report(row)['exit_code'], 2)
         row['repeat']['verdict'] = 'FAIL'
-        self.assertEqual(report(row)['exit_code'], 1)
+        self.assertEqual(report(row)['exit_code'], 2)
         row['caseId'] = 'M4LL-C03'
         self.assertEqual(report(row)['exit_code'], 2)
+
+    def test_c02_requires_matching_observed_discrepancies(self):
+        row = record('C02', 360)
+        row.update(runtime='test', commands=['step'])
+        row['repeat'] = {key: deepcopy(row[key]) for key in
+                         ('seed', 'build', 'runtime', 'commands', 'stateHashes', 'ticks',
+                          'outcome', 'verdict', 'condition', 'pathAvailability', 'discrepancy')}
+        self.assertEqual(report(row)['exit_code'], 1)
+        for key, value in (('discrepancy', None), ('discrepancy', {'type': 'none'}),
+                           ('pathAvailability', 'unreachable'), ('condition', 'other')):
+            with self.subTest(key=key, value=value):
+                changed = deepcopy(row)
+                changed['repeat'][key] = value
+                self.assertEqual(report(changed)['exit_code'], 2)
+        for key, value in (('pigId', 48), ('goal', 'other'), ('durationSec', 11),
+                           ('startTick', 1)):
+            changed = deepcopy(row)
+            changed['repeat']['discrepancy'][key] = value
+            self.assertEqual(report(changed)['exit_code'], 2)
+        for discrepancy in ({'type': 'none'}, record(intervals=300)['discrepancy']):
+            changed = deepcopy(row)
+            changed['discrepancy'] = changed['repeat']['discrepancy'] = discrepancy
+            self.assertEqual(report(changed)['exit_code'], 2)
 
     def test_untimed_diagnostic_is_not_a_pass(self):
         row = record('L03')
@@ -227,7 +285,15 @@ class RecountTests(unittest.TestCase):
         self.assertEqual(report(good, bad, missing)['exit_code'], 2)
 
     def test_source_examples_are_read_without_treating_notes_as_evidence(self):
-        text = (ROOT / 'docs/qa/m4-herd-leader-loss-cases.md').read_text()
+        source = ROOT / 'docs/qa/m4-herd-leader-loss-cases.md'
+        read_text = Path.read_text
+
+        def cp1251_default(path, *args, **kwargs):
+            kwargs.setdefault('encoding', 'cp1251')
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', cp1251_default):
+            text = source.read_text(encoding="utf-8")
         examples = text.split('```jsonl\n')[1].split('```')[0]
         result = recount.recount_jsonl(examples)
         self.assertEqual([r['verdict'] for r in result['records']],
