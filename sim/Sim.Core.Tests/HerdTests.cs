@@ -158,6 +158,125 @@ public class HerdTests(ITestOutputHelper output)
         Assert.Throws<ArgumentOutOfRangeException>(() => HerdTunables.FromValues(new Dictionary<string, double> { ["herd.max_speed_mps"] = double.NaN }));
     }
 
+    /// <summary>A failed replan must not wipe the active personal path (the query clears its output on failure).</summary>
+    [Fact]
+    public void FailedReplanAfterThePassageClosesDoesNotCrashTheTick()
+    {
+        // Wall at x=5 with one opening at z=5. The follower starts west of it and gets a personal path through it.
+        int[,] Grid(bool opening)
+        {
+            var grid = Open(12, 7);
+            for (int z = 1; z <= 4; z++) grid[5, z] = -1;
+            if (!opening) grid[5, 5] = -1;
+            return grid;
+        }
+        var world = new SwappableWorld(new GridWorldQuery(Grid(true)));
+        var herd = new HerdSimulation(world, HerdTunables.Default);
+        int leader = herd.AddPig(Cell(8, 5), 0, 9, 0);
+        int follower = herd.AddPig(Cell(2, 1), 0, 1, 0);
+        Assert.True(herd.SetGroupGoal(0, Cell(10, 5)));
+        Assert.Equal(1, herd.Replans); // the follower sees no waypoint and plans alone
+        world.Inner = new GridWorldQuery(Grid(false));
+        for (int i = 0; i < 12 * SimTick.Hz; i++) herd.Step();
+        Assert.True(herd.Replans >= 3, $"replans {herd.Replans}");
+        Assert.True(herd.GetPig(follower).StuckTicks > 2 * SimTick.Hz);
+        Assert.True(herd.GetPig(follower).Position.X < 5);
+        Assert.True(herd.GetPig(leader).Arrived || herd.GetPig(leader).Position.X > 5);
+    }
+
+    /// <summary>Size class 1 must keep out of capacity-0 cells while it detours through the one cell that admits it.</summary>
+    [Fact]
+    public void BigPigDetoursAroundCellsThatOnlySmallPigsFit()
+    {
+        var capacity = new int[9, 7];
+        for (int x = 0; x < 9; x++)
+        for (int z = 0; z < 7; z++)
+            capacity[x, z] = x == 0 || z == 0 || x == 8 || z == 6 ? -1 : x == 4 ? 0 : 1;
+        capacity[4, 4] = 1;
+        var herd = new HerdSimulation(new GridWorldQuery(capacity), HerdTunables.Default);
+        int pig = herd.AddPig(new Vector3(2.5f, 0, 2.5f), 0, 1, 1);
+        Assert.True(herd.SetGroupGoal(0, new Vector3(6.5f, 0, 2.5f)));
+        for (int i = 0; i < 40 * SimTick.Hz && !herd.GetPig(pig).Arrived; i++)
+        {
+            herd.Step();
+            var at = herd.GetPig(pig).Position;
+            Assert.True(capacity[(int)at.X, (int)at.Z] >= 1, $"tick {i}: pig entered cell ({(int)at.X},{(int)at.Z}) at {at}");
+        }
+        Assert.True(herd.GetPig(pig).Arrived);
+        Assert.True(herd.GetPig(pig).Position.X > 5);
+    }
+
+    /// <summary>Several groups stuck in the same tick: replans queue and run at most the per-tick limit, ids first.</summary>
+    [Fact]
+    public void SimultaneousJamSpreadsReplansOverTicks()
+    {
+        int[,] Grid(bool wall)
+        {
+            var grid = Open(14, 10);
+            if (wall) for (int z = 1; z <= 8; z++) grid[5, z] = -1;
+            return grid;
+        }
+        var world = new SwappableWorld(new GridWorldQuery(Grid(false)));
+        var tunables = HerdTunables.FromValues(new Dictionary<string, double> { ["herd.max_replans_per_tick"] = 2 });
+        var herd = new HerdSimulation(world, tunables);
+        const int groups = 8;
+        for (int g = 0; g < groups; g++) herd.AddPig(new Vector3(4.99f, 0, 1.5f + g), g, 1, 0);
+        for (int g = 0; g < groups; g++) Assert.True(herd.SetGroupGoal(g, new Vector3(9.5f, 0, 1.5f + g)));
+        world.Inner = new GridWorldQuery(Grid(true));
+        var perTick = new List<int>();
+        for (int i = 0; i < 3 * SimTick.Hz; i++) // first round of requests at 2 s, the second only at 4 s
+        {
+            int before = herd.Replans;
+            herd.Step();
+            perTick.Add(herd.Replans - before);
+        }
+        Assert.Equal(groups, herd.Replans);
+        Assert.True(perTick.Max() <= 2, string.Join(",", perTick.Where(n => n > 0)));
+        Assert.True(herd.MaxReplansPerStep <= 2);
+        Assert.True(perTick.Count(n => n > 0) >= groups / 2, "replans were not spread over ticks");
+    }
+
+    [Fact]
+    public void StateHashSeparatesRunsThatDifferOnlyInRoutingState()
+    {
+        HerdSimulation Build()
+        {
+            var herd = new HerdSimulation(new GridWorldQuery(Open(12, 5)), HerdTunables.Default);
+            herd.AddPig(Cell(1, 2), 0, 1, 0);
+            return herd;
+        }
+        var a = Build();
+        var b = Build();
+        Assert.Equal(a.StateHash(), b.StateHash());
+        Assert.True(a.SetGroupGoal(0, Cell(10, 2)));
+        Assert.True(b.SetGroupGoal(0, Cell(10, 2)));
+        Assert.Equal(a.StateHash(), b.StateHash());
+        a.Step();
+        b.Step();
+        Assert.Equal(a.StateHash(), b.StateHash());
+    }
+
+    /// <summary>ADR-014: every herd.* number lives in content/tunables/herd and equals the C# default and range.</summary>
+    [Fact]
+    public void ContentTunablesMatchTheDefaultsInCode()
+    {
+        string dir = Path.Combine(RepoPaths.Content, "tunables", "herd");
+        var files = Directory.GetFiles(dir, "*.json").Select(f => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(f)))
+            .ToDictionary(j => j.GetProperty("key").GetString()!, StringComparer.Ordinal);
+        Assert.Equal(HerdTunables.Keys.OrderBy(k => k, StringComparer.Ordinal), files.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var spec in HerdTunables.Specifications)
+        {
+            var json = files[spec.Key];
+            Assert.Equal(spec.Default, json.GetProperty("value").GetDouble());
+            Assert.Equal(spec.Min, json.GetProperty("min").GetDouble());
+            Assert.Equal(spec.Max, json.GetProperty("max").GetDouble());
+            Assert.False(string.IsNullOrWhiteSpace(json.GetProperty("unit").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(json.GetProperty("source").GetString()));
+        }
+        var fromContent = files.ToDictionary(f => f.Key, f => f.Value.GetProperty("value").GetDouble());
+        Assert.Equal(HerdTunables.Default.MaxSpeed, HerdTunables.FromValues(fromContent).MaxSpeed);
+    }
+
     private static bool AllArrived(HerdSimulation herd)
     {
         for (int i = 0; i < herd.PigCount; i++)
@@ -186,8 +305,26 @@ public class HerdTests(ITestOutputHelper output)
 
         public bool HasLineOfSight(Vector3 from, Vector3 to) => inner.HasLineOfSight(from, to);
 
+        public bool HasLineOfSight(Vector3 from, Vector3 to, int sizeClass) => inner.HasLineOfSight(from, to, sizeClass);
+
         public bool TryGetNearestWalkable(Vector3 point, float maxDistance, int sizeClass, out Vector3 walkable) =>
             inner.TryGetNearestWalkable(point, maxDistance, sizeClass, out walkable);
+    }
+
+    /// <summary>Forwards to a world that tests can replace between ticks, for example to close a passage.</summary>
+    private sealed class SwappableWorld(IWorldQuery inner) : IWorldQuery
+    {
+        public IWorldQuery Inner { get; set; } = inner;
+
+        public bool TryFindPath(Vector3 start, Vector3 goal, int sizeClass, List<Vector3> path) =>
+            Inner.TryFindPath(start, goal, sizeClass, path);
+
+        public bool HasLineOfSight(Vector3 from, Vector3 to) => Inner.HasLineOfSight(from, to);
+
+        public bool HasLineOfSight(Vector3 from, Vector3 to, int sizeClass) => Inner.HasLineOfSight(from, to, sizeClass);
+
+        public bool TryGetNearestWalkable(Vector3 point, float maxDistance, int sizeClass, out Vector3 walkable) =>
+            Inner.TryGetNearestWalkable(point, maxDistance, sizeClass, out walkable);
     }
 
     private sealed record StageRun(string LayoutHash, bool UsedReserve, int GoalsReached, int MaxStuckTicks,

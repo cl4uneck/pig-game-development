@@ -9,7 +9,8 @@ namespace Sim.Core.Herd
     /// </summary>
     public sealed class HerdTunables
     {
-        private readonly struct Spec
+        /// <summary>Key, default and allowed range of one tunable; content/tunables/herd must carry the same numbers.</summary>
+        public readonly struct Spec
         {
             public readonly string Key;
             public readonly double Default, Min, Max;
@@ -36,6 +37,7 @@ namespace Sim.Core.Herd
             new Spec("herd.leader_lag_distance_m", 5.0, 1.0, 30.0),
             new Spec("herd.leader_wait_speed_factor", 0.6, 0.1, 1.0),
             new Spec("herd.stuck_limit_s", 10.0, 1.0, 60.0), // acceptance criterion 2.3: no pig stuck longer
+            new Spec("herd.max_replans_per_tick", 4, 1, 64), // ADR-003 section 2: spread replans over ticks
         };
 
         private readonly float[] _values;
@@ -43,6 +45,8 @@ namespace Sim.Core.Herd
         private HerdTunables(float[] values) => _values = values;
 
         public static HerdTunables Default { get; } = FromValues(new Dictionary<string, double>());
+
+        public static IReadOnlyList<Spec> Specifications => Specs;
 
         public static IReadOnlyList<string> Keys { get; } = Array.ConvertAll(Specs, s => s.Key);
 
@@ -86,6 +90,8 @@ namespace Sim.Core.Herd
         public float LeaderLagDistance => _values[14];
         public float LeaderWaitSpeedFactor => _values[15];
         public float StuckLimitSeconds => _values[16];
+        /// <summary>Path queries a stuck pig may start per tick across the whole herd, in id order.</summary>
+        public int MaxReplansPerTick => (int)_values[17];
 
         internal int Ticks(float seconds) => Math.Max(1, (int)SimTick.FromSeconds(seconds));
     }

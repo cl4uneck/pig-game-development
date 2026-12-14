@@ -52,7 +52,7 @@ namespace Sim.Core.Herd
             public readonly List<Vector3> Personal = new List<Vector3>();
             public float[] PersonalSuffix = new float[0];
             public int PersonalWaypoint;
-            public bool UsingPersonal, Arrived, Ghost, ResetBest = true;
+            public bool UsingPersonal, Arrived, Ghost, ResetBest = true, ReplanPending;
             public float BestRemaining;
             public int StuckTicks;
         }
@@ -73,6 +73,7 @@ namespace Sim.Core.Herd
         private readonly List<Pig> _pigs = new List<Pig>();
         private readonly SortedDictionary<int, Group> _groups = new SortedDictionary<int, Group>();
         private readonly List<int> _neighbors = new List<int>();
+        private readonly List<Vector3> _scratch = new List<Vector3>();
         private Vector2[] _prevPosition = new Vector2[0], _prevVelocity = new Vector2[0];
         private bool[] _prevArrived = new bool[0];
         private int[] _prevWaypoint = new int[0];
@@ -90,6 +91,8 @@ namespace Sim.Core.Herd
         /// <summary>Calls to <see cref="IWorldQuery.TryFindPath"/>: one per group goal plus stuck replans.</summary>
         public int PathQueries { get; private set; }
         public int Replans { get; private set; }
+        /// <summary>Most replans run inside one <see cref="Step"/>; never above herd.max_replans_per_tick.</summary>
+        public int MaxReplansPerStep { get; private set; }
         public int GhostActivations { get; private set; }
         /// <summary>Longest stuck streak of any pig so far, in ticks.</summary>
         public int MaxStuckTicks { get; private set; }
@@ -134,6 +137,7 @@ namespace Sim.Core.Herd
                 var p = _pigs[id];
                 p.Arrived = !g.HasGoal;
                 p.UsingPersonal = false;
+                p.ReplanPending = false;
                 p.ResetBest = true;
                 p.Waypoint = 0;
                 if (!g.HasGoal) continue;
@@ -142,7 +146,7 @@ namespace Sim.Core.Herd
                 for (int w = 0; w < g.Path.Count; w++)
                 {
                     float d = Vector2.DistanceSquared(p.Position, Flat(g.Path[w]));
-                    if (d < best && _world.HasLineOfSight(Lift(p.Position), g.Path[w]))
+                    if (d < best && _world.HasLineOfSight(Lift(p.Position), g.Path[w], p.SizeClass))
                     {
                         best = d;
                         p.Waypoint = w;
@@ -187,6 +191,20 @@ namespace Sim.Core.Herd
             }
 
             for (int id = 0; id < n; id++) StepPig(id);
+
+            // Stuck pigs queue for a new path; at most herd.max_replans_per_tick run per tick, in id order.
+            int replansThisStep = 0;
+            for (int id = 0; id < n && replansThisStep < _t.MaxReplansPerTick; id++)
+            {
+                var p = _pigs[id];
+                if (!p.ReplanPending) continue;
+                p.ReplanPending = false;
+                var g = _groups[p.Group];
+                if (p.Arrived || !g.HasGoal) continue;
+                Replan(p, g);
+                replansThisStep++;
+            }
+            MaxReplansPerStep = Math.Max(MaxReplansPerStep, replansThisStep);
 
             foreach (var g in _groups.Values)
                 if (g.HasGoal && !g.LeaderArrived && _pigs[g.Leader].Arrived) g.LeaderArrived = true;
@@ -243,7 +261,7 @@ namespace Sim.Core.Herd
             // fills the goal area instead of crowding one point.
             if (!p.Arrived && !isLeader && g.LeaderArrived && target.HasValue && !p.UsingPersonal &&
                 p.Waypoint == g.Path.Count - 1 &&
-                (Vector2.Distance(pos, target.Value) < _t.ArriveRadius || nearArrivedMate && SettledMateInSight(id, pos)))
+                (Vector2.Distance(pos, target.Value) < _t.ArriveRadius || nearArrivedMate && SettledMateInSight(id, pos, p.SizeClass)))
             {
                 Arrive(p);
                 target = null;
@@ -271,12 +289,12 @@ namespace Sim.Core.Herd
 
             // Walls: move along the segment if visible, otherwise slide along one axis.
             Vector2 next = pos + vel * Dt;
-            if (!Clear(pos, next))
+            if (!Clear(pos, next, p.SizeClass))
             {
                 var alongX = new Vector2(next.X, pos.Y);
                 var alongZ = new Vector2(pos.X, next.Y);
-                if (Clear(pos, alongX)) { next = alongX; vel.Y = 0; }
-                else if (Clear(pos, alongZ)) { next = alongZ; vel.X = 0; }
+                if (Clear(pos, alongX, p.SizeClass)) { next = alongX; vel.Y = 0; }
+                else if (Clear(pos, alongZ, p.SizeClass)) { next = alongZ; vel.X = 0; }
                 else { next = pos; vel = Vector2.Zero; }
             }
             p.Position = next;
@@ -292,7 +310,7 @@ namespace Sim.Core.Herd
                 int last = p.Personal.Count - 1;
                 if (p.PersonalWaypoint < last && Vector2.Distance(pos, Flat(p.Personal[p.PersonalWaypoint])) < _t.WaypointRadius)
                     p.PersonalWaypoint++;
-                else if (p.PersonalWaypoint < last && Clear(pos, Flat(p.Personal[p.PersonalWaypoint + 1])))
+                else if (p.PersonalWaypoint < last && Clear(pos, Flat(p.Personal[p.PersonalWaypoint + 1]), p.SizeClass))
                     p.PersonalWaypoint++;
                 target = Flat(p.Personal[p.PersonalWaypoint]);
                 if (p.PersonalWaypoint < last || Vector2.Distance(pos, target) >= _t.WaypointRadius)
@@ -303,7 +321,7 @@ namespace Sim.Core.Herd
             // A follower never runs ahead of the leader's waypoint (previous tick), so the leader sets the pace.
             int cap = isLeader || g.LeaderArrived ? g.Path.Count - 1 : Math.Min(g.Path.Count - 1, _prevWaypoint[g.Leader]);
             if (p.Waypoint < cap && Vector2.Distance(pos, Flat(g.Path[p.Waypoint])) < _t.WaypointRadius) p.Waypoint++;
-            else if (p.Waypoint < cap && Clear(pos, Flat(g.Path[p.Waypoint + 1]))) p.Waypoint++;
+            else if (p.Waypoint < cap && Clear(pos, Flat(g.Path[p.Waypoint + 1]), p.SizeClass)) p.Waypoint++;
             target = Flat(g.Path[p.Waypoint]);
             float distance = Vector2.Distance(pos, target);
             // At the leader's waypoint (or ahead of it) a follower waits: the leader's own streak shows a stall.
@@ -338,7 +356,7 @@ namespace Sim.Core.Herd
 
             MaxStuckTicks = Math.Max(MaxStuckTicks, p.StuckTicks);
             int repath = _t.Ticks(_t.RepathAfterSeconds);
-            if (p.StuckTicks >= repath && p.StuckTicks % repath == 0) Replan(p, _groups[p.Group]);
+            if (p.StuckTicks >= repath && p.StuckTicks % repath == 0) p.ReplanPending = true;
             if (!p.Ghost && p.StuckTicks >= _t.Ticks(_t.GhostAfterSeconds))
             {
                 p.Ghost = true;
@@ -346,31 +364,33 @@ namespace Sim.Core.Herd
             }
         }
 
-        /// <summary>Own path from the pig to the group waypoint it is heading to; any size if its own fails.</summary>
+        /// <summary>Own path from the pig to the group waypoint it is heading to, for its own size class only.</summary>
         private void Replan(Pig p, Group g)
         {
             Replans++;
             Vector3 goal = g.Path[p.Waypoint];
             PathQueries++;
-            bool found = _world.TryFindPath(Lift(p.Position), goal, p.SizeClass, p.Personal);
-            if (!found && p.SizeClass > 0)
+            // The query clears its output on failure, so it never gets the active path.
+            if (!_world.TryFindPath(Lift(p.Position), goal, p.SizeClass, _scratch))
             {
-                PathQueries++;
-                found = _world.TryFindPath(Lift(p.Position), goal, 0, p.Personal);
+                // The old personal route is not trusted any more: go back to the group path, keep the streak.
+                p.UsingPersonal = false;
+                return;
             }
-            if (!found) return;
+            p.Personal.Clear();
+            p.Personal.AddRange(_scratch);
             p.UsingPersonal = true;
             p.PersonalWaypoint = 0;
             p.PersonalSuffix = SuffixLengths(p.Personal);
             p.ResetBest = true;
         }
 
-        private bool SettledMateInSight(int id, Vector2 pos)
+        private bool SettledMateInSight(int id, Vector2 pos, int sizeClass)
         {
             float r2 = _t.NeighborRadius * _t.NeighborRadius;
             foreach (int other in _neighbors)
                 if (other != id && _prevArrived[other] && _pigs[other].Group == _pigs[id].Group &&
-                    Vector2.DistanceSquared(pos, _prevPosition[other]) < r2 && Clear(pos, _prevPosition[other]))
+                    Vector2.DistanceSquared(pos, _prevPosition[other]) < r2 && Clear(pos, _prevPosition[other], sizeClass))
                     return true;
             return false;
         }
@@ -383,7 +403,7 @@ namespace Sim.Core.Herd
             p.StuckTicks = 0;
         }
 
-        private bool Clear(Vector2 from, Vector2 to) => _world.HasLineOfSight(Lift(from), Lift(to));
+        private bool Clear(Vector2 from, Vector2 to, int sizeClass) => _world.HasLineOfSight(Lift(from), Lift(to), sizeClass);
 
         private static float[] SuffixLengths(List<Vector3> path)
         {
@@ -396,10 +416,13 @@ namespace Sim.Core.Herd
         private static Vector3 Flat3(Vector3 v) => new Vector3(v.X, 0, v.Z);
         private static Vector3 Lift(Vector2 v) => new Vector3(v.X, 0, v.Y);
 
-        /// <summary>FNV-1a over tick and every pig's position, velocity and arrival, in id order.</summary>
+        /// <summary>
+        /// FNV-1a over tick and every pig's position, velocity, arrival, waypoint indices, personal-path and ghost
+        /// state and stuck streak, plus each group's leader-arrived flag, in id order.
+        /// </summary>
         public ulong StateHash()
         {
-            Span<byte> bytes = stackalloc byte[17];
+            Span<byte> bytes = stackalloc byte[32];
             BinaryPrimitives.WriteInt64LittleEndian(bytes, _tick.Current);
             ulong hash = StableHash.Fnv1a64(bytes.Slice(0, 8));
             foreach (var p in _pigs)
@@ -408,8 +431,16 @@ namespace Sim.Core.Herd
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(4), BitConverter.SingleToInt32Bits(p.Position.Y));
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(8), BitConverter.SingleToInt32Bits(p.Velocity.X));
                 BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(12), BitConverter.SingleToInt32Bits(p.Velocity.Y));
-                bytes[16] = p.Arrived ? (byte)1 : (byte)0;
-                hash = StableHash.Fnv1a64(bytes, hash);
+                bytes[16] = (byte)((p.Arrived ? 1 : 0) | (p.UsingPersonal ? 2 : 0) | (p.Ghost ? 4 : 0) | (p.ReplanPending ? 8 : 0));
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(17), p.Waypoint);
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(21), p.PersonalWaypoint);
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(25), p.StuckTicks);
+                hash = StableHash.Fnv1a64(bytes.Slice(0, 29), hash);
+            }
+            foreach (var g in _groups.Values)
+            {
+                bytes[0] = g.LeaderArrived ? (byte)1 : (byte)0;
+                hash = StableHash.Fnv1a64(bytes.Slice(0, 1), hash);
             }
             return hash;
         }
