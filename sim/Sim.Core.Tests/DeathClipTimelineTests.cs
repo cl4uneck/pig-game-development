@@ -164,4 +164,31 @@ public class DeathClipTimelineTests
         Assert.False(DeathCauses.TryParse("Crush", out _));
         Assert.Throws<ArgumentOutOfRangeException>(() => DeathCauses.ToId((DeathCause)3));
     }
+
+    [Fact]
+    public void TotalMaxBetweenTicksNeverExceedsLimit()
+    {
+        var timeline = new DeathClipTimeline(totalMaxSeconds: 3.52);
+        Assert.Equal(105, timeline.TotalMaxTicks);
+        Assert.True(timeline.TotalMaxTicks * SimTick.SecondsPerTick <= 3.52);
+    }
+
+    [Fact]
+    public void SkipAfterBetweenTicksIsNotEarlierThanThreshold()
+    {
+        var timeline = new DeathClipTimeline(skipAfterSeconds: 0.51);
+        Assert.Equal(16, timeline.SkipAfterTicks);
+        var playback = timeline.Start(DeathCause.Crush, 0, isLocalVictim: true);
+        Assert.Equal(DeathClipEvent.None, playback.Skip(15));
+        Assert.Equal(DeathClipEvent.ProceedToSiblingChoice, playback.Skip(16));
+    }
+
+    [Fact]
+    public void BlocksExceedingTotalInSecondsAreRejectedEvenWhenTicksMatch()
+    {
+        Assert.Throws<ArgumentException>(() => new DeathClipTimeline(totalMaxSeconds: 3.09));
+        // Exactly equal sums are accepted despite floating-point representation.
+        var ok = new DeathClipTimeline(totalMaxSeconds: 3.1, cardSeconds: 1.0, impactMaxSeconds: 0.6, causeReadableMaxSeconds: 1.5);
+        Assert.Equal(93, ok.TotalMaxTicks);
+    }
 }

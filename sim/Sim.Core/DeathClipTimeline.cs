@@ -34,8 +34,8 @@ namespace Sim.Core
             double impactMaxSeconds = DefaultImpactMaxSeconds,
             double causeReadableMaxSeconds = DefaultCauseReadableMaxSeconds)
         {
-            TotalMaxTicks = ToTicks(totalMaxSeconds, nameof(totalMaxSeconds));
-            SkipAfterTicks = ToTicks(skipAfterSeconds, nameof(skipAfterSeconds));
+            TotalMaxTicks = ToTicksFloor(totalMaxSeconds, nameof(totalMaxSeconds));
+            SkipAfterTicks = ToTicksCeiling(skipAfterSeconds, nameof(skipAfterSeconds));
             CardTicks = ToTicks(cardSeconds, nameof(cardSeconds));
             ImpactMaxTicks = ToTicks(impactMaxSeconds, nameof(impactMaxSeconds));
             CauseReadableMaxTicks = ToTicks(causeReadableMaxSeconds, nameof(causeReadableMaxSeconds));
@@ -46,11 +46,11 @@ namespace Sim.Core
                 throw new ArgumentOutOfRangeException(nameof(skipAfterSeconds),
                     "death_clip.skip_after_s must be less than death_clip.total_max_s.");
 
-            long blocks = ImpactMaxTicks + CauseReadableMaxTicks + CardTicks;
-            if (blocks > TotalMaxTicks)
+            double blocksSeconds = impactMaxSeconds + causeReadableMaxSeconds + cardSeconds;
+            if (blocksSeconds > totalMaxSeconds + SecondsEpsilon)
                 throw new ArgumentException(
-                    $"death_clip: impact_max_s + cause_readable_max_s + card_s ({blocks} ticks) exceeds " +
-                    $"total_max_s ({TotalMaxTicks} ticks) at {SimTick.Hz} Hz.", nameof(totalMaxSeconds));
+                    $"death_clip: impact_max_s + cause_readable_max_s + card_s ({blocksSeconds} s) exceeds " +
+                    $"total_max_s ({totalMaxSeconds} s).", nameof(totalMaxSeconds));
         }
 
         /// <summary>
@@ -64,12 +64,33 @@ namespace Sim.Core
             return new DeathClipPlayback(this, cause, startTick, isLocalVictim);
         }
 
+        private const double SecondsEpsilon = 1e-9;
+
         /// <summary>Nearest whole tick; avoids floor artifacts such as 0.3 * 30 = 8.999...</summary>
         private static long ToTicks(double seconds, string name)
         {
+            CheckSeconds(seconds, name);
+            return (long)Math.Round(seconds * SimTick.Hz, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary>Last tick not later than the limit (a maximum must never be exceeded).</summary>
+        private static long ToTicksFloor(double seconds, string name)
+        {
+            CheckSeconds(seconds, name);
+            return (long)Math.Floor(seconds * SimTick.Hz + SecondsEpsilon);
+        }
+
+        /// <summary>First tick at or after the threshold (a minimum must never be undercut).</summary>
+        private static long ToTicksCeiling(double seconds, string name)
+        {
+            CheckSeconds(seconds, name);
+            return (long)Math.Ceiling(seconds * SimTick.Hz - SecondsEpsilon);
+        }
+
+        private static void CheckSeconds(double seconds, string name)
+        {
             if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
                 throw new ArgumentOutOfRangeException(name);
-            return (long)Math.Round(seconds * SimTick.Hz, MidpointRounding.AwayFromZero);
         }
     }
 
