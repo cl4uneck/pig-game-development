@@ -1422,7 +1422,6 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
             raise QueueError("--apply требует доступ к GitHub (без --snapshot)")
         repo = q.snap["queue_repo"]
         errors, skipped = [], []
-        cache: dict = {}
         with session_log(getattr(a, "session_log", None)):
             for item in plan:
                 try:
@@ -1444,7 +1443,8 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
                         skipped.append({"issue": item["issue"], "reason": "labels_changed", "labels": fresh})
                         continue
                     if zombie:
-                        why = recheck_zombie(q, gh, issue, item["issue"], cache)
+                        # Между карточками мог открыться PR или появиться живой клейм.
+                        why = recheck_zombie(q, gh, issue, item["issue"], {})
                         if why:
                             skipped.append({"issue": item["issue"], "reason": why})
                             continue
