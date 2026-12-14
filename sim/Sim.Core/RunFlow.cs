@@ -299,6 +299,9 @@ namespace Sim.Core
                         ? EndRun(s, RunEndReason.Escaped)
                         : Reject(s, RunFlowRejection.NotAllowedInState);
                 case RunFlowState.DeathTag:
+                    // Co-op: the death clip is local (R34), the group day clock keeps running (R13).
+                    if (input.Kind == RunFlowInputKind.PhaseBoundary)
+                        return NextPhase(s, input.Phase, RunFlowState.DeathTag);
                     return input.Kind == RunFlowInputKind.DeathResolved
                         ? Accept(s.With(RunFlowState.StageDay), RunFlowOutput.DayResumed)
                         : Reject(s, RunFlowRejection.NotAllowedInState);

@@ -88,7 +88,7 @@ public class RunFlowTests
     [Fact]
     public void Generation_ReserveWithoutCountermeasure_GoesToPrologueWithKillTestNotCounted()
     {
-        var step = RunFlow.Apply(RunFlow.Start(), RunFlowInput.ReserveWithoutCountermeasure());
+        var step = RunFlow.Apply(RunFlow.Start(generation: 2), RunFlowInput.ReserveWithoutCountermeasure());
         Assert.True(step.Accepted);
         Assert.Equal(Prologue, step.Snapshot.State);
         Assert.True(step.Snapshot.KillTestNotCounted);
@@ -295,6 +295,22 @@ public class RunFlowTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             RunFlow.Apply(Reach(EscapeAttempt), RunFlowInput.EscapeResolved((EscapeAttemptOutcome)99)));
+    }
+
+    [Fact]
+    public void DeathTag_PhaseBoundariesKeepDayClockRunning()
+    {
+        var s = Reach(DeathTag);
+        Assert.Equal(DayPhase.Freedom, s.Phase);
+        var step = RunFlow.Apply(s, RunFlowInput.PhaseBoundary(DayPhase.Cleaning));
+        Assert.True(step.Accepted);
+        Assert.Equal((DeathTag, DayPhase.Cleaning), (step.Snapshot.State, step.Snapshot.Phase));
+        step = RunFlow.Apply(step.Snapshot, RunFlowInput.DeathResolved());
+        Assert.Equal((StageDay, DayPhase.Cleaning), (step.Snapshot.State, step.Snapshot.Phase));
+        step = RunFlow.Apply(step.Snapshot, RunFlowInput.PhaseBoundary(DayPhase.FreeTime));
+        Assert.True(step.Accepted);
+        Assert.Equal((StageDay, DayPhase.FreeTime), (step.Snapshot.State, step.Snapshot.Phase));
+        Assert.True(RunFlow.Apply(step.Snapshot, RunFlowInput.SleepAccepted()).Accepted);
     }
 
     [Fact]
