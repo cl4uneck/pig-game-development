@@ -247,9 +247,10 @@ class TestClaimZones(SwarmTestCase):
                 self.assertEqual(result["file_zone_conflict"]["issue"], 12)
 
     def test_normalized_aliases_reproduce_audit_pair(self):
-        self.task(247, ["AGENTS.md", ".agents/skills/continue-work/SKILL.md"],
+        # SW-ZONES: замок — только несливаемые файлы Unity; пара аудита перенесена на сцену
+        self.task(247, ["game/Assets/Main.unity", ".agents/skills/continue-work/SKILL.md"],
                   " CL4UNECK/PIG-GAME-DEVELOPMENT/ ")
-        self.task(250, [r".\AGENTS.md", ".agents/skills/continue-work/SKILL.md"], "Development")
+        self.task(250, [r".\game\Assets\Main.unity", ".agents/skills/continue-work/SKILL.md"], "Development")
         self.assertEqual(self.run_cmd(args("claim", issue=247))[0], 0)
         for dry_run in (False, True):
             flags = {"dry_run": True} if dry_run else {}
@@ -258,14 +259,14 @@ class TestClaimZones(SwarmTestCase):
                 self.assertEqual(code, sc.EXIT_LOST, result)
                 self.assertEqual(result["reason"], "file_zone_conflict")
                 self.assertEqual(result["file_zone_conflict"], {
-                    "issue": 247, "holder": "alice", "candidate_path": r".\AGENTS.md",
-                    "active_path": "AGENTS.md",
+                    "issue": 247, "holder": "alice", "candidate_path": r".\game\Assets\Main.unity",
+                    "active_path": "game/Assets/Main.unity",
                 })
         self.assertNotIn("refs/heads/claim/250", self.gh.refs)
         self.assertEqual(self.labels(250), ["status:ready"])
 
     def test_paths_and_repository_boundaries(self):
-        self.task(12, ["./Assets/Scenes/"])
+        self.task(12, ["./Assets/Scenes/*.unity"])
         self.task(13, [r"Assets\Scenes\**\[LS]evel.unity"])
         self.task(14, ["Assets/Scenes/Level.unity"], "base")
         self.task(15, ["Assets/ScenesBackup/Level.unity"])
@@ -282,7 +283,8 @@ class TestClaimZones(SwarmTestCase):
         self.task(14, [index], "base", index_appends={index: [" adr-020 "]})
         self.assertEqual(self.run_cmd(args("claim"))[0], 0)
         self.assertEqual(self.run_cmd(args("claim", issue=13))[0], 0)
-        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], sc.EXIT_LOST)
+        # SW-ZONES: текстовый индекс не замок — пересечение ключей разрешает автор при слиянии
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
 
     def claim_concurrently(self):
         barrier = threading.Barrier(2, timeout=5)
@@ -298,7 +300,7 @@ class TestClaimZones(SwarmTestCase):
             return {n: job.result() for n, job in jobs.items()}
 
     def test_two_sessions_admit_exactly_one_overlapping_zone(self):
-        self.task(12, ["Assets/**"])
+        self.task(12, ["Assets/*.unity"])
         self.task(13, ["Assets/Level.unity"])
         self.task(14, ["tools/init.py"])
         self.gh.page_size = 1

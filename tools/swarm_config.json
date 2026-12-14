@@ -19,7 +19,7 @@
     "milestones_global": null,
     "subagents_per_session": 6,
     "open_prs_per_contributor": null,
-    "queue_min_ready": 6,
+    "queue_min_ready": 12,
     "quota_stop_percent": 10,
     "quota_economy_percent": 20,
     "quota_stop_weekly_percent": 5,
@@ -32,6 +32,15 @@
   },
   "letter_aliases": {
     "L": "O"
+  },
+  "zones": {
+    "exclusive_globs": [
+      "**/*.unity",
+      "**/*.prefab",
+      "**/*.asset",
+      "**/ProjectSettings/**"
+    ],
+    "in_review_grace_minutes": 60
   },
   "unity": {
     "ram_reserve_gb": 8,
