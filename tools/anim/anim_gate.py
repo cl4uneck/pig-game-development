@@ -5,7 +5,6 @@
   python3 tools/anim/anim_gate.py --content content/anim --out .evidence/<task>/anim \
       --validator tools/node_modules/gltf-validator --reel-out .evidence/<task>/anim_reel.mp4 \
       --repo . --report .evidence/<task>/anim/anim_gate.json
-  Run folder (in place): python3 toolkit/blender/anim/anim_gate.py with the same flags.
 
 A clip set is a folder content/anim/<set>/ with rig.json (rig.v1) and clips.json (clips.v1), plus an optional
 body.json {"breed": "<path from the repo root to a gen_pig breed JSON>", "stage": "adult", "weight_kg": 60}.

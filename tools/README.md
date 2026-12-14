@@ -2,7 +2,7 @@
 
 Дата: 9 декабря 2026, правка wf3 `fix-tools-b`. Черновик инструментов для блокеров Б1 (харнесс) и Б7 (конвейер строк) из readiness-review. «Готово» и хуки ведёт C. S и O принимают свои части чек-листов.
 
-Пути в этом файле — пути игрового репозитория (раскладка ADR-007). В репозитории исследований эти файлы лежат в папке toolkit (project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit), перенос делает `tools/migrate/migrate_toolkit.py`.
+Пути в этом файле — пути игрового репозитория (раскладка ADR-007). В репозитории исследований эти файлы лежат в папке toolkit (pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit), перенос делает `tools/migrate/migrate_toolkit.py`.
 
 Здесь лежат:
 
@@ -13,7 +13,7 @@
 - валидаторы: строки, контент, события, звук, картинки Steam;
 - перенос toolkit в игровой репозиторий с проверкой путей.
 
-У каждого инструмента есть `--help`, JSON на stdout, коды выхода, красный прогон на заложенных дефектах и зелёный на чистых данных. Логи прогонов лежат в репозитории исследований (ADR-007: доказательства не коммитим в игру): project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/gates/.
+У каждого инструмента есть `--help`, JSON на stdout, коды выхода, красный прогон на заложенных дефектах и зелёный на чистых данных. Логи прогонов лежат в репозитории исследований (ADR-007: доказательства не коммитим в игру): pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/gates/.
 
 ## Что здесь
 
@@ -56,7 +56,7 @@ tools/.venv/bin/pip install -r tools/requirements.txt
 sh tools/tests/run_all.sh        # все красные и зелёные прогоны, логи в .evidence/tests/
 ```
 
-`run_all.sh` сам узнаёт раскладку. В toolkit он берёт `toolkit/.venv` и пишет логи в `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/gates/`.
+`run_all.sh` сам узнаёт раскладку. В toolkit он берёт `toolkit/.venv` и пишет логи в `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/gates/`.
 
 Результат 9 декабря 2026 (`fix-tools-b`), 0 неожиданных:
 
@@ -86,7 +86,7 @@ sh tools/tests/run_all.sh        # все красные и зелёные пр�
 
    Ревью засчитывается, только если в нём есть все поля (вендор, модель, id сессии, коммит, отпечаток дерева, пересчитанные числа, вердикт), `reviewed_commit` = HEAD, `worktree_tree` = текущий отпечаток, вендор не равен `agent_vendor` из `.task.json` (или `--agent-vendor`), все числа совпали и вердикт `ok`. Иначе вложение красное: `review_self_review`, `review_stale_commit`, `review_stale_tree`, `review_missing_field:<поле>`, `review_number_mismatch:<метрика>`, `review_agent_vendor_unknown`. Stop-хук дополнительно блокирует (`self_review`), если ревью написал вендор той же сессии, что пытается закончить.
 5. Пробует закончить. Stop-хук пропускает только свежий зелёный манифест.
-6. Человек принимает PR своей учёткой. `tools/merge` (в плане) вызывает `accept_check.py`.
+6. PR принимается по `AGENTS.md` §8 и ADR-017: для кода нужно ревью другого участника, слияние выполняет менеджер через `gh pr merge` на проверенном SHA; `human-gate` сливает человек.
 
 Коды выхода `run_gate.py`:
 
@@ -121,7 +121,7 @@ sh tools/tests/run_all.sh        # все красные и зелёные пр�
 
 ### Ошибки Unity CLI
 
-У Unity-проверок в «готово» есть поле `on_error_code`. Числа — код выхода процесса `unity`, строки ЗАГЛАВНЫМИ — `errors[0].code` из JSON-ответа (`*` в конце — префикс). Строковое совпадение важнее. Коды взяты из таблицы «Коды возврата» (project-pig-research: architecture-docs/unity/toolchain.md).
+У Unity-проверок в «готово» есть поле `on_error_code`. Числа — код выхода процесса `unity`, строки ЗАГЛАВНЫМИ — `errors[0].code` из JSON-ответа (`*` в конце — префикс). Строковое совпадение важнее. Коды взяты из таблицы «Коды возврата» (pig-game-base/architecture/unity/toolchain.md).
 
 | Код | Действие | Что делает гейт |
 |---|---|---|
@@ -156,7 +156,7 @@ sh tools/tests/run_all.sh        # все красные и зелёные пр�
 
 Все 14 файлов проходят `tools/dod/dod.schema.json` (случай `lint_content` → «DoD files validate»). Схема требует `red_test` у каждой `ready`-проверки и `planned_in` у `planned`.
 
-`asset.build` собирает только изменённое: `run_gate` передаёт изменённые файлы в `build_models.py --changed`. Лист `models/contact_sheet.png` показывает только изменённые ассеты, листы 4 видов `models/sheets/<id>.png` каждого изменённого ассета становятся обязательными вложениями (`report_attachments` из `models/summary.json`). Сквозной прогон `asset-3d` и `animation` через `run_gate.py` в перенесённом репозитории — в `check_all.sh` папки прогона (журнал `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/final/`).
+`asset.build` собирает только изменённое: `run_gate` передаёт изменённые файлы в `build_models.py --changed`. Лист `models/contact_sheet.png` показывает только изменённые ассеты, листы 4 видов `models/sheets/<id>.png` каждого изменённого ассета становятся обязательными вложениями (`report_attachments` из `models/summary.json`). Сквозной прогон `asset-3d` и `animation` через `run_gate.py` в перенесённом репозитории — в `check_all.sh` папки прогона (журнал `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/final/`).
 
 ## Манифест доказательств
 
@@ -218,7 +218,7 @@ sh tools/tests/run_all.sh        # все красные и зелёные пр�
 Codex читает хуки из двух слоёв: пользовательского `$CODEX_HOME/hooks.json` и проектного `.codex/hooks.json` ([Codex hooks](https://developers.openai.com/codex/hooks), проверено 9 декабря 2026). Проектный слой не используем:
 
 - внутри git worktree Codex молча игнорирует проектный `.codex/hooks.json` ([openai/codex#27133](https://github.com/openai/codex/issues/27133), открыт на 9 декабря 2026), а каждая линия агента — worktree;
-- проектные настройки Codex держим на уровне пользователя (project-pig-research: architecture-docs/unity/toolchain.md, раздел про Codex; [openai/codex#64487](https://github.com/openai/codex/issues/64487)).
+- проектные настройки Codex держим на уровне пользователя (pig-game-base/architecture/unity/toolchain.md, раздел про Codex; [openai/codex#64487](https://github.com/openai/codex/issues/64487)).
 
 Поэтому:
 
@@ -241,13 +241,13 @@ Codex читает хуки из двух слоёв: пользовательс
 
 ### Чего хук не делает
 
-- Не защищает от агента, который нарочно подделает манифест. Последняя линия — `tools/merge`: заново запускает `run_gate.py` на ветке PR и сравнивает `overall` и `worktree_tree`.
+- Не защищает от агента, который нарочно подделает манифест. Проверки автора, CI и ревью PR выполняются по `AGENTS.md` §8; автоматического повторного гейта при слиянии нет (ADR-017).
 - `.task.json` агент технически может переписать. Страховка: `gate.scope` (файлы вне типа красные) и `--check-issue-label` (тип из метки issue, которую ставит человек).
 - После `needs_human` агент может снова вызвать `run_gate.py` руками. Хук это не ловит. Правило — в AGENTS.md: код 18 не повторять.
 
-## Приёмка человеком: `accept_check.py`
+## Историческая проверка приёмки: `accept_check.py`
 
-Это предложение C5, команда голосует. ADR-007 агенты не меняли.
+Предложение C5 отклонено (ADR-007), метка `accepted` отменена ADR-017. Ниже описан сохранённый аудит исторических данных; он не является условием слияния. Текущий режим по умолчанию — `--require approve`, для исторических меток нужен явный `--require label` или `--require any`.
 
 Идея: агенты пушат, открывают PR и пишут комментарии с отдельного машинного пользователя GitHub. Принимает только человек своей учёткой: метка `accepted` или Approve. Условия GitHub разрешают одну бесплатную машинную учётку на человека, только для автоматических задач; отвечает за неё тот, кто её завёл ([GitHub Terms of Service, B.3](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#3-account-requirements)).
 
@@ -268,7 +268,7 @@ python3 tools/harness/accept_check.py --repo <owner>/<name> --pr 123 --require-r
 
 Коды выхода: 0 принято, 1 не принято (причины в JSON), 2 ошибка вызова, данных или `people.json`.
 
-Слабое место: дату коммита задаёт автор, поэтому проверка «нет коммитов после метки» слабая. `tools/merge` должен снимать метку `accepted` при каждом push. Approve к head sha этого недостатка не имеет.
+Ограничение исторического режима метки: дату коммита задаёт автор, поэтому проверка «нет коммитов после метки» слабая. Approve к head SHA этого недостатка не имеет.
 
 ## Валидаторы
 
@@ -378,7 +378,7 @@ tools/.venv/bin/python tools/store/steam_assets_check.py marketing/store/current
 | скрипты и примеры `narrative-event`, `localization`, `death-clip` | `tools/narrative/`, `tools/loc/`, `tools/anim/deathclip/` |
 | `docs/cards/**` | `docs/cards/**` |
 | `templates/issue-*.md`, `tools/cards/check_cards.py`, прочие шаблоны | `.github/ISSUE_TEMPLATE/`, `tools/cards/`, `docs/templates/` |
-| `evidence/**`, `.venv`, `check_all.sh`, `README.md` (индекс прогона) | не переносятся: доказательства цитируются как project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/… |
+| `evidence/**`, `.venv`, `check_all.sh`, `README.md` (индекс прогона) | не переносятся: доказательства цитируются как pig-game-base/research/architecture/2026-12-09-autonomy-readiness/… |
 
 Скиллы Claude Code ищет в `.claude/skills/` ([документация](https://code.claude.com/docs/en/skills)), Codex — в `.agents/skills/` от текущей папки до корня репозитория ([документация](https://developers.openai.com/codex/skills), проверено 9 декабря 2026).
 
@@ -390,23 +390,18 @@ python3 tools/migrate/migrate_toolkit.py --target . --check-only          # то
 
 `--check` ищет в переносимых текстах (`*.md`, `tools/dod/*.json`, `.claude/settings.json`, шаблон Codex):
 
-- пути, которые начинаются с папки toolkit, вне цитаты исследований (`project-pig-research: ...`);
+- пути, которые начинаются с папки toolkit, вне цитаты исследований (`pig-game-base/research/architecture/...`);
 - пути под `tools/`, `content/schemas/`, `docs/cards/`, `docs/templates/`, `docs/checks/`, `.claude/skills/`, `.agents/skills/`, `.github/ISSUE_TEMPLATE/`, которых нет в цели;
 - относительные ссылки Markdown, которые никуда не ведут.
 
-Инструменты из плана (`tools/merge`, `tools/harness/claim.py`, `tools/loc/coverage.py` и др.) и папки, которые создаёт установка (`tools/.venv`, `tools/node_modules`), отчёт показывает как `PLANNED`, не как промахи. Коды выхода: 0 чисто, 1 промахи, конфликты или файлы без правила, 2 ошибка вызова. При копировании цель внутри toolkit скрипт отвергает. `--check-only` ничего не копирует, поэтому работает и на самом репозитории игры (`--target .`).
+Инструменты из плана (`tools/harness/claim.py`, `tools/loc/coverage.py` и др.) и папки, которые создаёт установка (`tools/.venv`, `tools/node_modules`), отчёт показывает как `PLANNED`, не как промахи. Коды выхода: 0 чисто, 1 промахи, конфликты или файлы без правила, 2 ошибка вызова. При копировании цель внутри toolkit скрипт отвергает. `--check-only` ничего не копирует, поэтому работает и на самом репозитории игры (`--target .`).
 
-### Как C подключает к CI и `tools/merge`
+### Подключение к CI и приёмке PR
 
 1. Перенести toolkit: `migrate_toolkit.py --target <репозиторий игры> --check`. Первый PR — `--type tooling,asset-3d`.
 2. Установка: `python3.13 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt`, затем `npm ci` в `tools/` (версия валидатора закреплена в `tools/package-lock.json`). `.gitignore` приходит с переносом (шаблон `game.gitignore`): `.evidence/`, `__pycache__/`, `tools/.venv`, `tools/node_modules`. Без косой черты в конце у двух последних: venv или `node_modules` по символической ссылке для git — файл, а не папка.
 3. На каждой машине: `~/.codex/hooks.json` ← `tools/harness/codex-hooks.json`, доверить в `/hooks`. Проверить `stop_gate.py --check-install`.
-4. В `tools/merge` (в плане):
-   - отказ без `.evidence/<issue>/manifest.json`;
-   - повторный `run_gate.py --type <метки issue type:*>` в свежем worktree;
-   - `overall` = `green` (или `incomplete` до конца M2); `needs_human` — не сливать;
-   - `accept_check.py` — код 0;
-   - снять метку `accepted` при каждом новом push.
+4. Приёмка и слияние — по `AGENTS.md` §8 (ADR-017): проверки автора и CI, ревью другого участника для кода, `gh pr merge` на проверенном SHA. Для `human-gate` решение принимает и сливает человек.
 5. В CI на каждый PR, меняющий `tools/`: `sh tools/tests/run_all.sh`. Красный прогон обязан оставаться красным.
 
 ## Не проверено

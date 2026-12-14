@@ -133,7 +133,7 @@ class SteamPipeTests(unittest.TestCase):
 
     def test_secret_keys_tokens_comments_and_escaped_json(self):
         for value in ("ghp_" + "x" * 36, "github_pat_" + "x" * 40,
-                      "-----BEGIN PRIVATE KEY-----", "/home/operator/config.vdf"):
+                      "-----BEGIN " + "PRIVATE KEY-----", "/home/operator/config.vdf"):
             with self.subTest(value=value):
                 self.write(app=APP + '// ' + value)
                 self.assertIn("secret", self.codes())
