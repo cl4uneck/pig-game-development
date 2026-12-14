@@ -110,8 +110,20 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
         if row.get("source_id")=="session_logs":
             row.setdefault("environment_type", row.get("environment", "production"))
             row.setdefault("session_schema_version", row.get("log_schema_version") or versions.get((row.get("contributor"), row.get("session_id"))))
+    # Older caches also store transitions separately from the current issue snapshot.
+    issues = {r["task_key"]: r for r in rows if r.get("source_id") == "github_issues"
+              and r.get("task_key") and not r.get("action")}
+    for row in rows:
+        if row.get("source_id") == "github_issues" and row.get("action"):
+            issue = issues.get(row.get("task_key"), {})
+            for field in ("milestone_id", "timeline_status"):
+                if field in issue:
+                    row[field] = issue[field]
     coverage = compute_coverage(paths, rows, sources_state, outbox, events_or_store, registry)
     rows = [e for e in rows if _matches(e, filters, lower, cutoff)]
+    incomplete = sorted({e["task_key"] for e in rows if e.get("timeline_status") in ("cached", "unavailable")})
+    if incomplete:
+        coverage.update(report_complete=False, incomplete_timelines=incomplete)
     manifest_errors = []
     if manifests is None:
         cached = (r[0] for r in events_or_store.conn.execute(
@@ -229,6 +241,13 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
             value = values.get(suffix)
         sample = value.get("sample_size", n) if isinstance(value, dict) else n
         availability = m.get("accuracy","exact") if sample and value is not None else "unavailable"
+        if name in ("tasks.reopened", "tasks.backlog", "milestone.burnup", "milestone.burndown",
+                    "milestone.forecast"):
+            states = {e.get("timeline_status") for e in eligible_rows[window]}
+            if "unavailable" in states:
+                availability = "unavailable"
+            elif "cached" in states and availability == "exact":
+                availability = "estimated"
         if cat == "cross" and ((suffix in ("balance_delta", "build_stability_delta") and
                                 any(d["accuracy"] == "estimated" for d in value or [])) or
                                (suffix == "performance_regression" and values["estimated_regression"])):

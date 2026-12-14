@@ -190,14 +190,16 @@ def _milestone(tasks, cutoff, tz):
         baseline = sum(parse_utc(at)<=parse_utc(stamp) for at in joined) if all(joined) else None
     critical = _critical_path(current)
     removed = len(tasks)-n
+    missing_history = any(t.get("timeline_status") == "unavailable" for t in tasks)
     return dict(total=n, completed=c, remaining=n-c, progress=ratio(c, n), estimated_effort=estimates,
                 completed_effort=completed_effort, weighted_progress=ratio(completed_effort, estimates),
                 remaining_effort=estimates-completed_effort if estimates is not None else None,
                 scope_change=n-baseline if baseline is not None else None, added=len(tasks)-baseline if baseline is not None else None,
                 removed=removed, critical=critical, velocity=velocity,
                 blockers=sum(t.get("status") == "blocked" for t in current),
-                burnup=daily, burndown=[dict(date=x["date"], remaining=x["remaining"]) for x in daily],
-                forecast=forecast)
+                burnup=None if missing_history else daily,
+                burndown=None if missing_history else [dict(date=x["date"], remaining=x["remaining"]) for x in daily],
+                forecast=None if missing_history else forecast)
 
 
 def _lifecycle(events, records):
@@ -274,6 +276,8 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
             stats[k] = None
     elif not any(t.get("created_at") for t in tasks):
         stats.update(created=None, age=None, backlog=None)
+    if any(t.get("timeline_status") == "unavailable" for t in tasks):
+        stats.update(reopened=None, backlog=None)
     names = list(PAIRS) + "effort waiting elapsed main_verification lead_time cycle_time".split()
     names += [a+"_to_"+b for a, b in zip(STAGES, STAGES[1:])]
     times = {k: distribution(t["times"][k] for t in tasks) for k in names}

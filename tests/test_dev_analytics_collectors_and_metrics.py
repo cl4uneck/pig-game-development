@@ -288,6 +288,68 @@ class CollectorTests(Sandbox):
                 for series in (tasks["backlog"], result["milestones"]["M2"]["burnup"]):
                     self.assertEqual([d["completed"] for d in series], [0, 1, 0, 0])
 
+    def timeline_snapshot(self, store):
+        registry = build_default_registry()
+        state = initial_activation_state(registry)
+        for metric in state["metrics"].values():
+            metric["activated_at"] = "2026-03-01T00:00:00Z"
+        return compute_snapshot(store, self.paths, registry=registry, activation_state=state,
+                                filters=dict(milestone_id="M2", period_to="2026-03-07"))
+
+    def test_timeline_forbidden_preserves_filtered_history_on_disk(self):
+        created, closed, reopened, comment = (f"2026-03-0{d}T12:00:00Z" for d in range(4, 8))
+        issue = dict(number=42, created_at=created, state="open", updated_at=comment,
+                     milestone=dict(title="M2"))
+        timeline = [dict(id=101, event="closed", created_at=closed),
+                    dict(id=102, event="reopened", created_at=reopened)]
+
+        def runner(args, body):
+            path = args[-1].split("?")[0].removeprefix(f"repos/{DEV_REPO_ID}/")
+            if forbidden and path == "issues/42/timeline":
+                return 1, "HTTP/2.0 403 Forbidden\r\n\r\n{}", ""
+            data = {"issues": [issue, dict(issue, number=43, milestone=dict(title="M3"))],
+                    "issues/42/timeline": timeline, "issues/43/timeline": timeline}.get(path, [])
+            return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
+
+        options = dict(cache_dir=self.local, max_runs=0, ttl_sec=0)
+        with AnalyticsStore(self.paths) as store:
+            for forbidden in (False, True, True, False):
+                rows, meta = collect_github(DEV_REPO_ID, runner=runner, **options)
+                self.assertEqual(meta["status"], "partial" if forbidden else "available")
+                store.upsert_events(rows)
+                cached, diagnostic = collect_github(DEV_REPO_ID, offline=True, **options)
+                self.assertEqual(diagnostic["status"], "partial" if forbidden else "cached")
+                for rebuild in (False, True):
+                    if rebuild:
+                        store.rebuild_from_sources(cached)
+                    snap = self.timeline_snapshot(store)
+                    progress = snap["progress"]
+                    self.assertEqual(progress["tasks"]["reopened"], 1)
+                    burnup = progress["milestones"]["M2"]["burnup"]
+                    self.assertEqual([d["completed"] for d in burnup], [0, 1, 0, 0])
+                    if forbidden:
+                        self.assertFalse(snap["summary"]["report_complete"])
+                    for key in ("tasks.reopened:v1", "milestone.burnup:v1"):
+                        self.assertEqual(snap["activation"]["series"][key]["availability"],
+                                         "estimated" if forbidden else "exact")
+
+    def test_missing_timeline_is_not_a_confirmed_empty_history(self):
+        issue = dict(number=42, created_at=AT, state="open", updated_at=AT, milestone=dict(title="M2"))
+        fixtures = {"issues": [issue], "issues/42/timeline": None}
+        with AnalyticsStore(self.paths) as store:
+            for timeline in (None, []):
+                fixtures["issues/42/timeline"] = timeline
+                rows, meta = collect_github(DEV_REPO_ID, runner=fixtures)
+                store.upsert_events(rows)
+                snap = self.timeline_snapshot(store)
+                unavailable = timeline is None
+                self.assertEqual(meta["status"], "partial" if unavailable else "available")
+                self.assertEqual(snap["progress"]["tasks"]["reopened"], None if unavailable else 0)
+                self.assertEqual(snap["progress"]["tasks"]["unique_tasks"], 1)
+                for key in ("tasks.reopened", "tasks.backlog", "milestone.burnup", "milestone.burndown"):
+                    self.assertEqual(snap["activation"]["series"][key + ":v1"]["availability"],
+                                     "unavailable" if unavailable else "exact")
+
     def test_issue_reopening_preserves_closed_day_across_refreshes(self):
         created, closed, reopened = (f"2026-03-0{d}T12:00:00Z" for d in (4, 5, 6))
         issue = dict(number=42, created_at=created, closed_at=closed,

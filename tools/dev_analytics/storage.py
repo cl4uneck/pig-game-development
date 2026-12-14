@@ -228,7 +228,9 @@ class AnalyticsStore:
                             else:
                                 link_changed = event.get("task_key") != previous["task_key"] and (
                                     payload.get("issue_link_checked") or event.get("task_key"))
-                        if current > prior or (current == prior and link_changed):
+                        timeline_changed = (event["source_id"] == "github_issues" and
+                                            payload.get("timeline_status") != old.get("timeline_status"))
+                        if current > prior or (current == prior and (link_changed or timeline_changed)):
                             self.conn.execute(sql.replace("OR IGNORE", "OR REPLACE"), values)
                             stats["updated"] = stats.get("updated", 0) + 1
                             continue

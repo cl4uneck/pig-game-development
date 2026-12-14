@@ -83,10 +83,17 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
             except (OSError, ValueError):
                 pass
         return []
+    def result(rows, status, **extra):
+        incomplete = [r['task_key'] for r in rows if r.get('payload', {}).get('timeline_status')
+                      in ('cached', 'unavailable')]
+        if incomplete:
+            return rows, dict(status='partial', incomplete_timelines=incomplete, **extra)
+        return rows, dict(status=status, **extra)
+
     if offline and runner is None:
-        return cached(), {'status': 'cached' if cache and cache.exists() else 'unavailable', 'offline': True}
+        return result(cached(), 'cached' if cache and cache.exists() else 'unavailable', offline=True)
     if cache and cache.exists() and time.time() - cache.stat().st_mtime < ttl_sec:
-        return cached(), {'status': 'cached'}
+        return result(cached(), 'cached')
     try:
         # Accept the swarm_lib CLI runner or a path -> decoded JSON fixture map.
         fixtures = runner if isinstance(runner, dict) else None
@@ -102,6 +109,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                 raise ValueError('github unavailable')
             return data
         rows = []
+        previous = None
         issues = get('issues', {'state': 'all', 'per_page': min(limit, 100)})
         for issue in issues[:limit]:
             if 'pull_request' in issue:
@@ -113,10 +121,25 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                            labels=labels, status=issue.get('state'), milestone=(issue.get('milestone') or {}).get('title'), mechanic_ids=[x for label in labels for x in re.findall(r'Р(?:[1-9]|[12][0-9]|3[0-5])\b', label)])
             rows.append(dict(event_type='task_event', source_id='github_issues', repository_id=repo_id, task_id=number, task_key=make_scoped_task_key(repo_id, number), occurred_at=issue['updated_at'], unique_key='issue:' + str(number), payload=payload))
             try:
-                timeline = get(f'issues/{number}/timeline', optional=True, paginate=True)
-            except (GitHubError, OSError):
-                timeline = []
-            for entry in timeline or []:
+                timeline = get(f'issues/{number}/timeline', paginate=True)
+            except (GitHubError, OSError, ValueError):
+                timeline = None
+            if not isinstance(timeline, list):
+                # An empty 200 response is confirmed history. A failed request is not.
+                if previous is None:
+                    previous = {}
+                    for row in cached():
+                        if row.get('source_id') == 'github_issues':
+                            previous.setdefault(row['task_key'], []).append(row)
+                prior = previous.get(make_scoped_task_key(repo_id, number), [])
+                transitions = [r for r in prior if r['payload'].get('action') in ('closed', 'reopened')]
+                confirmed = transitions or any(r['payload'].get('timeline_status') in ('available', 'cached')
+                                               for r in prior)
+                payload['timeline_status'] = 'cached' if confirmed else 'unavailable'
+                rows.extend(transitions)
+                continue
+            payload['timeline_status'] = 'available'
+            for entry in timeline:
                 if not isinstance(entry, dict) or entry.get('event') not in ('closed', 'reopened'):
                     continue
                 if not entry.get('id') or not entry.get('created_at'):
@@ -184,7 +207,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
         validate_safe_export(rows)
         if cache:
             write_json(cache, rows)
-        return rows, {'status': 'available'}
+        return result(rows, 'available')
     except Exception:
         data = cached()
-        return data, {'status': 'cached' if data else 'unavailable'}
+        return result(data, 'cached' if data else 'unavailable')
