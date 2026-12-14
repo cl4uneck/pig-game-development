@@ -120,6 +120,43 @@ public class SafeJoinGateTests
     }
 
     [Theory]
+    [InlineData(SafeJoinTimeoutPolicy.Admit, SafeJoinStatus.Admitted)]
+    [InlineData(SafeJoinTimeoutPolicy.Reject, SafeJoinStatus.Rejected)]
+    public void FlagsClearedExactlyOnThresholdTick_TimeoutWinsOverSafeMoment(
+        SafeJoinTimeoutPolicy policy, SafeJoinStatus expectedStatus)
+    {
+        var gate = new SafeJoinGate(300, policy);
+        gate.Request(GuestA, 0, freeSiblingCount: 2);
+
+        for (long tick = 0; tick < 300; tick++)
+            Assert.Empty(gate.Tick(tick, JoinUnsafeFlags.Chase, freeSiblingCount: 2));
+
+        var only = Assert.Single(gate.Tick(300, JoinUnsafeFlags.None, freeSiblingCount: 2));
+        Assert.Equal(expectedStatus, only.Decision.Status);
+        Assert.Equal(SafeJoinReason.Timeout, only.Decision.Reason);
+        Assert.Equal(300L, only.Decision.WaitedTicks);
+    }
+
+    [Theory]
+    [InlineData(SafeJoinTimeoutPolicy.Admit)]
+    [InlineData(SafeJoinTimeoutPolicy.Reject)]
+    public void PoolDrainedOnUnsafeTick_RejectsWithNoFreeSiblings_NotTimeout(SafeJoinTimeoutPolicy policy)
+    {
+        var gate = new SafeJoinGate(300, policy);
+        gate.Request(GuestA, 0, freeSiblingCount: 1);
+
+        var early = Assert.Single(gate.Tick(5, JoinUnsafeFlags.Chase, freeSiblingCount: 0));
+        Assert.Equal(SafeJoinStatus.Rejected, early.Decision.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, early.Decision.Reason);
+
+        gate.Request(GuestB, 10, freeSiblingCount: 1);
+        var atThreshold = Assert.Single(gate.Tick(310, JoinUnsafeFlags.Chase, freeSiblingCount: 0));
+        Assert.Equal(SafeJoinStatus.Rejected, atThreshold.Decision.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, atThreshold.Decision.Reason);
+        Assert.Equal(0, gate.PendingCount);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(3)]

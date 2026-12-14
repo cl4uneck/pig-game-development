@@ -174,8 +174,8 @@ namespace Sim.Core
 
         /// <summary>
         /// Resolves waiting guests on <paramref name="currentTick"/> in request order.
-        /// A safe tick admits everyone; on an unsafe tick only guests whose wait reached
-        /// <see cref="MaxWaitTicks"/> are resolved by <see cref="TimeoutPolicy"/>.
+        /// A safe tick admits everyone; guests whose wait reached <see cref="MaxWaitTicks"/> are resolved
+        /// by <see cref="TimeoutPolicy"/> first, even if the tick is safe. An empty pool rejects immediately.
         /// Each admitted guest takes one free seat, so later guests may get <see cref="SafeJoinReason.NoFreeSiblings"/>.
         /// </summary>
         public IReadOnlyList<SafeJoinResolution> Tick(long currentTick, JoinUnsafeFlags unsafeFlags, int freeSiblingCount)
@@ -194,24 +194,26 @@ namespace Sim.Core
                 long waited = currentTick - pending.RequestTick;
                 bool timedOut = waited >= MaxWaitTicks;
 
-                if (!safe && !timedOut)
+                // Empty pool wins over waiting and timeout (R21): reject at once.
+                // Otherwise a reached MaxWaitTicks is handled before the safe moment.
+                if (freeSlots > 0 && safe == false && !timedOut)
                 {
                     i++;
                     continue;
                 }
 
                 SafeJoinDecision decision;
-                if (!safe && TimeoutPolicy == SafeJoinTimeoutPolicy.Reject)
-                {
-                    decision = new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.Timeout, freeSlots, waited, false);
-                }
-                else if (freeSlots == 0)
+                if (freeSlots == 0)
                 {
                     decision = new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.NoFreeSiblings, 0, waited, false);
                 }
+                else if (timedOut && TimeoutPolicy == SafeJoinTimeoutPolicy.Reject)
+                {
+                    decision = new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.Timeout, freeSlots, waited, false);
+                }
                 else
                 {
-                    SafeJoinReason reason = safe ? SafeJoinReason.SafeMoment : SafeJoinReason.Timeout;
+                    SafeJoinReason reason = timedOut ? SafeJoinReason.Timeout : SafeJoinReason.SafeMoment;
                     decision = new SafeJoinDecision(SafeJoinStatus.Admitted, reason, freeSlots, waited, true);
                     freeSlots--;
                 }
