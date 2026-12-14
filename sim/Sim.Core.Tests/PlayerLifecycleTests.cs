@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Sim.Core.Snapshot;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -235,6 +236,60 @@ public class PlayerLifecycleTests
             Assert.Null(other.PigId);
             AssertChange(Assert.Single(f.Assignments.Changes), 3, 1, Guest, ControllerKind.Remote);
         }
+    }
+
+    [Fact]
+    public void PigReleasedWhileFormerOwnerIsWaitingCanBeReclaimedAfterGateAdmission()
+    {
+        var f = new Fixture(2);
+        f.ChooseFirst();
+        f.Lifecycle.Register(Other, 1);
+        f.Lifecycle.Disconnect(Guest, 2);
+        f.Join(Other, 3);
+        f.Lifecycle.QueueChoice(Other, 1, 3);
+        f.Lifecycle.AdvanceChoices(3, NoPositions);
+        Assert.Equal(SafeJoinStatus.Waiting, f.Lifecycle.RequestJoin(Guest, 4)!.Value.Status);
+        Assert.Empty(f.Lifecycle.ResolveJoins(4, JoinUnsafeFlags.Chase));
+        f.Lifecycle.Disconnect(Other, 5);
+
+        var decision = Assert.Single(f.Lifecycle.ResolveJoins(6, JoinUnsafeFlags.None)).Decision;
+
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig, decision.Reason);
+        Assert.False(decision.RequiresSiblingChoice);
+        Assert.Equal(1, f.Player.PigId);
+        Assert.Equal(Guest, f.Litter.GetSibling(1)!.ControllerPeerId);
+    }
+
+    [Fact]
+    public void RealAssignmentsApplyOwnershipAndClearAcknowledgementsAtNextTick()
+    {
+        var world = new SimWorldState();
+        world.AddPig(new PigSnapshot(1, Vector3.Zero, Vector3.Zero, 0));
+        var assignments = new ControllerAssignments(world);
+        var npc = new Controller(8, ControllerKind.Ai);
+        var remote = new Controller(8, ControllerKind.Remote);
+        assignments.Bind(1, npc);
+        var litter = new LitterRelayState(new[] { new SiblingSeed(1, 12) }, 123);
+        var lifecycle = new PlayerLifecycle(litter, new SafeJoinGate(), new DeathClipTimeline(), assignments,
+            (pig, peer) => peer == 0 ? npc : remote);
+        lifecycle.Register(Guest, 0);
+        lifecycle.RequestJoin(Guest, 0);
+        lifecycle.ResolveJoins(0, JoinUnsafeFlags.None);
+        lifecycle.QueueChoice(Guest, 1, 0);
+        lifecycle.AdvanceChoices(0, NoPositions);
+
+        Assert.Same(npc, assignments.GetController(1));
+        assignments.BeginTick();
+        Assert.Same(remote, assignments.GetController(1));
+        Assert.Equal(Guest, world.Capture().Pigs[0].ControllerPeerId);
+        world.ConfirmInput(1, 1);
+
+        Assert.True(lifecycle.ReportDeath(Guest, DeathCause.Crush, 1));
+        Assert.Equal(1, world.Capture().GetConfirmedInputTick(1));
+        assignments.BeginTick();
+        Assert.Same(npc, assignments.GetController(1));
+        Assert.Equal(0UL, world.Capture().Pigs[0].ControllerPeerId);
+        Assert.Null(world.Capture().GetConfirmedInputTick(1));
     }
 
     [Fact]
