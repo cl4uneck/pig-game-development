@@ -1,9 +1,12 @@
+using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Sim.Core.Bots;
 using Sim.Core.LevelGen;
+using Sim.Core.Snapshot;
 using Sim.Core.Validator;
 using Xunit;
 using Xunit.Abstractions;
@@ -37,7 +40,41 @@ public class Farm1CountermeasureRouteTests(ITestOutputHelper output)
 
         Assert.Equal("countermeasure.welded_gap_v1", result.AppliedId);
         Assert.Equal(RunFlowInputKind.LayoutAccepted, result.Input.Kind);
-        Assert.Equal(ValidatorL1Tests.Weld(baseline, stage).CanonicalBytes(), result.Layout.CanonicalBytes());
+        var world = new SimWorldState();
+        result.Snapshot.StoreIn(world);
+        var saved = world.Capture();
+        var restored = RunCountermeasureSnapshot.Restore(saved);
+        Assert.Equal(2, restored.RunOrdinal);
+        Assert.Equal(new ActiveCountermeasure(rule.Id, 2, 3), restored.Active);
+        var section = Assert.Single(saved.PrivateState);
+        Assert.Equal("farm.countermeasures.v1", section.Key);
+        string expectedHash = ExpectedContextHash(stage.ContextHash, litter.Profiles.Single(), section);
+        var welded = ValidatorL1Tests.Weld(baseline, stage);
+        Assert.NotEqual(welded.GenerationContextHash, result.Layout.GenerationContextHash);
+        Assert.Equal(expectedHash, result.Layout.GenerationContextHash);
+        var expected = new LayoutGenerator(stage.StageId, stage.ContentVersion, welded.Slots, welded.Slots)
+            .Generate(baseline.RunSeed, expectedHash, _ => null, baseline.RainIntensity).Layout;
+        Assert.Equal(expected.CanonicalBytes(), result.Layout.CanonicalBytes());
+    }
+
+    private static string ExpectedContextHash(string baseHash, TraversalProfile profile, SimStateSection saved)
+    {
+        using var bytes = new MemoryStream();
+        using (var writer = new BinaryWriter(bytes, Encoding.UTF8))
+        {
+            writer.Write(saved.Key);
+            writer.Write(baseHash);
+            writer.Write(profile.Id);
+            writer.Write(profile.SizeClass);
+            writer.Write(profile.WidthMm);
+            writer.Write(profile.HeightMm);
+            writer.Write(profile.PermissionTags.Count);
+            foreach (string tag in profile.PermissionTags.Order(StringComparer.Ordinal)) writer.Write(tag);
+            writer.Write(0);
+            writer.Write(0);
+            writer.Write(saved.Data.Span);
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(bytes.ToArray()));
     }
 
     [Theory]

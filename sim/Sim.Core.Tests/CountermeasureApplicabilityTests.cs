@@ -54,10 +54,12 @@ public class CountermeasureApplicabilityTests
                 Variation(Welded.VariationId, edges.Where(e => e.From != "gap" && e.To != "gap"))]);
     }
 
-    private static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds, RunFlowInput Input)
-        Bind(FarmMemoryLedger ledger, TraversalProfile litter, SlotPlacement? slot = null,
+    private static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds, RunFlowInput Input,
+        RunCountermeasureSnapshot Snapshot)
+        Bind(FarmMemoryLedger? ledger, TraversalProfile litter, SlotPlacement? slot = null,
             string[]? gapEdges = null, string[]? closed = null, bool reverse = false,
-            Func<LayoutDescriptor, LayoutRejection?>? validate = null)
+            Func<LayoutDescriptor, LayoutRejection?>? validate = null, RunCountermeasureSnapshot? saved = null,
+            ulong seed = 42, string? baseHash = null)
     {
         slot ??= Plain;
         var gap = Read("countermeasures", Gap + ".json");
@@ -71,11 +73,27 @@ public class CountermeasureApplicabilityTests
                 gapEdges, gap.GetProperty("effect").GetProperty("replacementVariationId").GetString()!),
             (Rules[1], Plain.ModuleId, Plain.VariationId, ["latch_in"], "latch_splint")
         ];
-        var layout = new LayoutGenerator(stage, Hash, [slot], [slot]).Generate(42, Hash, _ => null, 2).Layout;
+        var layout = new LayoutGenerator(stage, Hash, [slot], [slot]).Generate(seed, baseHash ?? Hash, _ => null, 2).Layout;
         var skeleton = new SkeletonDef(stage, slot.SlotId, slot.SlotId, [new(slot.SlotId, [slot.ModuleId], default, 0)], []);
-        return CountermeasureSlotBinder.ApplyForLitter(layout, ledger, reverse ? catalog.Reverse() : catalog,
-            skeleton, [Crossing(gapEdges.Contains("blind"))], new ValidationContext([litter], closed), validate ?? (_ => null));
+        if (reverse) Array.Reverse(catalog);
+        var context = new ValidationContext([litter], closed);
+        ModuleDef[] modules = [Crossing(gapEdges.Contains("blind"))];
+        validate ??= _ => null;
+        return saved == null
+            ? CountermeasureSlotBinder.ApplyForLitter(layout, ledger!, catalog, skeleton, modules, context, validate)
+            : CountermeasureSlotBinder.ReplayForLitter(layout, saved, catalog, skeleton, modules, context, validate);
     }
+
+    internal static (LayoutDescriptor Layout, RunCountermeasureSnapshot Snapshot) StartSmallRun(bool observeGap)
+    {
+        var ledger = observeGap ? Snapshot(Gate, Narrow) : Snapshot(Gate);
+        Assert.Equal(Latch, Assert.Single(ledger.Countermeasures).Id);
+        var result = Bind(ledger, Small);
+        return (result.Layout, result.Snapshot);
+    }
+
+    internal static LayoutDescriptor ReplaySmallRun(RunCountermeasureSnapshot saved, ulong seed) =>
+        Bind(null, Small, saved: saved, seed: seed, reverse: true).Layout;
 
     [Fact]
     public void LargeLitterCannotUseTheGapObservedInRunOne()
@@ -128,9 +146,58 @@ public class CountermeasureApplicabilityTests
         Assert.Equal(replacement, Assert.Single(result.Layout.Slots).VariationId);
         Assert.Equal(RunFlowInputKind.LayoutAccepted, result.Input.Kind);
         Assert.Equal(2, result.Layout.RainIntensity);
-        var replay = new FarmMemoryLedger(1, ledger.Observations, ledger.Countermeasures, ledger.LastApplied);
-        Assert.Equal(result.Layout.CanonicalBytes(), Bind(replay, profile, reverse: true).Layout.CanonicalBytes());
+        Assert.Equal(2, result.Snapshot.RunOrdinal);
+        Assert.Equal(new ActiveCountermeasure(id, 2, 3), result.Snapshot.Active);
+        var replay = Bind(null, profile, reverse: true, saved: result.Snapshot);
+        Assert.Equal(result.Layout.CanonicalBytes(), replay.Layout.CanonicalBytes());
         Assert.Equal(Latch, Assert.Single(ledger.Countermeasures).Id);
+    }
+
+    [Fact]
+    public void SameScheduleButDifferentEligibleObservationsChangeTheContext()
+    {
+        var latchOnly = Snapshot(Gate);
+        var withGap = Snapshot(Gate, Narrow);
+        Assert.Equal(latchOnly.Countermeasures, withGap.Countermeasures);
+        var skipped = Bind(latchOnly, Small);
+        var welded = Bind(withGap, Small);
+        Assert.Null(skipped.AppliedId);
+        Assert.Equal(Gap, welded.AppliedId);
+        Assert.Null(skipped.Snapshot.Active);
+        Assert.Equal(Gap, welded.Snapshot.Active?.Id);
+        Assert.NotEqual(skipped.Layout.GenerationContextHash, welded.Layout.GenerationContextHash);
+        Assert.Equal(welded.Layout.CanonicalBytes(), Bind(Snapshot(Narrow, Gate), Small, reverse: true).Layout.CanonicalBytes());
+        Assert.Equal(welded.Layout.CanonicalBytes(), Bind(Snapshot(Narrow), Small).Layout.CanonicalBytes());
+    }
+
+    [Fact]
+    public void SameIdAndSlotsKeepTheScheduledIntervalInTheHash()
+    {
+        var scheduled = new ActiveCountermeasure(Gap, 1, 4);
+        var ledger = new FarmMemoryLedger(1, [new(Narrow, 1)], [scheduled], []);
+        var carried = Bind(ledger, Small);
+        var fresh = Bind(Snapshot(Narrow), Small);
+        Assert.Equal(scheduled, carried.Snapshot.Active);
+        Assert.Equal(fresh.AppliedId, carried.AppliedId);
+        Assert.Equal(fresh.Layout.Slots[0].VariationId, carried.Layout.Slots[0].VariationId);
+        Assert.NotEqual(fresh.Layout.GenerationContextHash, carried.Layout.GenerationContextHash);
+        Assert.Equal(carried.Layout.CanonicalBytes(), Bind(null, Small, saved: carried.Snapshot).Layout.CanonicalBytes());
+    }
+
+    [Fact]
+    public void ReplayCannotReselectFromTheCatalogAndPreservesTheBaseContext()
+    {
+        var result = Bind(Snapshot(Gate, Narrow), Small);
+        var other = Bind(null, Large, saved: result.Snapshot);
+        Assert.Null(other.AppliedId);
+        Assert.Equal(Gap, other.Snapshot.Active?.Id);
+        var changed = Bind(null, Small, saved: result.Snapshot, baseHash: new string('b', 64));
+        Assert.Equal(Gap, changed.AppliedId);
+        Assert.NotEqual(result.Layout.GenerationContextHash, changed.Layout.GenerationContextHash);
+        var missing = Bind(null, Small, new SlotPlacement("crossing", "module.other", "plain", 0), saved: result.Snapshot);
+        Assert.Null(missing.AppliedId);
+        Assert.Equal(Gap, Assert.Single(missing.MissingTargetIds));
+        Assert.Equal(Gap, missing.Snapshot.Active?.Id);
     }
 
     [Fact]
@@ -198,6 +265,8 @@ public class CountermeasureApplicabilityTests
         });
         Assert.Equal(new[] { "welded_gap", "greybox" }, attempts);
         Assert.Null(result.AppliedId);
+        Assert.Null(result.Snapshot.Active);
+        Assert.Equal(result.Layout.CanonicalBytes(), Bind(null, Small, saved: result.Snapshot).Layout.CanonicalBytes());
         Assert.Equal(RunFlowInputKind.ReserveWithoutCountermeasure, result.Input.Kind);
         Assert.Throws<LayoutGenerationException>(() => Bind(Snapshot(Narrow), Small, validate: _ => new LayoutRejection("R3")));
     }
