@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "updated": "2026-12-09",
-  "notes": "Roadmap task 1.3. match: exact | min (version >= expected) | prefix. required_for: lead = lead's machine, all = every team machine, ci = hosted CI. detect.cmd runs without a shell; '{python}' is the running interpreter and 'dotnet' is resolved via PATH, $DOTNET_ROOT, ~/.dotnet. detect.regex captures the version; every match in the output is tried.",
+  "notes": "Roadmap task 1.3. match: exact | min (version >= expected) | prefix. required_for: full = full toolset (Blender and both agent CLIs), all = every team machine, ci = hosted CI. detect.cmd runs without a shell; '{python}' is the running interpreter and 'dotnet' is resolved via PATH, $DOTNET_ROOT, ~/.dotnet. detect.regex captures the version; every match in the output is tried.",
   "tools": [
     {
       "id": "blender",
       "name": "Blender",
       "expected": "5.2.",
       "match": "prefix",
-      "required_for": ["lead"],
+      "required_for": ["full"],
       "detect": { "cmd": ["blender", "--version"], "regex": "Blender (\\d+\\.\\d+\\.\\d+)" },
       "note": "5.2 LTS, latest patch (ADR-005)"
     },
@@ -25,18 +25,18 @@
       "name": "Claude Code",
       "expected": "2.1.0",
       "match": "min",
-      "required_for": ["lead"],
+      "required_for": ["full"],
       "detect": { "cmd": ["claude", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" },
-      "note": "Lead needs both vendors for cross-vendor review (ADR-007)"
+      "note": "full role needs both agent CLIs"
     },
     {
       "id": "codex",
       "name": "Codex CLI",
       "expected": "0.116.0",
       "match": "min",
-      "required_for": ["lead"],
+      "required_for": ["full"],
       "detect": { "cmd": ["codex", "--version"], "regex": "codex-cli (\\d+\\.\\d+\\.\\d+)" },
-      "note": "Lead needs both vendors for cross-vendor review (ADR-007)"
+      "note": "full role needs both agent CLIs"
     },
     {
       "id": "git-lfs",

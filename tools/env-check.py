@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare installed tool versions with tools/versions.json and print a JSON report.
 
-    tools/env-check [--role lead|member|ci] [--manifest PATH] [--write docs/team/env/<label>.json]
+    tools/env-check [--role full|member|ci] [--manifest PATH] [--write docs/team/env/<label>.json]
 
 Exit codes: 0 all required tools ok; 1 a required tool is missing or has the wrong version;
 3 tools are ok but human steps are pending (Unity sign-in, license, terms: roadmap 1.9).
@@ -31,7 +31,7 @@ from checks.common import find_dotnet  # noqa: E402
 from checks.versions_manifest import check_pins, validate_manifest  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-ROLE_NEEDS = {"lead": {"lead", "all"}, "member": {"all"}, "ci": {"ci"}}
+ROLE_NEEDS = {"full": {"full", "all"}, "member": {"all"}, "ci": {"ci"}}
 
 
 def resolve(executable: str) -> str | None:
@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools/env-check", description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, default=REPO / "tools" / "versions.json")
     parser.add_argument("--role", choices=sorted(ROLE_NEEDS), default="member",
-                        help="lead also needs Blender and both agent CLIs; ci needs only CI tools")
+                        help="full also needs Blender and both agent CLIs; ci needs only CI tools")
     parser.add_argument("--write", type=Path, help="also write the report here, e.g. docs/team/env/<label>.json")
     parser.add_argument("--partial-manifest", action="store_true",
                         help="tests only: accept a manifest without every roadmap tool and pin")
