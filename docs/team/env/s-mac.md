@@ -11,11 +11,11 @@
 | Команда | Код | Результат |
 | --- | --- | --- |
 | `tools/env-check --write <tmp>/s-mac.json` | 0 | Вывод побайтно совпадает с `docs/team/env/s-mac.json`: `ok: true`, `missing_or_mismatched: []`, `human_pending: []`, `human_steps.unity.ready: true` |
-| `tools/env-check --role lead` | 1 | `claude-code`, `codex` отсутствуют в PATH (как в `s-mac-lead.json`) |
+| `tools/env-check --role full` | 1 | `claude-code`, `codex` отсутствуют в PATH (как в `s-mac-lead.json`) |
 | `unity doctor --format json` | 0 | `auth.loggedIn: true`, `sessionState: stale` (как 2026-12-13; человеческий шаг `H-1.9-S`, #83) |
 
 Критерий #79 (`env-check` с кодом 0 и JSON в `docs/team/env/s-mac.json`) выполнен.
-Свежесть Unity-сессии и полный профиль `lead` этим не подтверждаются и остаются
+Свежесть Unity-сессии и полный профиль `full` этим не подтверждаются и остаются
 в [H-1.9-S / #83](https://github.com/cl4uneck/pig-game-development/issues/83) и
 ограничениях ниже.
 
@@ -36,7 +36,7 @@
 | Команда | Код | Результат |
 | --- | --- | --- |
 | `tools/env-check --write docs/team/env/s-mac.json` | 0 | Штатный профиль `member`: обязательные версии совпали, `human_pending: []` |
-| `tools/env-check --role lead --write docs/team/env/s-mac-lead.json` | 1 | Дополнительные требования ведущего не пройдены: `claude-code`, `codex` отсутствуют в PATH |
+| `tools/env-check --role full --write docs/team/env/s-mac-lead.json` | 1 | Дополнительные требования полного набора не пройдены: `claude-code`, `codex` отсутствуют в PATH |
 | `unity doctor --format json` | 0 | Проверки pass/info, но `auth.sessionState: stale` при `loggedIn: true` |
 | `unity editors verify 6000.3.30f1 --format json` | 0 | Editor и четыре модуля имеют статус `ok` |
 | `unity editors modules 6000.3.30f1 --format json` | 0 | Установлены `linux-il2cpp`, `linux-mono`, `mac-il2cpp`, `windows-mono` |
