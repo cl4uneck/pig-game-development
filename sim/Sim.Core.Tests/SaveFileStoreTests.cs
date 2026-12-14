@@ -1,0 +1,140 @@
+using System;
+using System.IO;
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Sim.Core.Snapshot;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Sim.Core.Tests;
+
+internal sealed class TemporarySaveSlot : IDisposable
+{
+    public DirectoryInfo Directory { get; } = System.IO.Directory.CreateTempSubdirectory("pig-save-");
+    public string Path => System.IO.Path.Combine(Directory.FullName, "run.json");
+    public void Dispose() => Directory.Delete(recursive: true);
+}
+
+public sealed class SaveFileStoreTests(ITestOutputHelper output)
+{
+    private const ulong Seed = 7919;
+    private const string Layout = "{\"barn\":\"ферма\"}";
+
+    private static SaveEnvelope Capture(SimWorldState world) =>
+        RunSaveSnapshot.Create(world, Layout, "content-1", "0.3.0", "2026-12-14T00:00:00Z");
+
+    [Fact]
+    public void CreateThenReplaceRestoresWorldHash()
+    {
+        using var slot = new TemporarySaveSlot();
+        var source = new SimWorldState(tick: 37, rng: new RngStreams(Seed));
+        source.AddPig(new PigSnapshot(1, Vector3.One, Vector3.Zero, 7));
+        foreach (byte state in new byte[] { 1, 2 })
+        {
+            source.SetPrivateState("run", [state]);
+            ulong expected = source.Capture().ComputeWorldHash();
+            var saved = SaveFileStore.Write(slot.Path, Capture(source));
+            Assert.True(saved.IsSuccess, saved.ErrorMessage);
+            Assert.Single(slot.Directory.GetFiles());
+            var loaded = SaveFileStore.Read(slot.Path);
+            Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+            var target = new SimWorldState(rng: new RngStreams(Seed));
+            var restored = RunSaveSnapshot.Restore(loaded.Value, target);
+            Assert.True(restored.IsSuccess, restored.ErrorMessage);
+            Assert.Equal(Layout, restored.Value);
+            ulong actual = target.Capture().ComputeWorldHash();
+            output.WriteLine($"seed={Seed} state={state} before={expected:x16} after={actual:x16}");
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Fact]
+    public void InterruptedCommitLeavesPreviousFileReadableAndCleansTemporaryFile()
+    {
+        using var slot = new TemporarySaveSlot();
+        var original = Capture(new SimWorldState(tick: 1));
+        var replacement = Capture(new SimWorldState(tick: 2));
+        Assert.True(SaveFileStore.Write(slot.Path, original).IsSuccess);
+        byte[] before = File.ReadAllBytes(slot.Path);
+        bool interrupted = false;
+
+        var result = SaveFileStore.Write(slot.Path, replacement, (temporary, destination) =>
+        {
+            Assert.Equal(slot.Path, destination);
+            Assert.Equal(slot.Directory.FullName, Path.GetDirectoryName(temporary));
+            Assert.Equal(replacement.Checksum, SaveFileStore.Read(temporary).Value.Checksum);
+            Assert.Equal(before, File.ReadAllBytes(destination));
+            interrupted = true;
+            throw new IOException("Interrupted before replacement");
+        });
+
+        Assert.True(interrupted);
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SaveErrorCode.FileError, result.ErrorCode);
+        Assert.Single(slot.Directory.GetFiles());
+        Assert.Equal(before, File.ReadAllBytes(slot.Path));
+        Assert.Equal(original.Checksum, SaveFileStore.Read(slot.Path).Value.Checksum);
+    }
+
+    [Fact]
+    public void InvalidReplacementDoesNotOverwriteValidSave()
+    {
+        using var slot = new TemporarySaveSlot();
+        var original = Capture(new SimWorldState());
+        Assert.True(SaveFileStore.Write(slot.Path, original).IsSuccess);
+        var invalid = new SaveEnvelope(original.Format, original.Kind, original.SchemaVersion, original.ContentVersion,
+            original.GameVersion, original.CreatedUtc, original.Payload + " ", original.Checksum);
+
+        Assert.Equal(SaveErrorCode.ChecksumMismatch, SaveFileStore.Write(slot.Path, invalid).ErrorCode);
+        Assert.Equal(original.Checksum, SaveFileStore.Read(slot.Path).Value.Checksum);
+        Assert.Single(slot.Directory.GetFiles());
+    }
+
+    [Fact]
+    public void DirectoryInsteadOfFileReportsIoErrorAndCleansUp()
+    {
+        using var slot = new TemporarySaveSlot();
+        Directory.CreateDirectory(slot.Path);
+        var saved = SaveFileStore.Write(slot.Path, Capture(new SimWorldState()));
+        var loaded = SaveFileStore.Read(slot.Path);
+        foreach (var result in new[] { saved, loaded })
+        {
+            Assert.Equal(SaveErrorCode.FileError, result.ErrorCode);
+            Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+        }
+        Assert.Empty(slot.Directory.GetFiles());
+        Assert.True(Directory.Exists(slot.Path));
+    }
+
+    [Theory]
+    [InlineData("checksum", SaveErrorCode.ChecksumMismatch)]
+    [InlineData("kind", SaveErrorCode.InvalidFormat)]
+    [InlineData("trailing", SaveErrorCode.InvalidFormat)]
+    [InlineData("comma", SaveErrorCode.InvalidFormat)]
+    [InlineData("missing", SaveErrorCode.InvalidFormat)]
+    [InlineData("utf8", SaveErrorCode.InvalidFormat)]
+    public void RejectsDamagedEnvelopeOnDisk(string fault, SaveErrorCode expected)
+    {
+        using var slot = new TemporarySaveSlot();
+        Assert.True(SaveFileStore.Write(slot.Path, Capture(new SimWorldState())).IsSuccess);
+        string json = File.ReadAllText(slot.Path);
+        var fields = JsonNode.Parse(json)!.AsObject();
+        Assert.Equal("pig-save", fields["format"]!.GetValue<string>());
+        switch (fault)
+        {
+            case "utf8": File.WriteAllBytes(slot.Path, [0x7b, 0xff, 0x7d]); break;
+            case "trailing": File.AppendAllText(slot.Path, "{}"); break;
+            case "comma": File.WriteAllText(slot.Path, json[..^1] + ", }"); break;
+            default:
+                if (fault == "checksum") fields["checksum"] = "bad";
+                else if (fault == "missing") fields.Remove("kind");
+                else fields["kind"] = 99;
+                File.WriteAllText(slot.Path, fields.ToJsonString());
+                break;
+        }
+
+        var result = SaveFileStore.Read(slot.Path);
+        Assert.Equal(expected, result.ErrorCode);
+        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+    }
+}
