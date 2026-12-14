@@ -99,7 +99,7 @@ internal static class TestApiHost
                     var commands = request.GetProperty("commands").EnumerateArray().Select(c => ParseCommand(world, c)).ToArray();
                     bool accepted = Session.Input(controller, atTick, commands);
                     return new { Ok = accepted, Controller = controller, AtTick = atTick, Accepted = accepted,
-                        Error = accepted ? null : "command rejected: unknown controller, past tick or duplicate" };
+                        Error = accepted ? null : "command rejected: unknown controller, off-screen accumulator sibling, past tick or duplicate" };
                 }
 
                 case "bot":

@@ -209,6 +209,59 @@ public class TestApiTests
     }
 
     [Fact]
+    public void SavedDescriptorReplaysItsRunInAFreshSession()
+    {
+        T0Session original = T0Content.Session(42);
+        T0World run = original.Load(T0Content.StageId);
+        LayoutDescriptor saved = original.Layout!;
+        run.Step(600);
+
+        // A fresh session keeps its default seed 1; loading the descriptor takes the run seed from it.
+        var fresh = new T0Session([T0Content.Stage]);
+        T0World replay = fresh.Load(saved);
+        Assert.Equal(42UL, fresh.Seed);
+        Assert.Equal(42UL, replay.Seed);
+        replay.Step(600);
+        Assert.Equal(run.StateHash(), replay.StateHash());
+    }
+
+    [Fact]
+    public void LayoutOfAnotherCatalogIsRejectedByValidateAndLoad()
+    {
+        T0Session session = T0Content.Session(5);
+        T0World world = session.Load(T0Content.StageId);
+        LayoutDescriptor layout = session.Layout!;
+        var slots = layout.Slots.ToArray();
+        LayoutDescriptor stale = new LayoutGenerator(layout.StageId, new string('0', 64), slots, slots)
+            .Generate(layout.RunSeed, layout.GenerationContextHash, _ => null).Layout;
+
+        var rejection = session.Validate(stale).Rejection;
+        Assert.NotNull(rejection);
+        Assert.Contains("Content version", rejection!.Reason);
+        Assert.Throws<ArgumentException>(() => session.Load(stale));
+        Assert.Same(world, session.World);
+    }
+
+    [Fact]
+    public void AccumulatorSiblingsTakeNoInputWhileFullSiblingsDo()
+    {
+        T0World accumulator = T0Content.Session(9, new T0Config(model: SiblingModel.Accumulator)).Load(T0Content.StageId);
+        T0KeyPoint feeder = accumulator.Map.Feeders[0];
+        ulong before = accumulator.StateHash();
+        Assert.False(accumulator.TryEnqueueInput(T0World.FirstSiblingSlot, 10, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+        Assert.False(accumulator.TryEnqueueInput(T0World.FirstSiblingSlot, 10, T0CommandKind.Stop));
+        Assert.False(accumulator.TryEnqueueInput(T0World.FirstSiblingSlot, 10, T0CommandKind.Eat));
+        Assert.Equal(before, accumulator.StateHash());
+        accumulator.Step(100);
+        T0Pig sibling = accumulator.GetPigBySlot(T0World.FirstSiblingSlot)!;
+        Assert.False(sibling.IsMoving);
+        Assert.Equal(0, sibling.PathRemaining);
+
+        T0World full = T0Content.Session(9, new T0Config(model: SiblingModel.FullSimulation)).Load(T0Content.StageId);
+        Assert.True(full.TryEnqueueInput(T0World.FirstSiblingSlot, 10, T0CommandKind.Stop));
+    }
+
+    [Fact]
     public void UnknownCommandsPoliciesAndStagesFail()
     {
         T0Session session = T0Content.Session(1);

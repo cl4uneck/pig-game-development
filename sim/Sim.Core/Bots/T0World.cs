@@ -200,10 +200,14 @@ namespace Sim.Core.Bots
             _controllers[slot] = controller;
         }
 
-        /// <summary>Test API input: queue a command for a future tick. False for unknown slots or past ticks.</summary>
+        /// <summary>
+        /// Test API input: queue a command for a future tick. False for unknown slots, past ticks and off-screen
+        /// siblings of the accumulator model, which neither move nor eat and keep no path in the state.
+        /// </summary>
         public bool TryEnqueueInput(int slot, long atTick, int kind, int arg0 = 0, int arg1 = 0)
         {
-            if (!_bySlot.ContainsKey(slot) || atTick <= Tick || kind < T0CommandKind.MoveTo || kind > T0CommandKind.Stop)
+            if (!_bySlot.TryGetValue(slot, out T0Pig? pig) || IsOffscreen(pig) || atTick <= Tick ||
+                kind < T0CommandKind.MoveTo || kind > T0CommandKind.Stop)
                 return false;
             _apiSequence.TryGetValue(slot, out uint next);
             var command = new SimCommand(atTick, slot, ApiSequenceBase + next, kind, arg0, arg1);
@@ -232,7 +236,7 @@ namespace Sim.Core.Bots
             if (_pendingInputs.Count > 0) _pendingInputs.RemoveAll(c => c.Tick <= tick);
             foreach (SimCommand command in _drained)
             {
-                if (!_bySlot.TryGetValue(command.PlayerSlot, out T0Pig? pig))
+                if (!_bySlot.TryGetValue(command.PlayerSlot, out T0Pig? pig) || IsOffscreen(pig))
                 {
                     RejectedCommands++;
                     continue;
@@ -240,15 +244,16 @@ namespace Sim.Core.Bots
                 Apply(pig, command, tick);
             }
 
-            bool simulateSiblings = Config.Model == SiblingModel.FullSimulation;
             foreach (T0Pig pig in _pigs)
             {
-                if (!pig.IsPlayer && !simulateSiblings) continue;
-                if (!pig.IsMoving) continue;
+                if (IsOffscreen(pig) || !pig.IsMoving) continue;
                 Move(pig);
                 if (!pig.IsMoving && pig.IsPlayer && pig.Slot == 1) VisitKeyPoint(pig);
             }
         }
+
+        /// <summary>An NPC sibling of the accumulator model: grows from the relay only and takes no commands.</summary>
+        private bool IsOffscreen(T0Pig pig) => !pig.IsPlayer && Config.Model == SiblingModel.Accumulator;
 
         private void Apply(T0Pig pig, SimCommand command, long tick)
         {
@@ -392,7 +397,7 @@ namespace Sim.Core.Bots
             w.Write(pig.WeightKg);
             w.Write(pig.Meals);
             // Off-screen accumulator siblings never move or eat: position and timers are constants of the run.
-            if (!pig.IsPlayer && Config.Model == SiblingModel.Accumulator) return;
+            if (IsOffscreen(pig)) return;
             w.Write(pig.X);
             w.Write(pig.Z);
             w.Write(pig.NextEatTick);

@@ -74,9 +74,7 @@ internal static class Program
 
         if (options.ReportPath is not null)
         {
-            string? lobbyKeyHash = options.LobbyKey is null
-                ? null
-                : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(options.LobbyKey)));
+            string? lobbyKeyHash = options.LobbyKey is null ? null : LobbyKeyHash(options.LobbyKey);
             WriteReport(options.ReportPath, new
             {
                 SchemaVersion = 1,
@@ -94,6 +92,9 @@ internal static class Program
             $"p50_ms={performance.P50Ms:F6} p95_ms={performance.P95Ms:F6} ticks_per_sec={performance.TicksPerSec:F2} realtime_factor={performance.RealtimeFactor:F2}x"));
         return 0;
     }
+
+    internal static string LobbyKeyHash(string lobbyKey) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lobbyKey)));
 
     internal static string BuildVersion() =>
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;

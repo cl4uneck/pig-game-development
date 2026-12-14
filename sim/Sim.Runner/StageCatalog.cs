@@ -112,9 +112,18 @@ internal sealed class StageCatalog
         throw new IOException("content/ not found: pass --content DIR");
     }
 
-    /// <summary>Rebuild a descriptor from its JSON form (the API load and validate commands).</summary>
+    /// <summary>
+    /// Rebuild a descriptor from its JSON form (the API load and validate commands). Only the current descriptor
+    /// format and generator are accepted; the catalog version is checked by the session (ADR-004).
+    /// </summary>
     public static LayoutDescriptor ParseLayout(JsonElement json)
     {
+        if (!json.TryGetProperty("schemaVersion", out JsonElement schema) || schema.ValueKind != JsonValueKind.Number ||
+            !schema.TryGetInt32(out int schemaVersion) || schemaVersion != 1)
+            throw new ArgumentException("Unsupported layout schemaVersion; expected 1");
+        if (!json.TryGetProperty("generatorVersion", out JsonElement generator) || generator.ValueKind != JsonValueKind.String ||
+            generator.GetString() != LayoutDescriptor.GeneratorVersion)
+            throw new ArgumentException("Unsupported layout generatorVersion; expected " + LayoutDescriptor.GeneratorVersion);
         var slots = json.GetProperty("slots").EnumerateArray().Select(s => new SlotPlacement(
             s.GetProperty("slotId").GetString()!, s.GetProperty("moduleId").GetString()!,
             s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();

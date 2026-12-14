@@ -136,11 +136,14 @@ namespace Sim.Core.Bots
             return Start(stage, layout, config);
         }
 
-        /// <summary><c>load(layoutDescriptor)</c>: validate the given layout and start a world on it.</summary>
+        /// <summary>
+        /// <c>load(layoutDescriptor)</c>: check the catalog version, validate the given layout and start a world on it
+        /// with the descriptor's run seed, so a saved descriptor replays its run (ADR-004).
+        /// </summary>
         public T0World Load(LayoutDescriptor layout, T0Config? config = null)
         {
             T0Stage stage = FindStage(layout.StageId);
-            LayoutRejection? rejection = stage.Validator.Validate(layout);
+            LayoutRejection? rejection = Check(stage, layout);
             if (rejection != null)
                 throw new ArgumentException($"Layout rejected by {stage.Validator.Name}: {rejection.Reason}" +
                     (rejection.SlotId == null ? "" : " (slot " + rejection.SlotId + ")"));
@@ -150,10 +153,19 @@ namespace Sim.Core.Bots
         private T0World Start(T0Stage stage, LayoutDescriptor layout, T0Config? config)
         {
             config ??= _config;
-            var world = new T0World(stage.BuildMap(layout), Seed, config);
-            (_config, Stage, Layout, World) = (config, stage, layout, world);
+            var world = new T0World(stage.BuildMap(layout), layout.RunSeed, config);
+            (_config, Stage, Layout, World, Seed) = (config, stage, layout, world, layout.RunSeed);
             return world;
         }
+
+        /// <summary>
+        /// A layout built for another catalog is not the current one (ADR-004): its content version must match
+        /// the stage before the validator sees it.
+        /// </summary>
+        private static LayoutRejection? Check(T0Stage stage, LayoutDescriptor layout) =>
+            layout.ContentVersion != stage.ContentVersion
+                ? new LayoutRejection("Content version " + layout.ContentVersion + " differs from the catalog " + stage.ContentVersion)
+                : stage.Validator.Validate(layout);
 
         /// <summary><c>step(n)</c>.</summary>
         public long Step(int n)
@@ -183,7 +195,7 @@ namespace Sim.Core.Bots
         {
             layout ??= Layout ?? throw new InvalidOperationException("No layout loaded");
             T0Stage stage = FindStage(layout.StageId);
-            return (stage.Validator.Name, stage.Validator.Validate(layout));
+            return (stage.Validator.Name, Check(stage, layout));
         }
 
         private T0Stage FindStage(string stageId) =>
