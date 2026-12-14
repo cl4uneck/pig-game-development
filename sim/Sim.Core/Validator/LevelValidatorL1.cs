@@ -22,13 +22,21 @@ namespace Sim.Core.Validator
 
         private readonly SkeletonDef _skeleton;
         private readonly ValidatorRules _rules;
+        private readonly (CountermeasureVariant Measure, string EdgeId)[] _preservedEdges;
         private readonly Dictionary<string, ModuleDef> _modules = new Dictionary<string, ModuleDef>(StringComparer.Ordinal);
         private readonly Dictionary<string, SkeletonSlotDef> _slots = new Dictionary<string, SkeletonSlotDef>(StringComparer.Ordinal);
 
         public LevelValidatorL1(SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidatorRules rules)
+            : this(skeleton, modules, rules, Array.Empty<(CountermeasureVariant, string)>())
+        {
+        }
+
+        public LevelValidatorL1(SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidatorRules rules,
+            IEnumerable<(CountermeasureVariant Measure, string EdgeId)> preservedEdges)
         {
             _skeleton = skeleton;
             _rules = rules;
+            _preservedEdges = preservedEdges.ToArray();
             foreach (var module in modules)
                 if (!_modules.ContainsKey(module.Id)) _modules.Add(module.Id, module);
                 else throw new ArgumentException("Duplicate module " + module.Id);
@@ -187,6 +195,9 @@ namespace Sim.Core.Validator
                 if (!results.Any(r => r.OptionalRoutes.Contains(route)))
                     issues.Add(new ValidationIssue("route.unreachable", null, route, "no profile can use this route"));
 
+            if (_preservedEdges.Length > 0)
+                foreach (var placement in placed) CheckPreservedEdges(placement, issues);
+
             if (_rules.RequireSizeClassExclusiveRoute)
             {
                 if (context.CountermeasureSlots.Count == 0) CheckExclusiveRoutes(context, results, issues);
@@ -195,6 +206,32 @@ namespace Sim.Core.Validator
 
             return new ValidationReport(layout, issues, results);
         }
+
+        private void CheckPreservedEdges(Placed placement, List<ValidationIssue> issues)
+        {
+            var slot = placement.Slot;
+            foreach (var (measure, edgeId) in _preservedEdges)
+            {
+                if (slot.ModuleId != measure.ModuleId || slot.VariationId != measure.ReplacementVariationId) continue;
+                var original = placement.Module.Variations.FirstOrDefault(variation => variation.VariationId == measure.BaseVariationId)
+                    ?.Edges.FirstOrDefault(edge => edge.Id == edgeId);
+                var replacement = placement.Variation.Edges.FirstOrDefault(edge => edge.Id == edgeId);
+                string subject = slot.SlotId + "/" + edgeId;
+                if (original == null || replacement == null || original.From != replacement.From || original.To != replacement.To)
+                    issues.Add(new ValidationIssue("countermeasure.edge_missing", slot.SlotId, subject,
+                        "base and replacement must contain the same directed passage"));
+                else if (replacement.ClearanceWidthMm > original.ClearanceWidthMm ||
+                         replacement.ClearanceHeightMm > original.ClearanceHeightMm ||
+                         original.Requirements.Any(required => !replacement.Requirements.Any(candidate =>
+                             candidate.TagId == required.TagId && !RelaxesCondition(required, candidate))))
+                    issues.Add(new ValidationIssue("countermeasure.requirement_weaker", slot.SlotId, subject,
+                        "replacement must not widen the passage or relax its requirements"));
+            }
+        }
+
+        private bool RelaxesCondition(RequirementDef original, RequirementDef replacement) =>
+            !original.Verified && replacement.Verified && _rules.ConditionalTags.Contains(original.TagId) &&
+            _rules.VerifiedMandatoryTags.Contains(original.TagId);
 
         /// <summary>
         /// ADR-004 (ZR-13): L1 checks the layout after the substitution with every guarantee, the exclusive-route rule (R7)
