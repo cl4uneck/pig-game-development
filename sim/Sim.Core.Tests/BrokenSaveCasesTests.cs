@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -14,8 +15,6 @@ namespace Sim.Core.Tests;
 /// Случаи Validate/Migrate по checksum, формату, версиям и пустому payload уже есть в SaveEnvelopeAndLineageTests,
 /// отказы Restore для RunSave - в RunSaveSnapshotTests; здесь они сведены в единую матрицу C1-C9 и прогоняются
 /// через один путь загрузки (Validate -> Migrate -> RunSaveSnapshot.Restore).
-/// Файлового слоя и разбора текста конверта в API нет (конверт - уже объект), поэтому случаи уровня файла
-/// (C7, текстовые варианты C1/C2/C6/C8) помечены пропуском с причиной, а их эквиваленты на уровне конверта проверены.
 /// </summary>
 public sealed class BrokenSaveCasesTests(ITestOutputHelper output)
 {
@@ -162,11 +161,53 @@ public sealed class BrokenSaveCasesTests(ITestOutputHelper output)
         Assert.Equal(SaveErrorCode.EmptyOrNullPayload, pipeline.Migrate(null!).ErrorCode);
     }
 
-    [Fact(Skip = "Нет файлового слоя: API не читает файл с диска, поэтому отсутствие файла (C7) на уровне ФС и код 'сейв не найден' не выразить; эквивалент с null-конвертом проверен в C7_MissingSave_NullEnvelope_ReportsNotFoundWithoutException.")]
-    public void C7_MissingFile_OnDisk() { }
+    [Fact]
+    public void C7_MissingFile_OnDisk()
+    {
+        using var slot = new TemporarySaveSlot();
+        var result = SaveFileStore.Read(slot.Path);
 
-    [Fact(Skip = "Нет разбора текста конверта: SaveEnvelope создаётся из полей, парсера байтов файла нет, поэтому обрезанный файл целиком (C1), невалидный JSON самого конверта (C2), нулевой размер файла (C6) и произвольный текст (C8) на уровне байтов не выразить; эквиваленты на уровне конверта проверены в C1, C2, C6, C8.")]
-    public void C1_C2_C6_C8_FileLevelBytes() { }
+        output.WriteLine($"C7 disk: {result.ErrorCode} - {result.ErrorMessage}");
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SaveErrorCode.FileNotFound, result.ErrorCode);
+        Assert.Contains("Save not found", result.ErrorMessage);
+        Assert.False(File.Exists(slot.Path));
+    }
+
+    [Theory]
+    [InlineData("C1", SaveErrorCode.InvalidFormat)]
+    [InlineData("C2", SaveErrorCode.InvalidFormat)]
+    [InlineData("C6", SaveErrorCode.EmptyOrNullPayload)]
+    [InlineData("C8", SaveErrorCode.InvalidFormat)]
+    public void C1_C2_C6_C8_FileLevelBytes(string scenario, SaveErrorCode code)
+    {
+        using var slot = new TemporarySaveSlot();
+        if (scenario == "C1")
+        {
+            Assert.True(SaveFileStore.Write(slot.Path, ValidEnvelope()).IsSuccess);
+            using var file = File.OpenWrite(slot.Path);
+            file.SetLength(file.Length - 24);
+        }
+        else
+        {
+            byte[] bytes = scenario switch
+            {
+                "C2" => Encoding.UTF8.GetBytes("{\"format\":\"pig-save\",\"kind\":}"),
+                "C6" => [],
+                "C8" => Encoding.UTF8.GetBytes("not a pig-save"),
+                _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            };
+            File.WriteAllBytes(slot.Path, bytes);
+        }
+
+        byte[] before = File.ReadAllBytes(slot.Path);
+        var result = SaveFileStore.Read(slot.Path);
+        output.WriteLine($"{scenario} disk: {result.ErrorCode} - {result.ErrorMessage}");
+        Assert.False(result.IsSuccess);
+        Assert.Equal(code, result.ErrorCode);
+        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+        Assert.Equal(before, File.ReadAllBytes(slot.Path));
+    }
 
     [Theory]
     [InlineData("hello world")]

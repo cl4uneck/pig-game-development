@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Sim.Core.Snapshot;
 
 namespace Sim.Core
 {
@@ -224,6 +226,71 @@ namespace Sim.Core
         }
     }
 
+    public sealed class RunCountermeasureSnapshot
+    {
+        public const string SectionKey = "farm.countermeasures.v1";
+        public int RunOrdinal { get; }
+        public ActiveCountermeasure? Active { get; }
+
+        internal RunCountermeasureSnapshot(int runOrdinal, ActiveCountermeasure? active = null)
+        {
+            if (runOrdinal < 1) throw new ArgumentOutOfRangeException(nameof(runOrdinal));
+            if (active.HasValue && !active.Value.IsActiveAt(runOrdinal))
+                throw new ArgumentException("Countermeasure outside the saved run interval.", nameof(active));
+            RunOrdinal = runOrdinal;
+            Active = active;
+        }
+
+        internal void WriteCanonical(BinaryWriter writer)
+        {
+            writer.Write(RunOrdinal);
+            writer.Write(Active.HasValue);
+            if (Active is ActiveCountermeasure measure)
+            {
+                writer.Write(measure.ActiveFromRunOrdinal);
+                writer.Write(measure.ExpiresBeforeRunOrdinal);
+                writer.Write(measure.Id);
+            }
+        }
+
+        private byte[] CanonicalBytes()
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new BinaryWriter(stream, SnapshotRules.Utf8)) WriteCanonical(writer);
+            return stream.ToArray();
+        }
+
+        public void StoreIn(SimWorldState world) => world.SetPrivateState(SectionKey, CanonicalBytes());
+
+        public static RunCountermeasureSnapshot Restore(SimSnapshot snapshot)
+        {
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (section.Key != SectionKey) continue;
+                try
+                {
+                    using var reader = new BinaryReader(new MemoryStream(section.Data.ToArray()), SnapshotRules.Utf8);
+                    int run = reader.ReadInt32();
+                    ActiveCountermeasure? active = null;
+                    if (reader.ReadBoolean())
+                    {
+                        int start = reader.ReadInt32();
+                        int end = reader.ReadInt32();
+                        active = new ActiveCountermeasure(reader.ReadString(), start, end);
+                    }
+                    var restored = new RunCountermeasureSnapshot(run, active);
+                    if (!section.Data.Span.SequenceEqual(restored.CanonicalBytes())) break;
+                    return restored;
+                }
+                catch (Exception error) when (error is ArgumentException || error is IOException)
+                {
+                    throw new FormatException("Invalid run countermeasure snapshot.", error);
+                }
+            }
+            throw new FormatException("Missing or malformed run countermeasure snapshot.");
+        }
+    }
+
     /// <summary>
     /// Pure deterministic model of host farm memory (ZR-13, ADR-006):
     /// - Deduplicates escape_tag observations per run.
@@ -416,13 +483,13 @@ namespace Sim.Core
         /// At run start the litter may have changed. Reconsider all M3 triggers from N-1 in
         /// rotation order before spending the single slot. Never rewrite the saved schedule.
         /// </summary>
-        internal IReadOnlyList<CountermeasureRule> M3CandidatesForNextRun(IEnumerable<CountermeasureRule> catalog)
+        internal IReadOnlyList<ActiveCountermeasure> M3CandidatesForNextRun(IEnumerable<CountermeasureRule> catalog)
         {
             var rules = ValidateCatalog(catalog);
             // A disabled budget or expired schedule must not be revived from retained observations.
-            int activeCount = GetActiveCountermeasuresForRun(NextRunOrdinal).Count;
-            if (activeCount == 0) return Array.Empty<CountermeasureRule>();
-            if (activeCount > M3MaxActiveCountermeasures)
+            var scheduled = GetActiveCountermeasuresForRun(NextRunOrdinal);
+            if (scheduled.Count == 0) return Array.Empty<ActiveCountermeasure>();
+            if (scheduled.Count > M3MaxActiveCountermeasures)
                 throw new InvalidOperationException("Too many active countermeasures for M3.");
 
             var tags = new HashSet<string>(StringComparer.Ordinal);
@@ -434,8 +501,10 @@ namespace Sim.Core
             foreach (var application in _lastApplied)
                 lastApplied.Add(application.Id, application.RunOrdinal);
 
-            return RankCandidates(rules, tags, new HashSet<string>(StringComparer.Ordinal),
+            var ranked = RankCandidates(rules, tags, new HashSet<string>(StringComparer.Ordinal),
                 lastApplied, LastCompletedRunOrdinal);
+            return ranked.ConvertAll(rule => rule.Id == scheduled[0].Id ? scheduled[0] :
+                new ActiveCountermeasure(rule.Id, NextRunOrdinal, checked(NextRunOrdinal + rule.DurationRuns)));
         }
 
         private static List<CountermeasureRule> RankCandidates(List<CountermeasureRule> rules,

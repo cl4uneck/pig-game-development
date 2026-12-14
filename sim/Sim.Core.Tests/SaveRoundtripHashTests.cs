@@ -112,9 +112,46 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
         Assert.False(RunSaveSnapshot.Restore(corrupted, target).IsSuccess);
     }
 
-    [Fact(Skip = "No production slot API yet (R13 one slot per run): there is nothing real to check, see PR remainder.")]
+    [Fact]
     public void SecondSlotPerRunIsRejectedByProductionSlotApi()
     {
+        var slots = new RunSaveSlots();
+        CaptureAtPoint("large", 7919UL, 12, out SaveEnvelope first, "stage-boundary");
+        CaptureAtPoint("large", 7919UL, 37, out SaveEnvelope second, "night");
+        Assert.True(slots.Create("farm", 1, first, isHost: true).IsSuccess);
+
+        var result = slots.Create("farm", 1, second, isHost: true);
+
+        output.WriteLine($"D1: {result.ErrorCode} — {result.ErrorMessage}");
+        Assert.Equal(RunSaveSlotError.AlreadyExists, result.ErrorCode);
+        Assert.False(result.IsSuccess);
+        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+        Assert.Same(first, slots.Read("farm", 1));
+    }
+
+    [Theory]
+    [InlineData("night", "stage-boundary")]
+    [InlineData("stage-boundary", "night")]
+    public void OverwriteRestoresOnlyTheLatestSavePoint(string firstPoint, string lastPoint)
+    {
+        const ulong seed = 7919UL;
+        var slots = new RunSaveSlots();
+        ulong firstHash = CaptureAtPoint("large", seed, 12, out SaveEnvelope first, firstPoint);
+        ulong lastHash = CaptureAtPoint("large", seed, 37, out SaveEnvelope last, lastPoint);
+        Assert.NotEqual(firstHash, lastHash);
+        Assert.True(slots.Create("farm", 1, first, isHost: true).IsSuccess);
+        Assert.True(slots.Overwrite("farm", 1, last, isHost: true).IsSuccess);
+
+        SaveEnvelope? saved = slots.Read("farm", 1);
+        Assert.NotNull(saved);
+        Assert.Same(last, saved);
+        var restored = new SimWorldState(rng: new RngStreams(seed));
+        var result = RunSaveSnapshot.Restore(saved, restored);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(Layout(seed), result.Value);
+        ulong restoredHash = restored.Capture().ComputeWorldHash();
+        output.WriteLine($"{firstPoint} -> {lastPoint}: {firstHash:x16} -> {lastHash:x16} restored={restoredHash:x16}");
+        Assert.Equal(lastHash, restoredHash);
     }
 
     private static SaveEnvelope FlipOneByte(SaveEnvelope envelope)
@@ -126,14 +163,19 @@ public sealed class SaveRoundtripHashTests(ITestOutputHelper output)
             envelope.GameVersion, envelope.CreatedUtc, Encoding.UTF8.GetString(bytes), envelope.Checksum);
     }
 
-    private static (ulong, ulong) RunCycle(string body, ulong seed, int ticks, out SaveEnvelope envelope, string point = "")
+    private static ulong CaptureAtPoint(string body, ulong seed, int ticks, out SaveEnvelope envelope, string point)
     {
         SimWorldState source = CreateWorld(body, seed);
         source.SetPrivateState("runflow", DrivePoint(point));
         for (int i = 0; i < ticks; i++) Step(source);
-        ulong h1 = source.Capture().ComputeWorldHash();
-
+        ulong hash = source.Capture().ComputeWorldHash();
         envelope = RunSaveSnapshot.Create(source, Layout(seed), ContentVersion, GameVersion, CreatedUtc);
+        return hash;
+    }
+
+    private static (ulong, ulong) RunCycle(string body, ulong seed, int ticks, out SaveEnvelope envelope, string point)
+    {
+        ulong h1 = CaptureAtPoint(body, seed, ticks, out envelope, point);
         var restored = new SimWorldState(rng: new RngStreams(seed));
         SaveOperationResult<string> result = RunSaveSnapshot.Restore(envelope, restored);
         Assert.True(result.IsSuccess, result.ErrorMessage);
