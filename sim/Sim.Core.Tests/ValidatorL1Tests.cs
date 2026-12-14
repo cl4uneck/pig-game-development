@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Sim.Core.LevelGen;
+using Sim.Core.Bots;
 using Sim.Core.Validator;
 using Xunit;
 using Xunit.Abstractions;
@@ -84,6 +85,33 @@ public class ValidatorL1Tests(ITestOutputHelper output)
             new(shuffle ? Enumerable.Reverse(Profiles) : Profiles, Closed, Blocked);
 
         public ValidationReport Validate() => Validator().Validate(Layout(), Ctx());
+    }
+
+    internal static T0LevelValidator StageOneValidator()
+    {
+        var fixture = new Fixture();
+        return new T0LevelValidator(fixture.Validator(), fixture.Ctx());
+    }
+
+    [Fact]
+    public void ClosedExitsRejectSavedAndGeneratedLayoutsWithoutReplacingTheWorld()
+    {
+        var stage = T0Content.Build();
+        var session = new T0Session([stage]);
+        var world = session.Load(stage.StageId);
+        var saved = session.Layout!;
+        var fixture = new Fixture();
+        Break(fixture, "farm_memory_closes_last_exit");
+        stage.UseValidator(new T0LevelValidator(fixture.Validator(), fixture.Ctx()));
+
+        var rejection = session.Validate(saved).Rejection;
+        Assert.NotNull(rejection);
+        Assert.Equal(fixture.Validator().Validate(saved, fixture.Ctx()).ToRejection()!.Reason, rejection.Reason);
+        Assert.Null(rejection.SlotId);
+        Assert.Throws<ArgumentException>(() => session.Load(saved));
+        Assert.Throws<LayoutGenerationException>(() => session.Load(stage.StageId));
+        Assert.Same(world, session.World);
+        Assert.Same(saved, session.Layout);
     }
 
     private static MmPoint Point(JsonNode node)

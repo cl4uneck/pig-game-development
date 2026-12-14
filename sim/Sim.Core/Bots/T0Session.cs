@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Sim.Core.LevelGen;
+using Sim.Core.Validator;
 
 namespace Sim.Core.Bots
 {
     /// <summary>
     /// Connection point of the layout validator for the Test API command <c>validate</c> and for generation.
-    /// The L1 validator (task B4.3, <c>sim/Sim.Core/Validator</c>) plugs in here; until then
-    /// <see cref="CatalogLayoutCheck"/> is the stand-in. Returns null when the layout passes.
+    /// Returns null when the layout passes.
     /// </summary>
     public interface ILayoutValidator
     {
@@ -18,7 +18,26 @@ namespace Sim.Core.Bots
     }
 
     /// <summary>
-    /// Stand-in until the L1 validator: every skeleton slot appears once, in ordinal order, with an allowed
+    /// Binds the same L1 traversal context to generation, descriptor loading and Test API validation.
+    /// </summary>
+    public sealed class T0LevelValidator : ILayoutValidator
+    {
+        private readonly LevelValidatorL1 _validator;
+        private readonly ValidationContext _context;
+
+        public T0LevelValidator(LevelValidatorL1 validator, ValidationContext context)
+        {
+            _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+            _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        public string Name => ValidationReport.ValidatorVersion;
+
+        public LayoutRejection? Validate(LayoutDescriptor layout) => _validator.Validate(layout, _context).ToRejection();
+    }
+
+    /// <summary>
+    /// Structural check only: every skeleton slot appears once, in ordinal order, with an allowed
     /// module, a known variation and an allowed rotation. It does not check passages, tags or reachability.
     /// </summary>
     public sealed class CatalogLayoutCheck : ILayoutValidator
@@ -91,7 +110,7 @@ namespace Sim.Core.Bots
             _exitSlotId = exitSlotId;
         }
 
-        /// <summary>Swap in another validator (the L1 validator once B4.3 lands).</summary>
+        /// <summary>Swap in another validator before starting a session.</summary>
         public void UseValidator(ILayoutValidator validator) =>
             Validator = validator ?? throw new ArgumentNullException(nameof(validator));
 
