@@ -1,0 +1,163 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_swarm_ec4417",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "task/211-merge-runner-subagent-docs",
+  "worktree": true,
+  "base_sha": "0c87a5a450df9e00a4da9220c955a1dc288a9948",
+  "orchestrator_model": "openai/gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-REV-211",
+      "title": "Review fixes 211",
+      "summary": "No measured active interval. Lead integrated edits.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "deepseek/deepseek-v4-1-flash-1017",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-230",
+      "title": "Review fixes 230",
+      "summary": "No measured active interval. Lead integrated edits.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "deepseek/deepseek-v4-1-flash-1017",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-247",
+      "title": "Review fixes 247",
+      "summary": "No measured active interval. Lead integrated edits.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "deepseek/deepseek-v4-1-flash-1017",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-RECHECK",
+      "title": "Review PR revisions",
+      "summary": "No measured active interval. No P0/P1.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "vendor": "openai",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 13.0,
+      "end_left_pct": 5.0
+    }
+  }
+}

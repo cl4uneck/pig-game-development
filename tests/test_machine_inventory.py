@@ -19,7 +19,7 @@ decisions:
   runner_machine: null
 
 machines:
-- label: "oleksandr-mac"
+- label: "o-mac"
   owner: "O"
   ram_gb: 24
   at_or_below_reference_pc: false   # comment
@@ -44,7 +44,7 @@ class TestMergeInventory(unittest.TestCase):
         self.assertTrue(out.rstrip().endswith('notes: ""'))
 
     def test_replace_keeps_human_fields(self) -> None:
-        out = mi.merge(BASE, entry("oleksandr-mac", 48))
+        out = mi.merge(BASE, entry("o-mac", 48))
         self.assertEqual(out.count("- label:"), 1)
         self.assertIn("ram_gb: 48", out)
         self.assertIn("at_or_below_reference_pc: false   # comment", out)
@@ -56,7 +56,7 @@ class TestMergeInventory(unittest.TestCase):
             env = dict(os.environ, XDG_STATE_HOME=tmp, LOCALAPPDATA=tmp)
             cmd = [sys.executable, str(SCRIPTS / "merge_inventory.py")]
             self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True).returncode, 1)
-            subprocess.run(cmd + ["--mark", "oleksandr-mac"], env=env, check=True, capture_output=True)
+            subprocess.run(cmd + ["--mark", "o-mac"], env=env, check=True, capture_output=True)
             self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True).returncode, 0)
 
     def test_marker_stores_pr_and_check_uses_same_path(self) -> None:
@@ -97,24 +97,24 @@ class TestMergeInventory(unittest.TestCase):
     def test_indented_label_with_comment(self) -> None:
         self.assertEqual(mi.label_of('  - label: "s-win"   # машина S\n'), "s-win")
         self.assertEqual(mi.label_of("- label: c-deck # Steam Deck\n"), "c-deck")
-        text = "machines:\n" + "".join("  " + line for line in entry("oleksandr-mac", 24).splitlines(keepends=True))
-        text = text.replace('- label: "oleksandr-mac"', '- label: "oleksandr-mac"   # Oleksandr')
+        text = "machines:\n" + "".join("  " + line for line in entry("o-mac", 24).splitlines(keepends=True))
+        text = text.replace('- label: "o-mac"', '- label: "o-mac"   # Oleksandr')
         out = mi.merge(text, entry("s-win", 32))
         self.assertIn('\n  - label: "s-win"\n    owner: "O"\n', out)
-        replaced = mi.merge(out, entry("oleksandr-mac", 48))
+        replaced = mi.merge(out, entry("o-mac", 48))
         self.assertEqual(replaced.count("- label:"), 2)
         self.assertIn("    ram_gb: 48", replaced)
 
     def test_field_keeps_hash_inside_quotes(self) -> None:
-        old = entry("oleksandr-mac", 24).replace('notes: ""', 'notes: "см. #12, раннер #2"   # спросить S')
+        old = entry("o-mac", 24).replace('notes: ""', 'notes: "см. #12, раннер #2"   # спросить S')
         self.assertEqual(mi.field(old, "notes"), '"см. #12, раннер #2"')
         self.assertEqual(mi.field("  notes: 'a #b'\n", "notes"), "'a #b'")
-        out = mi.merge("machines:\n" + old, entry("oleksandr-mac", 48))
+        out = mi.merge("machines:\n" + old, entry("o-mac", 48))
         self.assertIn('notes: "см. #12, раннер #2"   # спросить S', out)
 
     def test_machines_first_line(self) -> None:
-        out = mi.merge("machines:\n" + entry("oleksandr-mac", 24), entry("s-win", 32))
-        self.assertTrue(out.startswith('machines:\n- label: "oleksandr-mac"'))
+        out = mi.merge("machines:\n" + entry("o-mac", 24), entry("s-win", 32))
+        self.assertTrue(out.startswith('machines:\n- label: "o-mac"'))
         self.assertEqual(out.count("- label:"), 2)
 
     def test_machines_last_line_without_newline(self) -> None:
@@ -126,7 +126,7 @@ class TestMergeInventory(unittest.TestCase):
         self.assertEqual(out, "decisions: {}\nmachines: # пока пусто\n" + entry("s-win", 32) + "other: 1\n")
 
     def test_crlf_input(self) -> None:
-        out = mi.merge(BASE.replace("\n", "\r\n"), entry("oleksandr-mac", 48).replace("\n", "\r\n"))
+        out = mi.merge(BASE.replace("\n", "\r\n"), entry("o-mac", 48).replace("\n", "\r\n"))
         self.assertNotIn("\r", out)
         self.assertEqual(out.count("- label:"), 1)
         self.assertIn("ram_gb: 48", out)
@@ -167,7 +167,7 @@ class TestMergeInventory(unittest.TestCase):
 class TestBlockScalar(unittest.TestCase):
     def test_block_scalar_notes_survive_reinventory(self) -> None:
         base = BASE.replace('  notes: "Основная машина Oleksandr"\n', "  notes: |\n    multi line\n    second\n")
-        out = mi.merge(base, entry("oleksandr-mac", 48))
+        out = mi.merge(base, entry("o-mac", 48))
         self.assertIn("  notes: |\n    multi line\n    second\n", out)
         self.assertEqual(out.count("- label:"), 1)
 

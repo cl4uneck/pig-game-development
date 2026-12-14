@@ -3,34 +3,38 @@
   "handle": "Serafym-lab",
   "display_name": "Serafym",
   "created_at": "2026-12-10",
-  "updated_at": "2026-12-12",
-  "sessions_count": 7,
-  "tasks_completed": 90,
+  "updated_at": "2026-12-14",
+  "sessions_count": 13,
+  "tasks_completed": 106,
   "milestones": [
     "M0",
+    "M2",
     "swarm"
   ],
-  "active_time_sec": 14633,
+  "active_time_sec": 17020,
   "top_model": "openai/gpt-6.2-sol",
   "top_effort": "high",
   "estimated_api_cost_usd": 1.448405,
   "models_breakdown": {
-    "openai/gpt-6.2-sol (high)": 28,
-    "openai/gpt-6.2-sol (medium)": 13,
-    "openai/gpt-6.1-sol (medium)": 7,
+    "openai/gpt-6.2-sol (high)": 30,
+    "openai/gpt-6.2-sol (medium)": 14,
+    "openai/gpt-6.1-sol (medium)": 11,
+    "openai/gpt-6.2-astra (high)": 8,
+    "codex/gpt-6.2-sol (high)": 6,
     "openai/gpt-6.2-sol (low)": 6,
-    "openai/gpt-6.2-astra (high)": 6,
+    "mistral-vibe/zai-glm-5-3-flash-vibe-free (high)": 6,
     "opencode/deepseek-v4.1-flash-free (high)": 6,
     "openai/gpt-6.1-sol (high)": 5,
-    "codex/gpt-6.2-sol (high)": 4,
     "openai/gpt-6.1-sol (low)": 4,
-    "mistral-vibe/zai-glm-5-3-flash-vibe-free (high)": 4,
+    "codex/gpt-6.1-sol (medium)": 2,
     "anthropic/claude-sonnet-5-5 (high)": 2,
-    "codex/gpt-6.1-sol (medium)": 1,
-    "qoder/efficient (default)": 1,
+    "qoder/efficient (default)": 2,
+    "gpt-6.1-sol (medium)": 2,
+    "gpt-6.2-sol (high)": 2,
     "mistral/zai-glm-5-3-flash-vibe-free (high)": 1,
     "anthropic/claude-sonnet-5.5 (default)": 1,
-    "openai/gpt-6.1-terra (high)": 1
+    "openai/gpt-6.1-terra (high)": 1,
+    "codex/gpt-6.2-sol (medium)": 1
   },
   "tokens": {
     "input": 885549,
@@ -38,5 +42,9 @@
     "output": 6289,
     "total": 891838,
     "accuracy": "estimated"
-  }
+  },
+  "tasks_attempted": 110,
+  "runs_total": 110,
+  "runs_cost_known": 1,
+  "tasks_unique_completed": 100
 }

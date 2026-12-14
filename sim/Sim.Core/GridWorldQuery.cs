@@ -60,19 +60,21 @@ namespace Sim.Core
         }
 
         // Traverse cell boundaries along the actual segment. At a corner test both adjacent cells.
-        public bool HasLineOfSight(Vector3 from, Vector3 to)
+        public bool HasLineOfSight(Vector3 from, Vector3 to) => HasLineOfSight(from, to, 0);
+
+        public bool HasLineOfSight(Vector3 from, Vector3 to, int sizeClass)
         {
-            if (!Inside(from) || !Inside(to)) return false;
+            if (sizeClass < 0 || !Inside(from) || !Inside(to)) return false;
             int x = (int)from.X, z = (int)from.Z;
             int endX = (int)to.X, endZ = (int)to.Z;
             int sx = Math.Sign(endX - x), sz = Math.Sign(endZ - z);
             double dx = Math.Abs((double)to.X - from.X), dz = Math.Abs((double)to.Z - from.Z);
-            while (_capacity[x, z] >= 0)
+            while (_capacity[x, z] >= sizeClass)
             {
                 if (x == endX && z == endZ) return true;
                 double tx = x == endX ? double.PositiveInfinity : Math.Abs(x + (sx > 0 ? 1 : 0) - (double)from.X) * dz;
                 double tz = z == endZ ? double.PositiveInfinity : Math.Abs(z + (sz > 0 ? 1 : 0) - (double)from.Z) * dx;
-                if (tx == tz && (_capacity[x + sx, z] < 0 || _capacity[x, z + sz] < 0)) return false;
+                if (tx == tz && (_capacity[x + sx, z] < sizeClass || _capacity[x, z + sz] < sizeClass)) return false;
                 if (tx <= tz) x += sx;
                 if (tz <= tx) z += sz;
             }
