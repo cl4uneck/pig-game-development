@@ -143,6 +143,112 @@
           ]
         }
       ]
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [
+        0,
+        1
+      ],
+      "geometryRef": "resource.guard_yard_alt_mesh",
+      "collisionRef": "resource.guard_yard_alt_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "post",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_post",
+            "from": "west",
+            "to": "post",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "post_to_west",
+            "from": "post",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "post_to_east",
+            "from": "post",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "east_to_post",
+            "from": "east",
+            "to": "post",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "post",
+          "nodeId": "post",
+          "type": "guard_post"
+        },
+        {
+          "id": "far",
+          "nodeId": "east",
+          "type": "exit"
+        }
+      ],
+      "guardVisibility": [
+        {
+          "guardId": "post",
+          "visiblePointIds": [
+            "post",
+            "far"
+          ]
+        }
+      ]
     }
   ]
 }
