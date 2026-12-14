@@ -4,9 +4,6 @@ using System.Linq;
 
 namespace Sim.Core.Validator
 {
-    /// <summary>Horizontal socket direction. Declared clockwise in top view (north = -z), so a quarter turn adds one.</summary>
-    public enum SocketDirection { East = 0, South = 1, West = 2, North = 3 }
-
     /// <summary>Integer millimetres (ADR-004).</summary>
     public readonly struct MmPoint
     {
