@@ -1,6 +1,6 @@
 ---
 name: localization
-description: Write, translate and check player-facing strings for 180 DAYS in content/loc/<table>.csv (en and ru, Russian plural forms one/few/many/other, input tokens instead of literal keys, glossary, origin and status per row, legal-locked rows), then pass the text-loc gate (tools/loc/check_strings.py with glossary and legal baseline, pseudo-locale). Use for every text-loc task, cards NR-01, NR-03, NR-06, NR-09, NR-11..NR-15, PROD-L2 consent strings and L-12 input tokens.
+description: Write, translate and check player-facing strings for 180 DAYS in CSV tables under content/loc/ (en and ru, Russian plural forms one/few/many/other, input tokens instead of literal keys, glossary, origin and status per row, legal-locked rows), then pass the text-loc gate (tools/loc/check_strings.py with glossary and legal baseline, pseudo-locale). Use for every text-loc task, cards NR-01, NR-03, NR-06, NR-09, NR-11..NR-15, PROD-L2 consent strings and L-12 input tokens.
 ---
 
 # Строки и локализация
