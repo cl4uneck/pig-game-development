@@ -1,0 +1,391 @@
+"""tools/checks/unity_gate.py without Unity: a fake CLI drives every branch (codes, reports, statuses)."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS = ROOT / "tools"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(TOOLS))
+
+import check as check_runner  # noqa: E402
+from checks import unity_gate  # noqa: E402
+from checks.unity_gate import CliResult, Gate  # noqa: E402
+
+NUNIT_PASSED = """<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0">
+  <test-suite type="TestFixture" name="Ok" result="Passed">
+    <test-case id="1" name="A" fullname="Pig.Ok.A" result="Passed" />
+    <test-case id="2" name="B" fullname="Pig.Ok.B" result="Passed" />
+  </test-suite>
+</test-run>
+"""
+NUNIT_FAILED = """<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="2" result="Failed(Child)" total="2" passed="1" failed="1" inconclusive="0" skipped="0">
+  <test-suite type="TestFixture" name="GateRedFixture" result="Failed">
+    <test-case id="1" name="FailsOnPurpose" fullname="Pig.GateFixtures.EditMode.GateRedFixture.FailsOnPurpose"
+               result="Failed">
+      <failure><message><![CDATA[unity-gate fixture: a failing EditMode test must make the gate red]]></message></failure>
+    </test-case>
+    <test-case id="2" name="PassesAlongside" fullname="Pig.GateFixtures.EditMode.GateRedFixture.PassesAlongside"
+               result="Passed" />
+  </test-suite>
+</test-run>
+"""
+
+
+def envelope(success: bool = True, data=None, error: tuple[str, str] | None = None) -> dict:
+    return {"success": success, "command": "x", "data": data or {},
+            "errors": [{"code": error[0], "message": error[1]}] if error else [], "warnings": []}
+
+
+class FakeUnity:
+    """Answers Unity CLI argv like the real 1.3.0 CLI; overrides per subcommand are queues of (code, payload)."""
+
+    def __init__(self, project: Path, version: str = "6000.3.30f1"):
+        self.project = project
+        self.version = version
+        self.calls: list[list[str]] = []
+        self.queues: dict[str, list[tuple[int, dict | None]]] = {}
+        self.instances: list[dict] = []
+        self.nunit = {"EditMode": NUNIT_PASSED, "PlayMode": NUNIT_PASSED}
+        self.test_codes = {"EditMode": 0, "PlayMode": 0}
+
+    def answer(self, sub: str, *answers: tuple[int, dict | None]) -> None:
+        self.queues.setdefault(sub, []).extend(answers)
+
+    def __call__(self, args: list[str], timeout: float) -> CliResult:
+        argv = ["unity", *args]
+        self.calls.append(argv)
+        sub = args[0]
+        if self.queues.get(sub):
+            code, payload = self.queues[sub].pop(0)
+            return CliResult(argv, code, payload, json.dumps(payload) if payload else "")
+        if sub == "version":
+            return CliResult(argv, 0, envelope(data={"version": "1.3.0"}))
+        if sub == "editors":
+            return CliResult(argv, 0, envelope(data={"items": [{"version": self.version}]}))
+        if sub == "status":
+            if self.instances:
+                return CliResult(argv, 0, envelope(data={"instances": self.instances}))
+            return CliResult(argv, 12, envelope(False, {"instances": []}, ("STATUS_NO_INSTANCES", "none")))
+        if sub == "test":
+            mode = args[args.index("--mode") + 1]
+            Path(args[args.index("--output") + 1]).write_text(self.nunit[mode], encoding="utf-8")
+            code = self.test_codes[mode]
+            return CliResult(argv, code, envelope(code == 0, {}, None if code == 0 else ("TESTS_FAILED", "failed")))
+        if sub == "build":
+            output = Path(args[args.index("--output") + 1])
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text("binary", encoding="utf-8")
+            Path(args[args.index("--log-file") + 1]).write_text("build log", encoding="utf-8")
+            return CliResult(argv, 0, envelope(data={"output": str(output)}))
+        return CliResult(argv, 0, envelope())
+
+    def subcommands(self) -> list[str]:
+        return [c[1] for c in self.calls]
+
+
+class FakeSlot:
+    def __init__(self, ok: bool = True):
+        self.ok = ok
+        self.events: list[str] = []
+
+    def acquire(self):
+        self.events.append("acquire")
+        return self.ok, "slot test" if self.ok else "no free Unity slot within 0 s"
+
+    def release(self):
+        self.events.append("release")
+
+
+class GateCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name).resolve()
+        self.project = self.repo / "game"
+        (self.project / "ProjectSettings").mkdir(parents=True)
+        (self.project / "ProjectSettings" / "ProjectVersion.txt").write_text(
+            "m_EditorVersion: 6000.3.30f1\nm_EditorVersionWithRevision: 6000.3.30f1 (2fdaaa454674)\n",
+            encoding="utf-8")
+        self.editor_log = self.repo / "Editor.log"
+        self.editor_log.write_text(f"COMMAND LINE ARGUMENTS:\n-projectPath\n{self.project}\n", encoding="utf-8")
+        self.report_dir = self.repo / "Reports" / "runs" / "sha" / "unity"
+        self.unity = FakeUnity(self.project)
+        self.slot = FakeSlot()
+
+    def gate(self, steps=unity_gate.STEPS) -> Gate:
+        def touch_log() -> Path:
+            os.utime(self.editor_log)
+            return self.editor_log
+        return Gate(repo=self.repo, project=self.project, report_dir=self.report_dir, cli=self.unity,
+                    steps=tuple(steps), slot=self.slot, editor_log=touch_log)
+
+    def gate_json(self) -> dict:
+        return json.loads((self.report_dir / "gate.json").read_text(encoding="utf-8"))
+
+
+class ClassifyTest(unittest.TestCase):
+    def result(self, code, error=None, success=None):
+        payload = envelope(success if success is not None else code == 0, {}, (error, "msg") if error else None)
+        return CliResult(["unity"], code, payload)
+
+    def test_codes(self):
+        cases = {
+            (0, None): "ok", (18, None): "needs-human", (3, None): "needs-human", (4, None): "needs-human",
+            (12, None): "retry", (17, None): "retry", (6, "COMPILE_FAILED"): "fail", (8, None): "fail",
+            (14, None): "fail", (7, None): "fail", (6, "OPEN_BLOCKED_BY_DIALOG_SAFE_MODE"): "needs-human",
+        }
+        for (code, error), verdict in cases.items():
+            with self.subTest(code=code, error=error):
+                self.assertEqual(unity_gate.classify(self.result(code, error)), verdict)
+
+    def test_exit_zero_with_success_false_is_a_failure(self):
+        self.assertEqual(unity_gate.classify(self.result(0, "X", success=False)), "fail")
+
+    def test_recompile_retries_network_code(self):
+        self.assertEqual(unity_gate.classify(self.result(7), retry_codes=frozenset({7, 12, 17})), "retry")
+
+    def test_parse_json_output_tolerates_banner(self):
+        self.assertEqual(unity_gate.parse_json_output('banner\n{"success": true, "data": {}}\n'),
+                         {"success": True, "data": {}})
+        self.assertIsNone(unity_gate.parse_json_output("not json"))
+
+
+class NunitTest(unittest.TestCase):
+    def test_failed_and_passed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "r.xml"
+            path.write_text(NUNIT_FAILED, encoding="utf-8")
+            summary = unity_gate.summarize_nunit(path)
+            self.assertEqual((summary["total"], summary["passed"], summary["failed"]), (2, 1, 1))
+            self.assertEqual(summary["failed_tests"][0]["name"],
+                             "Pig.GateFixtures.EditMode.GateRedFixture.FailsOnPurpose")
+            self.assertIn("must make the gate red", summary["failed_tests"][0]["message"])
+            path.write_text(NUNIT_PASSED, encoding="utf-8")
+            self.assertEqual(unity_gate.summarize_nunit(path)["failed_tests"], [])
+
+
+class GateFlowTest(GateCase):
+    def test_green_runs_every_step_in_order_with_one_editor(self):
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
+        self.assertEqual(self.unity.subcommands(),
+                         ["version", "editors", "status", "open", "recompile", "close", "test", "test", "build"])
+        modes = [c[c.index("--mode") + 1] for c in self.unity.calls if c[1] == "test"]
+        self.assertEqual(modes, ["EditMode", "PlayMode"])
+        open_call = next(c for c in self.unity.calls if c[1] == "open")
+        self.assertIn("--batchmode", open_call)
+        self.assertNotIn("--accept-upgrades", open_call)
+        self.assertIn(f"-logFile {self.report_dir / 'Editor.log'}", open_call)
+        close_call = next(c for c in self.unity.calls if c[1] == "close")
+        self.assertIn("--if-saved", close_call)
+        self.assertNotIn("--force", close_call)
+        for call in self.unity.calls:
+            self.assertNotIn("--wait", call)
+            self.assertNotIn(call[1], {"auth", "license", "terms", "setup"})
+            if call[1] not in {"version", "editors"}:
+                self.assertIn(str(self.project), call)
+        self.assertEqual(self.slot.events, ["acquire", "release"])
+        for name in ("gate.json", "editmode.xml", "playmode.xml", "editmode-Editor.log", "playmode-Editor.log",
+                     "build.log"):
+            self.assertTrue((self.report_dir / name).is_file(), name)
+        report = self.gate_json()
+        self.assertEqual([s["status"] for s in report["steps"]], ["pass"] * 4)
+        self.assertTrue(report["steps"][1]["editor_log"]["project_verified"])
+        self.assertEqual(report["steps"][1]["tests"]["total"], 2)
+
+    def test_red_cs0618_stops_after_recompile_and_still_closes(self):
+        self.unity.answer("recompile", (6, envelope(False, {}, (
+            "COMPILE_FAILED", "Assets/GateFixtures/GateObsoleteCall.cs(16,36): warning CS0618: obsolete"))))
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertEqual(self.unity.subcommands(), ["version", "editors", "status", "open", "recompile", "close"])
+        recompile = record["steps"][0]
+        self.assertEqual(recompile["status"], "fail")
+        self.assertIn("CS0618", recompile["messages"][0])
+        self.assertEqual([s["status"] for s in record["steps"][1:]], ["not-run"] * 3)
+        self.assertEqual(self.slot.events, ["acquire", "release"])
+
+    def test_red_failing_editmode_test_keeps_running_other_suites(self):
+        self.unity.nunit["EditMode"] = NUNIT_FAILED
+        self.unity.test_codes["EditMode"] = 8
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertEqual([s["status"] for s in record["steps"]], ["pass", "fail", "pass", "pass"])
+        self.assertIn("GateRedFixture.FailsOnPurpose", record["steps"][1]["messages"][0])
+        findings = unity_gate.findings_from(record)
+        self.assertTrue(any(f["severity"] == "error" and "FailsOnPurpose" in f["message"] for f in findings))
+
+    def test_stale_report_of_the_same_sha_is_not_reused(self):
+        self.report_dir.mkdir(parents=True)
+        (self.report_dir / "editmode.xml").write_text(NUNIT_PASSED, encoding="utf-8")
+        self.unity.answer("test", (6, envelope(False, {}, ("TEST_RUN_FAILED", "editor crashed"))))
+        record = self.gate(steps=("editmode",)).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertIn("no NUnit report", record["steps"][0]["messages"][0])
+
+    def test_code_18_is_needs_human_without_retry(self):
+        self.unity.answer("recompile", (18, envelope(False, {}, ("EDITOR_BLOCKED_BY_DIALOG", "modal"))))
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("needs-human", 4))
+        self.assertEqual(self.unity.subcommands().count("recompile"), 1)
+        self.assertNotIn("close", self.unity.subcommands())  # nothing else is sent to a blocked editor
+        self.assertNotIn("test", self.unity.subcommands())
+        self.assertEqual(record["needs_human"]["label"], "needs-human")
+        self.assertEqual(record["needs_human"]["exit_code"], 18)
+        self.assertEqual(self.gate_json()["status"], "needs-human")
+
+    def test_code_18_on_tests_and_close(self):
+        self.unity.answer("test", (18, envelope(False, {}, ("EDITOR_BLOCKED_BY_DIALOG", "modal"))))
+        record = self.gate(steps=("editmode", "playmode")).run()
+        self.assertEqual(record["status"], "needs-human")
+        self.assertEqual([s["status"] for s in record["steps"]], ["needs-human", "not-run"])
+        self.unity = FakeUnity(self.project)
+        self.unity.answer("close", (18, envelope(False, {}, ("EDITOR_BLOCKED_BY_DIALOG", "save scene?"))))
+        record = self.gate(steps=("recompile", "editmode")).run()
+        self.assertEqual(record["status"], "needs-human")
+        self.assertEqual(self.unity.subcommands().count("close"), 1)
+        self.assertNotIn("test", self.unity.subcommands())
+
+    def test_open_blocked_by_dialog_and_login_are_needs_human(self):
+        for sub, code, error in (("open", 6, "OPEN_BLOCKED_BY_DIALOG_SAFE_MODE"), ("open", 3, "NOT_SIGNED_IN"),
+                                 ("build", 4, "NEEDS_CONFIG")):
+            with self.subTest(sub=sub, code=code):
+                self.unity = FakeUnity(self.project)
+                self.unity.answer(sub, (code, envelope(False, {}, (error, "human"))))
+                record = self.gate().run()
+                self.assertEqual((record["status"], record["exit_code"]), ("needs-human", 4))
+                self.assertEqual(self.unity.subcommands().count(sub), 1)
+
+    def test_codes_12_and_17_retry_after_until_ready(self):
+        self.unity.answer("recompile", (12, envelope(False, {}, ("NO_EDITOR", "x"))),
+                          (17, envelope(False, {}, ("EDITOR_BUSY", "x"))))
+        self.unity.instances = [{"projectPath": "/elsewhere", "pid": 1}]
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(record["status"], "pass")
+        calls = self.unity.subcommands()
+        self.assertEqual(calls.count("recompile"), 3)
+        ready = [c for c in self.unity.calls if c[1] == "status" and "--until-ready" in c]
+        self.assertEqual(len(ready), 2)
+
+    def test_retries_are_limited(self):
+        busy = (17, envelope(False, {}, ("EDITOR_BUSY", "x")))
+        self.unity.answer("recompile", *[busy] * (unity_gate.RETRY_MAX + 1))
+        self.unity.instances = [{"projectPath": "/elsewhere", "pid": 1}]
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertEqual(self.unity.subcommands().count("recompile"), unity_gate.RETRY_MAX + 1)
+
+    def test_build_failure_is_red(self):
+        self.unity.answer("build", (6, envelope(False, {}, ("BUILD_FAILED", "error CS0103"))))
+        record = self.gate(steps=("build",)).run()
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        build = next(c for c in self.unity.calls if c[1] == "build")
+        self.assertEqual(build[build.index("--target") + 1], "StandaloneWindows64")
+
+    def test_files_unity_changes_are_reported_not_reverted(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+        git("init", "-q")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "game")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+        settings = self.project / "ProjectSettings" / "ProjectVersion.txt"
+        original = self.unity.__call__
+
+        def touching_build(args, timeout):
+            if args[0] == "build":
+                settings.write_text(settings.read_text(encoding="utf-8") + "m_Touched: 1\n", encoding="utf-8")
+            return original(args, timeout)
+
+        self.unity = touching_build
+        self.unity.calls = []  # type: ignore[attr-defined]
+        self.report_dir = self.repo / "Reports" / "unity"
+        (self.repo / ".gitignore").write_text("/Reports/\n/Editor.log\n", encoding="utf-8")
+        record = self.gate(steps=("build",)).run()
+        self.assertEqual(record["status"], "pass")
+        self.assertEqual(record["changed_by_unity"], [" M game/ProjectSettings/ProjectVersion.txt"])
+        self.assertIn("m_Touched", settings.read_text(encoding="utf-8"))
+        self.assertTrue(any(f["severity"] == "warning" for f in unity_gate.findings_from(record)))
+
+
+class BlockedTest(GateCase):
+    def test_cli_missing_is_blocked_not_skipped(self):
+        with mock.patch.object(unity_gate.shutil, "which", return_value=None), redirect_stdout(io.StringIO()):
+            code = unity_gate.main(["--repo", str(self.repo), "--report-dir", str(self.report_dir)])
+        self.assertEqual(code, 3)
+        self.assertEqual(self.gate_json()["status"], "blocked")
+
+    def test_editor_not_installed(self):
+        self.unity.version = "6000.0.1f1"
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("blocked", 3))
+        self.assertIn("not installed", record["blocked"])
+        self.assertNotIn("acquire", self.slot.events)
+
+    def test_project_open_in_another_editor(self):
+        self.unity.instances = [{"projectPath": str(self.project), "pid": 4242}]
+        record = self.gate().run()
+        self.assertEqual(record["status"], "blocked")
+        self.assertIn("4242", record["blocked"])
+        self.assertNotIn("open", self.unity.subcommands())
+
+    def test_no_free_slot(self):
+        self.slot.ok = False
+        record = self.gate().run()
+        self.assertEqual(record["status"], "blocked")
+        self.assertNotIn("open", self.unity.subcommands())
+        self.assertEqual(self.slot.events, ["acquire", "release"])
+
+    def test_no_project(self):
+        (self.project / "ProjectSettings" / "ProjectVersion.txt").unlink()
+        self.assertEqual(self.gate().run()["status"], "blocked")
+        self.assertEqual(self.unity.calls, [])
+
+
+class CheckIntegrationTest(unittest.TestCase):
+    def test_registered_and_blocked_until_enabled(self):
+        self.assertIn("unity-gate", check_runner.CHECKS)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for ci, env in ((True, {"PIG_UNITY_GATE": "1"}), (False, {"PIG_UNITY_GATE": ""})):
+                with self.subTest(ci=ci), mock.patch.dict(os.environ, env):
+                    findings = unity_gate.run(repo, ci)
+                    self.assertEqual([f["severity"] for f in findings], ["blocked"])
+                    self.assertIn("#37", findings[0]["message"])
+            with mock.patch.dict(os.environ, {"PIG_UNITY_GATE": ""}):
+                result = check_runner.run_check("unity-gate", repo, False, repo)
+            self.assertEqual((result["status"], result["ok"]), ("blocked", True))
+
+    def test_blocked_never_hides_an_error(self):
+        findings = [{"severity": "blocked", "message": "x"}, {"severity": "error", "message": "y"}]
+        module = mock.Mock(run=mock.Mock(return_value=findings))
+        with mock.patch.object(check_runner.importlib, "import_module", return_value=module):
+            result = check_runner.run_check("unity-gate", Path("."), False, Path("."))
+        self.assertEqual((result["status"], result["ok"]), ("fail", False))
+
+    def test_enabled_gate_maps_needs_human_to_error(self):
+        record = {"status": "needs-human", "report_dir": "r", "steps": [],
+                  "needs_human": {"step": "recompile", "reason": "modal dialog in the editor"}}
+        findings = unity_gate.findings_from(record)
+        self.assertEqual([f["severity"] for f in findings], ["error"])
+        self.assertIn("needs-human", findings[0]["message"])
+
+    def test_script_usage_errors_exit_2(self):
+        proc = subprocess.run([sys.executable, "-B", str(TOOLS / "checks" / "unity_gate.py"), "--steps", "deploy"],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

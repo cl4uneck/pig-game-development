@@ -13,6 +13,7 @@ CHECKS = [
     "lfs-usage",
     "tools-tests",
     "dotnet-test",
+    "unity-gate",
 ]
 
 
