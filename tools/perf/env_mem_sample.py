@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import time
@@ -40,13 +41,12 @@ def vm_counters(text: str | None = None) -> dict:
     """Счётчики vm_stat: накопительные pageouts/swapins/swapouts и сжатая память в МБ."""
     text = run("vm_stat") if text is None else text
     page = re.search(r"page size of (\d+) bytes", text)
-    size_mb = int(page[1]) / (1024 * 1024) if page else 16384 / (1024 * 1024)
     out: dict = {}
     for key, label in (("pageouts", "Pageouts"), ("swapins", "Swapins"), ("swapouts", "Swapouts")):
         m = re.search(rf"{label}:\s+(\d+)", text)
         out[key] = int(m[1]) if m else None
     m = re.search(r"Pages occupied by compressor:\s+(\d+)", text)
-    out["compressor_mb"] = round(int(m[1]) * size_mb, 1) if m else None
+    out["compressor_mb"] = round(int(m[1]) * int(page[1]) / (1024 * 1024), 1) if m and page else None
     return out
 
 
@@ -106,25 +106,27 @@ def main() -> int:
     ap.add_argument("--samples", type=int, default=3)
     ap.add_argument("--interval", type=float, default=10.0)
     ap.add_argument("--duration", type=float, default=None,
-                    help="секунды замера; замеры идут каждые --interval, --samples игнорируется")
+                    help="окно начала замеров в секундах; --interval — пауза между ними, --samples игнорируется")
     ap.add_argument("--out", default=None, help="NDJSON: каждый замер дописывается строкой сразу")
     args = ap.parse_args()
+    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+        ap.error("--duration должна быть конечной и положительной")
+    if not math.isfinite(args.interval) or args.interval < 0:
+        ap.error("--interval должен быть конечным и неотрицательным")
+    deadline = time.monotonic() + args.duration if args.duration is not None else None
     out = []
-    start = time.monotonic()
-    i = 0
-    while True:
-        if args.duration is None and i >= args.samples:
-            break
-        if args.duration is not None and i and time.monotonic() - start >= args.duration:
-            break
-        if i:
+    while deadline is not None or len(out) < args.samples:
+        if out:
+            if deadline is not None and time.monotonic() + args.interval >= deadline:
+                break
             time.sleep(args.interval)
-        s = sample()
-        out.append(s)
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+        reading = sample()
+        out.append(reading)
         if args.out:
-            with open(args.out, "a", encoding="utf-8") as f:
-                f.write(json.dumps(s, ensure_ascii=False) + "\n")
-        i += 1
+            with open(args.out, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(reading, ensure_ascii=False) + "\n")
     print(json.dumps({"samples": out}, ensure_ascii=False, indent=2))
     return 0
 

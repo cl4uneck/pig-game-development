@@ -1,6 +1,10 @@
+import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
@@ -56,6 +60,32 @@ class VmCountersTests(unittest.TestCase):
         vm = m.vm_counters("")
         self.assertIsNone(vm["swapouts"])
         self.assertIsNone(vm["compressor_mb"])
+
+    def test_page_size_is_not_assumed(self):
+        self.assertEqual(m.vm_counters(VM_STAT.replace("16384", "4096"))["compressor_mb"], 4.0)
+        self.assertIsNone(m.vm_counters(VM_STAT.split("\n", 1)[1])["compressor_mb"])
+
+
+class RecordingTests(unittest.TestCase):
+    def test_append_survives_interruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "series.ndjson"
+            path.write_text('{"at": 0}\n', encoding="utf-8")
+            with (patch.object(sys, "argv", ["sample", "--out", str(path), "--samples", "2", "--interval", "0"]),
+                  patch.object(m, "sample", side_effect=[{"at": 1}, KeyboardInterrupt]),
+                  self.assertRaises(KeyboardInterrupt)):
+                m.main()
+            self.assertEqual(list(map(json.loads, path.read_text().splitlines())), [{"at": 0}, {"at": 1}])
+
+    def test_duration_overrides_count_without_starting_late_sample(self):
+        with (patch.object(sys, "argv", ["sample", "--samples", "1", "--duration", "15", "--interval", "10"]),
+              patch.object(m.time, "monotonic", side_effect=[0, 1, 11, 12]),
+              patch.object(m.time, "sleep") as sleep,
+              patch.object(m, "sample", side_effect=[{"at": 1}, {"at": 12}]),
+              patch.object(sys, "stdout", new_callable=io.StringIO) as output):
+            self.assertEqual(m.main(), 0)
+            sleep.assert_called_once_with(10)
+            self.assertEqual(json.loads(output.getvalue()), {"samples": [{"at": 1}, {"at": 12}]})
 
 
 if __name__ == "__main__":
