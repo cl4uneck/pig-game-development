@@ -1,0 +1,115 @@
+{
+  "$schema": "../../../content/schemas/audio-bank.schema.json",
+  "event-map": {
+    "worker.alarm": {
+      "sound_id": "sfx.worker.alarm",
+      "class": "alarm",
+      "clip": "signal.wav",
+      "provenance": "game/Assets/Audio/signal.wav",
+      "gameplay_critical": true,
+      "caption": {
+        "key": "a11y.sub.sfx.worker.alarm",
+        "priority": "high",
+        "dedupe_window_ms": 3000,
+        "max_hold_ms": 2000,
+        "direction": "none",
+        "hidden_spec": "class_and_direction_only"
+      }
+    },
+    "worker.near": {
+      "sound_id": "sfx.worker.near",
+      "class": "worker_near",
+      "clip": "presence.wav",
+      "provenance": "game/Assets/Audio/presence.wav",
+      "gameplay_critical": true,
+      "caption": {
+        "key": "a11y.sub.sfx.worker.near",
+        "priority": "normal",
+        "dedupe_window_ms": 3000,
+        "max_hold_ms": 2000,
+        "direction": "voice",
+        "hidden_spec": "class_and_direction_only"
+      }
+    },
+    "vote.open": {
+      "sound_id": "sfx.vote.open",
+      "class": "vote_open",
+      "clip": "signal.wav",
+      "provenance": "game/Assets/Audio/signal.wav",
+      "gameplay_critical": true,
+      "caption": {
+        "key": "a11y.sub.sfx.vote.open",
+        "priority": "high",
+        "dedupe_window_ms": 0,
+        "max_hold_ms": 2000,
+        "direction": "none",
+        "hidden_spec": "class_and_direction_only"
+      }
+    },
+    "vote.result": {
+      "sound_id": "sfx.vote.result",
+      "class": "vote_result",
+      "clip": "signal.wav",
+      "provenance": "game/Assets/Audio/signal.wav",
+      "gameplay_critical": true,
+      "caption": {
+        "key": "a11y.sub.sfx.vote.result",
+        "priority": "high",
+        "dedupe_window_ms": 0,
+        "max_hold_ms": 2500,
+        "direction": "none",
+        "hidden_spec": "class_and_direction_only"
+      }
+    },
+    "worker.passage": {
+      "sound_id": "sfx.worker.passage",
+      "class": "worker_passage",
+      "clip": "presence.wav",
+      "provenance": "game/Assets/Audio/presence.wav",
+      "gameplay_critical": false
+    },
+    "worker.shout": {
+      "sound_id": "sfx.worker.alarm",
+      "class": "alarm",
+      "clip": "signal.wav",
+      "provenance": "game/Assets/Audio/signal.wav",
+      "gameplay_critical": true,
+      "caption": {
+        "key": "a11y.sub.sfx.worker.alarm",
+        "priority": "high",
+        "dedupe_window_ms": 3000,
+        "max_hold_ms": 2000,
+        "direction": "none",
+        "hidden_spec": "class_and_direction_only"
+      }
+    },
+    "worker.conversation_occluded": {
+      "sound_id": "sfx.worker.occluded",
+      "class": "worker_occluded",
+      "clip": "presence.wav",
+      "provenance": "game/Assets/Audio/presence.wav",
+      "gameplay_critical": false
+    },
+    "death_clip.electric_fence": {
+      "sound_id": "sfx.death.electric_fence",
+      "class": "death_clip",
+      "clip": "office.wav",
+      "provenance": "game/Assets/Audio/office.wav",
+      "gameplay_critical": false
+    },
+    "death_clip.stampede": {
+      "sound_id": "sfx.death.stampede",
+      "class": "death_clip",
+      "clip": "office.wav",
+      "provenance": "game/Assets/Audio/office.wav",
+      "gameplay_critical": false
+    },
+    "death_clip.fight": {
+      "sound_id": "sfx.death.fight",
+      "class": "death_clip",
+      "clip": "office.wav",
+      "provenance": "game/Assets/Audio/office.wav",
+      "gameplay_critical": false
+    }
+  }
+}
