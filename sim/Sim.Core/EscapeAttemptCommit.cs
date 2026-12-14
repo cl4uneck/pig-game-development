@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+
+namespace Sim.Core
+{
+    /// <summary>The host snapshot and the RunFlow steps to publish in boundary, then resolution order.</summary>
+    public sealed class EscapeAttemptCommitResult
+    {
+        public RunFlowSnapshot Snapshot { get; }
+
+        /// <summary>Null for a duplicate. On rejection this step carries the RunFlow rejection.</summary>
+        public RunFlowStep? BoundaryStep { get; }
+
+        public RunFlowStep? ResolutionStep { get; }
+        public EscapeAttemptResult? Attempt { get; }
+        public bool IsDuplicate => !BoundaryStep.HasValue;
+
+        internal EscapeAttemptCommitResult(RunFlowSnapshot snapshot, RunFlowStep? boundaryStep = null,
+            RunFlowStep? resolutionStep = null, EscapeAttemptResult? attempt = null)
+        {
+            Snapshot = snapshot;
+            BoundaryStep = boundaryStep;
+            ResolutionStep = resolutionStep;
+            Attempt = attempt;
+        }
+    }
+
+    /// <summary>
+    /// Commits R30 boundary crossings on the authoritative simulation thread. Keep one instance per run
+    /// with the host's RNG streams, and supply the latest snapshot on each call.
+    /// </summary>
+    public sealed class EscapeAttemptCommit
+    {
+        private readonly RngStreams _streams;
+        private readonly RunScoringCalculator _scoring;
+        private readonly HashSet<long> _committedAttempts = new HashSet<long>();
+
+        public EscapeAttemptCommit(RngStreams streams, RunScoringCalculator? scoring = null)
+        {
+            _streams = streams ?? throw new ArgumentNullException(nameof(streams));
+            _scoring = scoring ?? new RunScoringCalculator();
+        }
+
+        /// <summary>Use the same attempt ID for redelivery and a fresh ID for each new crossing.</summary>
+        public EscapeAttemptCommitResult Commit(RunFlowSnapshot snapshot, long attemptId)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (_committedAttempts.Contains(attemptId))
+                return new EscapeAttemptCommitResult(snapshot);
+
+            var boundary = RunFlow.Apply(snapshot, RunFlowInput.FarmBoundaryCrossed());
+            if (!boundary.Accepted)
+                return new EscapeAttemptCommitResult(snapshot, boundary);
+
+            var rng = _streams.Get(RunScoringCalculator.DefaultEscapeStreamName);
+            ulong previousRngState = rng.State;
+            try
+            {
+                var inProgress = boundary.Snapshot;
+                var attempt = _scoring.ResolveEscapeAttempt(inProgress.Stage, inProgress.Wariness, rng);
+                var resolution = RunFlow.Apply(inProgress, RunFlowInput.EscapeResolved(attempt.Outcome));
+                var result = new EscapeAttemptCommitResult(resolution.Snapshot, boundary, resolution, attempt);
+                _committedAttempts.Add(attemptId);
+                return result;
+            }
+            catch
+            {
+                rng.Restore(previousRngState);
+                throw;
+            }
+        }
+    }
+}
