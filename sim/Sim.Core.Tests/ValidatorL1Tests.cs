@@ -87,10 +87,17 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         public ValidationReport Validate() => Validator().Validate(Layout(), Ctx());
     }
 
+    /// <summary>Countermeasure catalog of content/data/countermeasures: base and replacement variation per module.</summary>
+    internal static CountermeasureVariant[] Countermeasures() =>
+        Directory.GetFiles(Path.Combine(RepoPaths.Content, "data", "countermeasures"), "*.json").Order(StringComparer.Ordinal)
+            .Select(ReadNode).Select(c => new CountermeasureVariant(Str(c["target"]!, "moduleId"), Str(c["target"]!, "variationId"),
+                Str(c["effect"]!, "replacementVariationId"))).ToArray();
+
+    /// <summary>Working-path validator of the T0 stage: the L1 context plus the countermeasure catalog.</summary>
     internal static T0LevelValidator StageOneValidator()
     {
         var fixture = new Fixture();
-        return new T0LevelValidator(fixture.Validator(), fixture.Ctx());
+        return new T0LevelValidator(fixture.Validator(), fixture.Ctx(), Countermeasures());
     }
 
     [Fact]
@@ -172,22 +179,182 @@ public class ValidatorL1Tests(ITestOutputHelper output)
     [Fact]
     public void WeldedGapKeepsMainRouteForBothM3Presets()
     {
-        // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot.
+        // Countermeasure countermeasure.welded_gap_v1: the gap variation replaces the base one in the fence_gap slot (R33).
         var fixture = new Fixture();
-        var slot = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "slotId") == "fence_gap")!;
-        Assert.Equal("module.fence_gap", Str(slot, "moduleId"));
-        slot["variationId"] = "welded_gap";
-        var report = fixture.Validate();
+        WeldFenceGap(fixture);
+        var withMeasure = fixture.Ctx().WithCountermeasures([new CountermeasureSlot("fence_gap", "greybox")]);
+        var report = fixture.Validator().Validate(fixture.Layout(), withMeasure);
         output.WriteLine(Text(report));
         Assert.Equal(2, report.Profiles.Count);
         Assert.All(report.Profiles, p => Assert.True(p.ReachesExit));
         Assert.All(report.Profiles, p => Assert.Contains("route.main", p.MandatoryRoutes));
         Assert.All(report.Profiles, p => Assert.DoesNotContain("route.gap", p.MandatoryRoutes.Concat(p.OptionalRoutes)));
-        // Welding removes the only route exclusive to the small class (route.gap), so the size-class rule fires.
-        // Open design question: the layout with the active measure is not L1-clean until that rule is relaxed for countermeasures.
+        // Decision (FU-L1-COUNTERMEASURE-SIZECLASS, ADR-004 ZR-13): L1 checks the substituted layout with every guarantee.
+        // Welding removes the only route exclusive to the small class, so the measure on this stage is a content error;
+        // the base layout passes, so the cause is attributed to the countermeasure slot.
         var issue = Assert.Single(report.Issues);
-        Assert.Equal("sizeclass.no_exclusive_route", issue.Code);
+        Assert.Equal("countermeasure.removes_exclusive_route", issue.Code);
+        Assert.Equal("fence_gap", issue.SlotId);
         Assert.Equal("small", issue.Subject);
+        Assert.Equal("countermeasure.removes_exclusive_route: small", report.ToRejection()!.Reason);
+        Assert.Equal("fence_gap", report.ToRejection()!.SlotId);
+        // Without the countermeasure context the same layout is rejected by the plain size-class rule.
+        var plain = Assert.Single(fixture.Validate().Issues);
+        Assert.Equal("sizeclass.no_exclusive_route", plain.Code);
+        Assert.Equal("small", plain.Subject);
+    }
+
+    [Fact]
+    public void CountermeasureContextOnCleanLayoutPasses()
+    {
+        // The countermeasure context alone adds no issue: with the base variation still in the slot (no route closed) the
+        // substituted layout and its base are both clean, so the exclusive-route rule has no false positive.
+        var fixture = new Fixture();
+        var report = fixture.Validator().Validate(fixture.Layout(),
+            fixture.Ctx().WithCountermeasures([new CountermeasureSlot("fence_gap", "greybox")]));
+        Assert.True(report.Passed, Text(report));
+    }
+
+    [Fact]
+    public void CountermeasureDoesNotHideBaseLayoutWithoutExclusiveRoute()
+    {
+        // Base content already broken: the greybox gap is wide and untagged, so the large class shares route.gap and the
+        // small class has no exclusive route before any measure. The measure is not the cause, so both the base issue and
+        // the plain size-class issue of the substituted layout are reported.
+        var fixture = new Fixture();
+        var greybox = fixture.Modules["module.fence_gap"]["variations"]!.AsArray()
+            .Single(v => Str(v!, "variationId") == "greybox")!;
+        foreach (var edge in greybox["graph"]!["edges"]!.AsArray().Where(e => Strs(e!, "routeIds").Contains("route.gap")))
+        {
+            edge!["clearanceMm"]!["width"] = 1200;
+            edge["requirements"] = new JsonArray();
+        }
+        var broken = Assert.Single(fixture.Validate().Issues);
+        Assert.Equal("sizeclass.no_exclusive_route", broken.Code);
+        WeldFenceGap(fixture);
+        var report = fixture.Validator().Validate(fixture.Layout(),
+            fixture.Ctx().WithCountermeasures([new CountermeasureSlot("fence_gap", "greybox")]));
+        output.WriteLine(Text(report));
+        Assert.Equal(2, report.Issues.Count);
+        Assert.All(report.Issues, i => Assert.Equal(("sizeclass.no_exclusive_route", "small"), (i.Code, i.Subject)));
+        Assert.Single(report.Issues, i => i.Detail.StartsWith("base layout without countermeasure", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.Issues, i => i.Code == "countermeasure.removes_exclusive_route");
+        // A measure on a slot the layout does not have is an error, not a silent pass.
+        var unknown = fixture.Validator().Validate(fixture.Layout(),
+            fixture.Ctx().WithCountermeasures([new CountermeasureSlot("no_such_slot", "greybox")]));
+        Assert.Contains(unknown.Issues, i => i.Code == "countermeasure.slot_unknown");
+    }
+
+    [Fact]
+    public void WorkingPathRejectsWeldedGapAsCountermeasureContentError()
+    {
+        // T0 stage with the countermeasure catalog (generation, descriptor load, Test API validate). The host substitutes
+        // the replacement variation on a generated layout (ADR-004 ZR-13); the validator reads the applied measure from
+        // the descriptor itself and checks the substituted layout with every guarantee.
+        var stage = T0Content.Build();
+        var session = new T0Session([stage]);
+        Assert.Contains(Countermeasures(), m => m.ModuleId == "module.fence_gap" && m.ReplacementVariationId == "welded_gap");
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            session.SetSeed(seed);
+            var world = session.Load(stage.StageId);
+            var baseLayout = session.Layout!;
+            Assert.Null(session.Validate().Rejection);
+            var welded = Weld(baseLayout, stage);
+            var applied = Assert.Single(((T0LevelValidator)stage.Validator).ContextFor(welded).CountermeasureSlots);
+            Assert.Equal(("fence_gap", "greybox"), (applied.SlotId, applied.BaseVariationId));
+            Assert.Empty(((T0LevelValidator)stage.Validator).ContextFor(baseLayout).CountermeasureSlots);
+
+            var rejection = session.Validate(welded).Rejection;
+            Assert.NotNull(rejection);
+            Assert.Equal("countermeasure.removes_exclusive_route: small", rejection.Reason);
+            Assert.Equal("fence_gap", rejection.SlotId);
+            Assert.Throws<ArgumentException>(() => session.Load(welded));
+            Assert.Same(baseLayout, session.Layout);
+            Assert.Same(world, session.World);
+        }
+
+        // Without the catalog the same descriptor is rejected by the plain exclusive-route rule.
+        var fixture = new Fixture();
+        var plain = T0Content.Build(new T0LevelValidator(fixture.Validator(), fixture.Ctx()));
+        var plainSession = new T0Session([plain]);
+        plainSession.SetSeed(1);
+        plainSession.Load(plain.StageId);
+        var rejectionPlain = plainSession.Validate(Weld(plainSession.Layout!, plain)).Rejection;
+        Assert.NotNull(rejectionPlain);
+        Assert.Equal("sizeclass.no_exclusive_route: small", rejectionPlain.Reason);
+    }
+
+    /// <summary>The host's substitution of countermeasure.welded_gap_v1 on a generated layout.</summary>
+    private static LayoutDescriptor Weld(LayoutDescriptor layout, T0Stage stage)
+    {
+        Assert.Contains(layout.Slots, p => p.ModuleId == "module.fence_gap" && p.VariationId == "greybox");
+        var active = layout.Slots.Select(p => p.ModuleId == "module.fence_gap" && p.VariationId == "greybox"
+            ? new SlotPlacement(p.SlotId, p.ModuleId, "welded_gap", p.Rotation) : p).ToArray();
+        return new LayoutGenerator(stage.StageId, stage.ContentVersion, active, active)
+            .Generate(layout.RunSeed, stage.ContextHash, _ => null).Layout;
+    }
+
+    [Fact]
+    public void RunnerHostValidatesWithL1AndCountermeasureCatalog()
+    {
+        // Working host: Sim.Runner --mode api loads content/ itself (StageCatalog), so this covers the production wiring of
+        // L1 and the countermeasure catalog, not the test fixture.
+        var replies = RunnerApi(["--mode", "api", "--seeds", "1"],
+            """{"cmd":"load"}""", """{"cmd":"validate"}""");
+        Assert.True(replies[0].GetProperty("ok").GetBoolean(), replies[0].ToString());
+        JsonNode layout = JsonNode.Parse(replies[0].GetProperty("layout").GetRawText())!;
+        Assert.DoesNotContain(layout["slots"]!.AsArray(), s => Str(s!, "variationId") == "welded_gap");
+        Assert.Equal(ValidationReport.ValidatorVersion, replies[1].GetProperty("validator").GetString());
+        Assert.True(replies[1].GetProperty("valid").GetBoolean(), replies[1].ToString());
+
+        var slot = layout["slots"]!.AsArray().Single(s => Str(s!, "moduleId") == "module.fence_gap" && Str(s!, "variationId") == "greybox")!;
+        slot["variationId"] = "welded_gap";
+        string welded = layout.ToJsonString();
+        var after = RunnerApi(["--mode", "api", "--seeds", "1"],
+            """{"cmd":"validate","layout":""" + welded + "}", """{"cmd":"load","layout":""" + welded + "}");
+        output.WriteLine(after[0].ToString());
+        Assert.False(after[0].GetProperty("valid").GetBoolean());
+        Assert.Equal("countermeasure.removes_exclusive_route: small", after[0].GetProperty("reason").GetString());
+        Assert.Equal(Str(slot, "slotId"), after[0].GetProperty("slot").GetString());
+        Assert.False(after[1].GetProperty("ok").GetBoolean());
+
+        // Generation in the working host: every seed ends on an L1-valid layout under the same validator.
+        var (code, stdout, stderr) = RunRunner(["--mode", "levelgen", "--seeds", "1..20"], null);
+        Assert.True(code == 0, stdout + stderr);
+        Assert.Contains("validator=" + ValidationReport.ValidatorVersion, stdout);
+        Assert.Contains("failed=0", stdout);
+    }
+
+    private static JsonElement[] RunnerApi(string[] args, params string[] requests)
+    {
+        var (code, stdout, stderr) = RunRunner(args, requests);
+        Assert.True(code == 0, stderr);
+        var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.Equal(requests.Length, lines.Length);
+        return lines.Select(l => JsonSerializer.Deserialize<JsonElement>(l)).ToArray();
+    }
+
+    private static (int Code, string Stdout, string Stderr) RunRunner(string[] args, string[]? stdin)
+    {
+        var start = new ProcessStartInfo(RunnerLobbyKeyTests.DotnetHost())
+            { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(RunnerLobbyKeyTests.RunnerDll.Value);
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        foreach (string line in stdin ?? []) process.StandardInput.WriteLine(line);
+        process.StandardInput.Close();
+        var stderr = process.StandardError.ReadToEndAsync();
+        string stdout = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, stdout, stderr.Result);
+    }
+
+    private static void WeldFenceGap(Fixture fixture)
+    {
+        var slot = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "slotId") == "fence_gap")!;
+        Assert.Equal("module.fence_gap", Str(slot, "moduleId"));
+        slot["variationId"] = "welded_gap";
     }
 
     [Fact]
