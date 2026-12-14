@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Sim.Core.Bots;
 
 namespace Sim.Core.Tests.Forks;
@@ -14,10 +15,57 @@ internal sealed class ForkGate(IrreversibleForkState fork, int staggerTicks)
     public long ReleaseTick(int slot) => LockTick < 0 ? long.MaxValue : LockTick + (long)(slot - 1) * staggerTicks;
 }
 
+/// <summary>Fork-level game input (ChooseBranch) that T0World does not know: it travels in its own command queue.</summary>
+internal static class ForkCommandKind
+{
+    /// <summary>Arg0: index of the branch in the fork's branch list. Proposes the branch and casts the sender's vote for it.</summary>
+    public const int ChooseBranch = 101;
+}
+
+/// <summary>
+/// The only way to open the irreversible_fork vote and to lock a branch in the harness: it drains ChooseBranch commands
+/// of the players (same canonical order as the sim queue) and runs CoopVoteSession from them. Without a command the
+/// fork is never locked.
+/// </summary>
+internal sealed class ForkInputRouter(ForkGate gate, CoopVoteSession vote, string forkId, IReadOnlyList<string> branchIds)
+{
+    private readonly List<SimCommand> _drained = [];
+    public CommandQueue Queue { get; } = new();
+    public int Rejected { get; private set; }
+
+    public void Step(long tick)
+    {
+        _drained.Clear();
+        Queue.DrainThrough(tick, _drained);
+        foreach (SimCommand command in _drained)
+        {
+            if (command.Kind != ForkCommandKind.ChooseBranch || command.Arg0 < 0 || command.Arg0 >= branchIds.Count ||
+                !gate.Fork.IsOpened || gate.Fork.IsLocked)
+            {
+                Rejected++;
+                continue;
+            }
+            string branch = branchIds[command.Arg0];
+            if (vote.Status == VoteStatus.Idle)
+                vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, forkId + "/" + branch));
+            bool yes = vote.CurrentProposal.TargetId == forkId + "/" + branch;
+            vote.CastVote(command.PlayerSlot, yes ? VoteChoice.Yes : VoteChoice.No);
+        }
+        vote.Step(tick);
+        if (vote.Status == VoteStatus.Passed && !gate.Fork.IsLocked)
+        {
+            string target = vote.CurrentProposal.TargetId;
+            string branch = branchIds.FirstOrDefault(b => forkId + "/" + b == target) ?? "";
+            if (gate.Fork.TryLockBranch(branch)) gate.LockTick = tick;
+        }
+    }
+}
+
 /// <summary>
 /// Fork bot of ZR-15.1 on the shared controller interface (ADR-003, ADR-008). It plays through game input only:
-/// MoveTo commands on its player slot. It walks to the fork's safe area, waits until the fork is locked on its branch
-/// (the harness runs the irreversible_fork vote with the bot's Yes), walks the branch waypoints, then the exit.
+/// commands on its player slot: MoveTo, and ChooseBranch on the fork queue once the fork is open (R28). It walks to the
+/// fork's safe area, chooses its branch, waits until the vote locks it, walks the branch waypoints, then the exit.
+/// A bot built with chooses=false never sends the choice (negative run: the fork must not lock).
 /// A goal the pig cannot reach ends the bot with an error instead of a retry.
 /// </summary>
 internal sealed class ForkBot : IController, IT0StatefulController
@@ -29,7 +77,12 @@ internal sealed class ForkBot : IController, IT0StatefulController
     private readonly T0KeyPoint _safeArea;
     private readonly T0KeyPoint _exit;
     private readonly IReadOnlyList<(string Id, int X, int Z)> _waypoints;
+    private readonly ForkInputRouter _router;
+    private readonly int _branchIndex;
+    private readonly bool _chooses;
     private uint _sequence;
+    private uint _forkSequence;
+    private bool _choiceSent;
     private int _waypoint;
     private (int X, int Z) _target;
     private string _targetId = "";
@@ -43,8 +96,11 @@ internal sealed class ForkBot : IController, IT0StatefulController
     public string? Error { get; private set; }
 
     public ForkBot(T0World world, int slot, ForkGate gate, string branchId, T0KeyPoint safeArea, T0KeyPoint exit,
-        IReadOnlyList<(string Id, int X, int Z)> waypoints)
+        IReadOnlyList<(string Id, int X, int Z)> waypoints, ForkInputRouter router, int branchIndex, bool chooses = true)
     {
+        _router = router;
+        _branchIndex = branchIndex;
+        _chooses = chooses;
         _world = world ?? throw new ArgumentNullException(nameof(world));
         if (world.GetPigBySlot(slot) is not { IsPlayer: true }) throw new ArgumentException("Not a player slot: " + slot);
         PlayerSlot = slot;
@@ -69,6 +125,11 @@ internal sealed class ForkBot : IController, IT0StatefulController
                 if (Arrived(pig)) State = Phase.InSafeArea;
                 break;
             case Phase.InSafeArea:
+                if (_chooses && !_choiceSent && _gate.Fork.IsOpened)
+                {
+                    _router.Queue.TryEnqueue(new SimCommand(tick, PlayerSlot, _forkSequence++, ForkCommandKind.ChooseBranch, _branchIndex));
+                    _choiceSent = true;
+                }
                 if (!_gate.Fork.IsBranchOpen(BranchId) || tick < _gate.ReleaseTick(PlayerSlot)) break;
                 BranchEntryTick = tick;
                 State = Phase.InBranch;
@@ -115,6 +176,8 @@ internal sealed class ForkBot : IController, IT0StatefulController
         writer.Write(BranchId);
         writer.Write((int)State);
         writer.Write(_sequence);
+        writer.Write(_forkSequence);
+        writer.Write(_choiceSent ? 1 : 0);
         writer.Write(_waypoint);
         writer.Write(_target.X);
         writer.Write(_target.Z);

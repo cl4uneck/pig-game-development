@@ -137,9 +137,9 @@ internal static class ForkAcceptance
     }
 
     /// <summary>Both branches with the same seed, layout, profile, farm memory and player count, then the pair checks.</summary>
-    public static ContextResult RunContext(ForkFixture fixture, TraversalProfile profile, int players)
+    public static ContextResult RunContext(ForkFixture fixture, TraversalProfile profile, int players, bool botsChoose = true)
     {
-        var runs = fixture.Branches.Select(b => RunBranch(fixture, profile, players, b.Id)).ToArray();
+        var runs = fixture.Branches.Select(b => RunBranch(fixture, profile, players, b.Id, botsChoose)).ToArray();
         var errors = new List<string>();
         if (fixture.ExpectDistinctRouteIds)
         {
@@ -167,7 +167,7 @@ internal static class ForkAcceptance
         return new ContextResult(profile.Id, players, runs, errors);
     }
 
-    public static BranchRun RunBranch(ForkFixture fixture, TraversalProfile profile, int players, string branchId)
+    public static BranchRun RunBranch(ForkFixture fixture, TraversalProfile profile, int players, string branchId, bool botsChoose = true)
     {
         ForkBranch branch = fixture.Branch(branchId);
         T0Stage stage = fixture.Stage(profile.Id, players);
@@ -189,13 +189,16 @@ internal static class ForkAcceptance
         var (cellRoutes, cellClearance) = Coverage(fixture, map);
         var gate = new ForkGate(new IrreversibleForkState(fixture.ForkId, fixture.Branches.Select(b => b.Id).ToArray()), fixture.StaggerTicks);
         var vote = new CoopVoteSession();
+        string[] branchIds = fixture.Branches.Select(b => b.Id).ToArray();
+        var router = new ForkInputRouter(gate, vote, fixture.ForkId, branchIds);
+        int branchIndex = Array.IndexOf(branchIds, branchId);
         var bots = new ForkBot[players];
         var walked = new HashSet<int>[players];
         var exposure = new long[players];
         for (int i = 0; i < players; i++)
         {
             int slot = i + 1;
-            bots[i] = new ForkBot(world, slot, gate, branchId, safeArea, exit, waypoints);
+            bots[i] = new ForkBot(world, slot, gate, branchId, safeArea, exit, waypoints, router, branchIndex, botsChoose);
             world.SetController(slot, bots[i]);
             vote.SetParticipant(slot, ControllerKind.Bot);
             walked[i] = new HashSet<int> { map.CellOf(world.Pigs[i].X, world.Pigs[i].Z) };
@@ -206,7 +209,7 @@ internal static class ForkAcceptance
         {
             world.Step(1);
             long tick = world.Tick;
-            vote.Step(tick);
+            router.Step(tick);
             for (int i = 0; i < players; i++)
             {
                 T0Pig pig = world.Pigs[i];
@@ -216,17 +219,18 @@ internal static class ForkAcceptance
                 if (bots[i].BranchEntryTick == tick && !gate.Fork.TryPassThrough(bots[i].PlayerSlot, branchId))
                     errors.Add($"player {bots[i].PlayerSlot}: branch {branchId} closed behind an earlier player");
             }
-            // R28: the fork opens when every active player stands in the safe area; the vote is irreversible_fork.
-            if (!gate.Fork.IsOpened && bots.All(b => b.State == ForkBot.Phase.InSafeArea) && gate.Fork.TryOpen(true))
-            {
-                vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, fixture.ForkId + "/" + branchId));
-                foreach (ForkBot bot in bots) vote.CastVote(bot.PlayerSlot, VoteChoice.Yes);
-            }
-            if (vote.Status == VoteStatus.Passed && !gate.Fork.IsLocked && gate.Fork.TryLockBranch(branchId))
-                gate.LockTick = tick;
+            // R28: the fork opens when every active player stands in the safe area. The branch is chosen only by the
+            // players' ChooseBranch commands (ForkInputRouter): the harness neither proposes, votes nor locks.
+            if (!gate.Fork.IsOpened && bots.All(b => b.State == ForkBot.Phase.InSafeArea)) gate.Fork.TryOpen(true);
         }
 
-        if (!gate.Fork.IsLocked) errors.Add("fork not locked: not every player reached the safe area " + fixture.TriggerKeyPointId);
+        if (!gate.Fork.IsLocked)
+            errors.Add(gate.Fork.IsOpened
+                ? "fork not locked: no ChooseBranch command passed the irreversible_fork vote"
+                : "fork not locked: not every player reached the safe area " + fixture.TriggerKeyPointId);
+        else if (gate.Fork.LockedBranchId != branchId)
+            errors.Add($"fork locked on {gate.Fork.LockedBranchId}, bots chose {branchId}");
+        if (router.Rejected > 0) errors.Add($"{router.Rejected} fork command(s) rejected");
         foreach (ForkBranch other in fixture.Branches.Where(b => b.Id != branchId))
             if (gate.Fork.IsBranchOpen(other.Id)) errors.Add($"branch {other.Id} is open after locking {branchId}");
 

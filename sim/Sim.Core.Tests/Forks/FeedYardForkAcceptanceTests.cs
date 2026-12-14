@@ -108,12 +108,34 @@ public class FeedYardForkAcceptanceTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData("breed.large_white", 1)]
+    [InlineData("breed.pot_bellied", 4)]
+    public void BotsThatSendNoChooseBranchCommandFail(string profileId, int players)
+    {
+        // Same fixture, same bots, but the bots never send the game input that picks a branch: no vote, no lock.
+        ForkFixture fixture = Clean.Value;
+        ContextResult context = ForkAcceptance.RunContext(fixture, fixture.Profiles.Single(p => p.Id == profileId), players, botsChoose: false);
+        Assert.False(context.Passed);
+        Assert.All(context.Runs, r =>
+        {
+            output.WriteLine(ForkAcceptance.Text(ForkAcceptance.ToJson(r)));
+            Assert.Equal(ForkAcceptance.Fail, r.Outcome);
+            Assert.Equal(-1, r.LockTick);
+            Assert.Contains(r.Errors, e => e.StartsWith("fork not locked: no ChooseBranch command", StringComparison.Ordinal));
+            Assert.All(r.PlayerRuns, p => Assert.False(p.ReachedExit));
+        });
+    }
+
     [Fact]
     public void FullMatrixReportPassesAndReplaysBitForBit()
     {
         AcceptanceResult result = ForkAcceptance.Evaluate(Clean.Value);
         string report = ForkAcceptance.Text(ForkAcceptance.ToJson(result));
         output.WriteLine(report);
+        // Reproducible report: FORK_ACCEPTANCE_REPORT=<file> dotnet test sim/Sim.sln --filter FullMatrixReportPassesAndReplaysBitForBit
+        string? reportPath = Environment.GetEnvironmentVariable("FORK_ACCEPTANCE_REPORT");
+        if (!string.IsNullOrEmpty(reportPath)) System.IO.File.WriteAllText(reportPath, report + "\n");
         Assert.True(result.Passed, string.Join("\n", result.AllErrors));
         Assert.Equal(Clean.Value.Profiles.Count * Clean.Value.PlayerCounts.Count, result.Contexts.Count);
         Assert.Equal(16, result.Contexts.Sum(c => c.Runs.Count));
