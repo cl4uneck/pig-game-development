@@ -70,6 +70,40 @@ class CountermeasureTests(unittest.TestCase):
             d["descriptors"][1]["conditions"] = []
         self.fails(mutate, "reserve")
 
+    def test_wrong_tag(self):
+        self.fails(lambda d: d["memory"].update(escape_tag="tag.passage.latch"), "escape_tag")
+
+    def test_second_measure(self):
+        def mutate(d):
+            d["descriptors"][1]["conditions"].append(
+                {"id": "countermeasure.other_v1", "params": {"slotId": "gate"}})
+        self.fails(mutate, "other active conditions")
+
+    def test_control_other_slot_changed(self):
+        def mutate(d):
+            d["controlRun"]["slots"][1]["variationId"] = "plain_fence"
+        self.fails(mutate, "control run slots differ")
+
+    def test_control_slot_removed(self):
+        def mutate(d):
+            d["controlRun"]["slots"].pop(1)
+        self.fails(mutate, "control run slots differ")
+
+    def test_missing_slot_in_run1_no_traceback(self):
+        data = good()
+        data["descriptors"][0]["slots"].pop(0)
+        result = recount(data)
+        self.assertEqual(result["status"], "FAIL")
+        script = Path(__file__).with_name("m3_countermeasure.py")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            run = subprocess.run([sys.executable, "-B", str(script), str(path)],
+                                 capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual(json.loads(run.stdout)["status"], "FAIL")
+
     def test_bad_input(self):
         base = good()
         variants = [{}, [], None]

@@ -19,7 +19,9 @@ Test API):
 Засчитывается, только если выполнены все условия: дескрипторы различаются
 заменой open_gap на welded_gap ровно в целевом слоте (slotId из условия
 countermeasure.welded_gap_v1 забега 2); L1 и оба прогона L3 зелёные; в
-контрольном повторе щель осталась open_gap и условий нет. Пустой conditions
+контрольном повторе щель осталась open_gap и условий нет. Других условий нет
+(ровно одна мера), тег памяти tag.passage.narrow_gap; контрольные слоты равны
+слотам забега 1. Пустой conditions
 при активном снимке - резерв без меры, не засчитано.
 
 Коды выхода: 0 - все условия выполнены, 1 - не выполнены, 2 - ошибка ввода.
@@ -36,6 +38,7 @@ MEASURE_ID = "countermeasure.welded_gap_v1"
 BASE_VARIATION = "open_gap"
 REPLACEMENT = "welded_gap"
 DEFAULT_CATALOG = frozenset({"open_gap", "welded_gap", "plain_fence", "gate_latch"})
+REQUIRED_TAG = "tag.passage.narrow_gap"
 TAG_RE = re.compile(r"^tag\.passage\.[a-z0-9_]+$")
 IDENTITY = ("runSeed", "contentVersion", "stageId")
 
@@ -126,6 +129,12 @@ def recount(data):
             raise ValueError(f"validators.{key}: expected a boolean")
 
     reasons = []
+    if memory["escape_tag"] != REQUIRED_TAG:
+        reasons.append(f"escape_tag {memory['escape_tag']!r} does not activate {MEASURE_ID} "
+                       f"(expected {REQUIRED_TAG!r})")
+    others = [cid for cid, _ in run2["conditions"] if cid != MEASURE_ID]
+    if others:
+        reasons.append(f"run 2 has other active conditions {others!r}, exactly one allowed")
     measures = [slot for cid, slot in run2["conditions"] if cid == MEASURE_ID]
     if not measures:
         reasons.append("run 2 has no countermeasure condition (reserve without a measure)")
@@ -146,10 +155,12 @@ def recount(data):
     elif target is not None and differing != [target]:
         reasons.append(f"descriptors differ in slots {differing!r}, not only target {target!r}")
     if target is not None:
-        if run1["slots"][target] != BASE_VARIATION or run2["slots"][target] != REPLACEMENT:
+        if run1["slots"].get(target) != BASE_VARIATION or run2["slots"][target] != REPLACEMENT:
             reasons.append(f"target slot {target!r} is not {BASE_VARIATION}->{REPLACEMENT}")
         if control["slots"].get(target) != BASE_VARIATION:
             reasons.append("control run without the tag closed the gap")
+    if control["slots"] != run1["slots"]:
+        reasons.append("control run slots differ from run 1 (other slots must stay fixed)")
     if control["conditions"]:
         reasons.append("control run must have no conditions")
     for key in IDENTITY:
