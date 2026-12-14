@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -19,6 +20,23 @@ import cycle_model  # noqa: E402
 
 
 class CycleModelUnitTests(unittest.TestCase):
+    def test_solo_full_ids_match_2daa986(self):
+        # SHA-256 записей и result_hash получены из 2daa986, seeds 0–9.
+        cases = [
+            ('breed.large_white', 'latch', 'A', 'neutral', '6482fc4095cbd3903eda54fd6751e15e173dd8790e3cc6f3d1ade7625fdb364b', 'ea37520b8dc4a873e000dc1b0cb37a33be2540f7c1da1e5839098a70d9b04fa2'),
+            ('breed.pot_bellied', 'small_gap', 'A', 'neutral', 'f5c2478b908c08d6b6608e1ee6f043a2aff2ff5ae3671d895b5baa17851c5636', 'd5612f8a9bfae249b902802afcc89947787bde8654ef2c333df4c614a1b063d8'),
+            ('breed.large_white', 'latch', None, 'T1', 'fc644683e5a53d463f0bd6b63adc356b68bac5a59d197053c71caac1d0d88c60', 'ea37520b8dc4a873e000dc1b0cb37a33be2540f7c1da1e5839098a70d9b04fa2'),
+            ('breed.pot_bellied', 'small_gap', None, 'T1', '0f9b7a485ad1d67e163ea9160bafab929295ee62a70493b587582a42f42213c2', 'd5612f8a9bfae249b902802afcc89947787bde8654ef2c333df4c614a1b063d8'),
+            ('breed.pot_bellied', 'detour', None, 'T1', '6d348c952f942566449984d34be72d8214ec961b11e397b273742ed3a2852434', 'f54789562616c81079d0b19ded6097de3a42c186a4f3bf27d9c6c2afc549d1b7'),
+        ]
+        for breed, route, ability, trait, records_hash, result_hash in cases:
+            with self.subTest(breed=breed, route=route, ability=ability):
+                report = cycle_model.run_benchmark(seeds_count=10, breed_ids=[breed], generation=3,
+                    litter_size=8, route=route, ability=ability, sire_trait=trait, include_runs=True)
+                records = json.dumps(report['runs'], sort_keys=True, separators=(',', ':')).encode()
+                self.assertEqual(hashlib.sha256(records).hexdigest(), records_hash)
+                self.assertEqual(report['result_hash'], result_hash)
+
     def test_solo_hash_and_m3_aliases(self):
         ids = ["breed.large_white", "breed.pot_bellied"]
         opts = dict(seeds_count=10, litter_size=8, include_runs=True)
