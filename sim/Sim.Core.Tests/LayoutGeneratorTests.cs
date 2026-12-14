@@ -39,7 +39,8 @@ public class LayoutGeneratorTests(ITestOutputHelper output)
                 s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();
         var version = ContentVersion.Compute(Directory.EnumerateFiles(RepoPaths.Content, "*", SearchOption.AllDirectories)
             .Select(p => KeyValuePair.Create(Path.GetRelativePath(RepoPaths.Content, p), File.ReadAllBytes(p))));
-        var generator = LayoutGenerator.FromSkeleton(skeleton.GetProperty("stageId").GetString()!, version, slots, modules, reserve);
+        var generator = LayoutGenerator.FromSkeleton(skeleton.GetProperty("stageId").GetString()!, version, slots, modules, reserve,
+            CountermeasureReplacements());
         var expected = slots.OrderBy(s => s.Item1, StringComparer.Ordinal).ToArray();
         LayoutRejection? Check(LayoutDescriptor layout)
         {
@@ -77,6 +78,49 @@ public class LayoutGeneratorTests(ITestOutputHelper output)
             Assert.Equal(digest, actual);
             output.WriteLine($"{run + 1}: {watch.ElapsedMilliseconds} ms {actual}");
             Assert.True(watch.Elapsed <= TimeSpan.FromSeconds(60));
+        }
+    }
+
+    private static HashSet<(string, string)> CountermeasureReplacements() =>
+        Directory.GetFiles(Path.Combine(RepoPaths.Content, "data", "countermeasures"), "*.json")
+            .Select(f => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(f)))
+            .Select(c => (c.GetProperty("target").GetProperty("moduleId").GetString()!,
+                c.GetProperty("effect").GetProperty("replacementVariationId").GetString()!)).ToHashSet();
+
+    [Fact]
+    public void CountermeasureReplacementIsNotInBasePoolAndAppliesOnlyWithActiveMeasure()
+    {
+        string dir = Path.Combine(RepoPaths.Content, "data", "modules");
+        JsonElement Read(string name) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(dir, name)));
+        var skeleton = Read("stage1.skeleton.json");
+        var modules = Directory.GetFiles(dir, "*.module.json").Select(Read).ToDictionary(
+            m => m.GetProperty("id").GetString()!,
+            m => m.GetProperty("variations").EnumerateArray().Select(v =>
+                (v.GetProperty("variationId").GetString()!, v.GetProperty("allowedRotations").Deserialize<int[]>()!)).ToArray());
+        var slots = skeleton.GetProperty("slots").EnumerateArray().Select(s =>
+            (s.GetProperty("slotId").GetString()!, s.GetProperty("rotation").GetInt32(),
+                s.GetProperty("allowedModuleIds").Deserialize<string[]>()!));
+        var reserve = Read("stage1-skeleton-example.layout.json").GetProperty("slots").EnumerateArray()
+            .Select(s => new SlotPlacement(s.GetProperty("slotId").GetString()!, s.GetProperty("moduleId").GetString()!,
+                s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();
+        string stage = skeleton.GetProperty("stageId").GetString()!;
+        var excluded = CountermeasureReplacements();
+        Assert.Contains(("module.fence_gap", "welded_gap"), excluded);
+        var control = LayoutGenerator.FromSkeleton(stage, Version, slots, modules, reserve, excluded);
+        var catalog = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(
+            Path.Combine(RepoPaths.Content, "data", "countermeasures", "countermeasure.welded_gap_v1.json")));
+        string replacement = catalog.GetProperty("effect").GetProperty("replacementVariationId").GetString()!;
+        for (ulong seed = 0; seed < 100; seed++)
+        {
+            var baseSlots = control.Generate(seed, Context, _ => null).Layout.Slots;
+            var gap = baseSlots.Where(p => p.ModuleId == "module.fence_gap").ToArray();
+            Assert.All(gap, p => Assert.Equal("greybox", p.VariationId));
+            // Active measure on the same seed: only the target variation is substituted.
+            var active = baseSlots.Select(p => p.ModuleId == "module.fence_gap" && p.VariationId == "greybox"
+                ? new SlotPlacement(p.SlotId, p.ModuleId, replacement, p.Rotation) : p).ToArray();
+            Assert.Equal(baseSlots.Count, active.Length);
+            Assert.All(active.Where(p => p.ModuleId == "module.fence_gap"), p => Assert.Equal("welded_gap", p.VariationId));
+            Assert.Equal(baseSlots.Where(p => p.ModuleId != "module.fence_gap"), active.Where(p => p.ModuleId != "module.fence_gap"));
         }
     }
 
