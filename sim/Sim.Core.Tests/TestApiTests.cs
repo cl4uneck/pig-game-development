@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -278,5 +279,99 @@ public class TestApiTests
     {
         public string Name => "reject-all";
         public LayoutRejection? Validate(LayoutDescriptor layout) => new("rejected by test");
+    }
+}
+
+/// <summary>
+/// Sim.Runner end to end in a separate process: the --lobby-key value never reaches a summary, stdout or stderr
+/// (ADR-008), whatever form the option takes and whatever the key equals (review of PR #687).
+/// </summary>
+public class RunnerLobbyKeyTests
+{
+    private const string SyntheticKey = "SYNTH-PR687-equals";
+    private static readonly Lazy<string> RunnerDll = new(LocateRunner);
+
+    private static string Hash(string key) =>
+        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+
+    [Theory]
+    [InlineData("levelgen")]
+    [InlineData("rewind")]
+    [InlineData("siblings")]
+    public void KeyEqualToFieldNameIsHashedInArguments(string mode)
+    {
+        using var dir = new TempDir();
+        string summary = Path.Combine(dir.Path, "t0.json");
+        var (code, stdout, stderr) = Run("--mode", mode, "--seeds", "1", "--minutes", "1", "--summary", summary, "--lobby-key", "mode");
+
+        Assert.True(code == 0, stderr);
+        string[] arguments = Arguments(summary);
+        Assert.Equal(Hash("mode"), arguments[Array.IndexOf(arguments, "--lobby-key") + 1]);
+        Assert.Equal(2, arguments.Count(a => a == "--mode" || a == "--lobby-key"));
+    }
+
+    [Fact]
+    public void InlineKeyFormIsParsedAndHashed()
+    {
+        using var dir = new TempDir();
+        string summary = Path.Combine(dir.Path, "t0.json");
+        var (code, stdout, stderr) = Run("--mode", "levelgen", "--summary", summary, "--lobby-key=" + SyntheticKey);
+
+        Assert.True(code == 0, stderr);
+        string json = File.ReadAllText(summary);
+        Assert.DoesNotContain(SyntheticKey, json + stdout + stderr, StringComparison.Ordinal);
+        string[] arguments = Arguments(summary);
+        Assert.Equal(["--mode", "levelgen", "--summary", summary, "--lobby-key", Hash(SyntheticKey)], arguments);
+    }
+
+    [Theory]
+    [InlineData("--mode", "levelgen", "--lobby-key=" + SyntheticKey, "--lobby-key=" + SyntheticKey)]
+    [InlineData("--mode", "levelgen", "--lobby-key", SyntheticKey, "--lobby-key", SyntheticKey)]
+    [InlineData("--mode", "levelgen", "--bench=" + SyntheticKey)]
+    [InlineData("--mode", "levelgen", "--" + SyntheticKey + "=x")]
+    [InlineData("--mode", "levelgen", SyntheticKey)]
+    [InlineData("--lobby-key=" + SyntheticKey, "--mode")]
+    public void RejectedCommandLineDoesNotEchoKey(params string[] args)
+    {
+        var (code, stdout, stderr) = Run(args);
+
+        Assert.Equal(2, code);
+        Assert.DoesNotContain("SYNTH-PR687", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    private static string[] Arguments(string summary)
+    {
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(summary));
+        return doc.RootElement.GetProperty("environment").GetProperty("arguments").Deserialize<string[]>()!;
+    }
+
+    private static (int Code, string Stdout, string Stderr) Run(params string[] args)
+    {
+        var start = new ProcessStartInfo(DotnetHost()) { RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(RunnerDll.Value);
+        foreach (string arg in args) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start)!;
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
+        string stdout = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, stdout, stderr.Result);
+    }
+
+    private static string DotnetHost() => Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
+
+    /// <summary>Sim.Runner of the same configuration as this test assembly (sim/.artifacts/bin/&lt;project&gt;/&lt;config&gt;/).</summary>
+    private static string LocateRunner()
+    {
+        var testDir = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        string config = testDir.Name;
+        string dll = Path.Combine(testDir.Parent!.Parent!.FullName, "Sim.Runner", config, "Sim.Runner.dll");
+        // The test project references Sim.Runner for build order, so the same configuration is always built.
+        return File.Exists(dll) ? dll : throw new InvalidOperationException($"Sim.Runner is not built: {dll}");
+    }
+
+    private sealed class TempDir : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("sim-runner-key-").FullName;
+        public void Dispose() => Directory.Delete(Path, recursive: true);
     }
 }

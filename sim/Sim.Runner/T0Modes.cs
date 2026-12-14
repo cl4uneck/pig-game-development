@@ -345,33 +345,15 @@ internal static class T0Modes
         Arch = RuntimeInformation.ProcessArchitecture.ToString(),
         ProcessorCount = Environment.ProcessorCount,
         StartedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-        Arguments = ReportArguments(Environment.GetCommandLineArgs().Skip(1)),
+        Arguments = options.ReportArguments,
     };
 
-    /// <summary>
-    /// Command line for the report without secrets: the --lobby-key value is replaced by its SHA-256,
-    /// as the herd report stores it (ADR-008).
-    /// </summary>
-    internal static string[] ReportArguments(IEnumerable<string> args)
+    internal static bool LobbyKeyRedacted(string[] arguments, string lobbyKey)
     {
-        var result = new List<string>();
-        bool keyNext = false;
-        foreach (string arg in args)
-        {
-            if (keyNext)
-            {
-                result.Add("sha256:" + Program.LobbyKeyHash(arg));
-                keyNext = false;
-            }
-            else if (arg.StartsWith("--lobby-key=", StringComparison.Ordinal))
-                result.Add("--lobby-key=sha256:" + Program.LobbyKeyHash(arg["--lobby-key=".Length..]));
-            else
-            {
-                keyNext = arg == "--lobby-key";
-                result.Add(arg);
-            }
-        }
-        return result.ToArray();
+        int index = Array.IndexOf(arguments, "--lobby-key");
+        return index >= 0 && index + 1 < arguments.Length &&
+               arguments[index + 1] == RunnerOptions.RedactedLobbyKey(lobbyKey) &&
+               !arguments.Any(argument => argument.StartsWith("--lobby-key=", StringComparison.Ordinal));
     }
 
     private static string BatchDigest(IEnumerable<byte[]> perSeed) => DigestOfHashes(perSeed.Select(SHA256.HashData));
@@ -386,10 +368,10 @@ internal static class T0Modes
     private static void WriteSummary(RunnerOptions options, object summary)
     {
         if (options.SummaryPath is null) return;
-        // Fail closed: the summary must not carry the lobby key as a plain JSON string anywhere.
-        if (options.LobbyKey is not null &&
-            JsonSerializer.Serialize(summary, Program.ReportJson).Contains(JsonSerializer.Serialize(options.LobbyKey), StringComparison.Ordinal))
-            throw new InvalidOperationException("summary would expose the --lobby-key value");
+        // Fail closed: environment.arguments must carry the lobby key only as its hash. The check looks at the
+        // value slot of --lobby-key, not at the whole JSON, so a key equal to a field name or another value passes.
+        if (options.LobbyKey is not null && !LobbyKeyRedacted(options.ReportArguments, options.LobbyKey))
+            throw new InvalidOperationException("environment.arguments would expose the --lobby-key value");
         Program.WriteReport(options.SummaryPath, summary);
         Console.WriteLine($"summary: {options.SummaryPath}");
     }

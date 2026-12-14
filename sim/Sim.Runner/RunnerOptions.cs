@@ -28,6 +28,12 @@ internal sealed record RunnerOptions(
 
     private const int MaxRuns = 10_000;
 
+    private static readonly HashSet<string> KnownOptions = new(StringComparer.Ordinal)
+    {
+        "--bench", "--seeds", "--jobs", "--repeat", "--port", "--lobby-key", "--report", "--summary", "--mode",
+        "--content", "--stage", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
+    };
+
     public RunnerMode Mode { get; init; } = RunnerMode.Herd;
     public string? SummaryPath { get; init; }
     public string? ContentDir { get; init; }
@@ -37,6 +43,12 @@ internal sealed record RunnerOptions(
     public int[] SiblingCounts { get; init; } = [7];
     public SiblingModel SiblingModel { get; init; } = SiblingModel.Accumulator;
     public string Policy { get; init; } = T0Bot.Forage;
+
+    /// <summary>
+    /// Parsed command line for reports: one token per option and value, <c>--opt=value</c> split in two,
+    /// the --lobby-key value replaced by <see cref="RedactedLobbyKey"/>.
+    /// </summary>
+    public string[] ReportArguments { get; init; } = [];
 
     public static RunnerOptions Parse(string[] args)
     {
@@ -58,20 +70,36 @@ internal sealed record RunnerOptions(
         string policy = T0Bot.Forage;
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
+        var reportArguments = new List<string>();
+
         for (int i = 0; i < args.Length; i++)
         {
-            string flag = args[i];
+            // Diagnostics name the option only, never an argument value: a value may be the lobby key (ADR-008).
+            string arg = args[i];
+            if (!arg.StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"Unexpected argument at position {i + 1}");
+            int equals = arg.IndexOf('=');
+            string flag = equals < 0 ? arg : arg[..equals];
+            string? inlineValue = equals < 0 ? null : arg[(equals + 1)..];
+            if (!KnownOptions.Contains(flag))
+                throw new ArgumentException($"Unknown option at position {i + 1}");
             if (!seen.Add(flag))
                 throw new ArgumentException($"Duplicate option: {flag}");
             if (flag == "--bench")
             {
+                if (inlineValue is not null)
+                    throw new ArgumentException("--bench takes no value");
                 bench = true;
+                reportArguments.Add(flag);
                 continue;
             }
 
-            string value = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
-                ? args[++i]
-                : throw new ArgumentException($"Missing value for {flag}");
+            string value = inlineValue
+                ?? (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
+                    ? args[++i]
+                    : throw new ArgumentException($"Missing value for {flag}"));
+            reportArguments.Add(flag);
+            reportArguments.Add(flag == "--lobby-key" ? RedactedLobbyKey(value) : value);
             switch (flag)
             {
                 case "--seeds": seeds = ParseSeeds(value); break;
@@ -118,7 +146,7 @@ internal sealed record RunnerOptions(
                         throw new ArgumentException("--policy requires idle, wander, forage or route");
                     policy = value;
                     break;
-                default: throw new ArgumentException($"Unknown option: {flag}");
+                default: throw new InvalidOperationException($"Option without a parser: {flag}");
             }
         }
 
@@ -139,8 +167,12 @@ internal sealed record RunnerOptions(
             SiblingCounts = siblings,
             SiblingModel = model,
             Policy = policy,
+            ReportArguments = reportArguments.ToArray(),
         };
     }
+
+    /// <summary>Report form of the lobby key: its SHA-256, as the herd report stores it (ADR-008).</summary>
+    internal static string RedactedLobbyKey(string lobbyKey) => "sha256:" + Program.LobbyKeyHash(lobbyKey);
 
     private static string AbsolutePath(string flag, string value) =>
         Path.IsPathFullyQualified(value) ? value : throw new ArgumentException($"{flag} requires an absolute path");
