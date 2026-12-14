@@ -824,15 +824,17 @@ sys.exit(check.main())
             "docs/notes/review.md": set(),
             "tools/checks/common.py": {"tools-tests"},
             "tests/game_tools/fixtures/sample.json": {"tools-tests"},
-            "sim/Sim.Core/Actor.cs": {"sim-boundary", "dotnet-test"},
+            "sim/Sim.Core/Actor.cs": {"sim-boundary", "dotnet-test", "unity-gate"},
             "content/data/breeds.json": {"dotnet-test"},
+            "game/Assets/Scripts/SimClock.cs": {"lfs-usage", "gltf-validate", "unity-gate"},
         }
         for path, extra in cases.items():
             with self.subTest(path=path):
                 self.assertEqual(set(check_runner.select_checks_by_path([path], always, rules)),
                                  self.CHEAP | extra)
         self.assertEqual(set(check_runner.select_checks_by_path(list(cases), always, rules)),
-                         self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test"})
+                         self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test", "unity-gate",
+                                       "lfs-usage", "gltf-validate"})
 
     def test_docs_only_uses_merge_base_and_skips_dotnet(self):
         self.git("switch", "-q", "main")
@@ -853,7 +855,7 @@ sys.exit(check.main())
         self.assert_selection(self.cli(), self.CHEAP | {"tools-tests"})
         self.git("add", "tools")
         self.write("sim/Old.cs", "class Edited {}\n")
-        self.assert_selection(self.cli(), self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test"})
+        self.assert_selection(self.cli(), self.CHEAP | {"tools-tests", "sim-boundary", "dotnet-test", "unity-gate"})
 
     def test_sim_only_includes_renamed_and_deleted_paths(self):
         self.write("docs/renamed.md", (self.root / "sim" / "Old.cs").read_bytes())
@@ -862,7 +864,7 @@ sys.exit(check.main())
         self.git("commit", "-qm", "move and delete sim files")
         self.assertEqual(check_runner.changed_paths(self.root, self.base),
                          ["docs/renamed.md", "sim/Old.cs", "sim/Removed.cs"])
-        self.assert_selection(self.cli(), self.CHEAP | {"sim-boundary", "dotnet-test"})
+        self.assert_selection(self.cli(), self.CHEAP | {"sim-boundary", "dotnet-test", "unity-gate"})
 
     def test_content_change_runs_dotnet_and_propagates_its_failure(self):
         self.write("content/data/breeds.json", "{}\n")
