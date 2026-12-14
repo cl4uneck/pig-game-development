@@ -17,7 +17,7 @@ namespace Sim.Core
 
         public bool Equals(DeathClipKey other) => Slot == other.Slot && EpisodeId == other.EpisodeId;
         public override bool Equals(object obj) => obj is DeathClipKey other && Equals(other);
-        public override int GetHashCode() => unchecked(Slot * 397) ^ EpisodeId.GetHashCode();
+        public override int GetHashCode() => unchecked((int)StableHash.Mix64(StableHash.Mix64((ulong)Slot) ^ (ulong)EpisodeId));
 
         public int CompareTo(DeathClipKey other)
         {
