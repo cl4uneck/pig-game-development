@@ -145,6 +145,10 @@ namespace Sim.Core
         /// </summary>
         public void AddPig(int slot, bool isNpc, double fatigue)
         {
+            if (Status == SleepSessionStatus.Asleep)
+            {
+                throw new InvalidOperationException("The session is already asleep; a late join waits for the next day session.");
+            }
             ValidateFatigue(fatigue, nameof(fatigue));
             if (_pigs.ContainsKey(slot)) throw new ArgumentException("Slot is already registered.", nameof(slot));
             _pigs[slot] = new PigState(isNpc, fatigue, ElapsedDayTicks);

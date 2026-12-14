@@ -414,6 +414,19 @@ public class SleepSessionTests
     }
 
     [Fact]
+    public void AddPig_AfterSessionAsleep_IsRejected()
+    {
+        var session = Online(510, humans: 1);
+        session.LieDown(0);
+        Assert.Equal(UnanimousTicks, TicksUntilAsleep(session, 1000));
+        Assert.Equal(SleepSessionStatus.Asleep, session.Status);
+
+        Assert.Throws<InvalidOperationException>(() => session.AddPig(1, isNpc: false, fatigue: 90.0));
+        Assert.False(session.IsEligibleVoter(1));
+        Assert.False(session.IsAsleep(1));
+    }
+
+    [Fact]
     public void LeaveMidCountdown_RecalculatesPool()
     {
         var session = Online(510, humans: 3);
