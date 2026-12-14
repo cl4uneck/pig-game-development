@@ -6,7 +6,7 @@ description: Сохранение и возобновление состояни
 # Skill: `checkpoint-handoff`
 
 ## Сохранение чекпоинта
-1. Если запускал таймер, останови его командой `python tools/timer.py stop --task <task> --label lead`.
+1. Если запускал таймер, останови его командой `python tools/timer.py stop --task <task> --label orchestrator`.
 2. Зафиксируй фактический `worktree`, ветку, полный `HEAD` SHA и `git status --short`.
 3. Создай файл в `logs/checkpoints/<YYYY-MM-DD>_<handle>_<M#>.md` строго по шаблону `templates/checkpoint.md`.
 4. Допиши выполненные прогоны в текущий файл `logs/sessions/*.json` через `tools/log_session.py`.
