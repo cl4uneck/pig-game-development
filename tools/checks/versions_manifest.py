@@ -27,7 +27,7 @@ PINS = {
     "python": ("3.12", "min", {}),
 }
 MATCH_MODES = {"exact", "min", "prefix"}
-ROLES = {"lead", "all", "ci"}
+ROLES = {"full", "all", "ci"}
 
 
 def validate_manifest(data) -> list[str]:
