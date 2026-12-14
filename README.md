@@ -19,7 +19,7 @@
 
 | Контрибьютор | Записей задач / завершено / уникальных `task_id` | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |
 | :--- | :---: | :--- | :---: | :---: | :--- | :---: | :--- |
-| `o-e-lytvynskyi` | 177 / 166 / 127 | M0, M2, swarm | 23h 5m | 70% | `anthropic/claude-sonnet-5-5` (`medium`) | $338.29+ (100/177) | [o-e-lytvynskyi.json](logs/contributors/o-e-lytvynskyi.json) |
+| `o-e-lytvynskyi` | 178 / 167 / 128 | M0, M2, swarm | 23h 5m | 70% | `anthropic/claude-sonnet-5-5` (`medium`) | $338.29+ (100/178) | [o-e-lytvynskyi.json](logs/contributors/o-e-lytvynskyi.json) |
 | `cl4uneck` | 74 / 72 / 72 | M0, audit, swarm | 5h 22m | 16% | `openai/gpt-6.1-terra` (`medium`) | н/д | [cl4uneck.json](logs/contributors/cl4uneck.json) |
 | `Serafym-lab` | 110 / 106 / 100 | M0, M2, swarm | 4h 43m | 14% | `openai/gpt-6.2-sol` (`high`) | $1.45+ (1/110) | [Serafym-lab.json](logs/contributors/Serafym-lab.json) |
 
@@ -44,18 +44,18 @@
 | `skill` | `workflow-authoring` | `external` | 22 | 1 | 2026-12-11 |
 | `tool` | `rg` | `external` | 22 | 2 | 2026-12-12 |
 | `subagent` | `tool-engineer` | `external` | 21 | 1 | 2026-12-12 |
-| `tool` | `parallel_test_runner.py` | `home` | 20 | 3 | 2026-12-12 |
+| `tool` | `parallel_test_runner.py` | `home` | 21 | 3 | 2026-12-14 |
 | `subagent` | `game-designer` | `home` | 17 | 3 | 2026-12-12 |
 | `tool` | `tools/merge --dry-run` | `external` | 16 | 1 | 2026-12-11 |
 | `subagent` | `tech-writer` | `external` | 15 | 1 | 2026-12-12 |
 | `subagent` | `tooling` | `external` | 14 | 2 | 2026-12-12 |
-| `tool` | `supervisor_sync.py` | `home` | 11 | 2 | 2026-12-12 |
+| `tool` | `supervisor_sync.py` | `home` | 12 | 3 | 2026-12-14 |
 | `subagent` | `gameplay-programmer` | `home` | 9 | 2 | 2026-12-12 |
 | `tool` | `python` | `external` | 9 | 2 | 2026-12-13 |
 | `tool` | `parallel_test_runner` | `external` | 8 | 2 | 2026-12-13 |
+| `subagent` | `library-supervisor` | `home` | 7 | 3 | 2026-12-14 |
 | `tool` | `WebSearch` | `external` | 7 | 1 | 2026-12-12 |
 | `subagent` | `debugger` | `home` | 6 | 3 | 2026-12-11 |
-| `subagent` | `library-supervisor` | `home` | 6 | 3 | 2026-12-12 |
 | `subagent` | `qa-tester` | `home` | 6 | 2 | 2026-12-12 |
 | `tool` | `log_session.py` | `home` | 6 | 3 | 2026-12-11 |
 | `skill` | `parallel-qa-run` | `home` | 5 | 1 | 2026-12-13 |
@@ -65,11 +65,11 @@
 | `skill` | `task-delegation` | `home` | 4 | 2 | 2026-12-11 |
 | `tool` | `Python 3` | `external` | 4 | 1 | 2026-12-11 |
 | `tool` | `curl` | `external` | 4 | 2 | 2026-12-12 |
+| `tool` | `swarm_claim.py` | `home` | 4 | 2 | 2026-12-14 |
 | `subagent` | `tools-engineer` | `external` | 3 | 1 | 2026-12-13 |
 | `tool` | `bash` | `external` | 3 | 2 | 2026-12-11 |
 | `tool` | `jq` | `external` | 3 | 1 | 2026-12-11 |
 | `tool` | `python3.12` | `external` | 3 | 1 | 2026-12-11 |
-| `tool` | `swarm_claim.py` | `home` | 3 | 2 | 2026-12-11 |
 | `tool` | `swarm_queue.py` | `home` | 3 | 2 | 2026-12-11 |
 | `tool` | `tools/parallel_test_runner.py` | `home` | 3 | 1 | 2026-12-10 |
 | `skill` | `machine-inventory` | `home` | 2 | 2 | 2026-12-12 |
@@ -89,6 +89,7 @@
 | `tool` | `unity_meta_check.py` | `home` | 2 | 2 | 2026-12-11 |
 | `skill` | `checkpoint-handoff` | `home` | 1 | 1 | 2026-12-09 |
 | `skill` | `continue-work:home` | `external` | 1 | 1 | 2026-12-11 |
+| `skill` | `library-maintenance` | `home` | 1 | 1 | 2026-12-14 |
 | `skill` | `milestone-kickoff` | `home` | 1 | 1 | 2026-12-09 |
 | `skill` | `t3-checkpoint-handoff` | `external` | 1 | 1 | 2026-12-12 |
 | `skill` | `t3-delegation` | `external` | 1 | 1 | 2026-12-12 |
@@ -139,6 +140,7 @@
 
 | Дата | Майлстоун | Задача | Статус | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |
 | :--- | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :---: |
+| 2026-12-14 | swarm | `SW-SYNC-LOGS-O` Проверить worktrees, доопубликовать логи o-e-lytvynskyi и пересобрать README | `done` | `o-e-lytvynskyi` | `claude-opus-5-5` (`medium`) | 0m | library-maintenance, library-supervisor, supervisor_sync.py, parallel_test_runner.py, swarm_claim.py | н/д |
 | 2026-12-13 | swarm | `ЗР-01.11` Финальное закрытие C-00 | `completed` | `Serafym-lab` | `gpt-6.2-sol` (`high`) | 0m | pig-game-project*, parallel-qa-run, orchestration-audit*, build-runner, run_gate*, stop_gate*, parallel_test_runner*, migrate_toolkit* | н/д |
 | 2026-12-13 | M2 | `M5-TRANSITION-500-VERIFY-revision` PR 755: исправления по ревью | `done` | `Serafym-lab` | `gpt-6.1-sol` (`medium`) | 0m | pig-game-project*, parallel-qa-run, build-runner, git*, gh*, unittest*, parallel_test_runner* | н/д |
 | 2026-12-13 | M2 | `M4-HERD-LEADER-LOSS-RECOUNT` Пересчёт JSONL случаев потери лидера стада | `in_review` | `Serafym-lab` | `openai/gpt-6.1-sol` (`medium`) | 0m | pig-game-project*, parallel-qa-run, build-runner, python*, git*, gh* | н/д |
@@ -168,7 +170,6 @@
 | 2026-12-12 | swarm | `SW-REV-247` Review fixes 247 | `completed` | `cl4uneck` | `deepseek/deepseek-v4-1-flash-1017` (`high`) | 0m | library-supervisor | н/д |
 | 2026-12-12 | swarm | `SW-REV-230` Review fixes 230 | `completed` | `cl4uneck` | `deepseek/deepseek-v4-1-flash-1017` (`high`) | 0m | library-supervisor | н/д |
 | 2026-12-12 | swarm | `SW-REV-229-1` PR review 229 | `completed` | `cl4uneck` | `openai/gpt-6.1-terra` (`medium`) | 0m | build-runner | н/д |
-| 2026-12-12 | swarm | `SW-REV-212-5` Verify review policy and queue | `completed` | `cl4uneck` | `openai/gpt-6-luna` (`low`) | 16m | qa-tester | н/д |
 
 ## 4. Рой
 
@@ -176,7 +177,7 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `Serafym-lab` | 77 | 13 | 41 | 9 | 0 | 2h 7m | 68 603 | $0.11 |
 | `cl4uneck` | 19 | 8 | 23 | 6 | 0 | 4h 47m | 0 | $0.00 |
-| `o-e-lytvynskyi` | 69 | 13 | 34 | 8 | 0 | 12h 51m | 5 514 068 | $26.02 |
+| `o-e-lytvynskyi` | 70 | 13 | 34 | 8 | 0 | 12h 51m | 5 514 068 | $26.02 |
 | `serafym-lab` | 0 | 3 | 0 | 2 | 0 | — | — | — |
 | `unknown` | 0 | 0 | 1 | 12 | 0 | — | — | — |
 
@@ -185,15 +186,15 @@
 ## Общая сводка проекта
 
 - **Снимок на:** `2026-12-14` *(цифры ниже считаются по `logs/sessions/*.json` на эту дату)*
-- **Сессий / записей задач (попыток) / завершённых записей / уникальных `task_id` завершённых:** `55` / `361` / `344` / `282` *(завершённая запись: статус `done`, `completed` или `complete`; уникальный `task_id`: ревью и доработки с отдельным id считаются отдельно, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: done 296, completed 47, in_progress 9, in_review 3, cancelled 2, partial 2, declined 1, complete 1)*
+- **Сессий / записей задач (попыток) / завершённых записей / уникальных `task_id` завершённых:** `56` / `362` / `345` / `283` *(завершённая запись: статус `done`, `completed` или `complete`; уникальный `task_id`: ревью и доработки с отдельным id считаются отдельно, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: done 297, completed 47, in_progress 9, in_review 3, cancelled 2, partial 2, declined 1, complete 1)*
 - **Активных майлстоунов:** `4` (M0, M2, audit, swarm) *(лимиты параллельности по `tools/swarm_config.json`: майлстоуны: без предела (снят); таски на участника: без предела (снят); до 6 субагентов на сессию; открытые PR на участника: без предела (снят); см. `docs/swarm/calibration.md`)*
-- **Суммарное активное время работы агентов:** `33h 11m` *(среднее на завершённую запись: `5m` по 308 записям с измеренным временем из 344)*
-- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `$339.74` *(средняя стоимость запуска с известной стоимостью: `$3.36`; стоимость известна у `101` из `361` запусков (`28%`): точных `21`, оценочных `80`, нет данных `260`; тарифы: `tools/pricing.json`)*
-- **Самые популярные модели и `effort`:** `anthropic/claude-sonnet-5-5` (`medium`) — 85 (24%, 10h 45m); `openai/gpt-6.2-sol` (`high`) — 47 (13%, 2h 10m); `anthropic/claude-opus-5-5` (`high`) — 42 (12%, 5h 36m); `openai/gpt-6.2-sol` (`medium`) — 23 (6%, 2h 5m); `openai/gpt-6.1-terra` (`medium`) — 20 (6%, 35m)
-- **Вклад контрибьюторов (время / API-$):** `o-e-lytvynskyi`: 23h 5m / $338.29+ (100/177); `cl4uneck`: 5h 22m / н/д; `Serafym-lab`: 4h 43m / $1.45+ (1/110)
-- **Использованные ресурсы (`home` vs `external`):** скиллов `12` (`6` external), субагентов `16` (`7` external), тулзов `79` (`60` external)
-- **Параллельные тесты (без `fail-fast`):** 49/49 задач (100% параллельно), сьютов пройдено 1110/1112
-- **Рой:** событий `1006`, слито задач `37`, claim → слияние: медиана `3h 27m` / p90 `36h 32m`, проиграно гонок `2`, перехватов `0`, возвратов `37`
+- **Суммарное активное время работы агентов:** `33h 11m` *(среднее на завершённую запись: `5m` по 308 записям с измеренным временем из 345)*
+- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `$339.74` *(средняя стоимость запуска с известной стоимостью: `$3.36`; стоимость известна у `101` из `362` запусков (`28%`): точных `21`, оценочных `80`, нет данных `261`; тарифы: `tools/pricing.json`)*
+- **Самые популярные модели и `effort`:** `anthropic/claude-sonnet-5-5` (`medium`) — 85 (23%, 10h 45m); `openai/gpt-6.2-sol` (`high`) — 47 (13%, 2h 10m); `anthropic/claude-opus-5-5` (`high`) — 42 (12%, 5h 36m); `openai/gpt-6.2-sol` (`medium`) — 23 (6%, 2h 5m); `openai/gpt-6.1-terra` (`medium`) — 20 (6%, 35m)
+- **Вклад контрибьюторов (время / API-$):** `o-e-lytvynskyi`: 23h 5m / $338.29+ (100/178); `cl4uneck`: 5h 22m / н/д; `Serafym-lab`: 4h 43m / $1.45+ (1/110)
+- **Использованные ресурсы (`home` vs `external`):** скиллов `13` (`6` external), субагентов `16` (`7` external), тулзов `79` (`60` external)
+- **Параллельные тесты (без `fail-fast`):** 50/50 задач (100% параллельно), сьютов пройдено 1153/1155
+- **Рой:** событий `1008`, слито задач `37`, claim → слияние: медиана `3h 27m` / p90 `36h 32m`, проиграно гонок `2`, перехватов `0`, возвратов `37`
 
 ### Расход токенов (внизу, по контрибьюторам и итого)
 
