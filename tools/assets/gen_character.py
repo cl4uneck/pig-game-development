@@ -133,7 +133,7 @@ def main():
     pg.reset_scene()
     kit = build_human(spec, pal) if spec["kind"] == "human" else build_dog(spec, pal)
     obj = kit.to_object(spec["id"], args.inject)
-    pg.set_provenance(obj, asset_id=spec["id"], asset_class=spec["class"], script="toolkit/blender/gen_character.py",
+    pg.set_provenance(obj, asset_id=spec["id"], asset_class=spec["class"], script="tools/assets/gen_character.py",
                       spec=os.path.basename(args.spec), palette=pal.id)
     pg.export_glb(args.out)
     print("PG_GEN_OK", spec["id"], "verts", len(kit.verts))

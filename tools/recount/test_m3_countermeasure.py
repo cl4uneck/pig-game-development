@@ -1,0 +1,144 @@
+"""Synthetic B9 fixtures: fence_gap open->welded (M3-CONTENT-WELDED-GAP)."""
+
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tools.recount.m3_countermeasure import recount
+
+
+def slots(gap):
+    return [{"slotId": "fence_gap", "variationId": gap},
+            {"slotId": "gate", "variationId": "gate_latch"}]
+
+
+def desc(gap, conditions=()):
+    return {"runSeed": 4242, "contentVersion": "m3.0", "stageId": "farm_yard",
+            "slots": slots(gap), "conditions": list(conditions)}
+
+
+def good():
+    cond = {"id": "countermeasure.welded_gap_v1", "params": {"slotId": "fence_gap"}}
+    return {"descriptors": [desc("open_gap"), desc("welded_gap", [cond])],
+            "memory": {"escape_tag": "tag.passage.narrow_gap", "runNumber": 2},
+            "validators": {"l1": True, "l3_solo": True, "l3_coop": True},
+            "controlRun": desc("open_gap")}
+
+
+class CountermeasureTests(unittest.TestCase):
+    def test_reference_passes(self):
+        result = recount(good())
+        self.assertEqual((result["status"], result["differingSlots"]), ("PASS", ["fence_gap"]))
+
+    def fails(self, mutate, fragment):
+        data = good()
+        mutate(data)
+        result = recount(data)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any(fragment in r for r in result["reasons"]), result["reasons"])
+
+    def test_descriptors_identical(self):
+        def mutate(d):
+            d["descriptors"][1]["slots"] = slots("open_gap")
+        self.fails(mutate, "do not differ")
+
+    def test_other_slot_differs(self):
+        def mutate(d):
+            d["descriptors"][1]["slots"][1]["variationId"] = "plain_fence"
+        self.fails(mutate, "not only target")
+
+    def test_l1_red(self):
+        self.fails(lambda d: d["validators"].update(l1=False), "L1")
+
+    def test_l3_solo_red(self):
+        self.fails(lambda d: d["validators"].update(l3_solo=False), "L3 solo")
+
+    def test_l3_coop_red(self):
+        self.fails(lambda d: d["validators"].update(l3_coop=False), "L3 coop")
+
+    def test_control_closed_gap(self):
+        def mutate(d):
+            d["controlRun"]["slots"][0]["variationId"] = "welded_gap"
+        self.fails(mutate, "control run")
+
+    def test_reserve_without_measure(self):
+        def mutate(d):
+            d["descriptors"][1]["conditions"] = []
+        self.fails(mutate, "reserve")
+
+    def test_wrong_tag(self):
+        self.fails(lambda d: d["memory"].update(escape_tag="tag.passage.latch"), "escape_tag")
+
+    def test_second_measure(self):
+        def mutate(d):
+            d["descriptors"][1]["conditions"].append(
+                {"id": "countermeasure.other_v1", "params": {"slotId": "gate"}})
+        self.fails(mutate, "other active conditions")
+
+    def test_control_other_slot_changed(self):
+        def mutate(d):
+            d["controlRun"]["slots"][1]["variationId"] = "plain_fence"
+        self.fails(mutate, "control run slots differ")
+
+    def test_control_slot_removed(self):
+        def mutate(d):
+            d["controlRun"]["slots"].pop(1)
+        self.fails(mutate, "control run slots differ")
+
+    def test_missing_slot_in_run1_no_traceback(self):
+        data = good()
+        data["descriptors"][0]["slots"].pop(0)
+        result = recount(data)
+        self.assertEqual(result["status"], "FAIL")
+        script = Path(__file__).with_name("m3_countermeasure.py")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            run = subprocess.run([sys.executable, "-B", str(script), str(path)],
+                                 capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual(json.loads(run.stdout)["status"], "FAIL")
+
+    def test_bad_input(self):
+        base = good()
+        variants = [{}, [], None]
+        for edit in (
+            lambda d: d["descriptors"][0]["slots"][0].update(variationId="nope"),
+            lambda d: d["memory"].update(runNumber=1),
+            lambda d: d["memory"].update(runNumber=True),
+            lambda d: d["memory"].update(escape_tag="narrow_gap"),
+            lambda d: d["descriptors"].pop(),
+            lambda d: d["validators"].update(l1="yes"),
+            lambda d: d.pop("controlRun"),
+            lambda d: d["descriptors"][1]["slots"].append({"slotId": "gate", "variationId": "gate_latch"}),
+            lambda d: d["descriptors"][1]["conditions"][0]["params"].update(slotId="missing"),
+        ):
+            data = copy.deepcopy(base)
+            edit(data)
+            variants.append(data)
+        for value in variants:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                recount(value)
+
+    def test_cli(self):
+        script = Path(__file__).with_name("m3_countermeasure.py")
+        bad = good()
+        bad["validators"]["l1"] = False
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for content, code in (("", 2), ("{", 2), (json.dumps(good()), 0), (json.dumps(bad), 1),
+                                  ('{"x": 1, "x": 2}', 2)):
+                path.write_text(content, encoding="utf-8")
+                result = subprocess.run([sys.executable, "-B", str(script), str(path)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn("status", json.loads(result.stdout))
+
+
+if __name__ == "__main__":
+    unittest.main()

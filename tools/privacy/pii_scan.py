@@ -12,6 +12,7 @@
 import argparse
 import ipaddress
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -205,7 +206,10 @@ def _walk(node, key, labels, out, depth):
     elif isinstance(node, str):
         _scan_string(node, key, labels, out, "value", depth)
     elif isinstance(node, (int, float)) and not isinstance(node, bool):
-        if RE_STEAM.search(str(node)) or _has_steam64(str(node)):
+        # JSON numbers can spell the same integer in decimal or exponent form.
+        integral = isinstance(node, int) or (math.isfinite(node) and node.is_integer())
+        if ((integral and STEAM64_MIN <= node <= STEAM64_MAX)
+                or RE_STEAM.search(str(node)) or _has_steam64(str(node))):
             out.add(("steam_id", "value"))
 
 

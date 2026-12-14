@@ -7,7 +7,7 @@
 | Параметр | Значение |
 |---|---|
 | Unity | 6000.3.30f1 (2fdaaa454674), arm64, `/Applications/Unity/Hub/Editor/6000.3.30f1` |
-| Машина | `lead-mac` (метка сессии). В `machines.yaml` записи с такой меткой нет; железо совпадает с `oleksandr-mac`: Apple M4 Pro, 12 ядер, 24 ГБ RAM, macOS 27 |
+| Машина | `o-mac` (в логе сессии — прежняя метка `lead-mac`): Apple M4 Pro, 12 ядер, 24 ГБ RAM, macOS 27 |
 | Коммит | `c81effb7fe1f7c429139b06dbb014b208084bd1d` (`origin/main`), дерево чистое до замера (`git status --short` пуст), `game/Library` отсутствовала |
 | Проект | `game/`: 19 файлов в `Assets/` (без `.meta`), пакеты из `Packages/manifest.json` (URP, Input System, Netcode и др.) |
 | Целевая платформа | активная по умолчанию для проекта (StandaloneOSX), без `-buildTarget` |

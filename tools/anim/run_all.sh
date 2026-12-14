@@ -4,7 +4,6 @@
 #
 # Usage: run_all.sh <out_dir> <path to node_modules/gltf-validator> [rig.json clips.json name]
 #   Game repo (ADR-007): bash tools/anim/run_all.sh .evidence/<task>/anim/pig tools/node_modules/gltf-validator
-#   Run folder (in place): bash toolkit/blender/anim/run_all.sh <out> <validator>
 # Helpers are found next to this script in both layouts (tools/anim + tools/assets, or blender/anim + blender + checks).
 #
 # One body pipeline: with BODY_BREED=<breed.json> [BODY_STAGE=adult BODY_KG=60 BODY_CONDITION=0.5] the body is the

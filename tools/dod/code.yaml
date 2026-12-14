@@ -83,7 +83,7 @@
       "evidence": [
         "editmode.xml"
       ],
-      "source": "architecture-docs/unity/toolchain.md, таблица команд (EditMode-тесты в отдельном batch-редакторе)",
+      "source": "pig-game-base/architecture/unity/toolchain.md, таблица команд (EditMode-тесты в отдельном batch-редакторе)",
       "on_error_code": {
         "3": "needs_human",
         "4": "needs_human",

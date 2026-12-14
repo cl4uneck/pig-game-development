@@ -281,7 +281,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "Unity CLI error policy (AGENTS.md, architecture-docs/unity/toolchain.md 'Коды возврата'). Numeric keys are the process exit code of the CLI (18 = modal dialog, 12 = no editor answered, 17 = editor busy, 3/4 = login/licence); UPPER_CASE keys match errors[0].code of the JSON answer, a trailing * is a prefix match (OPEN_BLOCKED_BY_DIALOG*). A string match wins over the exit code. needs_human: overall needs_human, the stop hook ends the turn, never rerun. retry: run until_ready_cmd, then rerun, at most retry_max times."
+          "description": "Unity CLI error policy (AGENTS.md, pig-game-base/architecture/unity/toolchain.md 'Коды возврата'). Numeric keys are the process exit code of the CLI (18 = modal dialog, 12 = no editor answered, 17 = editor busy, 3/4 = login/licence); UPPER_CASE keys match errors[0].code of the JSON answer, a trailing * is a prefix match (OPEN_BLOCKED_BY_DIALOG*). A string match wins over the exit code. needs_human: overall needs_human, the stop hook ends the turn, never rerun. retry: run until_ready_cmd, then rerun, at most retry_max times."
         },
         "retry_max": {
           "type": "integer",

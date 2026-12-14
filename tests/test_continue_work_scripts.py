@@ -113,8 +113,8 @@ class Whoami(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "m.json"
             self.assertIsNone(whoami.machine_label(f))
-            f.write_text('{"label": "oleksandr-mac"}', encoding="utf-8")
-            self.assertEqual(whoami.machine_label(f), "oleksandr-mac")
+            f.write_text('{"label": "o-mac"}', encoding="utf-8")
+            self.assertEqual(whoami.machine_label(f), "o-mac")
             f.write_text("не json", encoding="utf-8")
             self.assertIsNone(whoami.machine_label(f))
 

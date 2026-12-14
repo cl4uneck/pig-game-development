@@ -20,7 +20,7 @@
 
 Правила «закрыто при сбое» (исправлено 9 декабря 2026 после критика `toolkit-critic-tools`):
 
-- `--python-exit-code 1` стоит **до** `--python`. Blender читает аргументы по порядку: флаг после скрипта не действует, и исключение в скрипте даёт код 0. Проба: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/fix-tools-a_probes.log` (после — 0, до — 1). Источник: [аргументы командной строки Blender](https://docs.blender.org/manual/en/latest/advanced/command_line/arguments.html).
+- `--python-exit-code 1` стоит **до** `--python`. Blender читает аргументы по порядку: флаг после скрипта не действует, и исключение в скрипте даёт код 0. Проба: `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/fix-tools-a_probes.log` (после — 0, до — 1). Источник: [аргументы командной строки Blender](https://docs.blender.org/manual/en/latest/advanced/command_line/arguments.html).
 - Каждый шаг сначала удаляет свой выход (GLB, PNG листа, линейки, общего листа) и после шага требует свежий непустой файл. Нет файла — шаг красный при любом коде возврата. Старый PNG прошлого прогона не может сойти за новый.
 - Генераторы обёрнуты в `pg_style.run_main`: любое исключение — код 2.
 
@@ -49,8 +49,8 @@
 ## geo_hash
 
 - sha256 по: именам узлов, позициям в мировых координатах с округлением 0,1 мм, треугольникам в каноническом порядке (каждый повёрнут к наименьшему индексу, список отсортирован, обход сохранён), цветам в 8 бит sRGB, дельтам морфов.
-- Зачем канонический порядок: 8 сборок работника дали 8 разных sha256 и один geo_hash (`project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/determinism_probe.log`).
-- Где именно разница (`project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/determinism_rootcause.log`, 3 сборки беркшира): JSON-часть GLB, позиции, нормали, цвета и дельты морфов совпадают байт в байт; множество треугольников с обходом тоже совпадает. Меняется только порядок 40–128 из 832 треугольников в индексном буфере. Какая функция Blender переставляет их, не найдено. Набор анимации, который импортирует готовый GLB тела и экспортирует заново, даёт одинаковые байты.
+- Зачем канонический порядок: 8 сборок работника дали 8 разных sha256 и один geo_hash (`pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/determinism_probe.log`).
+- Где именно разница (`pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/probes/determinism_rootcause.log`, 3 сборки беркшира): JSON-часть GLB, позиции, нормали, цвета и дельты морфов совпадают байт в байт; множество треугольников с обходом тоже совпадает. Меняется только порядок 40–128 из 832 треугольников в индексном буфере. Какая функция Blender переставляет их, не найдено. Набор анимации, который импортирует готовый GLB тела и экспортирует заново, даёт одинаковые байты.
 - CI в репозитории игры сравнивает geo_hash закоммиченного GLB с пересборкой по спеке. Разные байты при равном geo_hash — норма.
 
 ## Доказательства на один ассет
@@ -66,7 +66,7 @@
 | Логи | `.evidence/<task>/models/logs/<id>.*.log` (команда, вывод, код возврата, секунды) |
 | Сводка прогона | `.evidence/<task>/models/summary.json` (или `summary.partial.json` при `--only`) |
 
-Прогон 9 декабря 2026: `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/models/` (`build_run.log`, `summary.json`).
+Прогон 9 декабря 2026: `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/models/` (`build_run.log`, `summary.json`).
 
 ## Как читать лист
 
