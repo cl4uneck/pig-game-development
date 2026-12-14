@@ -6,7 +6,7 @@
   "graphics_device": "Metal",
   "gpu": "Apple M4 Pro",
   "cpu": "Apple M4 Pro",
-  "created_utc": "2026-12-14T19:00:46Z",
+  "created_utc": "2026-12-14T19:41:56Z",
   "model": {
     "asset": "Assets/Characters/Pig/Model/pig.fbx",
     "source": "assets/source/pig/pig.fbx",
@@ -223,6 +223,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -293,6 +294,7 @@
       "speed_mps": 0.22,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -375,6 +377,7 @@
       "speed_mps": 0.52,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -453,6 +456,7 @@
       "speed_mps": 0.85,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -527,6 +531,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -597,6 +602,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -667,6 +673,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -737,6 +744,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -807,6 +815,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -877,6 +886,7 @@
       "speed_mps": 0.22,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -959,6 +969,7 @@
       "speed_mps": 0.52,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1037,6 +1048,7 @@
       "speed_mps": 0.85,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1111,6 +1123,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1181,6 +1194,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1251,6 +1265,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1321,6 +1336,7 @@
       "speed_mps": -0.001,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1391,6 +1407,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1461,6 +1478,7 @@
       "speed_mps": 0.22,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1543,6 +1561,7 @@
       "speed_mps": 0.52,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1621,6 +1640,7 @@
       "speed_mps": 0.85,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1695,6 +1715,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1765,6 +1786,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1835,6 +1857,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1905,6 +1928,7 @@
       "speed_mps": 0.001,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -1975,6 +1999,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.116,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2045,6 +2070,7 @@
       "speed_mps": 0.22,
       "body_drop_max_cm": 0.32,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2127,6 +2153,7 @@
       "speed_mps": 0.52,
       "body_drop_max_cm": 0.176,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2205,6 +2232,7 @@
       "speed_mps": 0.85,
       "body_drop_max_cm": 0.561,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2279,6 +2307,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2349,6 +2378,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2419,6 +2449,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2489,6 +2520,7 @@
       "speed_mps": 0.0,
       "body_drop_max_cm": 0.0,
       "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
       "legs": [
         {
           "id": "FL",
@@ -2553,7 +2585,8 @@
     "mesh_penetration_cm_max": 0.226,
     "hover_cm_max": 0.041,
     "loop_rot_deg_max": 0.0,
-    "loop_root_cm_max": 0.0
+    "loop_root_cm_max": 0.0,
+    "ungrounded_leg_samples": 0
   },
   "first_person": {
     "socket": "head_cam",
@@ -2645,14 +2678,19 @@
     "pigs": 4,
     "frames": 600,
     "ground": "BoxCollider 20° + PhysicsGround raycasts",
+    "sampling": "each clip within one cycle (time % length), pig stays on its spot",
+    "leg_samples": 9600,
+    "ungrounded_leg_samples": 0,
+    "frames_with_ik_skipped": 0,
+    "full_ik": true,
     "scope": "main thread: PlayableGraph.Evaluate of the clip + PigLegIK.Solve, per frame for all pigs; editor, Mono JIT",
-    "anim_mean_ms": 0.0719,
-    "ik_mean_ms": 0.0125,
-    "ik_p95_ms": 0.0241,
-    "total_mean_ms": 0.0844,
-    "total_p50_ms": 0.0782,
-    "total_p95_ms": 0.1312,
-    "total_max_ms": 0.3435,
+    "anim_mean_ms": 0.0623,
+    "ik_mean_ms": 0.0295,
+    "ik_p95_ms": 0.0346,
+    "total_mean_ms": 0.0918,
+    "total_p50_ms": 0.0917,
+    "total_p95_ms": 0.1047,
+    "total_max_ms": 0.1608,
     "pass": true
   },
   "video": [

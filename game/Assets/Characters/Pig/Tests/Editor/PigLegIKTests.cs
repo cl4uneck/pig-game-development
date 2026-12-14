@@ -100,6 +100,7 @@ namespace Pig.Characters.Tests
             Assert.That(m.SolePenetrationCm, Is.LessThan((double)th["penetration_cm_max"]!), "sole penetration");
             Assert.That(m.MeshPenetrationCm, Is.LessThan((double)th["penetration_cm_max"]!), "mesh penetration");
             Assert.That(m.HoverCm, Is.LessThan((double)th["hover_cm_max"]!), "hover");
+            Assert.That(m.UngroundedLegSamples, Is.EqualTo(0), "every leg finds the ground on every sample");
             if (!info.Loop) return;
             Assert.That(m.LoopRotDeg, Is.LessThan((double)th["loop_rot_deg_max"]!), "loop rotation");
             Assert.That(m.LoopRootCm, Is.LessThan((double)th["loop_root_cm_max"]!), "loop root");
@@ -117,6 +118,26 @@ namespace Pig.Characters.Tests
             var ground = PigProbe.Grounds(pig.Forward).First(g => g.Id == "up20");
             var m = PigProbe.Measure(pig, clips["walk"], info, ground, PigAssets.Fps);
             Assert.That(m.SolePenetrationCm, Is.GreaterThan((double)th["penetration_cm_max"]!));
+        }
+
+        [Test]
+        public void PerfRunSolvesTheFullIkForAllSixteenLegs()
+        {
+            // The timing is only meaningful when no pig's IK returns early on a missed raycast.
+            var perf = PigProbe.MeasurePerf(PigAssets.LoadClips(), PigAssets.LoadClipInfos(), PigAssets.Fps);
+            Assert.That(perf.LegSamples, Is.EqualTo(perf.Pigs * 4 * perf.Frames));
+            Assert.That(perf.UngroundedLegSamples, Is.EqualTo(0));
+            Assert.That(perf.FullIk, Is.True);
+        }
+
+        [Test]
+        public void PerfRunDetectsSkippedIk()
+        {
+            // Negative control: loops continued with root travel walk the pigs up the 20° slope while their
+            // model floor stays at height 0; the raycasts miss and the run must not count as a full-IK measurement.
+            var perf = PigProbe.MeasurePerf(PigAssets.LoadClips(), PigAssets.LoadClipInfos(), PigAssets.Fps, oneCycle: false);
+            Assert.That(perf.UngroundedLegSamples, Is.GreaterThan(0));
+            Assert.That(perf.FullIk, Is.False);
         }
 
         [Test]

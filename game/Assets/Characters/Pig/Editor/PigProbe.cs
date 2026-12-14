@@ -77,6 +77,8 @@ namespace Pig.Characters.Editor
             public double SpeedMps;
             public double BodyDropMaxCm;
             public double BodyTiltMaxDeg;
+            /// <summary>Leg samples where the ground was not found: IK skipped the pose, the metrics do not count.</summary>
+            public int UngroundedLegSamples;
             public List<LegMetrics> Legs = new();
         }
 
@@ -96,6 +98,7 @@ namespace Pig.Characters.Editor
             Quaternion[]? first = null, last = null;
             Vector3 root0 = default, rootN = default;
             double meshPen = 0, solePen = 0, dropMax = 0, tiltMax = 0;
+            int ungrounded = 0;
             for (int s = 0; s <= n; s++)
             {
                 double t = Math.Min((double)s / (Substeps * fps), clip.length);
@@ -105,6 +108,7 @@ namespace Pig.Characters.Editor
                 tiltMax = Math.Max(tiltMax, Quaternion.Angle(Quaternion.identity, pig.Ik.BodyTilt));
                 for (int i = 0; i < legs.Length; i++)
                 {
+                    if (!legs[i].Grounded) ungrounded++;
                     soles[i][s] = legs[i].SoleFinal;
                     reach[i][s] = legs[i].ReachError;
                     solePen = Math.Max(solePen, -ground.Plane.SignedDistance(legs[i].SoleFinal));
@@ -149,6 +153,7 @@ namespace Pig.Characters.Editor
             m.MeshPenetrationCm = Math.Max(0, meshPen * 100);
             m.BodyDropMaxCm = dropMax * 100;
             m.BodyTiltMaxDeg = tiltMax;
+            m.UngroundedLegSamples = ungrounded;
 
             // Loop closure (anim_check): every bone except the root returns to its first rotation; the root
             // travels exactly speed x duration along the pig's forward (horizontal part).
@@ -173,13 +178,27 @@ namespace Pig.Characters.Editor
             public int Frames;
             public double AnimMeanMs, IkMeanMs, TotalMeanMs, TotalP50Ms, TotalP95Ms, TotalMaxMs, IkP95Ms;
             public string Ground = "";
+            public string Sampling = "";
+            /// <summary>Leg solves in the measured frames (pigs x 4 legs x frames) and those without ground.</summary>
+            public int LegSamples;
+            public int UngroundedLegSamples;
+            /// <summary>Frames where at least one pig had an ungrounded leg (its IK returned before the body and legs).</summary>
+            public int FramesWithIkSkipped;
+            /// <summary>The measurement is valid only when every leg of every pig found the ground on every frame.</summary>
+            public bool FullIk => UngroundedLegSamples == 0;
         }
 
         /// <summary>
         /// Four pigs on a 20° slope collider (PhysicsGround raycasts, the runtime path): per frame each pig samples
         /// its clip through the PlayableGraph and solves IK. Times the main-thread work only (no skinning, no render).
+        /// Each clip is sampled within one cycle (<paramref name="oneCycle"/>), so the root never walks off the
+        /// pig's spot and the hooves stay over the slope near the model floor; after the timed part every leg of
+        /// every pig is checked for ground, and a single miss marks the run as not measuring the full IK.
+        /// <paramref name="oneCycle"/> = false continues the loops with the root travel (negative control: the pigs
+        /// walk up the slope while their model floor stays at height 0, the raycasts miss and the IK returns early).
         /// </summary>
-        public static PerfResult MeasurePerf(Dictionary<string, AnimationClip> clips, List<PigAssets.ClipInfo> infos, int fps)
+        public static PerfResult MeasurePerf(Dictionary<string, AnimationClip> clips, List<PigAssets.ClipInfo> infos, int fps,
+            bool oneCycle = true)
         {
             var pigs = new List<PigRigInstance>();
             GameObject? slope = null;
@@ -210,17 +229,34 @@ namespace Pig.Characters.Editor
                 var anim = new double[PerfFrames];
                 var ik = new double[PerfFrames];
                 double tick = 1000.0 / Stopwatch.Frequency;
+                int legSamples = 0, ungrounded = 0, skippedFrames = 0;
                 for (int f = -PerfWarmupFrames; f < PerfFrames; f++)
                 {
                     double time = (double)(f + PerfWarmupFrames) / fps;
                     long t0 = Stopwatch.GetTimestamp();
-                    foreach (var p in pigs) p.Sampler.Sample(time);
+                    foreach (var p in pigs)
+                    {
+                        if (oneCycle) p.Sampler.Evaluate(time % p.Sampler.Clip!.length);
+                        else p.Sampler.Sample(time);
+                    }
                     long t1 = Stopwatch.GetTimestamp();
                     foreach (var p in pigs) p.Ik.Solve();
                     long t2 = Stopwatch.GetTimestamp();
                     if (f < 0) continue;
                     anim[f] = (t1 - t0) * tick;
                     ik[f] = (t2 - t1) * tick;
+                    bool skipped = false;
+                    foreach (var p in pigs)
+                    {
+                        foreach (var leg in p.Ik.Legs)
+                        {
+                            legSamples++;
+                            if (leg.Grounded) continue;
+                            ungrounded++;
+                            skipped = true;
+                        }
+                    }
+                    if (skipped) skippedFrames++;
                 }
                 var total = anim.Zip(ik, (a, b) => a + b).OrderBy(x => x).ToArray();
                 var ikSorted = ik.OrderBy(x => x).ToArray();
@@ -229,6 +265,11 @@ namespace Pig.Characters.Editor
                     Pigs = pigs.Count,
                     Frames = PerfFrames,
                     Ground = "BoxCollider 20° + PhysicsGround raycasts",
+                    Sampling = oneCycle ? "each clip within one cycle (time % length), pig stays on its spot"
+                                        : "loops continued with root travel",
+                    LegSamples = legSamples,
+                    UngroundedLegSamples = ungrounded,
+                    FramesWithIkSkipped = skippedFrames,
                     AnimMeanMs = anim.Average(),
                     IkMeanMs = ik.Average(),
                     TotalMeanMs = total.Average(),
@@ -351,7 +392,8 @@ namespace Pig.Characters.Editor
                             bool penOk = m.SolePenetrationCm < penMax && m.MeshPenetrationCm < penMax;
                             bool hoverOk = m.HoverCm < hoverMax;
                             bool loopOk = !m.Loop || (m.LoopRotDeg < loopRotMax && m.LoopRootCm < loopRootMax);
-                            bool pass = slideOk && penOk && hoverOk && loopOk;
+                            bool groundedOk = m.UngroundedLegSamples == 0;
+                            bool pass = slideOk && penOk && hoverOk && loopOk && groundedOk;
                             ok &= pass;
                             results.Add(new JObject
                             {
@@ -369,6 +411,7 @@ namespace Pig.Characters.Editor
                                 ["speed_mps"] = R(m.SpeedMps),
                                 ["body_drop_max_cm"] = R(m.BodyDropMaxCm),
                                 ["body_tilt_max_deg"] = R(m.BodyTiltMaxDeg),
+                                ["ungrounded_leg_samples"] = m.UngroundedLegSamples,
                                 ["legs"] = new JArray(m.Legs.Select(l => new JObject
                                 {
                                     ["id"] = l.Id,
@@ -393,6 +436,7 @@ namespace Pig.Characters.Editor
                         ["hover_cm_max"] = all.Max(r => (double)r["hover_cm"]!),
                         ["loop_rot_deg_max"] = all.Where(r => (bool)r["loop"]!).Max(r => (double)r["loop_rot_deg"]!),
                         ["loop_root_cm_max"] = all.Where(r => (bool)r["loop"]!).Max(r => (double)r["loop_root_cm"]!),
+                        ["ungrounded_leg_samples"] = all.Sum(r => (int)r["ungrounded_leg_samples"]!),
                     };
 
                     var fp = FirstPersonCheck(pig, clips, infos, fps);
@@ -401,13 +445,18 @@ namespace Pig.Characters.Editor
                 }
 
                 var perf = MeasurePerf(clips, infos, fps);
-                bool perfOk = perf.TotalP95Ms < PerfBudgetMs;
+                bool perfOk = perf.FullIk && perf.TotalP95Ms < PerfBudgetMs;
                 ok &= perfOk;
                 report["perf"] = new JObject
                 {
                     ["pigs"] = perf.Pigs,
                     ["frames"] = perf.Frames,
                     ["ground"] = perf.Ground,
+                    ["sampling"] = perf.Sampling,
+                    ["leg_samples"] = perf.LegSamples,
+                    ["ungrounded_leg_samples"] = perf.UngroundedLegSamples,
+                    ["frames_with_ik_skipped"] = perf.FramesWithIkSkipped,
+                    ["full_ik"] = perf.FullIk,
                     ["scope"] = "main thread: PlayableGraph.Evaluate of the clip + PigLegIK.Solve, per frame for all pigs; editor, Mono JIT",
                     ["anim_mean_ms"] = R(perf.AnimMeanMs, 4),
                     ["ik_mean_ms"] = R(perf.IkMeanMs, 4),
