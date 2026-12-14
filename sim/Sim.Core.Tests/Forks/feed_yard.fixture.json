@@ -1,0 +1,155 @@
+{
+  "$comment": "Clean greybox fixture of fork.m3.feed_yard for bot acceptance ZR-15.1 (pig-game-base design/game-direction/2026-12-12-forks-and-vote-events.md). Branch lengths and exposure multipliers come from content/tunables/fork, body widths from content/tunables/breed (killtest R7 profile matrix, as in ValidatorL1Tests). Modules use the module.schema.json v1 shape; every node sits on a 1 m cell centre or a socket, every edge is axis-aligned, so the T0 walk length equals the graph length. A bent branch needs several straight edges, so a branch lists all its forward edges in order. guard.sightRadiusMm and players.staggerSeconds are fixture values, not tunables.",
+  "fixtureId": "fixture.fork.m3.feed_yard.clean",
+  "seed": 2612,
+  "fork": {
+    "id": "fork.m3.feed_yard",
+    "trigger": {"nodeId": "feed_yard.choice", "condition": "all_active_players_in_safe_area"},
+    "irreversible": true,
+    "voteEvent": "irreversible_fork",
+    "branches": [
+      {
+        "id": "service",
+        "edgeIds": ["feed_yard.service_in", "feed_yard.service", "feed_yard.service_out"],
+        "routeIds": ["route.service"],
+        "waypointNodeIds": ["s1", "s2"],
+        "lengthTunable": "fork/m3_service_length_m.json",
+        "guardExposureTunable": "fork/m3_service_guard_exposure_mult.json"
+      },
+      {
+        "id": "yard",
+        "edgeIds": ["feed_yard.yard_in", "feed_yard.yard_out"],
+        "routeIds": ["route.yard"],
+        "waypointNodeIds": ["y1"],
+        "lengthTunable": "fork/m3_yard_length_m.json",
+        "guardExposureTunable": "fork/m3_yard_guard_exposure_mult.json"
+      }
+    ],
+    "botAcceptance": {
+      "players": [1, 2, 3, 4],
+      "runBothBranchesPerContext": true,
+      "requireExitForEveryPlayer": true,
+      "report": ["seed", "contentVersion", "gameVersion", "branchId", "routeIds", "distanceMeters", "guardExposureSeconds", "outcome", "errors"],
+      "expectedDistinctRouteIds": true,
+      "expectedLengthDifferenceMeters": 12
+    }
+  },
+  "profiles": [
+    {"id": "breed.large_white", "sizeClass": "large", "widthTunable": "breed/large_white_capsule_width_m.json"},
+    {"id": "breed.pot_bellied", "sizeClass": "small", "widthTunable": "breed/pot_bellied_capsule_width_m.json"}
+  ],
+  "guard": {"keyPointId": "feed_yard.post", "sightRadiusMm": 8000},
+  "players": {"staggerSeconds": 10, "timeLimitSeconds": 600},
+  "skeleton": {
+    "stageId": "stage.fork_feed_yard",
+    "entrySlotId": "start",
+    "exitSlotId": "exit_lane",
+    "slots": [
+      {"slotId": "start", "allowedModuleIds": ["module.fork_start"], "originMm": [0, 0, 0], "rotation": 0},
+      {"slotId": "feed_yard", "allowedModuleIds": ["module.fork_feed_yard"], "originMm": [6000, 0, 0], "rotation": 0},
+      {"slotId": "exit_lane", "allowedModuleIds": ["module.fork_exit"], "originMm": [28000, 0, 0], "rotation": 0}
+    ],
+    "connections": [
+      {"id": "start_to_feed_yard", "type": "lane", "from": {"slotId": "start", "socketId": "east"}, "to": {"slotId": "feed_yard", "socketId": "west"}},
+      {"id": "feed_yard_to_exit", "type": "lane", "from": {"slotId": "feed_yard", "socketId": "east"}, "to": {"slotId": "exit_lane", "socketId": "west"}}
+    ]
+  },
+  "modules": [
+    {
+      "schemaVersion": 1,
+      "id": "module.fork_start",
+      "footprint": {"minMm": [0, 0, 0], "maxMm": [6000, 2000, 3000]},
+      "sockets": [{"id": "east", "type": "lane", "positionMm": [6000, 0, 1500], "direction": "east"}],
+      "variations": [
+        {
+          "variationId": "greybox",
+          "allowedRotations": [0],
+          "graph": {
+            "nodes": [
+              {"id": "spawn", "positionMm": [500, 0, 1500]},
+              {"id": "east", "positionMm": [6000, 0, 1500], "socketId": "east"}
+            ],
+            "edges": [
+              {"id": "lane", "from": "spawn", "to": "east", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []},
+              {"id": "lane_back", "from": "east", "to": "spawn", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []}
+            ]
+          },
+          "keyPoints": [{"id": "spawn", "nodeId": "spawn", "type": "spawn"}],
+          "guardVisibility": []
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "module.fork_feed_yard",
+      "footprint": {"minMm": [0, 0, 0], "maxMm": [22000, 2000, 9000]},
+      "sockets": [
+        {"id": "west", "type": "lane", "positionMm": [0, 0, 1500], "direction": "west"},
+        {"id": "east", "type": "lane", "positionMm": [22000, 0, 1500], "direction": "east"}
+      ],
+      "variations": [
+        {
+          "variationId": "greybox",
+          "allowedRotations": [0],
+          "graph": {
+            "nodes": [
+              {"id": "west", "positionMm": [0, 0, 1500], "socketId": "west"},
+              {"id": "choice", "positionMm": [2500, 0, 1500]},
+              {"id": "y1", "positionMm": [11500, 0, 1500]},
+              {"id": "s1", "positionMm": [2500, 0, 7500]},
+              {"id": "s2", "positionMm": [20500, 0, 7500]},
+              {"id": "merge", "positionMm": [20500, 0, 1500]},
+              {"id": "east", "positionMm": [22000, 0, 1500], "socketId": "east"}
+            ],
+            "edges": [
+              {"id": "approach", "from": "west", "to": "choice", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []},
+              {"id": "approach_back", "from": "choice", "to": "west", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []},
+              {"id": "yard_in", "from": "choice", "to": "y1", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.yard"]},
+              {"id": "yard_in_back", "from": "y1", "to": "choice", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.yard"]},
+              {"id": "yard_out", "from": "y1", "to": "merge", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.yard"]},
+              {"id": "yard_out_back", "from": "merge", "to": "y1", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.yard"]},
+              {"id": "service_in", "from": "choice", "to": "s1", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "service_in_back", "from": "s1", "to": "choice", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "service", "from": "s1", "to": "s2", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "service_back", "from": "s2", "to": "s1", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "service_out", "from": "s2", "to": "merge", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "service_out_back", "from": "merge", "to": "s2", "requirements": [], "clearanceMm": {"width": 1200, "height": 1000}, "routeIds": ["route.service"]},
+              {"id": "leave", "from": "merge", "to": "east", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []},
+              {"id": "leave_back", "from": "east", "to": "merge", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []}
+            ]
+          },
+          "keyPoints": [
+            {"id": "choice", "nodeId": "choice", "type": "hideout"},
+            {"id": "post", "nodeId": "y1", "type": "guard_post"},
+            {"id": "trough", "nodeId": "merge", "type": "objective"}
+          ],
+          "guardVisibility": [{"guardId": "post", "visiblePointIds": ["trough"]}]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "module.fork_exit",
+      "footprint": {"minMm": [0, 0, 0], "maxMm": [4000, 2000, 3000]},
+      "sockets": [{"id": "west", "type": "lane", "positionMm": [0, 0, 1500], "direction": "west"}],
+      "variations": [
+        {
+          "variationId": "greybox",
+          "allowedRotations": [0],
+          "graph": {
+            "nodes": [
+              {"id": "west", "positionMm": [0, 0, 1500], "socketId": "west"},
+              {"id": "gate", "positionMm": [3500, 0, 1500]}
+            ],
+            "edges": [
+              {"id": "lane", "from": "west", "to": "gate", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []},
+              {"id": "lane_back", "from": "gate", "to": "west", "requirements": [], "clearanceMm": {"width": 1500, "height": 1000}, "routeIds": []}
+            ]
+          },
+          "keyPoints": [{"id": "exit", "nodeId": "gate", "type": "exit"}],
+          "guardVisibility": []
+        }
+      ]
+    }
+  ]
+}
