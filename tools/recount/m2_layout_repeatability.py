@@ -116,21 +116,24 @@ def difference(a, b):
 
 def check_run(run, reference, fail):
     name = f"run {run['id']}"
-    rows = {}
-    for row in run["results"]:
+    rows = run["results"]
+    seeds = set()
+    duplicates = set()
+    for row in rows:
         require(isinstance(row, dict) and type(row.get("seed")) is int, name + ".seed")
         seed = row["seed"]
-        where = f"{name} seed {seed}"
-        if seed in rows:
-            fail(where + ": duplicate seed")
-        rows[seed] = row
-    if rows.keys() != SEEDS:
-        fail(f"{name}: missing {sorted(SEEDS - rows.keys())}, unexpected {sorted(rows.keys() - SEEDS)}")
+        if seed in seeds:
+            duplicates.add(seed)
+        seeds.add(seed)
+    for seed in sorted(duplicates):
+        fail(f"{name} seed {seed}: duplicate seed")
+    if seeds != SEEDS:
+        fail(f"{name}: missing {sorted(SEEDS - seeds)}, unexpected {sorted(seeds - SEEDS)}")
 
     aggregate = hashlib.sha256()
-    complete = len(rows) == len(run["results"]) and rows.keys() == SEEDS
-    for seed in sorted(rows):
-        row = rows[seed]
+    complete = not duplicates and seeds == SEEDS
+    for row in sorted(rows, key=lambda row: row["seed"]):
+        seed = row["seed"]
         where = f"{name} seed {seed}"
         require(row.get("generation") in ("ok", "error", "timeout"), where + ".generation")
         if row["generation"] != "ok":
@@ -197,7 +200,7 @@ def recount(data):
         times.append({"id": run["id"], "wall_ns": ns})
         if ns > 60_000_000_000:
             reasons.append(f"{name}: {ns} ns exceeds 60 s")
-        require(isinstance(run["results"], list) and run["results"], name + ".results")
+        require(isinstance(run["results"], list), name + ".results")
         string(run["set_sha256"], name + ".set_sha256", HEX)
         check_run(run, reference, reasons.append)
         if run["set_sha256"] != runs[0]["set_sha256"]:

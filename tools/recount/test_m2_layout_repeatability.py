@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -111,7 +112,7 @@ class Repeatability(unittest.TestCase):
         row = self.rows[0]
         desc = row["descriptor"]
         for obj, key, bad in [
-            (first, "results", []), (first, "wall_ns", True), (first, "wall_ns", "60"),
+            (first, "results", {}), (first, "wall_ns", True), (first, "wall_ns", "60"),
             (first, "exit_code", False), (first["manifest"], "jobs", 8.0),
             (row, "seed", True), (row, "l1", 1), (desc, "schemaVersion", True),
             (desc, "slots", []), (desc, "slots", desc["slots"] * 2),
@@ -124,25 +125,49 @@ class Repeatability(unittest.TestCase):
                     recount({"runs": [first]})
                 obj[key] = old
 
-    def test_cli(self):
+    def check_cli(self, raw, code, reason):
         script = Path(__file__).with_name("m2_layout_repeatability.py")
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "report.json"
-            for raw, code, reason in [
-                (json.dumps(self.report), 0, ""),
-                (json.dumps({"runs": self.report["runs"][:9]}), 1, "expected 10 runs"),
-                ('{"runs":[]}', 2, "runs"), ("{", 2, "Expecting"),
-                ('{"runs":[{"id":1,"id":2}]}', 2, "duplicate JSON key"),
-                *[(f'{{"x":{n}}}', 2, "expected integer") for n in ("NaN", "Infinity", "-Infinity", "1e500")],
-            ]:
-                with self.subTest(reason=reason, code=code):
-                    path.write_text(raw, encoding="utf-8")
-                    proc = subprocess.run([sys.executable, "-B", str(script), str(path)],
-                                          capture_output=True, text=True)
-                    self.assertEqual(proc.returncode, code, proc.stderr)
-                    result = json.loads(proc.stdout)
-                    self.assertEqual(result["status"], ("PASS", "FAIL", "ERROR")[code])
-                    self.assertIn(reason, str(result["reasons"]))
+            path.write_text(raw, encoding="utf-8")
+            proc = subprocess.run([sys.executable, "-B", str(script), str(path)],
+                                  capture_output=True, encoding="cp1251",
+                                  env=dict(os.environ, PYTHONIOENCODING="cp1251"))
+        self.assertEqual(proc.returncode, code, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["status"], ("PASS", "FAIL", "ERROR")[code])
+        self.assertIn(reason, str(result["reasons"]))
+        return result
+
+    def test_invalid_duplicate_in_either_order(self):
+        invalid = dict(self.rows[0], l1=1)
+        for index in (0, 1):
+            with self.subTest(index=index):
+                self.run10["results"] = self.rows[:index] + [invalid] + self.rows[index:]
+                self.check_cli(json.dumps(self.report), 2, "run 10 seed 1.l1")
+
+    def test_timeout_before_first_result(self):
+        self.run10.update(exit_code=124, results=[], set_sha256=hashlib.sha256(b"").hexdigest())
+        result = self.check_cli(json.dumps(self.report), 1, "run 10: exit_code=124")
+        self.assertEqual(result["times"], [{"id": run["id"], "wall_ns": run["wall_ns"]}
+                                           for run in self.report["runs"]])
+
+    def test_cli_unicode_id(self):
+        self.run10.update(id="run-\U0001f437", wall_ns=60_000_000_001)
+        result = self.check_cli(json.dumps(self.report), 1, "run run-\U0001f437: 60000000001 ns exceeds 60 s")
+        self.assertEqual(len(result["times"]), 10)
+        self.assertEqual(result["times"][-1]["id"], self.run10["id"])
+
+    def test_cli(self):
+        for raw, code, reason in [
+            (json.dumps(self.report), 0, ""),
+            (json.dumps({"runs": self.report["runs"][:9]}), 1, "expected 10 runs"),
+            ('{"runs":[]}', 2, "runs"), ("{", 2, "Expecting"),
+            ('{"runs":[{"id":1,"id":2}]}', 2, "duplicate JSON key"),
+            *[(f'{{"x":{n}}}', 2, "expected integer") for n in ("NaN", "Infinity", "-Infinity", "1e500")],
+        ]:
+            with self.subTest(reason=reason, code=code):
+                self.check_cli(raw, code, reason)
 
 
 if __name__ == "__main__":
