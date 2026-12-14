@@ -390,20 +390,7 @@ namespace Sim.Core
 
             if (nextCountermeasures.Count < maxActiveCountermeasures && runTags.Count > 0)
             {
-                var candidates = new List<CountermeasureRule>();
-                for (int i = 0; i < catalogRules.Count; i++)
-                {
-                    CountermeasureRule rule = catalogRules[i];
-                    if (!runTags.Contains(rule.TriggerEscapeTag)) continue;
-                    if (activeIds.Contains(rule.Id)) continue;
-                    if (lastAppliedMap.TryGetValue(rule.Id, out int lastRun) && lastRun == runOrdinal)
-                    {
-                        continue;
-                    }
-                    candidates.Add(rule);
-                }
-
-                candidates.Sort((a, b) => CompareCandidate(a, b, lastAppliedMap));
+                var candidates = RankCandidates(catalogRules, runTags, activeIds, lastAppliedMap, runOrdinal);
 
                 for (int i = 0; i < candidates.Count && nextCountermeasures.Count < maxActiveCountermeasures; i++)
                 {
@@ -423,6 +410,46 @@ namespace Sim.Core
             _lastApplied = nextLastApplied;
             _countermeasures = nextCountermeasures;
             return true;
+        }
+
+        /// <summary>
+        /// At run start the litter may have changed. Reconsider all M3 triggers from N-1 in
+        /// rotation order before spending the single slot. Never rewrite the saved schedule.
+        /// </summary>
+        internal IReadOnlyList<CountermeasureRule> M3CandidatesForNextRun(IEnumerable<CountermeasureRule> catalog)
+        {
+            var rules = ValidateCatalog(catalog);
+            // A disabled budget or expired schedule must not be revived from retained observations.
+            int activeCount = GetActiveCountermeasuresForRun(NextRunOrdinal).Count;
+            if (activeCount == 0) return Array.Empty<CountermeasureRule>();
+            if (activeCount > M3MaxActiveCountermeasures)
+                throw new InvalidOperationException("Too many active countermeasures for M3.");
+
+            var tags = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var observation in _observations)
+                if (observation.ObservedRunOrdinal == LastCompletedRunOrdinal)
+                    tags.Add(observation.EscapeTag);
+
+            var lastApplied = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var application in _lastApplied)
+                lastApplied.Add(application.Id, application.RunOrdinal);
+
+            return RankCandidates(rules, tags, new HashSet<string>(StringComparer.Ordinal),
+                lastApplied, LastCompletedRunOrdinal);
+        }
+
+        private static List<CountermeasureRule> RankCandidates(List<CountermeasureRule> rules,
+            HashSet<string> tags, HashSet<string> activeIds, Dictionary<string, int> lastApplied, int completedRun)
+        {
+            var candidates = new List<CountermeasureRule>();
+            foreach (var rule in rules)
+            {
+                if (!tags.Contains(rule.TriggerEscapeTag) || activeIds.Contains(rule.Id)) continue;
+                if (lastApplied.TryGetValue(rule.Id, out int lastRun) && lastRun == completedRun) continue;
+                candidates.Add(rule);
+            }
+            candidates.Sort((a, b) => CompareCandidate(a, b, lastApplied));
+            return candidates;
         }
 
         private static HashSet<string> CollectUniqueNonEmptyStrings(IEnumerable<string> items, string paramName)

@@ -19,6 +19,58 @@ import cycle_model  # noqa: E402
 
 
 class CycleModelUnitTests(unittest.TestCase):
+    def test_solo_hash_and_m3_aliases(self):
+        ids = ["breed.large_white", "breed.pot_bellied"]
+        opts = dict(seeds_count=10, litter_size=8, include_runs=True)
+        solo = cycle_model.run_benchmark(breed_ids=ids, **opts)
+        aliases = cycle_model.run_benchmark(players=1, breed_ids=["large_white", "pot_bellied", *ids], **opts)
+        self.assertEqual(aliases["runs"], solo["runs"])
+        self.assertEqual(aliases["params"]["breeds"], ids)
+        self.assertEqual(aliases["result_hash"], "e5d718707405b0891f34ca5b182e124318ac3e8a3ba170b70c39ca00f3233bd6")
+        self.assertEqual(set(cycle_model.load_breeds()), {"breed.landrace", "breed.mangalica", *ids})
+
+    def test_party_size_bounds(self):
+        for players, size in [(0, 8), (5, 8), (3, 2)]:
+            with self.assertRaises(ValueError):
+                cycle_model.run_benchmark(players=players, litter_size=size, seeds_count=1)
+
+    def test_one_replacement_for_two_deaths_then_last_player_continues(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        policy = cycle_model.POLICIES["P4_full_path_stage4"]
+        cfg = dict(cycle_model.DEFAULT_CONFIG, base_death_prob=[100] * 4)
+        run = cycle_model.simulate_run(0, policy, breed, players=2, litter_size=3, cfg=cfg)
+        self.assertEqual((run.outcome, run.siblings_lost, run.playable_days), ("death", 3, 2))
+        self.assertEqual(cycle_model.simulate_run(0, policy, breed, players=2,
+                                                 litter_size=2, cfg=cfg).playable_days, 1)
+
+    def test_shared_alert_changes_second_players_risk(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        policy = cycle_model.POLICIES["P7_skill_spam_nosleep"]
+
+        def party(penalty):
+            cfg = dict(cycle_model.DEFAULT_CONFIG, noise_alert_threshold=0,
+                       alert_death_penalty=penalty, base_death_prob=[0] * 4)
+            return cycle_model.simulate_run(1, policy, breed, players=2, litter_size=2, cfg=cfg)
+
+        self.assertEqual(party(0).siblings_lost, 0)
+        self.assertEqual(party(0).final_alert, 2)
+        # Броски 0.681 и 0.496: при локальной тревоге 1 оба пережили бы день.
+        self.assertEqual(party(1).siblings_lost, 1)
+        self.assertEqual(party(1).outcome, "observation_end")
+        self.assertEqual(party(3).outcome, "death")
+
+    def test_coop_report_counts_first_denial_even_when_a_player_survives(self):
+        opts = dict(players=3, litter_size=4, seeds_count=30, include_runs=True)
+        report = cycle_model.run_benchmark(**opts)
+        self.assertEqual(report["result_hash"], cycle_model.run_benchmark(**opts)["result_hash"])
+        runs = report["runs"]
+        denied = [r for r in runs if r["siblings_lost"] > 1]
+        self.assertTrue(any(r["outcome"] == "escape" for r in denied))
+        self.assertTrue(any(r["siblings_lost"] == 1 for r in runs))
+        self.assertTrue(all(r["siblings_lost"] == 4 for r in runs if r["outcome"] == "death"))
+        self.assertEqual(report["pool_exhaustion_rate"], len(denied) / len(runs))
+        self.assertEqual(sum(r["pool_exhausted_count"] for r in report["summary"]), len(denied))
+
     def test_scoring_matches_zr10_formula(self):
         self.assertEqual(cycle_model.escape_score(1, 1.0), 140.0)
         self.assertEqual(cycle_model.death_score(1, 1.0), 63.0)
@@ -102,22 +154,22 @@ class CycleModelUnitTests(unittest.TestCase):
         breed = cycle_model.load_breeds()["large_white"]
         pol = replace(cycle_model.POLICIES["P1_early_stage1"], skills_per_day=0)
         opts = {"generation": 3, "route": "latch", "sire_trait": "T1"}
-        full = cycle_model.simulate_run(0, pol, breed, **opts)
-        reduced = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", **opts)
-        off = cycle_model.simulate_run(0, pol, breed, meta_mode="off", **opts)
+        full = cycle_model.simulate_run(1, pol, breed, **opts)
+        reduced = cycle_model.simulate_run(1, pol, breed, meta_mode="reduced", **opts)
+        off = cycle_model.simulate_run(1, pol, breed, meta_mode="off", **opts)
         self.assertEqual((full.ability, full.ability_cooldown_s, full.ability_uses), ("lever", 30.0, 2))
         self.assertEqual((reduced.ability_cooldown_s, reduced.ability_uses), (60.0, 1))
         self.assertEqual((off.traits, off.ability_uses, off.route_seconds), ((), 0, 114.0))
         self.assertEqual((full.route_seconds, full.route_noise), (106.0, 62.5))
-        g10 = cycle_model.simulate_run(0, pol, breed, **dict(opts, generation=10))
+        g10 = cycle_model.simulate_run(1, pol, breed, **dict(opts, generation=10))
         self.assertEqual(asdict(g10), dict(asdict(full), generation=10))
 
         for mode in ("full", "reduced", "off"):
-            clean = cycle_model.simulate_run(0, pol, breed, meta_mode=mode, **opts)
-            remembered = cycle_model.simulate_run(0, pol, breed, meta_mode=mode, farm_memory=("latch", "latch"), **opts)
+            clean = cycle_model.simulate_run(1, pol, breed, meta_mode=mode, **opts)
+            remembered = cycle_model.simulate_run(1, pol, breed, meta_mode=mode, farm_memory=("latch", "latch"), **opts)
             self.assertEqual(remembered.countermeasures_active, 2)
             self.assertEqual(remembered.route_seconds - clean.route_seconds, 24.0)
-        hardy = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", **dict(opts, sire_trait="T3"))
+        hardy = cycle_model.simulate_run(1, pol, breed, meta_mode="reduced", **dict(opts, sire_trait="T3"))
         self.assertEqual(hardy.ability_cooldown_s, 75.0)
         paired = [
             (
@@ -130,8 +182,8 @@ class CycleModelUnitTests(unittest.TestCase):
         self.assertIn(("T1",), [run.traits for run, _ in paired])
         self.assertTrue(all(run.traits == ("T1",) for _, run in paired))
         with self.assertRaises(ValueError):
-            cycle_model.simulate_run(0, pol, breed, generation=3, route="small_gap")
-        detour = cycle_model.simulate_run(0, pol, breed, generation=3, route="detour", farm_memory=("latch",))
+            cycle_model.simulate_run(1, pol, breed, generation=3, route="small_gap")
+        detour = cycle_model.simulate_run(1, pol, breed, generation=3, route="detour", farm_memory=("latch",))
         self.assertEqual(detour.ability_uses, 0)
         self.assertEqual(detour.route_seconds, 126.0)
 
