@@ -4,7 +4,7 @@ Shader "Pig/PigToon"
     {
         [MainColor] _BaseColor("Tint", Color) = (1, 1, 1, 1)
         [Toggle(_PALETTE_INDEXED)] _PaletteIndexed("Indexed Vertex Colors", Float) = 0
-        [NoScaleOffset] _PaletteTex("Palette (16 x 16, colors in top row)", 2D) = "white" {}
+        [NoScaleOffset] _PaletteTex("Palette (16 wide, colors in top row: 16 x 1 strip or 16 x 16)", 2D) = "white" {}
     }
 
     SubShader
@@ -17,6 +17,7 @@ Shader "Pig/PigToon"
         // Keep the material layout identical in every pass for the SRP Batcher.
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;
+            float4 _PaletteTex_TexelSize;
             float _PaletteIndexed;
         CBUFFER_END
 
@@ -111,9 +112,10 @@ Shader "Pig/PigToon"
             {
                 #if defined(_PALETTE_INDEXED)
                     // Author one index per triangle as red = index / 15 on all three corners.
-                    // Load the full-color top row of the 16 x 16 sRGB palette at mip zero.
+                    // Load the top row at mip zero: row 0 of a 16 x 1 strip, row 15 of a 16 x 16 palette.
                     int column = (int)round(saturate(vertexColor.r) * 15.0);
-                    vertexColor = LOAD_TEXTURE2D(_PaletteTex, int2(column, 15)).rgb;
+                    int topRow = max((int)_PaletteTex_TexelSize.w - 1, 0);
+                    vertexColor = LOAD_TEXTURE2D(_PaletteTex, int2(column, topRow)).rgb;
                 #endif
 
                 #if defined(UNITY_DOTS_INSTANCING_ENABLED)
