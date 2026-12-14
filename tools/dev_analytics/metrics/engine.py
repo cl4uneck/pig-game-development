@@ -116,10 +116,24 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
     for row in rows:
         if row.get("source_id") == "github_issues" and row.get("action"):
             issue = issues.get(row.get("task_key"), {})
-            for field in ("milestone_id", "timeline_status"):
+            for field in ("milestone_id", "timeline_status", "created_at"):
                 if field in issue:
                     row[field] = issue[field]
     coverage = compute_coverage(paths, rows, sources_state, outbox, events_or_store, registry)
+    # A later comment moves updated_at past the report window. Start those
+    # issues at creation and replay only transitions admitted by the cutoff.
+    future = {key for key, issue in issues.items() if issue.get("created_at")
+              and parse_utc(issue["occurred_at"]) > cutoff}
+    if future:
+        for row in rows:
+            if row.get("source_id") != "github_issues" or row.get("task_key") not in future:
+                continue
+            if not row.get("action"):
+                row.update(occurred_at=row["created_at"], status="open")
+                row.pop("closed_at", None)
+            elif row["action"] in ("closed", "reopened"):
+                row["status"] = "closed" if row["action"] == "closed" else "open"
+        rows.sort(key=lambda row: parse_utc(row["occurred_at"]))
     rows = [e for e in rows if _matches(e, filters, lower, cutoff)]
     incomplete = sorted({e["task_key"] for e in rows if e.get("timeline_status") in ("cached", "unavailable")})
     if incomplete:

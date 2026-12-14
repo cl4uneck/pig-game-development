@@ -150,6 +150,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                                  occurred_at=entry['created_at'], unique_key=f"issue:{number}:timeline:{entry['id']}",
                                  payload=dict(action=entry['event'])))
         prs = get('pulls', {'state': 'all', 'per_page': min(limit, 100)})
+        prior_links = None
         for pr in prs[:limit]:
             number = pr['number']
             detail = {**pr, **(get('pulls/' + str(number)) or {})}
@@ -179,6 +180,12 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                 approvals=sum(r.get('state') == 'APPROVED' for r in reviews),
                 changes_requested=sum(r.get('state') == 'CHANGES_REQUESTED' for r in reviews))
             issue_id, payload["issue_link_checked"] = _linked_issue(marker, detail, repo_id, gh)
+            if payload["issue_link_checked"] is False:
+                # Preserve the verified association in the offline rebuild source too.
+                if prior_links is None:
+                    prior_links = {r["pr_id"]: r.get("issue_id") for r in cached()
+                                   if r.get("event_type") == "pr_event" and r.get("repository_id") == repo_id}
+                issue_id = prior_links.get(number)
             rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id,
                              pr_id=number, issue_id=issue_id,
                              task_key=make_scoped_task_key(repo_id, issue_id) if issue_id else None,

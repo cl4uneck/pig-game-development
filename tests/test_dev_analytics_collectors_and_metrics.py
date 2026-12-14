@@ -250,12 +250,18 @@ class CollectorTests(Sandbox):
                 data = dict(data=dict(repository=dict(pullRequest=refs)))
             return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
 
+        options = dict(cache_dir=self.local, ttl_sec=0, max_runs=0)
         with AnalyticsStore(self.paths) as store:
             def refresh():
-                rows, meta = collect_github(DEV_REPO_ID, runner=runner, max_runs=0)
+                rows, meta = collect_github(DEV_REPO_ID, runner=runner, **options)
                 self.assertEqual(meta["status"], "available")
                 store.upsert_events(rows)
                 row, = normalize(store)
+                cached, _ = collect_github(DEV_REPO_ID, offline=True, **options)
+                store.rebuild_from_sources(cached)
+                rebuilt, = normalize(store)
+                for field in ("task_key", "issue_id", "merged_at"):
+                    self.assertEqual(rebuilt.get(field), row.get(field), field)
                 return row
             self.assertEqual(refresh()["task_key"], DEV_REPO_ID + "#42")
             pr.update(updated_at=AFTER, merged_at=AFTER)
@@ -288,13 +294,13 @@ class CollectorTests(Sandbox):
                 for series in (tasks["backlog"], result["milestones"]["M2"]["burnup"]):
                     self.assertEqual([d["completed"] for d in series], [0, 1, 0, 0])
 
-    def timeline_snapshot(self, store):
+    def timeline_snapshot(self, store, period_to="2026-03-07"):
         registry = build_default_registry()
         state = initial_activation_state(registry)
         for metric in state["metrics"].values():
             metric["activated_at"] = "2026-03-01T00:00:00Z"
         return compute_snapshot(store, self.paths, registry=registry, activation_state=state,
-                                filters=dict(milestone_id="M2", period_to="2026-03-07"))
+                                filters=dict(milestone_id="M2", period_to=period_to))
 
     def test_timeline_forbidden_preserves_filtered_history_on_disk(self):
         created, closed, reopened, comment = (f"2026-03-0{d}T12:00:00Z" for d in range(4, 8))
@@ -322,6 +328,14 @@ class CollectorTests(Sandbox):
                 for rebuild in (False, True):
                     if rebuild:
                         store.rebuild_from_sources(cached)
+                    if not forbidden and not rebuild:
+                        for end, expected in (("2026-03-04", [0]), ("2026-03-05", [0, 1]),
+                                              ("2026-03-06", [0, 1, 0])):
+                            with self.subTest(end=end, forbidden=forbidden, rebuild=rebuild):
+                                early = self.timeline_snapshot(store, end)["progress"]
+                                series = early["milestones"]["M2"]["burnup"]
+                                self.assertEqual([d["completed"] for d in series], expected)
+                                self.assertEqual(early["tasks"]["completed"], expected[-1])
                     snap = self.timeline_snapshot(store)
                     progress = snap["progress"]
                     self.assertEqual(progress["tasks"]["reopened"], 1)
