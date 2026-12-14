@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import json
+import math
 import os
 import re
 
@@ -32,6 +33,7 @@ FORBIDDEN_KEYS = ("diagnostics", "sessionId", "codeHash", "displayName", "steamP
 KEYWORDS = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "required", "properties", "additionalProperties",
     "propertyNames", "pattern", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "allOf", "if", "then",
+    "items", "minItems", "maxItems",
 }
 
 
@@ -40,6 +42,11 @@ def is_type(value, kind):
         return isinstance(value, dict)
     if kind == "string":
         return isinstance(value, str)
+    if kind == "array":
+        return isinstance(value, list)
+    if kind == "number":
+        # конечное число; bool не число, NaN и бесконечность (их принимает json.loads) отклоняются
+        return type(value) in (int, float) and math.isfinite(value)
     if kind == "integer":
         # как в JSON Schema 2020-12: число с нулевой дробной частью (1.0) - целое; bool не число
         return type(value) is int or (type(value) is float and value.is_integer())
@@ -76,6 +83,14 @@ def check(schema, value, path, root, out):
             out.append((path, "invalid_value", "значение меньше %s" % schema["minimum"]))
         if "maximum" in schema and value > schema["maximum"]:
             out.append((path, "invalid_value", "значение больше %s" % schema["maximum"]))
+    if isinstance(value, list):
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            out.append((path, "invalid_value", "элементов меньше %d" % schema["minItems"]))
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            out.append((path, "invalid_value", "элементов больше %d" % schema["maxItems"]))
+        if "items" in schema:
+            for i, item in enumerate(value):
+                check(schema["items"], item, path + (i,), root, out)
     if isinstance(value, dict):
         for key in schema.get("required", []):
             if key not in value:

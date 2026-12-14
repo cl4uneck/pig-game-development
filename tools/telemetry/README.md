@@ -4,7 +4,7 @@
 
 - Схема: `content/schemas/session-event.schema.json` (одна JSONL-строка готового экспорта, JSON Schema 2020-12, ключи `x-*` не используются).
 - Валидатор: `tools/telemetry/validate_session_log.py`, только стандартная библиотека (небольшой интерпретатор поднабора схемы, неизвестное ключевое слово схемы даёт ошибку, а не молчаливый пропуск).
-- Тесты: `python3 -B -m unittest discover -s tools/telemetry`. Фикстуры A–D читаются прямо из `docs/qa/m3-export-redaction-fixtures.md`.
+- Тесты: `python3 -B -m unittest discover -s tools/telemetry` (pytest в окружении не нужен, тесты на `unittest`). Фикстуры A–D читаются прямо из `docs/qa/m3-export-redaction-fixtures.md`.
 
 ```sh
 python3 tools/telemetry/validate_session_log.py fixture-export.jsonl            # готовый экспорт
@@ -25,6 +25,33 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 - `session_created`, `players_joined`: только слот `host`, без `attemptId`. `connect_attempt`, `connect_result`: слот `tester-NN`. `net_play_started`: `host` или `tester-NN`, с `attemptId` и `tick >= 1`.
 - Закрытые enum: `joinMode` (`direct`, `relay`), `joinMethod` (`code`, `ip`, `overlay`), `outcome` (`ok`, `fail`, `timeout`, `cancel`), `reason`.
 - `sessionId`, `codeHash`, `diagnostics` в экспорте запрещены. В режиме `--raw` валидатор удаляет ровно эти три ключа (как адаптер экспорта) и проверяет остальное; любое другое лишнее поле блокирует.
+
+## Игровые события §9 kill-теста (2.17.5, `#1054`)
+
+Источник: раздел 9 `design/killtest-spec.md` (pig-game-base). Имена событий и полей кроме сетевых — «принято агентом» (§9), уточняются в К-отчёте 2.0a. Запись событий из игры (Unity) вне задачи. Сетевые события и проверки попыток не менялись; новые события ключа попытки не имеют, `orphan_attempt` и `duplicate_attempt` их не касаются.
+
+Общие поля всех игровых событий (все обязательны, `additionalProperties: false`): `testSessionId`, `testerSlot` (`host` или `tester-NN`), `gameVersion`, `tUtc`. Поля внутри массивов и вложенных объектов тоже закрыты.
+
+| Событие (§9) | Имя | Поля сверх общих | Вход пересчёта |
+| :--- | :--- | :--- | :--- |
+| Выбор ветки развилки | `fork_branch_chosen` | `seed`, `layoutId`, `profileId`, `farmMemoryId`, `contentVersion`, `branchId` (`service`, `yard`), `routeIds[]`, `distanceMeters`, `guardExposureSeconds`, `outcome` (`pass`, `fail`, `timeout`, `error`), `errors[]` | `m3_fork.py` (`runs[]`) |
+| Применённая контрмера | `countermeasure_applied` | `runSeed`, `contentVersion`, `stageId`, `slots[]` `{slotId, variationId}`, `conditions[]` `{id, params: {slotId}}` | `m3_countermeasure.py` (`descriptors[]`) |
+| Наблюдение памяти | `memory_observed` | `escape_tag`, `runNumber` | `m3_countermeasure.py` (`memory`) |
+| Смерть | `pig_died` | `runNumber`, `deathReason`, `stage`, `deathScore` | R34, B11 |
+| Бирка забега | `run_score_tag` | `seed`, `breed`, `outcome` (`escape`, `death`), `stage`, `raw_score`, `tag{stage, outcome, base_escape_score, stage_mult, outcome_factor, breed_mult, generation_mult, trait_mult, total_player_mult, stage_clear_bonus, full_path_bonus, raw_score}` | `m3_score_tag.py` (`runs[]`) |
+| Начало забега | `run_started` | `runNumber` | `m3_r33.py` (старт забега, окно 90 минут от `tUtc`) |
+| Получение управления | `control_granted` | `runNumber` | `m3_r33.py` (`run3_control_granted`) |
+
+Сверка имён с пересчётами выполнена тестом `test_field_names_match_recount_inputs` (имя поля должно встречаться в исходнике соответствующего скрипта). Поля не содержат PII: только идентификаторы формата `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, числа и перечни; сквозной тест прогоняет синтетический журнал через `tools/privacy/pii_scan.py` (код 0).
+
+Решения по формату (источники не определяют, значения не выдуманы):
+
+1. `deathReason`, `breed`, `layoutId` и прочие идентификаторы: закрытого справочника нет, проверяется только формат идентификатора. Перечень `DeathReason` нужен от сима.
+2. `seed`, `runSeed`: целое `>= 0`. `m3_score_tag.py` допускает и непустую строку: не перенесено (в интерпретаторе схемы нет объединения типов).
+3. `playerEvidence[]` из `m3_fork.py` и `null` в нём (ненаблюдаемый ввод) в §9 не перечислены и в событие не входят. Поля `errors[]` — идентификаторы ошибок, без текста.
+4. `escape_tag`: формат `tag.<сегмент>[.<сегмент>...]`, до 4 сегментов (`tag.passage.narrow_gap`).
+5. `runNumber >= 1`; `stage >= 1`; числа `distanceMeters`, `guardExposureSeconds`, `deathScore`, `raw_score` и множители бирки: конечные, `>= 0`.
+6. Для массивов и дробных чисел интерпретатор валидатора получил `type: array` и `number` (конечное число, bool, NaN и бесконечность отклоняются), `items`, `minItems`, `maxItems`. Указатель элемента массива в отчёте — `<key>`.
 
 ## Первичный ключ попытки
 

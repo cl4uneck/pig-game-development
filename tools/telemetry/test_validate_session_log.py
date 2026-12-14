@@ -3,6 +3,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -229,8 +231,153 @@ class CliTests(unittest.TestCase):
             self.assertEqual(v.main(["/nonexistent/x.jsonl"]), 2)
 
     def test_schema_is_json_with_closed_events(self):
-        self.assertEqual(SCHEMA["properties"]["event"]["enum"],
+        self.assertEqual(SCHEMA["properties"]["event"]["enum"][:5],
                          ["session_created", "players_joined", "connect_attempt", "connect_result", "net_play_started"])
+        self.assertEqual(SCHEMA["properties"]["event"]["enum"][5:], list(GAME))
+
+GCOMMON = {"testSessionId": "s-1", "testerSlot": "tester-01", "gameVersion": GV, "tUtc": "2026-12-12T10:00:00.000Z"}
+TAG = {"stage": 1, "outcome": "escape", "base_escape_score": 100, "stage_mult": 1.0, "outcome_factor": 1, "breed_mult": 1.25,
+       "generation_mult": 1, "trait_mult": 1.1, "total_player_mult": 1.375, "stage_clear_bonus": 0, "full_path_bonus": 0,
+       "raw_score": 137.5}
+# событие §9 -> (поля сверх общих, вход пересчёта tools/recount)
+GAME = {
+    "fork_branch_chosen": {"seed": 7, "layoutId": "layout-a", "profileId": "profile-a", "farmMemoryId": "mem-0",
+                           "contentVersion": "c1", "branchId": "yard", "routeIds": ["route.yard"], "distanceMeters": 18.5,
+                           "guardExposureSeconds": 0, "outcome": "pass", "errors": []},
+    "countermeasure_applied": {"runSeed": 7, "contentVersion": "c1", "stageId": "stage1",
+                               "slots": [{"slotId": "slot-1", "variationId": "welded_gap"}],
+                               "conditions": [{"id": "countermeasure.welded_gap_v1", "params": {"slotId": "slot-1"}}]},
+    "memory_observed": {"escape_tag": "tag.passage.narrow_gap", "runNumber": 2},
+    "pig_died": {"runNumber": 1, "deathReason": "fall", "stage": 1, "deathScore": 12.5},
+    "run_score_tag": {"seed": 7, "breed": "breed-a", "outcome": "escape", "stage": 1, "raw_score": 137.5, "tag": TAG},
+    "run_started": {"runNumber": 3},
+    "control_granted": {"runNumber": 3},
+}
+
+
+def gev(name, **kw):
+    d = dict(GCOMMON, event=name, **GAME[name])
+    d.update(kw)
+    return d
+
+
+def gline(name, drop=(), **kw):
+    d = gev(name, **kw)
+    for k in drop:
+        d.pop(k, None)
+    return json.dumps(d)
+
+
+# (поле, плохое значение, ожидаемый (указатель, код)) для каждого события
+RED = {
+    "fork_branch_chosen": [("branchId", "road", "/branchId", "invalid_value"), ("outcome", "ok", "/outcome", "invalid_value"),
+                           ("distanceMeters", "18", "/distanceMeters", "invalid_type"), ("distanceMeters", -1, "/distanceMeters", "invalid_value"),
+                           ("routeIds", "route.yard", "/routeIds", "invalid_type"), ("routeIds", [], "/routeIds", "invalid_value"),
+                           ("errors", [3], "/errors/<key>", "invalid_type"), ("seed", 1.5, "/seed", "invalid_type")],
+    "countermeasure_applied": [("slots", [], "/slots", "invalid_value"), ("conditions", {}, "/conditions", "invalid_type"),
+                               ("slots", [{"slotId": "a", "variationId": "b", "x": 1}], "/slots/<key>/<key>", "unknown_field"),
+                               ("conditions", [{"id": "c", "params": {"slotId": 5}}], "/conditions/<key>/params/slotId", "invalid_type"),
+                               ("runSeed", "7", "/runSeed", "invalid_type")],
+    "memory_observed": [("escape_tag", "narrow_gap", "/escape_tag", "invalid_value"), ("runNumber", 0, "/runNumber", "invalid_value"),
+                        ("runNumber", "2", "/runNumber", "invalid_type")],
+    "pig_died": [("deathReason", "fell off", "/deathReason", "invalid_value"), ("stage", 0, "/stage", "invalid_value"),
+                 ("deathScore", "12", "/deathScore", "invalid_type"), ("deathScore", True, "/deathScore", "invalid_type")],
+    "run_score_tag": [("outcome", "win", "/outcome", "invalid_value"), ("raw_score", "137.5", "/raw_score", "invalid_type"),
+                      ("tag", dict(TAG, extra=1), "/tag/<key>", "unknown_field"),
+                      ("tag", dict(TAG, outcome="draw"), "/tag/outcome", "invalid_value"),
+                      ("tag", dict(TAG, trait_mult="1"), "/tag/trait_mult", "invalid_type")],
+    "run_started": [("runNumber", 0, "/runNumber", "invalid_value"), ("runNumber", "3", "/runNumber", "invalid_type")],
+    "control_granted": [("runNumber", None, "/runNumber", "invalid_type"), ("runNumber", 2.5, "/runNumber", "invalid_type")],
+}
+
+
+class GameEventTests(unittest.TestCase):
+    def test_green_each_event(self):
+        for name in GAME:
+            with self.subTest(name=name):
+                self.assertEqual(codes([gline(name)]), [])
+
+    def test_green_all_in_one_journal_with_network_events(self):
+        lines = [attempt(), result()] + [gline(n) for n in GAME]
+        self.assertEqual(codes(lines), [])
+
+    def test_green_host_slot_and_no_attempt_key_needed(self):
+        for name in GAME:
+            self.assertEqual(codes([gline(name, testerSlot="host")]), [])
+
+    def test_red_extra_field(self):
+        for name in GAME:
+            for key in ("displayName", "attemptId", "joinMode", "sessionId"):
+                with self.subTest(name=name, key=key):
+                    self.assertEqual(codes([gline(name, **{key: "x"})]), [(1, "/" + key, "unknown_field")])
+
+    def test_red_missing_field(self):
+        for name in GAME:
+            for key in GAME[name]:
+                with self.subTest(name=name, key=key):
+                    self.assertEqual(codes([gline(name, drop=(key,))]), [(1, "/" + key, "missing_field")])
+            with self.subTest(name=name, key="testSessionId"):
+                self.assertEqual(codes([gline(name, drop=("testSessionId",))]), [(1, "/testSessionId", "missing_field")])
+
+    def test_red_bad_values(self):
+        for name, cases in RED.items():
+            self.assertEqual(set(GAME) - set(RED), set())
+            for key, bad, pointer, code in cases:
+                with self.subTest(name=name, key=key, bad=bad):
+                    self.assertEqual(codes([gline(name, **{key: bad})]), [(1, pointer, code)])
+
+    def test_red_common_fields(self):
+        for name in GAME:
+            self.assertEqual(codes([gline(name, testerSlot="player-1")]), [(1, "/testerSlot", "invalid_value")])
+            self.assertEqual(codes([gline(name, tUtc="2026-02-30T10:00:00.000Z")]), [(1, "/tUtc", "invalid_value")])
+            self.assertEqual(codes([gline(name, gameVersion=5)]), [(1, "/gameVersion", "invalid_type")])
+
+    def test_nan_is_not_a_number(self):
+        line = gline("pig_died").replace("12.5", "NaN")
+        self.assertEqual(codes([line]), [(1, "/deathScore", "invalid_type")])
+
+    def test_network_attempt_rules_unchanged_by_game_events(self):
+        play = gline("run_started")
+        self.assertEqual(codes([play, result()]), [(2, "/attemptId", "orphan_attempt")])
+
+    def test_field_names_match_recount_inputs(self):
+        recount = os.path.join(ROOT, "tools", "recount")
+        wanted = {
+            "m3_fork.py": ("fork_branch_chosen", ["seed", "layoutId", "profileId", "farmMemoryId", "contentVersion", "gameVersion",
+                                                   "branchId", "routeIds", "distanceMeters", "guardExposureSeconds", "outcome", "errors"]),
+            "m3_countermeasure.py": ("countermeasure_applied", ["runSeed", "contentVersion", "stageId", "slots", "conditions"]),
+            "m3_score_tag.py": ("run_score_tag", ["seed", "breed", "outcome", "stage", "raw_score", "tag"] + list(TAG)),
+            "m3_r33.py": ("run_started", ["runNumber"]),
+        }
+        for fname, (event, fields) in wanted.items():
+            with open(os.path.join(recount, fname), encoding="utf-8") as f:
+                src = f.read()
+            for field in fields:
+                with self.subTest(file=fname, field=field):
+                    self.assertIn(field.replace("runNumber", "run"), src)
+        for field in ("seed", "layoutId", "branchId", "routeIds"):
+            self.assertIn(field, GAME["fork_branch_chosen"] | GCOMMON)
+        branch = next(b for b in SCHEMA["allOf"] if b["if"]["properties"]["event"]["const"] == "run_score_tag")
+        self.assertEqual(set(TAG), set(branch["then"]["properties"]["tag"]["properties"]))
+
+    def test_synthetic_journal_cli_and_pii_scan(self):
+        lines = [ev("session_created").replace("tester-01", "host"), attempt(), result()]
+        lines += [gline(n) for n in GAME]
+        with tempfile.TemporaryDirectory() as d:
+            journal = os.path.join(d, "journal.jsonl")
+            with open(journal, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(v.main([journal]), 0)
+            self.assertEqual(json.loads(buf.getvalue())["errors"], 0)
+            labels = os.path.join(d, "labels.txt")
+            with open(labels, "w", encoding="utf-8") as f:
+                f.write("Tester A\n")
+            scan = os.path.join(ROOT, "tools", "privacy", "pii_scan.py")
+            r = subprocess.run([sys.executable, "-B", scan, journal, "--labels", labels, "--report", os.path.join(d, "r.json")],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == "__main__":
