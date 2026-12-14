@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
+import swarm_rules as _rules
 from swarm_rules import glob_re
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "swarm_config.json"
@@ -227,9 +228,10 @@ def exclusive_path(path: str, globs: list[str] | tuple[str, ...]) -> bool:
 
     Литерал — совпадает с маской `exclusive_globs` или лежит в несливаемом каталоге
     (`…/ProjectSettings`). Маска — сама ограничена несливаемыми файлами: последний сегмент
-    оканчивается на несливаемое расширение (`Assets/**/*.prefab`) или литеральная часть лежит
-    под несливаемым каталогом (`game/ProjectSettings/**`). Широкая маска (`game/**`) — нет:
-    сцены, префабы, `.asset` и `ProjectSettings/` задача перечисляет в зоне явно."""
+    оканчивается на несливаемое расширение (`Assets/**/*.prefab`) или один из литеральных
+    сегментов — несливаемый каталог (`game/ProjectSettings/**`, `**/ProjectSettings/**`).
+    Широкая маска (`game/**`) — нет: сцены, префабы, `.asset` и `ProjectSettings/` задача
+    перечисляет в зоне явно."""
     p = _norm_glob(path)
     if not p or p.startswith(EXT_PREFIX):
         return False
@@ -241,8 +243,16 @@ def exclusive_path(path: str, globs: list[str] | tuple[str, ...]) -> bool:
         if any(_matches_zone_path(p, g) for g in globs):
             return True
         return any(seg.casefold() in dirs for seg in p.split("/"))
-    head = _literal_prefix(p)
-    return any(seg.casefold() in dirs for seg in head.split("/")[:-1])
+    return any(seg.casefold() in dirs for seg in p.split("/") if not _has_glob(seg))
+
+
+def _literal_file(path: str, suffixes: tuple[str, ...]) -> bool:
+    """Литерал зоны — файл: несливаемое расширение или расширение в последнем сегменте (`.txt`).
+    Иначе литерал — каталог (`game/ProjectSettings`), он покрывает всё под собой."""
+    if _has_glob(path):
+        return False
+    last = path.rsplit("/", 1)[-1]
+    return bool(_exclusive_suffix(path, suffixes)) or "." in last[1:]
 
 
 def exclusive_overlap(a: str, b: str, globs: list[str] | tuple[str, ...]) -> bool:
@@ -254,9 +264,17 @@ def exclusive_overlap(a: str, b: str, globs: list[str] | tuple[str, ...]) -> boo
     na, nb = _norm_glob(a), _norm_glob(b)
     if na.startswith(EXT_PREFIX) or nb.startswith(EXT_PREFIX):
         return globs_overlap(na, nb)
-    if not (exclusive_path(na, globs) and exclusive_path(nb, globs) and globs_overlap(na, nb)):
+    if not (exclusive_path(na, globs) and exclusive_path(nb, globs)):
         return False
     suffixes, _ = _exclusive_kinds(tuple(globs))
+    # Литерал-файл и маска: только полный путь файла по маске. Запасная ветка `globs_overlap`
+    # (литерал — каталог, под которым маска может что-то найти) давала `Beach.unity` против `**/Net/*.unity`.
+    if _literal_file(na, suffixes) and _has_glob(nb):
+        return _matches_zone_path(na, nb)
+    if _literal_file(nb, suffixes) and _has_glob(na):
+        return _matches_zone_path(nb, na)
+    if not globs_overlap(na, nb):
+        return False
     sa, sb = _exclusive_suffix(na, suffixes), _exclusive_suffix(nb, suffixes)
     return not (sa and sb and sa != sb)
 
@@ -328,6 +346,178 @@ def file_zone_overlap(cfg: dict, candidate: dict, candidate_labels: list[str],
                                                  additions, active_additions)):
                 return {"candidate_path": candidate_path, "active_path": active_path}
     return None
+
+
+# --------------------------------------------------------------------------- PR задачи и активная зона
+
+# Одна логика для `swarm_queue.py next` и `swarm_claim.py claim` (SW-ZONES, возврат ревью #867).
+REFS_RE = re.compile(r"^[ \t]{0,3}refs[ \t]*:?[ \t]+(?:([\w.-]+/[\w.-]+))?#(\d+)\b",
+                     re.IGNORECASE | re.MULTILINE)
+NEXT_ISSUE_REF_RE = re.compile(r"[ \t]*,[ \t]*(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+PARTIAL_LABEL = "partial-delivery"
+
+
+def listed_refs(pattern: re.Pattern[str], text: str, repo: str, queue_repo: str, out: list[int]) -> None:
+    """Дописать в `out` issue очереди из ссылок `pattern` и следующих за ними списков `, #N`."""
+    for first in pattern.finditer(text):
+        match = first
+        while match:
+            target, number = match.group(1) or repo, int(match.group(2))
+            if target.lower() == queue_repo.lower() and number not in out:
+                out.append(number)
+            match = NEXT_ISSUE_REF_RE.match(text, match.end())
+
+
+def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs: bool = False) -> list[int]:
+    """Issue очереди из `Closes`, маркера `swarm:pr` и (с `include_refs`) `Refs` и списков ссылок."""
+    out = _rules.closes_refs(body, repo, queue_repo)
+    marked = (parse_marker(body, "pr") or {}).get("issue")
+    if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 and marked not in out:
+        out.append(marked)
+    if include_refs:
+        for pattern, text in ((_rules.CLOSES_RE, _rules.unquoted(body)), (REFS_RE, body or "")):
+            listed_refs(pattern, text, repo, queue_repo, out)
+    return out
+
+
+def refs_only(body: str | None, repo: str, queue_repo: str, n: int) -> bool:
+    """PR ссылается на issue `n` строкой `Refs` и не закрывает её (`Closes`): частичная поставка."""
+    refs: list[int] = []
+    listed_refs(REFS_RE, body or "", repo, queue_repo, refs)
+    closes: list[int] = []
+    listed_refs(_rules.CLOSES_RE, _rules.unquoted(body), repo, queue_repo, closes)
+    return n in refs and n not in closes
+
+
+def latest_merged_pr(timeline: list, n: int, queue_repo: str) -> dict | None:
+    """Последний слитый PR из перекрёстных ссылок ленты issue, который связан с ней (`Closes`, `Refs`, маркер)."""
+    best = None
+    for event in timeline:
+        if not isinstance(event, dict) or event.get("event") != "cross-referenced":
+            continue
+        source = (event.get("source") or {}).get("issue")
+        if not isinstance(source, dict):
+            continue
+        merged_at = (source.get("pull_request") or {}).get("merged_at")
+        repo = (source.get("repository") or {}).get("full_name")
+        if not merged_at or not isinstance(repo, str) or not isinstance(source.get("number"), int):
+            continue
+        body = source.get("body") or ""
+        if n not in linked_issues(body, repo, queue_repo, include_refs=True):
+            continue
+        user = source.get("user")
+        row = {"repo": repo, "number": source["number"], "author": user.get("login") if isinstance(user, dict) else None,
+               "merged_at": merged_at, "body": body, "url": source.get("html_url")}
+        if best is None or merged_at > best["merged_at"]:
+            best = row
+    return best
+
+
+def revision_reserve(labels: list[str], merged_pr: dict | None, n: int, queue_repo: str,
+                     now: datetime, hours: float) -> str | None:
+    """Автор частичной поставки, за которым задача `status:ready` + `partial-delivery` закреплена
+    `hours` после слияния его PR с `Refs` без `Closes`; иначе None."""
+    if PARTIAL_LABEL not in labels or "status:ready" not in labels or not isinstance(merged_pr, dict):
+        return None
+    if not isinstance(merged_pr.get("number"), int):
+        return None
+    if not refs_only(merged_pr.get("body"), str(merged_pr.get("repo", "")), queue_repo, n):
+        return None
+    author, merged = merged_pr.get("author"), merged_pr.get("merged_at")
+    if not author or not merged:
+        return None
+    return author if (now - parse_iso(merged)).total_seconds() / 3600.0 < hours else None
+
+
+def zone_can_block(zone: list[str], cfg: dict | None) -> bool:
+    """В зоне есть путь, который вообще может заблокировать (несливаемый файл или `ext:`)."""
+    globs = exclusive_globs(cfg)
+    return any(_norm_glob(f).startswith(EXT_PREFIX) or exclusive_path(f, globs) for f in zone)
+
+
+def active_zones(meta: dict, prs: list[dict] | None, complete: bool = True) -> list[tuple[dict, int | None]]:
+    """Активная зона задачи в работе: `[(meta с files и repo, номер PR или None)]`.
+
+    `prs` — открытые PR задачи (`Closes`, маркер `swarm:pr`, `Refs`) в обоих репозиториях с полями
+    `repo`, `number`, `files`. Задача с открытым PR меняет только файлы PR (в репозитории PR): они и
+    есть её зона. Без PR — объявленная зона. Данные неполные (`complete=False`: список PR не прочитан;
+    у PR нет списка файлов) — объявленная зона плюс всё, что известно (консервативно)."""
+    zones: list[tuple[dict, int | None]] = []
+    known = complete
+    for pr in prs or []:
+        files = pr.get("files") if isinstance(pr, dict) else None
+        if not isinstance(files, list):
+            known = False
+            continue
+        zones.append(({**meta, "files": [str(f) for f in files], "repo": pr.get("repo")}, pr.get("number")))
+    if not known or not zones:
+        zones.insert(0, (meta, None))
+    return zones
+
+
+def active_zone_conflict(cfg: dict, candidate: dict, candidate_labels: list[str], active: dict,
+                         active_labels: list[str], prs: list[dict] | None,
+                         complete: bool = True) -> dict | None:
+    """Первое пересечение зоны кандидата с активной зоной задачи (`active_zones`); `pr` — если зона из PR."""
+    for meta, number in active_zones(active, prs, complete):
+        conflict = file_zone_overlap(cfg, candidate, candidate_labels, meta, active_labels)
+        if conflict:
+            return {**conflict, **({"pr": number} if number else {})}
+    return None
+
+
+def open_pulls(gh: Any, repos: list[str] | tuple[str, ...]) -> tuple[list[dict], bool]:
+    """Открытые PR репозиториев (строки API с полем `repo`) и признак полноты списка во всех репозиториях."""
+    out: list[dict] = []
+    complete = True
+    for repo in dict.fromkeys(repos):
+        try:
+            status, data, headers = gh.api("GET", f"repos/{repo}/pulls", {"state": "open"}, paginate=True)
+        except GitHubError:
+            complete = False
+            continue
+        if status != 200 or not isinstance(data, list) or 'rel="next"' in (headers or {}).get("link", ""):
+            complete = False
+            continue
+        out.extend({**pr, "repo": repo} for pr in data
+                   if isinstance(pr, dict) and pr.get("state", "open") == "open")
+    return out, complete
+
+
+def pull_files(gh: Any, repo: str, number: int) -> list[str] | None:
+    """Пути файлов PR (с прежними именами при переименовании) или None, если список не прочитан."""
+    try:
+        status, data, _ = gh.api("GET", f"repos/{repo}/pulls/{number}/files", None, paginate=True)
+    except GitHubError:
+        return None
+    if status != 200 or not isinstance(data, list):
+        return None
+    out: list[str] = []
+    for f in data:
+        for key in ("filename", "previous_filename"):
+            if isinstance(f, dict) and f.get(key) and f[key] not in out:
+                out.append(f[key])
+    return out
+
+
+def issue_open_prs(gh: Any, repos: list[str] | tuple[str, ...], queue_repo: str,
+                   issues: set[int]) -> tuple[dict[int, list[dict]], bool]:
+    """Открытые PR обоих репозиториев, связанные с `issues`: `{issue: [{repo, number, files}]}` и полнота.
+
+    Файлы читаются только у связанных PR; не прочитаны — `files: None` (`active_zones` добавит объявленную зону)."""
+    pulls, complete = open_pulls(gh, repos)
+    out: dict[int, list[dict]] = {}
+    for pr in pulls:
+        number = pr.get("number")
+        if not isinstance(number, int):
+            continue
+        linked = [n for n in linked_issues(pr.get("body"), pr["repo"], queue_repo, include_refs=True) if n in issues]
+        if not linked:
+            continue
+        row = {"repo": pr["repo"], "number": number, "files": pull_files(gh, pr["repo"], number)}
+        for n in linked:
+            out.setdefault(n, []).append(row)
+    return out, complete
 
 
 # --------------------------------------------------------------------------- маркеры

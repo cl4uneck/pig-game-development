@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -72,6 +73,57 @@ def snap(issues=(), prs=(), claims=(), merged=()):
     return {"schema": 1, "now": NOW, "queue_repo": CFG["queue_repo"], "repos": CFG["repos"],
             "issues": list(issues), "prs": prs, "open_pr_counts": open_pr_counts,
             "merged_prs": list(merged), "claims": list(claims)}
+
+
+class NetFake(FakeGitHub):
+    """`FakeGitHub` + открытые PR обоих репозиториев, файлы PR, лента issue и `updated_at` карточек.
+
+    Часы — `NOW` снимка; `add_issue` ставит `updated_at` (по умолчанию за 2 ч до `NOW`)."""
+
+    OLD = "2026-12-10T10:00:00Z"
+
+    def __init__(self, now=NOW):
+        super().__init__()
+        self.clock = lib.parse_iso(now)
+        self.open_prs = {repo: [] for repo in CFG["repos"].values()}
+        self.pr_files = {}
+        self.timelines = {}
+        self.broken = set()  # репозитории, где список PR не читается (HTTP 502)
+
+    def add_issue(self, number, *args, updated_at=None, **kw):
+        row = super().add_issue(number, *args, **kw)
+        row["updated_at"] = updated_at or self.OLD
+        return row
+
+    def add_pr(self, repo, number, body, files, author="x"):
+        self.open_prs.setdefault(repo, []).append(
+            {"number": number, "body": body, "state": "open", "user": {"login": author}})
+        self.pr_files[(repo, number)] = list(files)
+
+    def api(self, method, path, fields=None, paginate=False):
+        route = path.lstrip("/").split("?", 1)[0]
+        if method.upper() == "GET":
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls", route)
+            if m:
+                self.calls.append(("GET", route))
+                if m.group(1) in self.broken:
+                    return 502, {"message": "injected"}, self._headers()
+                return 200, [dict(pr) for pr in self.open_prs.get(m.group(1), [])], self._headers()
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)/files", route)
+            if m:
+                self.calls.append(("GET", route))
+                files = self.pr_files.get((m.group(1), int(m.group(2))))
+                if files is None:
+                    return 404, {"message": "Not Found"}, self._headers()
+                return 200, [{"filename": f} for f in files], self._headers()
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/timeline", route)
+            if m:
+                self.calls.append(("GET", route))
+                timeline = self.timelines.get(int(m.group(2)))
+                if timeline is None:
+                    return 404, {"message": "Not Found"}, self._headers()
+                return 200, list(timeline), self._headers()
+        return super().api(method, path, fields, paginate)
 
 
 def run(argv, snapshot, cfg=None):
@@ -656,7 +708,7 @@ class TestUnblock(unittest.TestCase):
         old = "2026-12-10T10:00:00Z"
         s = snap([issue(1, "Z1", status="status:in-review", created=old),
                   issue(2, "Z2", status="status:in-review", created=old)])
-        gh = FakeGitHub()
+        gh = NetFake()  # живая перепроверка: открытые PR обоих репозиториев и `updated_at`
         gh.add_issue(1, labels=["status:in-review", "type:task"])
         gh.add_issue(2, labels=["status:in-review", "type:task"])
         gh.refs["refs/heads/claim/2"] = gh._make_commit(lib.render_claim_message(

@@ -28,12 +28,16 @@
   Зависимость без issue не выполнена. `type:task|decision` без `swarm:task` с `id` — не работа.
   Метка `lock` — задача вне очереди агентов (не кандидат, не в лимитах).
 - Зоны файлов активных задач = метки `status:claimed|in-review` ∪ живые клеймы. Активная зона задачи
-  с открытым PR (`Closes`, маркер `swarm:pr`, `Refs`) — файлы PR, иначе объявленная зона. Блокирует
+  с открытым PR (`Closes`, маркер `swarm:pr`, `Refs`) — файлы PR, иначе объявленная зона
+  (`swarm_lib.active_zones`; та же логика у `swarm_claim.py claim`). Блокирует
   только пересечение несливаемых файлов Unity (`zones.exclusive_globs`), явно перечисленных в обеих
   зонах; `ext:` — при точном равенстве. Остальные зоны — план, не замок (SW-ZONES, 14.12.2026).
 - `unblock` возвращает в `status:ready` (или `status:blocked` при невыполненных зависимостях) карточку
   `status:in-review` без открытого PR и без живого клейма, не менявшуюся дольше
-  `zones.in_review_grace_minutes`, и оставляет комментарий.
+  `zones.in_review_grace_minutes`, и оставляет комментарий. `--apply` перед таким переходом (и перед
+  `partial_delivery`) перечитывает карточку (состояние, метки, `updated_at`), открытые PR обоих
+  репозиториев и клеймы; данные неполные или снимок устарел — переход пропускается (`skipped`).
+  `partial_closed` снимает метку только со свежезакрытой issue.
 - Частичная поставка (SW-PARTIAL, 14.12.2026): если последний слитый PR такой карточки ссылается на неё
   `Refs` без `Closes` (`partial_prs` снимка — из ленты issue), `unblock` ставит `partial-delivery`, пишет
   комментарий «сдано / остаток / чего ждёт» по разделу «Остаток» PR и переводит: есть что делать, остаток
@@ -88,11 +92,15 @@ HUMANS_PATH = rules.HUMANS_PATH  # запасной путь
 _HUMANS: frozenset | None = None  # кэш humans.txt; тесты подменяют
 
 TITLE_ID_RE = re.compile(r"^\s*\[([^\]]+)\]")
-REFS_RE = re.compile(r"^[ \t]{0,3}refs[ \t]*:?[ \t]+(?:([\w.-]+/[\w.-]+))?#(\d+)\b",
-                     re.IGNORECASE | re.MULTILINE)
-NEXT_ISSUE_REF_RE = re.compile(r"[ \t]*,[ \t]*(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+# Связь PR с задачами — общая для очереди и клейма (`swarm_lib`).
+REFS_RE = lib.REFS_RE
+NEXT_ISSUE_REF_RE = lib.NEXT_ISSUE_REF_RE
+_listed_refs = lib.listed_refs
+linked_issues = lib.linked_issues
+refs_only = lib.refs_only
+latest_merged_pr = lib.latest_merged_pr
 
-PARTIAL_LABEL = "partial-delivery"
+PARTIAL_LABEL = lib.PARTIAL_LABEL
 
 BOARD_MARKER = "<!-- swarm:board -->"
 BOARD_START, BOARD_END = "<!-- swarm:board:start -->", "<!-- swarm:board:end -->"
@@ -216,38 +224,6 @@ def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = Tr
     return data if want is None or isinstance(data, want) else None
 
 
-def _listed_refs(pattern: re.Pattern[str], text: str, repo: str, queue_repo: str, out: list[int]) -> None:
-    """Дописать в `out` issue очереди из ссылок `pattern` и следующих за ними списков `, #N`."""
-    for first in pattern.finditer(text):
-        match = first
-        while match:
-            target, number = match.group(1) or repo, int(match.group(2))
-            if target.lower() == queue_repo.lower() and number not in out:
-                out.append(number)
-            match = NEXT_ISSUE_REF_RE.match(text, match.end())
-
-
-def linked_issues(body: str | None, repo: str, queue_repo: str, *, include_refs: bool = False) -> list[int]:
-    """Issue очереди из `Closes`, маркера `swarm:pr` и, для диагностики, `Refs` и списков ссылок."""
-    out = rules.closes_refs(body, repo, queue_repo)
-    marked = (lib.parse_marker(body, "pr") or {}).get("issue")
-    if isinstance(marked, int) and not isinstance(marked, bool) and marked > 0 and marked not in out:
-        out.append(marked)
-    if include_refs:
-        for pattern, text in ((rules.CLOSES_RE, rules.unquoted(body)), (REFS_RE, body or "")):
-            _listed_refs(pattern, text, repo, queue_repo, out)
-    return out
-
-
-def refs_only(body: str | None, repo: str, queue_repo: str, n: int) -> bool:
-    """PR ссылается на issue `n` строкой `Refs` и не закрывает её (`Closes`): частичная поставка."""
-    refs: list[int] = []
-    _listed_refs(REFS_RE, body or "", repo, queue_repo, refs)
-    closes: list[int] = []
-    _listed_refs(rules.CLOSES_RE, rules.unquoted(body), repo, queue_repo, closes)
-    return n in refs and n not in closes
-
-
 def collect_review_details(gh: Any, row: dict) -> str | None:
     """Add authors and push timing, and return mergeability for the recorded PR head."""
     repo, number = row["repo"], row["number"]
@@ -312,29 +288,6 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             "repos": dict(cfg["repos"]), "issues": issues, "prs": prs,
             "open_pr_counts": open_pr_counts, "claims": claims,
             "partial_prs": collect_partial_prs(gh, queue_repo, issues, prs)}
-
-
-def latest_merged_pr(timeline: list, n: int, queue_repo: str) -> dict | None:
-    """Последний слитый PR из перекрёстных ссылок ленты issue, который связан с ней (`Closes`, `Refs`, маркер)."""
-    best = None
-    for event in timeline:
-        if not isinstance(event, dict) or event.get("event") != "cross-referenced":
-            continue
-        source = (event.get("source") or {}).get("issue")
-        if not isinstance(source, dict):
-            continue
-        merged_at = (source.get("pull_request") or {}).get("merged_at")
-        repo = (source.get("repository") or {}).get("full_name")
-        if not merged_at or not isinstance(repo, str) or not isinstance(source.get("number"), int):
-            continue
-        body = source.get("body") or ""
-        if n not in linked_issues(body, repo, queue_repo, include_refs=True):
-            continue
-        row = {"repo": repo, "number": source["number"], "author": _login(source.get("user")),
-               "merged_at": merged_at, "body": body, "url": source.get("html_url")}
-        if best is None or merged_at > best["merged_at"]:
-            best = row
-    return best
 
 
 def collect_partial_prs(gh: Any, queue_repo: str, issues: list[dict], prs: list[dict]) -> dict[str, dict | None]:
@@ -575,7 +528,7 @@ class Queue:
         self.issue_prs: dict[int, list[dict]] = {}
         queue_repo = str(snapshot.get("queue_repo") or cfg.get("queue_repo", ""))
         for pr in self.prs if isinstance(self.prs, list) else []:
-            if not isinstance(pr, dict) or not isinstance(pr.get("files"), list):
+            if not isinstance(pr, dict):
                 continue
             for n in linked_issues(pr.get("body"), str(pr.get("repo", "")), queue_repo, include_refs=True):
                 self.issue_prs.setdefault(n, []).append(pr)
@@ -688,14 +641,9 @@ class Queue:
                 and (any(s in self.labels(n) for s in ("status:claimed", "status:in-review")) or n in self.claims)]
 
     def active_zones(self, m: int) -> list[tuple[dict, int | None]]:
-        """Активная зона задачи: файлы её открытых PR (в репозитории PR), без PR — объявленная зона.
-
-        Задача в ревью меняет только файлы PR, а PR обычно уже объявленной зоны."""
-        prs = self.issue_prs.get(m) or []
-        if not prs:
-            return [(self.meta[m], None)]
-        return [({**self.meta[m], "files": list(pr["files"]), "repo": pr.get("repo")}, pr.get("number"))
-                for pr in prs]
+        """Активная зона задачи (`lib.active_zones`, та же у `swarm_claim.py claim`): файлы её открытых PR
+        в репозитории PR; без PR — объявленная зона; PR без списка файлов — плюс объявленная зона."""
+        return lib.active_zones(self.meta[m], self.issue_prs.get(m) or [])
 
     def zone_conflict(self, n: int, blockers: list[int]) -> dict | None:
         """Первая активная задача, с которой зона `n` делит несливаемые файлы Unity (`zones.exclusive_globs`)."""
@@ -704,10 +652,10 @@ class Queue:
         for m in blockers:
             if n == m:
                 continue
-            for meta, pr_number in self.active_zones(m):
-                conflict = lib.file_zone_overlap(self.cfg, self.meta[n], self.labels(n), meta, self.labels(m))
-                if conflict:
-                    return {"issue": m, **conflict, **({"pr": pr_number} if pr_number else {})}
+            conflict = lib.active_zone_conflict(self.cfg, self.meta[n], self.labels(n), self.meta[m],
+                                                self.labels(m), self.issue_prs.get(m) or [])
+            if conflict:
+                return {"issue": m, **conflict}
         return None
 
     def swarm_milestones(self) -> set[str]:
@@ -795,13 +743,12 @@ class Queue:
         return pr.get("author") if pr else None
 
     def revision_reserved_for(self, n: int) -> str | None:
-        """Автор частичной поставки, за которым задача закреплена `claim.revision_takeover_hours` после слияния."""
-        author = self.revision_author(n)
-        merged = (self.partial_pr(n) or {}).get("merged_at")
-        if not author or not merged:
+        """Автор частичной поставки, за которым задача закреплена `claim.revision_takeover_hours` после
+        слияния (`lib.revision_reserve`, та же проверка у `swarm_claim.py claim`)."""
+        if not self.is_open(n):
             return None
-        age = (self.now - lib.parse_iso(merged)).total_seconds() / 3600.0
-        return author if age < self.review_hours() else None
+        queue_repo = str(self.snap.get("queue_repo") or self.cfg.get("queue_repo", ""))
+        return lib.revision_reserve(self.labels(n), self.partial_pr(n), n, queue_repo, self.now, self.review_hours())
 
 
 # =========================================================================== команды
@@ -1401,11 +1348,51 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
 STATUS_EXCLUSIVE = ("status:claimed", "status:in-review")
 
 
-def _fresh_labels(gh: Any, repo: str, n: int) -> list[str]:
+def _fresh_issue(gh: Any, repo: str, n: int) -> dict:
     status, data, _ = gh.api("GET", f"repos/{repo}/issues/{n}")
     if status != 200 or not isinstance(data, dict):
         raise QueueError(f"GET issues/{n}: HTTP {status}")
-    return _names(data.get("labels"))
+    return data
+
+
+def _fresh_labels(gh: Any, repo: str, n: int) -> list[str]:
+    return _names(_fresh_issue(gh, repo, n).get("labels"))
+
+
+ZOMBIE_REASONS = ("in_review_without_pr", "partial_delivery")
+
+
+def recheck_zombie(q: Queue, gh: Any, fresh: dict, n: int, cache: dict) -> str | None:
+    """Живая перепроверка зомби in-review перед применением: причина пропуска или None.
+
+    Снимок мог устареть: PR переоткрыт или открыт новый (оба репозитория), карточку только что
+    меняли (`updated_at` моложе `zones.in_review_grace_minutes`), появился клейм. Неполные данные —
+    пропуск."""
+    updated = fresh.get("updated_at")
+    try:
+        age = (gh.now() - lib.parse_iso(updated)).total_seconds() if updated else None
+    except (TypeError, ValueError):
+        age = None
+    if age is None:
+        return "incomplete_data"
+    if age < lib.in_review_grace_minutes(q.cfg) * 60:
+        return "recently_updated"
+    if "open_prs" not in cache:
+        queue_repo = q.snap["queue_repo"]
+        pulls, complete = lib.open_pulls(gh, list(dict.fromkeys([queue_repo, *q.cfg["repos"].values()])))
+        cache["open_prs"] = ({i for pr in pulls for i in linked_issues(pr.get("body"), pr["repo"], queue_repo,
+                                                                         include_refs=True)}
+                             if complete else None)
+    if cache["open_prs"] is None:
+        return "pr_data_incomplete"
+    if n in cache["open_prs"]:
+        return "open_pr"
+    if "live" not in cache:
+        prefix = q.cfg.get("claim", {}).get("ref_prefix", "refs/heads/claim/")
+        cache["live"] = lib.live_claim_issues(gh, q.snap["queue_repo"], prefix)
+    if n in cache["live"]:
+        return "live_claim"
+    return None
 
 
 class session_log:
@@ -1435,25 +1422,31 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
             raise QueueError("--apply требует доступ к GitHub (без --snapshot)")
         repo = q.snap["queue_repo"]
         errors, skipped = [], []
-        live: set[int] | None = None
+        cache: dict = {}
         with session_log(getattr(a, "session_log", None)):
             for item in plan:
                 try:
-                    fresh = _fresh_labels(gh, repo, item["issue"])
-                    zombie = item.get("reason") in ("in_review_without_pr", "partial_delivery")
+                    issue = _fresh_issue(gh, repo, item["issue"])
+                    fresh = _names(issue.get("labels"))
+                    reason = item.get("reason")
+                    zombie = reason in ZOMBIE_REASONS
+                    # метку частичной поставки снимаем только со свежезакрытой issue; остальное — с открытой
+                    want_state = "closed" if reason == "partial_closed" else "open"
+                    if issue.get("state") != want_state:
+                        skipped.append({"issue": item["issue"], "reason": "state_changed",
+                                        "state": issue.get("state")})
+                        continue
                     # зомби in-review: метка in-review ожидаема, но не claimed; иначе — никаких эксклюзивных
                     exclusive = ("status:claimed",) if zombie else STATUS_EXCLUSIVE
-                    if item.get("reason") == "partial_closed":
+                    if reason == "partial_closed":
                         exclusive = ()
                     if item["from"] not in fresh or any(x in fresh for x in exclusive) or "lock" in fresh:
                         skipped.append({"issue": item["issue"], "reason": "labels_changed", "labels": fresh})
                         continue
                     if zombie:
-                        if live is None:
-                            prefix = q.cfg.get("claim", {}).get("ref_prefix", "refs/heads/claim/")
-                            live = lib.live_claim_issues(gh, repo, prefix)
-                        if item["issue"] in live:
-                            skipped.append({"issue": item["issue"], "reason": "live_claim"})
+                        why = recheck_zombie(q, gh, issue, item["issue"], cache)
+                        if why:
+                            skipped.append({"issue": item["issue"], "reason": why})
                             continue
                     add = [x for x in [item["to"], *item.get("add_labels", [])] if x and x not in fresh]
                     gh.cli("issue", "edit", str(item["issue"]), "--repo", repo, "--remove-label", item["from"],

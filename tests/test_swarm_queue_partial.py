@@ -2,7 +2,7 @@
 
 import unittest
 
-from tests.test_swarm_queue import C, CFG, L, S, FakeGitHub, cand, claim, codes, issue, pr, refused, run, snap, sq  # noqa: I001
+from tests.test_swarm_queue import C, CFG, L, S, FakeGitHub, NetFake, cand, claim, codes, issue, pr, refused, run, snap, sq  # noqa: I001
 
 lib = sq.lib
 Q = CFG["queue_repo"]
@@ -49,7 +49,7 @@ def plan_of(s, cfg=None):
     return {p["issue"]: p for p in res["plan"]}
 
 
-class LabelFake(FakeGitHub):
+class LabelFake(NetFake):
     """`gh issue edit` меняет метки фейковой issue: повторный прогон видит результат первого."""
 
     def cli(self, *args, input_text=None):

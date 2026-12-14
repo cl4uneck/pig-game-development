@@ -14,6 +14,9 @@
 Для задач с зонами claim сначала публикует предварительный ref, затем продвигает
 общий ref claim/zones через CAS. Проигравшая попытка закрывает предварительный ref
 надгробием. Только после успешного CAS claim подтверждает владение и меняет зеркало.
+Активная зона задачи в работе — та же, что у `swarm_queue.py next` (`swarm_lib.active_zones`):
+файлы её открытых PR (`Closes`, маркер `swarm:pr`, `Refs`, оба репозитория), без PR — объявленная;
+PR не прочитаны — объявленная зона плюс известные файлы PR.
 
 Коды возврата: 0 — успех, 2 — ошибка, 3 — проиграл гонку/занято, 4 — запрещено политикой.
 
@@ -45,7 +48,9 @@
 - `takeover` собственного клейма (тот же handle) отклоняется (код 4, подсказка: heartbeat).
 - `claim` проверяет состояние issue: `kind=claim` — только `status:ready`; `kind=revision` —
   только `status:in-review`; `lock`-задачи — при любом статусе; `needs-human`,
-  `status:blocked`, закрытые, PR — код 4.
+  `status:blocked`, закрытые, PR — код 4. `status:ready` + `partial-delivery`: доработка закреплена
+  за автором PR с `Refs` на `claim.revision_takeover_hours` после слияния — другим код 4,
+  `reason: partial_revision_reserved` (лента issue не прочитана — код 2).
 - `release` без ref клейма: код 0, `result: no_claim`, метки всё равно выставляются (сессия не нужна).
 - `checkpoint`: учитываются только комментарии, начинающиеся с маркера, от участника из
   `participants`, у которого `marker.holder == автор`. Публикация без клейма — только
@@ -511,11 +516,22 @@ def lost_claim(ctx: Ctx, a: argparse.Namespace, payload: dict, stage: str, curre
                 claim=public_claim(current) if current else None)
 
 
+def swarm_repos(ctx: Ctx) -> list[str]:
+    """Репозитории роя: очередь и `repos` конфига (PR задачи бывают в обоих)."""
+    return list(dict.fromkeys([ctx.repo, *ctx.cfg.get("repos", {}).values()]))
+
+
 def check_zone(ctx: Ctx, issue: dict, meta: dict) -> None:
+    """Зона кандидата против активных зон задач в работе — та же логика, что у `swarm_queue.py next`
+    (`lib.active_zone_conflict`): у задачи с открытым PR (оба репозитория) зона — файлы PR, без PR —
+    объявленная. Список PR не прочитан или файлы PR не прочитаны — объявленная зона плюс известное."""
+    if not lib.zone_can_block(lib.task_files(meta), ctx.cfg):
+        return  # ни несливаемых файлов, ни `ext:` — блокировать нечего
     refs = dict(lib.claim_refs(ctx.gh, ctx.repo, ctx.prefix))
     status, active_issues, _ = ctx.api("GET", "issues", {"state": "open"}, paginate=True)
     if status != 200 or not isinstance(active_issues, list):
         raise fail(EXIT_ERROR, f"не прочитан список открытых задач для проверки зон: HTTP {status}")
+    blockers: list[tuple[dict, list[str], dict | None]] = []
     for active in active_issues:
         number = active["number"]
         if number == issue["number"] or "pull_request" in active:
@@ -524,9 +540,16 @@ def check_zone(ctx: Ctx, issue: dict, meta: dict) -> None:
         blocker = read_claim(ctx, number, refs[number]) if number in refs else None
         if blocker is None and not {"status:claimed", "status:in-review"}.intersection(labels):
             continue
-        conflict = lib.file_zone_overlap(
-            ctx.cfg, meta, lib.label_names(issue),
-            lib.parse_task_meta(active.get("body")) or {}, labels)
+        blockers.append((active, labels, blocker))
+    if not blockers:
+        return
+    prs, complete = lib.issue_open_prs(ctx.gh, swarm_repos(ctx), ctx.repo,
+                                       {active["number"] for active, _, _ in blockers})
+    for active, labels, blocker in blockers:
+        number = active["number"]
+        conflict = lib.active_zone_conflict(
+            ctx.cfg, meta, lib.label_names(issue), lib.parse_task_meta(active.get("body")) or {}, labels,
+            prs.get(number) or [], complete)
         if not conflict:
             continue
         holder = (blocker or {}).get("holder")
@@ -534,6 +557,30 @@ def check_zone(ctx: Ctx, issue: dict, meta: dict) -> None:
         raise fail(EXIT_LOST, f"зона файлов пересекается с задачей #{number} ({holder or 'держатель неизвестен'}): "
                               f"{conflict['candidate_path']} и {conflict['active_path']}",
                    issue=issue["number"], reason="file_zone_conflict", file_zone_conflict=conflict)
+
+
+def check_revision_reserve(ctx: Ctx, a: argparse.Namespace, issue: dict) -> None:
+    """Доработка частичной поставки закреплена за автором PR `claim.revision_takeover_hours` после слияния
+    (`lib.revision_reserve`, та же проверка у `swarm_queue.py next`: `partial_revision_reserved`)."""
+    labels = lib.label_names(issue)
+    if lib.PARTIAL_LABEL not in labels or "status:ready" not in labels:
+        return
+    try:
+        status, timeline, _ = ctx.api("GET", f"issues/{a.issue}/timeline", None, paginate=True)
+    except GitHubError as exc:
+        raise fail(EXIT_ERROR, f"не прочитана лента #{a.issue} для проверки резерва доработки: {exc}",
+                   issue=a.issue) from exc
+    if status != 200 or not isinstance(timeline, list):
+        raise fail(EXIT_ERROR, f"не прочитана лента #{a.issue} для проверки резерва доработки: HTTP {status}",
+                   issue=a.issue)
+    hours = float(ctx.cfg.get("claim", {}).get("revision_takeover_hours", 24))
+    merged = lib.latest_merged_pr(timeline, a.issue, ctx.repo)
+    author = lib.revision_reserve(labels, merged, a.issue, ctx.repo, ctx.gh.now(), hours)
+    if author and author != a.handle:
+        raise fail(EXIT_DENIED, f"доработка #{a.issue} закреплена за автором частичной поставки `{author}` "
+                                f"на {hours:g} ч после слияния {merged['repo']}#{merged['number']}",
+                   issue=a.issue, reason="partial_revision_reserved", reserved_for=author,
+                   pr=f"{merged['repo']}#{merged['number']}", merged_at=merged.get("merged_at"))
 
 
 def reserve_claim(ctx: Ctx, issue: int, payload: dict, raw: dict | None) -> tuple[str, str]:
@@ -613,6 +660,7 @@ def cmd_claim(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
         denial = issue_state_denial(lib.label_names(issue), a.kind)
         if denial:
             raise fail(EXIT_DENIED, denial, issue=a.issue)
+        check_revision_reserve(ctx, a, issue)
     pending = existing is not None and existing.get("zone_pending")
     if pending:
         zoned = True
