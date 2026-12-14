@@ -40,9 +40,9 @@ namespace Pig.Game.Telemetry.Tests
         }
 
         [Theory]
-        [InlineData("tester-01")]
+        [InlineData("tester-x1")]
         [InlineData("private-slot-marker")]
-        public void RejectsNonHostSlotWithoutWritingOrEchoingValue(string slot)
+        public void RejectsUnknownSlotWithoutWritingOrEchoingValue(string slot)
         {
             using var output = new MemoryStream();
 
