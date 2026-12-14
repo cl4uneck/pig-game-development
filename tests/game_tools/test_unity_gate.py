@@ -7,9 +7,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Callable
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +61,11 @@ class FakeUnity:
         self.instances: list[dict] = []
         self.nunit = {"EditMode": NUNIT_PASSED, "PlayMode": NUNIT_PASSED}
         self.test_codes = {"EditMode": 0, "PlayMode": 0}
+        # What the editor writes into the -logFile given after `--` (None: Unity writes no log).
+        self.test_log: str | None = (f"COMMAND LINE ARGUMENTS:\n-batchmode\n-runTests\n-projectPath\n{project}\n"
+                                     "-accessToken\nSECRET-TOKEN-123\n-hubSessionId\nSESSION-456\n")
+        self.next_pid = 5001
+        self.on_open: Callable[[], None] | None = None
 
     def answer(self, sub: str, *answers: tuple[int, dict | None]) -> None:
         self.queues.setdefault(sub, []).extend(answers)
@@ -78,9 +85,27 @@ class FakeUnity:
             if self.instances:
                 return CliResult(argv, 0, envelope(data={"instances": self.instances}))
             return CliResult(argv, 12, envelope(False, {"instances": []}, ("STATUS_NO_INSTANCES", "none")))
+        if sub == "open":
+            if self.on_open:
+                self.on_open()
+            mine = [i for i in self.instances if i.get("projectPath") == str(self.project)]
+            if mine:  # the real CLI 1.3.0 answers success with alreadyOpen for a project held by an editor
+                return CliResult(argv, 0, envelope(data={"projectPath": str(self.project), "alreadyOpen": True,
+                                                         "pid": mine[0]["pid"]}))
+            pid, self.next_pid = self.next_pid, self.next_pid + 1
+            self.instances.append({"projectPath": str(self.project), "pid": pid})
+            return CliResult(argv, 0, envelope(data={"projectPath": str(self.project), "launchedPid": pid,
+                                                     "ready": {"outcome": "ready"}}))
+        if sub == "close":
+            closed = [i for i in self.instances if i.get("projectPath") == str(self.project)]
+            self.instances = [i for i in self.instances if i not in closed]
+            return CliResult(argv, 0, envelope(data={"closed": bool(closed)}))
         if sub == "test":
             mode = args[args.index("--mode") + 1]
             Path(args[args.index("--output") + 1]).write_text(self.nunit[mode], encoding="utf-8")
+            extra = args[args.index("--") + 1:]
+            if self.test_log is not None and "-logFile" in extra:
+                Path(extra[extra.index("-logFile") + 1]).write_text(self.test_log, encoding="utf-8")
             code = self.test_codes[mode]
             return CliResult(argv, code, envelope(code == 0, {}, None if code == 0 else ("TESTS_FAILED", "failed")))
         if sub == "build":
@@ -118,18 +143,16 @@ class GateCase(unittest.TestCase):
         (self.project / "ProjectSettings" / "ProjectVersion.txt").write_text(
             "m_EditorVersion: 6000.3.30f1\nm_EditorVersionWithRevision: 6000.3.30f1 (2fdaaa454674)\n",
             encoding="utf-8")
-        self.editor_log = self.repo / "Editor.log"
-        self.editor_log.write_text(f"COMMAND LINE ARGUMENTS:\n-projectPath\n{self.project}\n", encoding="utf-8")
+        self.lock_dir = self.repo / "locks"
         self.report_dir = self.repo / "Reports" / "runs" / "sha" / "unity"
         self.unity = FakeUnity(self.project)
         self.slot = FakeSlot()
 
-    def gate(self, steps=unity_gate.STEPS) -> Gate:
-        def touch_log() -> Path:
-            os.utime(self.editor_log)
-            return self.editor_log
-        return Gate(repo=self.repo, project=self.project, report_dir=self.report_dir, cli=self.unity,
-                    steps=tuple(steps), slot=self.slot, editor_log=touch_log)
+    def gate(self, steps=unity_gate.STEPS, *, project: Path | None = None, report_dir: Path | None = None,
+             cli=None) -> Gate:
+        return Gate(repo=self.repo, project=project or self.project, report_dir=report_dir or self.report_dir,
+                    cli=cli or self.unity, steps=tuple(steps), slot=self.slot, lock_dir=self.lock_dir,
+                    lock_timeout=0)
 
     def gate_json(self) -> dict:
         return json.loads((self.report_dir / "gate.json").read_text(encoding="utf-8"))
@@ -181,8 +204,8 @@ class GateFlowTest(GateCase):
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
         self.assertEqual(self.unity.subcommands(),
-                         ["version", "editors", "status", "open", "command", "recompile", "close", "test", "test",
-                          "build"])
+                         ["version", "editors", "status", "open", "command", "recompile", "status", "close", "test",
+                          "test", "build"])
         evaluated = next(c for c in self.unity.calls if c[1] == "command")
         self.assertEqual(evaluated[2:4], ["script", "eval"])
         self.assertIn("CleanBuildCache", evaluated[4])
@@ -208,6 +231,8 @@ class GateFlowTest(GateCase):
         self.assertEqual([s["status"] for s in report["steps"]], ["pass"] * 4)
         self.assertTrue(report["steps"][1]["editor_log"]["project_verified"])
         self.assertEqual(report["steps"][1]["tests"]["total"], 2)
+        self.assertTrue(report["report_written"])
+        self.assertEqual(self.unity.instances, [])  # the editor this run launched is closed
 
     def test_red_cs0618_stops_after_recompile_and_still_closes(self):
         # Shape of the real answer (CLI 1.3.0, live red run of this task).
@@ -218,7 +243,7 @@ class GateFlowTest(GateCase):
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
         self.assertEqual(self.unity.subcommands(), ["version", "editors", "status", "open", "command", "recompile",
-                                                       "close"])
+                                                       "status", "close"])
         recompile = record["steps"][0]
         self.assertEqual(recompile["status"], "fail")
         self.assertIn("GateObsoleteCall.cs(15,36): warning CS0618", recompile["messages"][0])
@@ -383,6 +408,137 @@ class BlockedTest(GateCase):
         (self.project / "ProjectSettings" / "ProjectVersion.txt").unlink()
         self.assertEqual(self.gate().run()["status"], "blocked")
         self.assertEqual(self.unity.calls, [])
+
+
+class ProjectLockTest(GateCase):
+    """Two gate runs on one project (review of PR #770): the second never runs, writes or closes anything."""
+
+    def test_second_run_on_the_same_project_is_blocked_before_preflight(self):
+        second_unity = FakeUnity(self.project)
+        other_report = self.repo / "Reports" / "runs" / "other" / "unity"
+        seen = {}
+
+        def second_run_while_first_holds_the_editor():
+            # Same project, its own report directory, and through a symlink: one canonical path, one lock.
+            alias = self.repo / "alias"
+            alias.symlink_to(self.project, target_is_directory=True)
+            seen["second"] = self.gate(project=alias, report_dir=other_report, cli=second_unity).run()
+            seen["same_report"] = self.gate(cli=second_unity).run()
+
+        self.unity.on_open = second_run_while_first_holds_the_editor
+        first = self.gate().run()
+        self.assertEqual(first["status"], "pass")
+        for name in ("second", "same_report"):
+            with self.subTest(name):
+                record = seen[name]
+                self.assertEqual((record["status"], record["exit_code"]), ("blocked", 3))
+                self.assertIn("another unity-gate run holds", record["blocked"])
+                self.assertIs(record["report_written"], False)
+        self.assertEqual(second_unity.calls, [])  # no preflight, no open, no close of the first editor
+        self.assertFalse(other_report.exists())
+        self.assertEqual(self.gate_json()["status"], "pass")  # the first run's report is not overwritten
+        self.assertEqual(self.gate_json()["locks"], [os.path.realpath(self.project), os.path.realpath(self.report_dir)])
+        # Locks are released with gate.json written: the next run goes through.
+        self.unity = FakeUnity(self.project)
+        self.assertEqual(self.gate(steps=("editmode",)).run()["status"], "pass")
+
+    def test_lock_held_by_another_process_blocks(self):
+        holder = textwrap.dedent(f"""
+            import sys, time
+            sys.path.insert(0, {str(TOOLS)!r})
+            from pathlib import Path
+            from checks.unity_gate import PathLock
+            lock = PathLock(Path({str(self.project)!r}), Path({str(self.lock_dir)!r}))
+            assert lock.try_lock()
+            print("locked", flush=True)
+            sys.stdin.read()
+        """)
+        proc = subprocess.Popen([sys.executable, "-B", "-c", holder], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                text=True)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "locked")
+            record = self.gate().run()
+            self.assertEqual(record["status"], "blocked")
+            self.assertIn(f'"pid": {proc.pid}', record["blocked"])
+            self.assertEqual(self.unity.calls, [])
+            self.assertFalse((self.report_dir / "gate.json").exists())
+        finally:
+            proc.communicate("", timeout=30)
+        self.assertEqual(self.gate().run()["status"], "pass")  # the OS dropped the lock with the process
+
+    def test_editor_opened_by_someone_else_after_preflight_is_not_closed(self):
+        def neighbour_opens():
+            self.unity.instances.append({"projectPath": str(self.project), "pid": 777})
+
+        self.unity.on_open = neighbour_opens
+        record = self.gate(steps=("recompile", "editmode")).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertIn("pid 777", record["steps"][0]["messages"][0])
+        self.assertNotIn("close", self.unity.subcommands())
+        self.assertNotIn("command", self.unity.subcommands())
+        self.assertEqual(self.unity.instances, [{"projectPath": str(self.project), "pid": 777}])
+
+    def test_failed_open_without_a_launched_editor_closes_nothing(self):
+        self.unity.answer("open", (6, envelope(False, {}, ("OPEN_FAILED", "editor exited"))))
+        self.unity.instances = [{"projectPath": "/elsewhere", "pid": 1}]
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertNotIn("close", self.unity.subcommands())
+        self.assertIn("did not launch", " ".join(record["steps"][0]["messages"]))
+
+    def test_close_skipped_when_the_project_is_held_by_another_pid(self):
+        original = self.unity.__call__
+
+        def swap_before_close(args, timeout):
+            if args[0] == "recompile":  # our editor died, a neighbour opened the project
+                self.unity.instances = [{"projectPath": str(self.project), "pid": 888}]
+            return original(args, timeout)
+
+        fake = self.unity
+        record = self.gate(steps=("recompile",), cli=swap_before_close).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertNotIn("close", fake.subcommands())
+        self.assertIn("pid 888", " ".join(record["steps"][0]["messages"]))
+
+
+class EditorLogTest(GateCase):
+    """Test steps keep only the log Unity wrote for this run (review of PR #770), never the shared Editor.log."""
+
+    def test_tests_get_their_own_log_file(self):
+        record = self.gate(steps=("editmode",)).run()
+        self.assertEqual(record["status"], "pass")
+        call = next(c for c in self.unity.calls if c[1] == "test")
+        self.assertEqual(call[-3:], ["--", "-logFile", str(self.report_dir / "editmode-Editor.log")])
+        self.assertEqual(record["steps"][0]["editor_log"], {"path": "editmode-Editor.log", "project_verified": True})
+
+    def test_shared_editor_log_of_a_neighbour_is_never_read(self):
+        shared = self.repo / "shared-Editor.log"
+        shared.write_text(f"-projectPath\n{self.project}\nneighbour data\n", encoding="utf-8")
+        self.unity.test_log = None  # Unity wrote no log for this run
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("no shared log reads")):
+            record = self.gate(steps=("editmode",)).run()
+        step = record["steps"][0]
+        self.assertEqual((record["status"], step["status"]), ("fail", "fail"))
+        self.assertEqual(step["editor_log"]["path"], None)
+        self.assertFalse(step["editor_log"]["project_verified"])
+        self.assertIn("Editor log not confirmed", step["messages"][0])
+        self.assertNotIn("editmode-Editor.log", {p.name for p in self.report_dir.iterdir()})
+        self.assertNotIn("neighbour data", (self.report_dir / "gate.json").read_text(encoding="utf-8"))
+
+    def test_log_of_another_project_is_not_confirmed(self):
+        self.unity.test_log = "COMMAND LINE ARGUMENTS:\n-projectPath\n/Users/someone/other-worktree/game\n"
+        record = self.gate(steps=("editmode",)).run()
+        step = record["steps"][0]
+        self.assertEqual(step["status"], "fail")
+        self.assertFalse(step["editor_log"]["project_verified"])
+        self.assertIn("does not name", step["messages"][0])
+
+    def test_hub_token_is_redacted_in_report_logs(self):
+        self.gate(steps=("editmode",)).run()
+        text = (self.report_dir / "editmode-Editor.log").read_text(encoding="utf-8")
+        self.assertNotIn("SECRET-TOKEN-123", text)
+        self.assertNotIn("SESSION-456", text)
+        self.assertIn("-accessToken\n" + unity_gate.REDACTED, text)
 
 
 class CheckIntegrationTest(unittest.TestCase):
