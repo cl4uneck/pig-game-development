@@ -1,5 +1,6 @@
 using System;
 using Sim.Core;
+using Sim.Core.Snapshot;
 using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
@@ -19,6 +20,15 @@ namespace Pig.Net
 
         // Only the guest pig is switchable here. NGO server id 0 never claims it (0 = AI).
         public ulong ControllerPeerId { get; private set; }
+
+        public const int GuestPigId = 2;
+        public const int MoveInputKind = 1;
+        public ISimSnapshot LatestSnapshot => _replication.LatestSnapshot;
+
+        /// <summary>Sends a guest movement command. Application is confirmed in a later snapshot.</summary>
+        public bool TrySendInput(SimCommand command) => _replication.TrySendInput(command);
+
+        private readonly LoopbackReplication _replication;
 
         // Host only: guest that holds the slot from approval on. NGO calls the approval callback and
         // processes its answer in a later frame, so a second request must already see the slot taken.
@@ -81,6 +91,7 @@ namespace Pig.Net
                     if (!Manager.StartClient()) throw new InvalidOperationException("UTP client did not start");
                     Manager.CustomMessagingManager.RegisterNamedMessageHandler(SlotMessage, ReceiveSlot);
                 }
+                _replication = new LoopbackReplication(this, host);
             }
             catch
             {
@@ -94,6 +105,7 @@ namespace Pig.Net
             if (_slotHolder == 0 || clientId != _slotHolder) return;
             _slotResponse = null;
             ControllerPeerId = clientId;
+            _replication.SetGuestController(clientId);
             using var writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp);
             writer.WriteValueSafe(clientId);
             Manager.CustomMessagingManager.SendNamedMessage(SlotMessage, clientId, writer);
@@ -111,6 +123,7 @@ namespace Pig.Net
             if (!Manager.IsServer)
             {
                 ControllerPeerId = 0;
+                _replication?.ResetReplica();
                 return;
             }
             // Fires for pending clients too, so a cancelled or timed-out approval frees its reservation.
@@ -126,6 +139,7 @@ namespace Pig.Net
             }
             _slotHolder = 0;
             ControllerPeerId = 0;
+            _replication?.SetGuestController(0);
         }
 
         public void Dispose()
@@ -133,6 +147,7 @@ namespace Pig.Net
             if (Manager == null) return;
             Manager.OnClientConnectedCallback -= OnConnected;
             Manager.OnClientDisconnectCallback -= OnDisconnected;
+            _replication.Dispose();
             _slotHolder = 0;
             _slotResponse = null;
             ControllerPeerId = 0;
