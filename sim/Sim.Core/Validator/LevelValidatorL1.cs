@@ -16,6 +16,8 @@ namespace Sim.Core.Validator
     public sealed class LevelValidatorL1
     {
         // Key point types are schema enum values (module.schema.json), not tunables.
+        // Independent conditional states are enumerated as subsets (2^k); k beyond this is truncated to keep L1 cheap.
+        private const int MaxIndependentConditionalTags = 8;
         private const string Spawn = "spawn", Entry = "entry", Exit = "exit", Objective = "objective", GuardPost = "guard_post";
 
         private readonly SkeletonDef _skeleton;
@@ -49,7 +51,9 @@ namespace Sim.Core.Validator
             public readonly int From, To;
             public readonly EdgeDef? Def; // null: socket joint, always open
             public readonly string Key;   // "slotId/edgeId"
-            public GraphEdge(int from, int to, EdgeDef? def, string key) => (From, To, Def, Key) = (from, to, def, key);
+            public readonly string Slot;  // owning slot; "" for socket joints
+            public GraphEdge(int from, int to, EdgeDef? def, string key, string slot = "") =>
+                (From, To, Def, Key, Slot) = (from, to, def, key, slot);
         }
 
         public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context)
@@ -79,7 +83,7 @@ namespace Sim.Core.Validator
                 {
                     if (!p.Nodes.TryGetValue(edge.From, out int from) || !p.Nodes.TryGetValue(edge.To, out int to))
                         issues.Add(new ValidationIssue("slot.graph", p.Slot.SlotId, p.Slot.SlotId + "/" + edge.Id, "edge references unknown node"));
-                    else edges.Add(new GraphEdge(from, to, edge, p.Slot.SlotId + "/" + edge.Id));
+                    else edges.Add(new GraphEdge(from, to, edge, p.Slot.SlotId + "/" + edge.Id, p.Slot.SlotId));
                 }
             }
 
@@ -89,6 +93,10 @@ namespace Sim.Core.Validator
 
             var entries = KeyPointNodes(bySlot, _skeleton.EntrySlotId, t => t == Spawn || t == Entry);
             var exits = KeyPointNodes(bySlot, _skeleton.ExitSlotId, t => t == Exit);
+            var exitPoints = new List<(string Id, int Node)>();
+            if (bySlot.TryGetValue(_skeleton.ExitSlotId, out var exitSlot))
+                foreach (var point in exitSlot.Variation.KeyPoints)
+                    if (point.Type == Exit && exitSlot.Nodes.TryGetValue(point.NodeId, out int exitNode)) exitPoints.Add((point.Id, exitNode));
             if (entries.Count == 0) issues.Add(new ValidationIssue("stage.no_entry", null, _skeleton.EntrySlotId, "no entry or spawn key point"));
             if (exits.Count == 0) issues.Add(new ValidationIssue("stage.no_exit", null, _skeleton.ExitSlotId, "no exit key point"));
             if (context.Profiles.Count == 0) issues.Add(new ValidationIssue("context.no_profiles", null, "context", "profile matrix is empty"));
@@ -108,7 +116,8 @@ namespace Sim.Core.Validator
             foreach (var profile in context.Profiles)
             {
                 var tags = new HashSet<string>(profile.PermissionTags, StringComparer.Ordinal);
-                bool Passable(GraphEdge e, bool mandatory)
+                // openConditional: whether a conditional requirement is satisfied; others only need the tag.
+                bool Passable(GraphEdge e, Func<RequirementDef, bool> openConditional)
                 {
                     if (e.Def == null) return true;
                     if (closed.Contains(e.Key) || e.Def.ClearanceWidthMm < profile.WidthMm) return false;
@@ -116,14 +125,14 @@ namespace Sim.Core.Validator
                     foreach (var req in e.Def.Requirements)
                     {
                         if (blocked.Contains(req.TagId) || !tags.Contains(req.TagId)) return false;
-                        if (mandatory && conditional.Contains(req.TagId) && !(req.Verified && verifiedMandatory.Contains(req.TagId)))
-                            return false;
+                        if (conditional.Contains(req.TagId) && !openConditional(req)) return false;
                     }
                     return true;
                 }
 
-                var mandatoryRun = Explore(edges, outgoing, incoming, entries, exits, e => Passable(e, true));
-                var optionalRun = Explore(edges, outgoing, incoming, entries, exits, e => Passable(e, false));
+                var mandatoryRun = Explore(edges, outgoing, incoming, entries, exits,
+                    e => Passable(e, r => r.Verified && verifiedMandatory.Contains(r.TagId)));
+                var optionalRun = Explore(edges, outgoing, incoming, entries, exits, e => Passable(e, r => true));
                 for (int i = 0; i < n; i++) everReached[i] |= optionalRun.Forward[i];
                 bool reachesExit = exits.Any(x => mandatoryRun.Forward[x]);
                 var mandatoryRoutes = mandatoryRun.Routes;
@@ -138,9 +147,18 @@ namespace Sim.Core.Validator
                     issues.Add(new ValidationIssue("profile.routes_below_min", null, profile.Id,
                         FormattableString.Invariant($"{mandatoryRoutes.Count} < {_rules.MinRoutesPerProfile}")));
 
-                // Every reachable node must keep a path to an exit (no one-way traps), with and without conditional edges.
+                // Every reachable node must keep a path to an exit (no one-way traps) in every state of the conditional
+                // passes: each subset of the conditional tags this profile holds may be open independently (R4, R9).
                 var traps = new SortedSet<int>();
-                foreach (var run in new[] { mandatoryRun, optionalRun })
+                var states = new List<Run> { mandatoryRun, optionalRun };
+                var stateTags = new List<string>(conditional.Where(t => tags.Contains(t) && !blocked.Contains(t)).OrderBy(t => t, StringComparer.Ordinal));
+                if (stateTags.Count > MaxIndependentConditionalTags) stateTags.RemoveRange(MaxIndependentConditionalTags, stateTags.Count - MaxIndependentConditionalTags);
+                for (int mask = 0; mask < 1 << stateTags.Count; mask++)
+                {
+                    var open = new HashSet<string>(stateTags.Where((_, bit) => (mask & 1 << bit) != 0), StringComparer.Ordinal);
+                    states.Add(Explore(edges, outgoing, incoming, entries, exits, e => Passable(e, r => open.Contains(r.TagId) || (r.Verified && verifiedMandatory.Contains(r.TagId)))));
+                }
+                foreach (var run in states)
                     for (int i = 0; i < n; i++)
                         if (run.Forward[i] && !run.Backward[i]) traps.Add(i);
                 foreach (int node in traps)
@@ -159,6 +177,10 @@ namespace Sim.Core.Validator
             foreach (var p in placed)
                 if (!p.Nodes.Values.Any(i => everReached[i]))
                     issues.Add(new ValidationIssue("slot.orphan", p.Slot.SlotId, p.Slot.SlotId, "no profile reaches this slot"));
+
+            foreach (var (id, node) in exitPoints)
+                if (!everReached[node])
+                    issues.Add(new ValidationIssue("exit.unreachable", null, _skeleton.ExitSlotId + "/" + id, "no profile reaches this exit point"));
 
             var routesInLayout = new SortedSet<string>(edges.Where(e => e.Def != null).SelectMany(e => e.Def!.RouteIds), StringComparer.Ordinal);
             foreach (string route in routesInLayout)
@@ -324,8 +346,9 @@ namespace Sim.Core.Validator
         }
 
         /// <summary>
-        /// Forward reach from the entries and backward reach to the exits. A route is available when one of its edges
-        /// lies on an entry-to-exit path: open, tail reachable from the entry, head able to reach an exit.
+        /// Forward reach from the entries and backward reach to the exits. A named route is available in a slot when
+        /// every edge of that slot carrying its id lies on an entry-to-exit path (open, tail reachable from the entry,
+        /// head able to reach an exit); the id defines the route, so a shared edge cannot vouch for a closed branch.
         /// </summary>
         private static Run Explore(List<GraphEdge> edges, List<int>[] outgoing, List<int>[] incoming, List<int> entries,
             List<int> exits, Func<GraphEdge, bool> passable)
@@ -338,12 +361,17 @@ namespace Sim.Core.Validator
                 Backward = Reach(outgoing.Length, exits, incoming, open, e => edges[e].From),
                 Routes = new SortedSet<string>(StringComparer.Ordinal),
             };
+            var complete = new Dictionary<(string Slot, string Route), bool>();
             for (int e = 0; e < edges.Count; e++)
             {
                 var edge = edges[e];
-                if (open[e] && edge.Def != null && run.Forward[edge.From] && run.Backward[edge.To])
-                    foreach (string route in edge.Def.RouteIds) run.Routes.Add(route);
+                if (edge.Def == null) continue;
+                bool onPath = open[e] && run.Forward[edge.From] && run.Backward[edge.To];
+                foreach (string route in edge.Def.RouteIds)
+                    complete[(edge.Slot, route)] = onPath && (!complete.TryGetValue((edge.Slot, route), out bool seen) || seen);
             }
+            foreach (var pair in complete)
+                if (pair.Value) run.Routes.Add(pair.Key.Route);
             return run;
         }
 

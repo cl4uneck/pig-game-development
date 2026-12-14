@@ -40,7 +40,7 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         public readonly List<TraversalProfile> Profiles;
         public readonly List<string> Closed = new(), Blocked = new();
         public List<string> VerifiedMandatory = new();
-        public readonly int MinRoutes;
+        public int MinRoutes;
 
         public Fixture()
         {
@@ -173,7 +173,19 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         { "only_exits_need_unverified_crowd", "profile.no_exit" },
         { "only_exits_need_verified_crowd_before_zr08", "profile.no_exit" },
         { "only_exits_behind_electric_fence", "profile.no_exit" },
+        { "shared_edge_hides_closed_branch", "profile.routes_below_min" },
+        { "pocket_enter_fence_leave_crowd", "profile.trap" },
+        { "second_exit_cut_off", "exit.unreachable" },
     };
+
+    private static void GrantTags(Fixture f, params string[] tags)
+    {
+        for (int i = 0; i < f.Profiles.Count; i++)
+        {
+            var p = f.Profiles[i];
+            f.Profiles[i] = new TraversalProfile(p.Id, p.SizeClass, p.WidthMm, p.HeightMm, p.PermissionTags.Union(tags));
+        }
+    }
 
     private static void Break(Fixture f, string mutation)
     {
@@ -251,6 +263,30 @@ public class ValidatorL1Tests(ITestOutputHelper output)
                 break;
             case "only_exits_behind_electric_fence":
                 ExitsRequire(Fence, verified: false);
+                break;
+            case "shared_edge_hides_closed_branch":
+                // route.ditch and route.ramp share the ditch edge; the ramp branch needs the (conditional) fence.
+                // Intact mandatory count is the minimum, so losing route.ramp must fail the guarantee.
+                f.MinRoutes = f.Validate().Profiles.Min(p => p.MandatoryRoutes.Count);
+                f.Edge("module.yard", "west_to_ditch")["routeIds"] = new JsonArray("route.ditch", "route.ramp");
+                f.Edge("module.yard", "west_to_ramp")["requirements"] = new JsonArray(new JsonObject { ["tagId"] = Fence });
+                GrantTags(f, Fence);
+                break;
+            case "pocket_enter_fence_leave_crowd":
+                // Two ordinary routes exist; the pocket is entered with the fence state open and left only under the crowd.
+                f.Variation("module.junction")["graph"]!["nodes"]!.AsArray().Add(new JsonObject
+                    { ["id"] = "pocket", ["positionMm"] = new JsonArray(2000, 0, 500) });
+                foreach (var (id, from, to, tag) in new[] { ("center_to_pocket", "center", "pocket", Fence), ("pocket_to_center", "pocket", "center", Crowd) })
+                    f.Edges("module.junction").Add(new JsonObject
+                    {
+                        ["id"] = id, ["from"] = from, ["to"] = to, ["requirements"] = new JsonArray(new JsonObject { ["tagId"] = tag }),
+                        ["clearanceMm"] = new JsonObject { ["width"] = 1200, ["height"] = 1000 }, ["routeIds"] = new JsonArray(),
+                    });
+                GrantTags(f, Fence, Crowd);
+                break;
+            case "second_exit_cut_off":
+                // The ramp exit is closed by farm memory for everyone; the ditch exit stays reachable.
+                f.Closed.Add("yard/west_to_ramp");
                 break;
             default:
                 throw new ArgumentException(mutation);
