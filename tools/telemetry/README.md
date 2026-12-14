@@ -15,6 +15,10 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 Классы ошибок: `parse_error`, `unknown_event`, `unknown_field`, `invalid_type`, `invalid_value` (вне enum, формата, диапазона), `missing_field`, `key_too_long` (ключ длиннее 32), `duplicate_attempt`, `orphan_attempt`. Первые четыре совпадают с классами блокировки E1–E5 из фикстур.
 
+## Запись в игре
+
+`game/Assets/Telemetry/SessionJournal.cs` (2.17.4, 2.17) пишет все пять событий схемы для одной стороны сессии: слот `host` — `session_created`, `players_joined`, свой `net_play_started`; слот `tester-NN` — `connect_attempt`, `connect_result`, `net_play_started`. Недопустимые значения и нарушения ключа попытки (новое нажатие со старым `attemptId`, результат или старт без попытки, повторный результат или старт) отклоняются до записи, текст ошибки не содержит значений. Тесты: `dotnet test tests/telemetry/Journal.Tests/SessionJournal.Tests.csproj`.
+
 ## Что фиксирует схема
 
 - Разрешающий список полей по `event` (раздел 3.3 контракта `architecture/m2-telemetry-crash-schema.md`); `additionalProperties: false` в каждой ветке.
