@@ -12,7 +12,7 @@
       "id": "optional-missing",
       "expected": "1.0.0",
       "match": "exact",
-      "required_for": ["lead"],
+      "required_for": ["full"],
       "detect": { "cmd": ["pig-no-such-tool-xyz", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" }
     }
   ]
