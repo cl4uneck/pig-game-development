@@ -21,7 +21,8 @@ def fixture():
             'repoDevelopment': {'commitSha': 'b' * 40, 'branch': 'main', 'treeDirty': False},
             'runnerVersion': 'runner-1',
             'simulatorVersion': {'contentVersion': 1, 'gameVersion': 'test-1'}},
-        'config': {'ticksLimit': 100, 'timeoutPerSeedSec': 10},
+        'config': {'configFile': 'content/synthetic.json', 'configSha256': 'c' * 64,
+                   'ticksLimit': 100, 'timeoutPerSeedSec': 10},
         'seeds': {'count': 500, 'specType': 'range', 'range': {'start': 0, 'end': 499}, 'replaced': []},
         'results': {'total': 500, 'passed': 500, 'failed': 0, 'anomalous': 0}}
     reports = [{'seed': s, 'runId': 'synthetic', 'runnerVersion': 'runner-1',
@@ -59,6 +60,65 @@ class AcceptanceTests(unittest.TestCase):
         data = fixture()
         data[2]['summary'].append(copy.deepcopy(data[2]['summary'][217]))
         self.check(data, 'R3')
+
+    def test_range_rejects_unhashed_list(self):
+        data = fixture()
+        data[0][217] = 4999
+        data[1]['seeds']['range'] = list(data[0])
+        for key in ('summary', 'reports'):
+            data[2][key][217]['seed'] = 4999
+        self.check(data, 'R2')
+        for bounds in ({'start': True, 'end': 500}, {'start': 0.0, 'end': 499},
+                       {'start': 0, 'end': '499'}, {'start': 0},
+                       {'start': 0, 'end': 499, 'extra': 1}):
+            with self.subTest(bounds=bounds):
+                data = fixture()
+                data[1]['seeds']['range'] = bounds
+                self.check(data, 'R2')
+
+    def test_config_file_and_hash_required(self):
+        for field, values in (
+                ('configFile', (None, '', '  ', 1)),
+                ('configSha256', (None, '', 'not-a-hash', 'c' * 63, 'z' * 64, 1))):
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    data = fixture()
+                    data[1]['config'][field] = value
+                    self.check(data, 'R6')
+            data = fixture()
+            del data[1]['config'][field]
+            self.check(data, 'R6')
+
+    def test_missing_evidence_counts_as_failed(self):
+        for missing_summary in (False, True):
+            with self.subTest(missing_summary=missing_summary):
+                data = fixture()
+                data[2]['reports'].pop(217)
+                if missing_summary:
+                    data[2]['summary'].pop(217)
+                else:
+                    data[2]['summary'][217]['status'] = 'no_report'
+                data[1]['results'].update(passed=499, failed=1)
+                result = self.check(data, 'R6')
+                self.assertEqual({'passed': 499, 'failed': 1, 'anomalous': 0}, result['results'])
+                self.assertEqual({'seed': 217, 'status': 'no_report', 'anomalous': False},
+                                 result['classifications'][217])
+                self.assertNotIn('R7', result['rules'])
+
+    def test_crash_and_timeout_without_transition(self):
+        for outcome in ('timeout', 'crashed'):
+            for absent in (('transition',), ('transition', 'stateHashes')):
+                with self.subTest(outcome=outcome, absent=absent):
+                    data = fixture()
+                    data[2]['reports'][217]['outcome'] = outcome
+                    for field in absent:
+                        del data[2]['reports'][217][field]
+                    data[2]['summary'][217]['status'] = 'crashed'
+                    data[1]['results'].update(passed=499, failed=1)
+                    result = self.check(data, 'R6')
+                    self.assertEqual('crashed', result['classifications'][217]['status'])
+                    self.assertEqual({'passed': 499, 'failed': 1, 'anomalous': 0}, result['results'])
+                    self.assertNotIn('R7', result['rules'])
 
     def test_k4_replacement(self):
         data = fixture()

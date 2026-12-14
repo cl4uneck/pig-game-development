@@ -10,8 +10,9 @@ Three UTF-8 JSON inputs:
   For header seeds.specType=list, listSha256 hashes the EXACT input file bytes.
 * header: M4 report-template shape, with runId, reproducibility.repoBase and
   repoDevelopment (commitSha, branch, treeDirty), runnerVersion,
-  simulatorVersion (contentVersion, gameVersion), config (ticksLimit,
-  timeoutPerSeedSec), seeds (count, specType, range or listSha256, replaced),
+  simulatorVersion (contentVersion, gameVersion), config (configFile,
+  configSha256, ticksLimit, timeoutPerSeedSec), seeds (count, specType,
+  range {start, end} or listSha256, replaced),
   results (total, passed, failed, anomalous).
 * reports: {"summary": [{"seed": 0, "status": "transition_ok"}],
   "reports": [raw ADR-008 report objects]}. Summary NEVER proves a transition.
@@ -96,6 +97,9 @@ def seed_list(raw):
 
 
 def classify(report, limit):
+    # A failed launch need not produce transition checkpoints.
+    if report.get('outcome') in ('crashed', 'timeout'):
+        return 'crashed'
     required = ('seed', 'runId', 'runnerVersion', 'contentVersion', 'gameVersion',
                 'ticks', 'outcome', 'errors', 'stateHashes', 'transition')
     if not all(key in report for key in required):
@@ -105,8 +109,6 @@ def classify(report, limit):
             or not isinstance(errors, list) or not isinstance(report['transition'], dict)
             or not isinstance(report['stateHashes'], list)):
         return 'no_report'
-    if outcome in ('crashed', 'timeout'):
-        return 'crashed'
     if outcome != 'success' or errors:
         return 'stuck'
     event = report['transition']
@@ -150,6 +152,8 @@ def verify(raw_seeds, raw_header, raw_bundle, *, seeds_bytes=None):
             and all(version(runtime.get(k)) for k in ('contentVersion', 'gameVersion'))):
         fail('R8', 'one runId, runnerVersion and simulator version pair required')
     config = obj(header.get('config'))
+    if not (nonempty(config.get('configFile')) and hex_string(config.get('configSha256'), 64)):
+        fail('R6', 'nonempty configFile and SHA-256 configSha256 required')
     limit = config.get('ticksLimit')
     timeout = config.get('timeoutPerSeedSec')
     if not (integer(limit) and limit > 0 and type(timeout) in (int, float)
@@ -163,7 +167,8 @@ def verify(raw_seeds, raw_header, raw_bundle, *, seeds_bytes=None):
             or not integer(spec.get('count')) or spec.get('count') != 500):
         fail('R2', 'exactly 500 unique integer seeds and seeds.count=500 required')
     if spec.get('specType') == 'range':
-        expected = seed_list(spec.get('range'))
+        bounds = spec.get('range')
+        expected = seed_list(bounds) if isinstance(bounds, dict) else []
         if not expected or set(expected) != fixed:
             fail('R2', 'seed input does not match fixed range')
     elif spec.get('specType') == 'list':
@@ -228,7 +233,9 @@ def verify(raw_seeds, raw_header, raw_bundle, *, seeds_bytes=None):
                 fail('R6', f'seed {seed}: {status}')
         if len(rows) != 1 or rows[0].get('status') != status:
             fail('R6', f'seed {seed}: summary does not match unique raw outcome')
-            anomaly = True
+            # Missing both forms of evidence is a failed seed, not a mismatch.
+            if rows or raw:
+                anomaly = True
         counts['anomalous' if anomaly else 'passed' if status == 'transition_ok' else 'failed'] += 1
         classifications.append({'seed': seed, 'status': status, 'anomalous': anomaly})
     if counts['passed'] != 500:
