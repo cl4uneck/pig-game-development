@@ -1,9 +1,12 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Sim.Core.LevelGen;
 using Sim.Core.Snapshot;
+using Sim.Core.Validator;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -14,6 +17,68 @@ public sealed class RunSaveSnapshotTests(ITestOutputHelper output)
     private const ulong RunSeed = 42;
     private static readonly string ContentVersion = new('a', 64);
     private const string CreatedUtc = "2026-12-14T00:00:00Z";
+
+    [Theory]
+    [InlineData(true, "welded_gap", "countermeasure.welded_gap_v1")]
+    [InlineData(false, "greybox", null)]
+    public void RestoresTheFilteredRunContextWithoutTheHostLedger(bool observeGap, string variation, string? id)
+    {
+        var (layout, snapshot) = CountermeasureApplicabilityTests.StartSmallRun(observeGap);
+        var source = CreateWorld();
+        snapshot.StoreIn(source);
+        var envelope = RunSaveSnapshot.Create(source, Encoding.UTF8.GetString(layout.CanonicalBytes()),
+            ContentVersion, "0.3.0", CreatedUtc);
+        var saved = JsonSerializer.Deserialize<SaveEnvelope>(JsonSerializer.SerializeToUtf8Bytes(envelope))!;
+        var target = new SimWorldState(rng: new RngStreams(RunSeed));
+        var result = RunSaveSnapshot.Restore(saved, target);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        AssertHash(source.Capture(), target.Capture());
+        var restored = RunCountermeasureSnapshot.Restore(target.Capture());
+        Assert.Equal(2, restored.RunOrdinal);
+        Assert.Equal(id, restored.Active?.Id);
+        Assert.Equal(snapshot.Active, restored.Active);
+        var replay = CountermeasureApplicabilityTests.ReplaySmallRun(restored, target.Rng!.RunSeed);
+        Assert.Equal(variation, Assert.Single(replay.Slots).VariationId);
+        Assert.Equal(layout.GenerationContextHash, replay.GenerationContextHash);
+        Assert.Equal(result.Value, Encoding.UTF8.GetString(replay.CanonicalBytes()));
+
+        var next = GenerateNextStage(restored, target.Rng.RunSeed);
+        Assert.Equal(GenerateNextStage(snapshot, RunSeed).CanonicalBytes(), next.CanonicalBytes());
+        Assert.Equal("main", Assert.Single(next.Slots).VariationId);
+    }
+
+    private static LayoutDescriptor GenerateNextStage(RunCountermeasureSnapshot saved, ulong seed)
+    {
+        const string stage = "stage.barn";
+        SlotPlacement[] slots = [new("entry", "module.pen", "main", 2)];
+        var baseline = new LayoutGenerator(stage, ContentVersion, slots, slots).Generate(seed, new string('b', 64), _ => null).Layout;
+        var skeleton = new SkeletonDef(stage, "entry", "entry", [new("entry", ["module.pen"], default, 0)], []);
+        var litter = new ValidationContext([new("breed.pot_bellied", "small", 300, 0, ["tag.passage.narrow_gap"])]);
+        var next = CountermeasureSlotBinder.ReplayForLitter(baseline, saved, [], skeleton, [], litter, _ => null);
+        Assert.Null(next.AppliedId);
+        Assert.Equal(saved.Active, next.Snapshot.Active);
+        return next.Layout;
+    }
+
+    [Fact]
+    public void RejectsMissingTruncatedExpiredAndOverBudgetRunContexts()
+    {
+        var world = CreateWorld();
+        Assert.Throws<FormatException>(() => RunCountermeasureSnapshot.Restore(world.Capture()));
+        CountermeasureApplicabilityTests.StartSmallRun(true).Snapshot.StoreIn(world);
+        byte[] bytes = world.Capture().PrivateState.Single(section => section.Key == RunCountermeasureSnapshot.SectionKey)
+            .Data.ToArray();
+        void Reject(byte[] invalid)
+        {
+            world.SetPrivateState(RunCountermeasureSnapshot.SectionKey, invalid);
+            Assert.Throws<FormatException>(() => RunCountermeasureSnapshot.Restore(world.Capture()));
+        }
+        Reject(bytes[..^1]);
+        Reject([.. bytes, 0]);
+        Reject([3, .. bytes[1..]]);
+        Reject([.. bytes[..4], 2, .. bytes[5..]]);
+    }
 
     [Fact]
     public void RestoresLayoutAndReplaysTheSameCommandsFromTheSavedTick()
