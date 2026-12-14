@@ -215,18 +215,44 @@ namespace Sim.Core.Validator
         public IReadOnlyList<string> BlockedTags { get; }
         /// <summary>
         /// Slots whose variation was substituted by an active countermeasure (R33, ADR-004 ZR-13). A countermeasure closes a
-        /// found route on purpose, so the size-class exclusive-route rule (R7) is checked on the base layout only; every other
-        /// L1 guarantee still applies to the substituted layout.
+        /// found route on purpose, so the size-class exclusive-route rule (R7) is checked on the base layout (each slot back
+        /// on its base variation); every other L1 guarantee still applies to the substituted layout.
         /// </summary>
-        public IReadOnlyList<string> CountermeasureSlots { get; }
+        public IReadOnlyList<CountermeasureSlot> CountermeasureSlots { get; }
 
         public ValidationContext(IEnumerable<TraversalProfile> profiles, IEnumerable<string>? closedEdges = null,
-            IEnumerable<string>? blockedTags = null, IEnumerable<string>? countermeasureSlots = null)
+            IEnumerable<string>? blockedTags = null, IEnumerable<CountermeasureSlot>? countermeasureSlots = null)
         {
             CountermeasureSlots = Lists.Copy(countermeasureSlots);
             Profiles = Lists.Copy(profiles);
             ClosedEdges = Lists.Copy(closedEdges);
             BlockedTags = Lists.Copy(blockedTags);
         }
+
+        /// <summary>The same traversal context with the given countermeasure slots instead of the current ones.</summary>
+        public ValidationContext WithCountermeasures(IEnumerable<CountermeasureSlot>? countermeasureSlots) =>
+            new ValidationContext(Profiles, ClosedEdges, BlockedTags, countermeasureSlots);
+    }
+
+    /// <summary>
+    /// Catalog entry of a countermeasure (content/data/countermeasures, R33): an active measure replaces
+    /// <see cref="BaseVariationId"/> of <see cref="ModuleId"/> with <see cref="ReplacementVariationId"/>. Replacement
+    /// variations are excluded from the base pool, so a replacement in a layout means the measure was applied.
+    /// </summary>
+    public sealed class CountermeasureVariant
+    {
+        public string ModuleId { get; }
+        public string BaseVariationId { get; }
+        public string ReplacementVariationId { get; }
+        public CountermeasureVariant(string moduleId, string baseVariationId, string replacementVariationId) =>
+            (ModuleId, BaseVariationId, ReplacementVariationId) = (moduleId, baseVariationId, replacementVariationId);
+    }
+
+    /// <summary>A layout slot where an active countermeasure substituted <see cref="BaseVariationId"/>.</summary>
+    public sealed class CountermeasureSlot
+    {
+        public string SlotId { get; }
+        public string BaseVariationId { get; }
+        public CountermeasureSlot(string slotId, string baseVariationId) => (SlotId, BaseVariationId) = (slotId, baseVariationId);
     }
 }

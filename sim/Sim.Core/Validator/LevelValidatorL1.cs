@@ -187,10 +187,38 @@ namespace Sim.Core.Validator
                 if (!results.Any(r => r.OptionalRoutes.Contains(route)))
                     issues.Add(new ValidationIssue("route.unreachable", null, route, "no profile can use this route"));
 
-            if (_rules.RequireSizeClassExclusiveRoute && context.CountermeasureSlots.Count == 0)
-                CheckExclusiveRoutes(context, results, issues);
+            if (_rules.RequireSizeClassExclusiveRoute)
+            {
+                if (context.CountermeasureSlots.Count == 0) CheckExclusiveRoutes(context, results, issues);
+                else CheckBaseLayout(layout, context, issues);
+            }
 
             return new ValidationReport(layout, issues, results);
+        }
+
+        /// <summary>
+        /// A countermeasure closes a found route on purpose (R33), so the exclusive-route rule (R7) belongs to the base
+        /// layout: every countermeasure slot goes back to its base variation and that layout must pass L1 in full. A measure
+        /// therefore cannot hide base content that already lost a size class's exclusive route.
+        /// </summary>
+        private void CheckBaseLayout(LayoutDescriptor layout, ValidationContext context, List<ValidationIssue> issues)
+        {
+            var baseSlots = layout.Slots.ToArray();
+            foreach (var measure in context.CountermeasureSlots)
+            {
+                int index = Array.FindIndex(baseSlots, p => p.SlotId == measure.SlotId);
+                if (index < 0)
+                {
+                    issues.Add(new ValidationIssue("countermeasure.slot_unknown", null, measure.SlotId, "countermeasure slot is not in the layout"));
+                    continue;
+                }
+                var p = baseSlots[index];
+                baseSlots[index] = new SlotPlacement(p.SlotId, p.ModuleId, measure.BaseVariationId, p.Rotation);
+            }
+            var baseLayout = new LayoutDescriptor(layout.RunSeed, layout.StageId, layout.ContentVersion,
+                layout.GenerationContextHash, baseSlots, layout.RainIntensity);
+            foreach (var issue in Validate(baseLayout, context.WithCountermeasures(null)).Issues)
+                issues.Add(new ValidationIssue(issue.Code, issue.SlotId, issue.Subject, "base layout without countermeasure: " + issue.Detail));
         }
 
         private List<Placed> ResolveSlots(LayoutDescriptor layout, List<ValidationIssue> issues)
