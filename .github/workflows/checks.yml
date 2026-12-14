@@ -48,6 +48,14 @@ jobs:
       - name: Python tests (full gate)
         run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
 
+      # provenance is also part of main-checks (tools/check --ci); without it here a PR with an
+      # asset that has no record in assets/provenance.jsonl is green and turns main red after merge
+      # (dev#977). LFS is not needed: content_sha256 reads the oid from the LFS pointer (lfs: false).
+      # Runs even when the test gate is red so both results are visible (no fail-fast, AGENTS.md §4.2).
+      - name: provenance (assets/provenance.jsonl)
+        if: ${{ !cancelled() }}
+        run: python3 tools/check.py --only provenance
+
   checks-dotnet:
     name: checks / dotnet
     runs-on: ubuntu-latest
