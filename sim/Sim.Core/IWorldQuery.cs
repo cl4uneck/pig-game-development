@@ -14,6 +14,9 @@ namespace Sim.Core
 
         bool HasLineOfSight(Vector3 from, Vector3 to);
 
+        /// <summary>Like <see cref="HasLineOfSight(Vector3, Vector3)"/>, and every crossed cell must also admit sizeClass.</summary>
+        bool HasLineOfSight(Vector3 from, Vector3 to, int sizeClass);
+
         bool TryGetNearestWalkable(Vector3 point, float maxDistance, int sizeClass, out Vector3 walkable);
     }
 }
