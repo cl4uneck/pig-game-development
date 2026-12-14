@@ -501,6 +501,102 @@ class ProjectLockTest(GateCase):
         self.assertIn("pid 888", " ".join(record["steps"][0]["messages"]))
 
 
+class SecondReviewTest(GateCase):
+    """Second review of PR #770: redaction on every recompile exit, pid before every close, blocked under locks."""
+
+    TOKEN_LOG = "-projectPath {project}\n-accessToken SECRET-TOKEN-123 -hubSessionId SESSION-456\n"
+
+    def open_writing_tokens(self, fake: FakeUnity):
+        def cli(args, timeout):
+            if args[0] == "open":
+                log = Path(args[args.index("--args") + 1].split(" ", 1)[1])
+                log.write_text(self.TOKEN_LOG.format(project=self.project), encoding="utf-8")
+            return fake(args, timeout)
+        return cli
+
+    def test_recompile_log_is_redacted_on_every_exit(self):
+        cs0618 = (6, envelope(False, {"status": "completed", "warnings": [
+            {"raw": "Assets/GateFixtures/GateObsoleteCall.cs(15,36): warning CS0618: obsolete"}]},
+            ("RECOMPILE_STRICT_WARNINGS", "1 warning")))
+        cases = {
+            "red-cs0618": ("recompile", cs0618, "fail"),
+            "eval-failed": ("command", (13, envelope(False, {}, ("COMMAND_FAILED", "eval disabled"))), "fail"),
+            "open-failed": ("open", (6, envelope(False, {}, ("OPEN_FAILED", "editor exited"))), "fail"),
+            "needs-human": ("recompile", (18, envelope(False, {}, ("EDITOR_BLOCKED_BY_DIALOG", "modal"))),
+                            "needs-human"),
+            "pass": (None, None, "pass"),
+        }
+        for name, (sub, answer, status) in cases.items():
+            with self.subTest(name):
+                fake = FakeUnity(self.project)
+                if sub:
+                    fake.answer(sub, answer)
+                # The log is written on `open` even when open fails: Unity started and printed its command line.
+                record = self.gate(steps=("recompile",), cli=self.open_writing_tokens(fake)).run()
+                self.assertEqual(record["status"], status)
+                text = (self.report_dir / "Editor.log").read_text(encoding="utf-8")
+                self.assertNotIn("SECRET-TOKEN-123", text)
+                self.assertNotIn("SESSION-456", text)
+                self.assertIn("-accessToken " + unity_gate.REDACTED, text)
+
+    def test_close_retry_checks_the_pid_again(self):
+        busy = (17, envelope(False, {}, ("EDITOR_BUSY", "x")))
+        self.unity.answer("close", busy)
+
+        def neighbour_takes_over(args, timeout):
+            if args[0] == "status" and "--until-ready" in args and self.unity.subcommands().count("close"):
+                # Our editor exited while busy; a colleague opened the same project.
+                self.unity.instances = [{"projectPath": str(self.project), "pid": 999}]
+            return self.unity(args, timeout)
+
+        record = self.gate(steps=("recompile",), cli=neighbour_takes_over).run()
+        self.assertEqual(self.unity.subcommands().count("close"), 1)  # no second close by project path
+        self.assertEqual(self.unity.instances, [{"projectPath": str(self.project), "pid": 999}])
+        self.assertEqual(record["status"], "fail")
+        self.assertIn("pid 999", " ".join(record["steps"][0]["messages"]))
+
+    def test_close_is_retried_while_our_editor_still_holds_the_project(self):
+        self.unity.answer("close", (17, envelope(False, {}, ("EDITOR_BUSY", "x"))))
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(record["status"], "pass")
+        self.assertEqual(self.unity.subcommands()[-5:], ["status", "close", "status", "status", "close"])
+        self.assertEqual(self.unity.instances, [])
+
+    def test_close_retries_are_limited(self):
+        busy = (17, envelope(False, {}, ("EDITOR_BUSY", "x")))
+        self.unity.answer("close", *[busy] * (unity_gate.RETRY_MAX + 1))
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(self.unity.subcommands().count("close"), unity_gate.RETRY_MAX + 1)
+        self.assertEqual(record["status"], "fail")
+
+    def test_missing_cli_does_not_overwrite_a_report_under_lock(self):
+        self.report_dir.mkdir(parents=True)
+        (self.report_dir / "gate.json").write_text('{"status": "running-first"}', encoding="utf-8")
+        held = [unity_gate.PathLock(self.project, self.lock_dir), unity_gate.PathLock(self.report_dir, self.lock_dir)]
+        for target in held:
+            with self.subTest(locked=str(target.target)):
+                self.assertTrue(target.try_lock())
+                try:
+                    with mock.patch.object(unity_gate.shutil, "which", return_value=None), \
+                            mock.patch.object(unity_gate, "default_lock_dir", return_value=self.lock_dir), \
+                            redirect_stdout(io.StringIO()):
+                        code = unity_gate.main(["--repo", str(self.repo), "--report-dir", str(self.report_dir),
+                                                "--lock-timeout", "0", "--no-slot"])
+                finally:
+                    target.release()
+                self.assertEqual(code, 3)
+                self.assertEqual(self.gate_json(), {"status": "running-first"})
+        # Without a competing run the missing CLI is reported as blocked in gate.json, as before.
+        with mock.patch.object(unity_gate.shutil, "which", return_value=None), \
+                mock.patch.object(unity_gate, "default_lock_dir", return_value=self.lock_dir), \
+                redirect_stdout(io.StringIO()):
+            code = unity_gate.main(["--repo", str(self.repo), "--report-dir", str(self.report_dir), "--no-slot"])
+        self.assertEqual(code, 3)
+        report = self.gate_json()
+        self.assertEqual((report["status"], report["report_written"]), ("blocked", True))
+        self.assertIn("not found on PATH", report["blocked"])
+
+
 class EditorLogTest(GateCase):
     """Test steps keep only the log Unity wrote for this run (review of PR #770), never the shared Editor.log."""
 

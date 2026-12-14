@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,12 @@ class LiveRedGateTest(unittest.TestCase):
         self.assertEqual(recompile["status"], "fail", output)
         self.assertIn("CS0618", json.dumps(recompile), output)
         self.assertEqual(editmode["status"], "not-run")
+        # The red exit leaves the report log redacted too (second review of PR #770).
+        log = Path(record["report_dir"]) / "Editor.log"
+        if log.is_file():
+            leaked = re.findall(r"-(?:accessToken|hubSessionId)\s+(?!<redacted by unity-gate>)\S+",
+                                log.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(leaked, [], "Hub token left in the red Editor.log")
 
     def test_red_failing_editmode_test(self):
         code, record, output = self.run_case("failing_editmode", "recompile,editmode")
