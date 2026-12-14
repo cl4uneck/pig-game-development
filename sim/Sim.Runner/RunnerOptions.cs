@@ -21,7 +21,7 @@ internal sealed record RunnerOptions(
     ulong[] Seeds, int Jobs, int Repeat, string? ReportPath, bool Bench, int? Port, string? LobbyKey)
 {
     internal const string Usage =
-        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api] [--bench] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
+        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
         "[--jobs N] [--repeat K] [--report ABSOLUTE_PATH] [--summary ABSOLUTE_PATH] [--port 0..65535] [--lobby-key KEY] " +
         "[--content DIR] [--stage STAGE_ID] [--minutes M] [--players P] [--siblings N|N,N] " +
         "[--sibling-model accumulator|full] [--policy idle|wander|forage|route]";
@@ -30,7 +30,7 @@ internal sealed record RunnerOptions(
 
     private static readonly HashSet<string> KnownOptions = new(StringComparer.Ordinal)
     {
-        "--bench", "--seeds", "--jobs", "--repeat", "--port", "--lobby-key", "--report", "--summary", "--mode",
+        "--bench", "--pigs", "--seeds", "--jobs", "--repeat", "--port", "--lobby-key", "--report", "--summary", "--mode",
         "--content", "--stage", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
     };
 
@@ -102,6 +102,9 @@ internal sealed record RunnerOptions(
             reportArguments.Add(flag == "--lobby-key" ? RedactedLobbyKey(value) : value);
             switch (flag)
             {
+                case "--pigs":
+                    ParseInt(flag, value, HerdBenchmark.PigCount, HerdBenchmark.PigCount);
+                    break;
                 case "--seeds": seeds = ParseSeeds(value); break;
                 case "--jobs": jobs = ParseInt(flag, value, 1, int.MaxValue); break;
                 case "--repeat": repeat = ParseInt(flag, value, 1, MaxRuns); break;
