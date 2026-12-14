@@ -83,9 +83,9 @@
   "attachments": [
     {
       "path": "models/contact_sheet.png",
-      "title": "Общий лист изменённых ассетов этого прогона, вид спереди и 3/4, ~320 px на ассет (пишет build_models.py); листы 4 видов каждого изменённого ассета models/sheets/<id>.png добавляются из models/summary.json",
+      "title": "Общий лист изменённых ассетов этого прогона, вид спереди и 3/4, ~320 px на ассет. Проверка asset.build требует этот файл при запуске и добавляет листы 4 видов models/sheets/<id>.png из models/summary.json",
       "who": "agent",
-      "required": true
+      "required": false
     },
     {
       "path": "models/turntable.mp4",
