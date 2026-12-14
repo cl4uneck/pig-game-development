@@ -30,12 +30,15 @@ namespace Sim.Core.LevelGen
         private readonly SlotPlacement[][] _choices;
         private readonly SlotPlacement[] _reserve;
 
-        /// <summary>Join the skeleton to prevalidated module families without depending on a JSON reader.</summary>
+        /// <summary>Join the skeleton to prevalidated module families without depending on a JSON reader.
+        /// Pairs in <paramref name="excludedFromBasePool"/> (countermeasure replacement variations) are never base candidates.</summary>
         public static LayoutGenerator FromSkeleton(string stageId, string contentVersion,
             IEnumerable<(string SlotId, int Rotation, string[] AllowedModuleIds)> skeleton,
             IReadOnlyDictionary<string, (string VariationId, int[] AllowedRotations)[]> modules,
-            IEnumerable<SlotPlacement> reserve)
+            IEnumerable<SlotPlacement> reserve,
+            IEnumerable<(string ModuleId, string VariationId)>? excludedFromBasePool = null)
         {
+            var excluded = excludedFromBasePool == null ? null : new HashSet<(string, string)>(excludedFromBasePool);
             var candidates = new List<SlotPlacement>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var slot in skeleton)
@@ -46,7 +49,8 @@ namespace Sim.Core.LevelGen
                 {
                     if (!modules.TryGetValue(id, out var variations)) throw new ArgumentException("Unknown module " + id);
                     foreach (var variation in variations)
-                        if (Array.IndexOf(variation.AllowedRotations, slot.Rotation) >= 0)
+                        if (excluded?.Contains((id, variation.VariationId)) != true &&
+                            Array.IndexOf(variation.AllowedRotations, slot.Rotation) >= 0)
                             candidates.Add(new SlotPlacement(slot.SlotId, id, variation.VariationId, slot.Rotation));
                 }
                 if (before == candidates.Count) throw new ArgumentException("No compatible placement for " + slot.SlotId);

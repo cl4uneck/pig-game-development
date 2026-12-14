@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-13_cl4uneck_swarm_2af1ff",
+  "date": "2026-12-13",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "feat/project-analytics",
+  "worktree": true,
+  "base_sha": "a210dfa",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "ANALYTICS-01",
+      "title": "Система проектной аналитики разработки 180 DAYS",
+      "summary": "Спроектирована, реализована, протестирована (52 теста, 18/18 сценариев §19) и задокументирована система аналитики разработки, дашборд, отчёты и ADR-018",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "antigravity/gemini-4-neon",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

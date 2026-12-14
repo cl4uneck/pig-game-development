@@ -1,0 +1,8 @@
+{
+  "key": "scoring.early_escape_success_prob",
+  "unit": "probability",
+  "value": 0.55,
+  "min": 0.2,
+  "max": 0.9,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); duplicate of scoring.escape_success_prob.stage1 kept as its own key so R7 ('early escape is much harder') is visible in data; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

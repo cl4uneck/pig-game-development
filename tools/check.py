@@ -155,6 +155,9 @@ def run_check(name: str, repo: Path, ci: bool, run_dir: Path) -> dict:
     ok = "error" not in severities
     if not ok:
         status = "fail"
+    elif "blocked" in severities:
+        # The check should have run but cannot here (unity-gate until A6b.2): visible, not a silent skip.
+        status = "blocked"
     elif findings and severities == {"skipped"}:
         status = "skipped"
     elif "warning" in severities:
@@ -234,7 +237,7 @@ def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: l
     for name in selected:
         result = run_check(name, repo, ci, run_dir)
         results.append(result)
-        errors = [f for f in result["findings"] if f["severity"] in ("error", "warning")]
+        errors = [f for f in result["findings"] if f["severity"] in ("error", "warning", "blocked")]
         print(f"[{result['status'].upper():7}] {name} ({result['duration_s']}s)")
         for f in errors[:20]:
             where = f" {f['path']}:" if f.get("path") else ""

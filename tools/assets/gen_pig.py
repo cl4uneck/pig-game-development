@@ -149,7 +149,13 @@ def build(P, pal):
         # base swept back about 30 deg (toolkit-fix 2026-12-09): from the side an ear used to be edge-on and read
         # as a thin spike or horn; now it shows a triangle from the side and still reads from the front
         b1 = base_c + Vector((s * el * 0.48, el * 0.28, -el * 0.10))
-        if e["type"] == "forward":
+        if e.get("folded"):
+            # Embed the root in the skull and fold the wide ear down over the cheek.
+            base_c.z -= .04 * H
+            b0 = base_c + Vector((-s * el * .08, 0, .02 * H))
+            b1 = base_c + Vector((s * el * .38, el * .24, el * .13))
+            tip = base_c + Vector((s * el * .48, -el * .54, -el * .32))
+        elif e["type"] == "forward":
             tip = base_c + Vector((s * el * 0.55, -el * 0.70, el * 0.35))
         else:
             tip = base_c + Vector((s * el * 0.45, -el * 0.12, el * 0.88))
@@ -224,7 +230,7 @@ def main():
             for i, v in enumerate(kk.verts):
                 sk.data[i].co = v
     pg.set_provenance(obj, asset_id=f"pig_{breed['id'].split('.')[-1]}_{args.stage}",  # not the file name: rebuilds must be byte-comparable
-                      asset_class=f"pig.{args.stage}", script="toolkit/blender/gen_pig.py",
+                      asset_class=f"pig.{args.stage}", script="tools/assets/gen_pig.py",
                       breed=breed["id"], stage=args.stage, weight_kg=round(P["w"], 2),
                       condition=args.condition, length_m=round(P["L"], 3), palette=pal.id)
     pg.export_glb(args.out)

@@ -26,6 +26,19 @@
 | `milestone-retro-log` | `home` | Формирование рекомендаций в `pig-game-base/log/` в конце майлстоуна (файл — только запись; по каждой рекомендации задача или PR со ссылкой рядом) | `.agents/skills/milestone-retro-log/SKILL.md` |
 | `heavy-research` | `home` | Тяжёлые исследования (Workflow, deep research, фактчекинг) этапами с остановкой по лимиту: проверка остатка (`scripts/limits.py`) перед каждым этапом, чекпоинты в `pig-game-base/research/architecture/<run>/`, шаблон `templates/staged-workflow.js` | `.agents/skills/heavy-research/SKILL.md` |
 | `machine-inventory` | `home` | Один раз на машину: опись железа в `docs/team/machines.yaml` через PR (задача 0.7). Хук `pig-sync.sh` напоминает, пока отметки нет | `.agents/skills/machine-inventory/SKILL.md` |
+| `anim-clips` | `home` | Создание и проверка анимационных клипов из спецификации: контакт ног, петли, движение корня и визуальные доказательства | `.agents/skills/anim-clips/SKILL.md` |
+| `death-clip` | `home` | Описание ролика смерти по причине и уровню жестокости, проверка спецификации и анимационных данных | `.agents/skills/death-clip/SKILL.md` |
+| `localization` | `home` | Создание, перевод и проверка строк en/ru, форм множественного числа, глоссария и токенов ввода | `.agents/skills/localization/SKILL.md` |
+| `model-character` | `home` | Генерация и правка моделей людей и собак; риг и анимация описаны отдельно | `.agents/skills/model-character/SKILL.md` |
+| `model-pig` | `home` | Модель свиньи по породе, стадии и кондиции с морфами веса | `.agents/skills/model-pig/SKILL.md` |
+| `model-prop` | `home` | Генерация и правка статичных предметов фермы в стиле игры | `.agents/skills/model-prop/SKILL.md` |
+| `narrative-event` | `home` | Создание событий и развилок по общей схеме с проверкой ключей локализации | `.agents/skills/narrative-event/SKILL.md` |
+| `rig-quadruped` | `home` | Создание и проверка рига и привязки тела четвероногого или серого человекоподобного персонажа | `.agents/skills/rig-quadruped/SKILL.md` |
+| `pig-game-project` | `home` | Навигация по двум репозиториям проекта, правилам и закреплённому контексту задачи | `.agents/skills/pig-game-project/SKILL.md` |
+| `workflow-authoring` | `home` | Создание и правка рабочих процедур, скиллов, ролей и шаблонов по запросу | `.agents/skills/workflow-authoring/SKILL.md` |
+| `orchestration-audit` | `home` | Аудит оркестрации, навыков и ролей по свидетельствам с проверкой актуальности обратной связи | `.agents/skills/orchestration-audit/SKILL.md` |
+
+В среде T3 общие `t3-delegation` и `t3-checkpoint-handoff` дополняют соответственно проектные `task-delegation` и `checkpoint-handoff`: актуальные правила среды и разрешения проверяются отдельно. Запись исторического имени `continue-work:home` сохраняется как есть и не считается автоматически использованием `continue-work`.
 
 ---
 
