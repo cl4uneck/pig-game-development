@@ -1,0 +1,9 @@
+key,context,slot,max_chars,en,ru,origin_en,origin_ru,status,source_ref,notes
+meta_modes.setting.title,Настройки сложности — заголовок выбора режима,label,32,Inheritance,Наследование,ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.full.name,Настройки сложности — режим full,label,24,Full,Полное,ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.full.description,Наследование — пределы для full и шанс черты предка,body,120,"Up to two traits and one ability. One trait can come from an ancestor.","До двух черт и одной способности. Одна из черт может достаться от предка.",ai_translated,ai_draft,draft,Р11 R7/R10,
+meta_modes.reduced.name,Настройки сложности — режим reduced,label,24,Reduced,Ослабленное,ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.reduced.description,Наследование — исключение предка и восстановление в reduced,body,120,"Only the boar’s trait. No ancestor trait. One ability with a longer cooldown.","Только черта хряка, без черты предка. Одна способность с более долгим восстановлением.",ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.off.name,Настройки сложности — режим off,label,24,Off,Выключено,ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.off.description,Наследование — эффекты и сохранность знаний при off,body,120,"Neutral trait. No ability. You keep your catalog and journal. The farm remembers.","Нейтральная черта. Способности нет. Каталог, журнал и память фермы сохраняются.",ai_translated,ai_draft,draft,Р11 R10,
+meta_modes.setting.hint,Общая подсказка под выбором режима — показывать при любом выборе,body,120,Changes apply to the next litter. The first generation has no ability.,Изменения вступят в силу со следующего помёта. У первого поколения нет способности.,ai_translated,ai_draft,draft,Р11 R10,
