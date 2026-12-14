@@ -81,6 +81,17 @@ class ImportTest(unittest.TestCase):
         self.ui.write_text(HEADER + PLAY.replace("Играть", "кабан"), encoding="utf-8")
         self.defect("glossary_forbidden")
 
+    def test_whitespace_in_ru_one_preserves_plain_text(self):
+        fields = PLAY.split(",")
+        fields[HEADER.split(",").index("ru_one")] = " "
+        self.ui.write_text(HEADER + ",".join(fields), encoding="utf-8")
+        self.run_import()
+        records = json.loads(self.out.read_text(encoding="utf-8"))["records"]
+        record = next(r for r in records if r["key"] == "ui.menu.play")
+        self.assertEqual("Play", record["en"])
+        self.assertEqual("Играть", record["ru"])
+        self.assertIs(record["smart_string"], False)
+
     def test_plural_and_reimport(self):
         plural = "ui.hud.days,HUD,body,40,,,{n} day,{n} days,{n} день,{n} дня,{n} дней,{n} дня,ai_translated,ai_draft,draft\n"
         self.ui.write_text(HEADER + PLAY + plural, encoding="utf-8")

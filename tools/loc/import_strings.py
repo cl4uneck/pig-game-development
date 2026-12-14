@@ -24,7 +24,7 @@ def save(path, data):
 
 
 def project(row):
-    plural = any(row.get(field) for field in PLURAL_COLS)
+    plural = any((row.get(field) or "").strip() for field in PLURAL_COLS)
     result = {"key": row["key"].strip(), "status": row.get("status", "draft")}
     for lang, forms in (("en", ("one", "other")), ("ru", ("one", "few", "many", "other"))):
         if plural:
