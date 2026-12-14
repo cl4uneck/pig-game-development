@@ -46,7 +46,12 @@ public class PartyJournalAcceptanceCasesTests
     public void J1_J2_J3_FixtureRows_GiveOutcomeBreedMultiplierScore(RunOutcome outcome, string breed, double m, int score)
     {
         var j = new PartyJournal();
-        var e = Add(j, outcome, breed, m);
+        var w = new RunEndJournalWriter(j);
+        var end = outcome == RunOutcome.Escape
+            ? RunEndEvaluator.Evaluate(new[] { RunParticipant.Alive }, 1, true)
+            : RunEndEvaluator.Evaluate(new[] { RunParticipant.Dead }, 0);
+        Assert.True(w.TryRecord(1, end, 1, breed, out _, breedMult: m));
+        var e = Assert.Single(j.Entries);
         Assert.Equal(outcome, e.Outcome);
         Assert.Equal(1, e.Stage);
         Assert.Equal(breed, e.BreedId);
