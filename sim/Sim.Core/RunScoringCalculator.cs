@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 namespace Sim.Core
 {
@@ -77,6 +79,72 @@ namespace Sim.Core
             RawScore = rawScore;
             RoundedScore = roundedScore;
         }
+    }
+
+    /// <summary>Immutable inputs for one final event. Replay never reads the live catalog.</summary>
+    public sealed class RunScoreSnapshot
+    {
+        public int FormulaVersion { get; } = 1;
+        public string EventId { get; }
+        public string CatalogVersion { get; }
+        public string BreedId { get; }
+        public MetaProgressionMode Mode { get; }
+        public RunOutcome Outcome { get; }
+        public int Stage { get; }
+        public IReadOnlyDictionary<string, int> Traits { get; }
+        public int BreedMultCenti { get; }
+        public int GenerationMultCenti { get; }
+        public int TraitMultCenti { get; }
+        public int StageMultCenti { get; }
+        public int DeathScoreFactorCenti { get; }
+        public double BaseScore { get; }
+        public double StageClearBonus { get; }
+        public double FullPathBonus { get; }
+        public int Score { get; }
+
+        internal RunScoreSnapshot(string eventId, string catalogVersion, RunOutcome outcome, int stage,
+            ResolvedLoadout loadout, int breedMultCenti, int generationMultCenti, ScoringConfig config)
+        {
+            if (string.IsNullOrWhiteSpace(eventId)) throw new ArgumentException(nameof(eventId));
+            if (string.IsNullOrWhiteSpace(catalogVersion)) throw new ArgumentException(nameof(catalogVersion));
+            if (loadout == null) throw new ArgumentNullException(nameof(loadout));
+            if (breedMultCenti < 100) throw new ArgumentOutOfRangeException(nameof(breedMultCenti));
+            if (generationMultCenti < 100) throw new ArgumentOutOfRangeException(nameof(generationMultCenti));
+
+            EventId = eventId;
+            CatalogVersion = catalogVersion;
+            BreedId = loadout.BreedId;
+            Mode = loadout.Mode;
+            Outcome = outcome;
+            Stage = stage;
+            var bonuses = loadout.CaptureTraits();
+            Traits = new ReadOnlyDictionary<string, int>(bonuses);
+            TraitMultCenti = ResolvedLoadout.ComputeTraitMult(bonuses);
+            BreedMultCenti = breedMultCenti;
+            GenerationMultCenti = generationMultCenti;
+            StageMultCenti = ToCenti(config.GetStageMultiplier(stage));
+            DeathScoreFactorCenti = ToCenti(config.DeathScoreFactor);
+            BaseScore = config.BaseEscapeScore;
+            StageClearBonus = outcome == RunOutcome.Escape ? config.StageClearBonus * (stage - 1) : 0;
+            FullPathBonus = outcome == RunOutcome.Escape && stage == RunScoringCalculator.MaxStage
+                ? config.FullPathBonus : 0;
+            Score = Replay().RoundedScore;
+        }
+
+        private static int ToCenti(double value)
+        {
+            int centi = checked((int)((decimal)value * 100));
+            if (centi / 100.0 != value) throw new ArgumentOutOfRangeException(nameof(value));
+            return centi;
+        }
+
+        public RunScoreBreakdown Replay() => FormulaVersion switch
+        {
+            1 => RunScoringCalculator.CalculateV1(Outcome, Stage, BaseScore, StageClearBonus, FullPathBonus,
+                StageMultCenti / 100m, Outcome == RunOutcome.Escape ? 1m : DeathScoreFactorCenti / 100m,
+                BreedMultCenti / 100m, GenerationMultCenti / 100m, TraitMultCenti / 100m),
+            _ => throw new NotSupportedException("Unknown scoring formula.")
+        };
     }
 
     public readonly struct EscapeAttemptResult
@@ -262,6 +330,11 @@ namespace Sim.Core
             return weightKg >= GetSlaughterWeightThresholdKg(weightScale);
         }
 
+        public RunScoreSnapshot CaptureScore(string eventId, string catalogVersion, RunOutcome outcome,
+            int stage, ResolvedLoadout loadout, int breedMultCenti = 100, int generationMultCenti = 100) =>
+            new RunScoreSnapshot(eventId, catalogVersion, outcome, stage, loadout,
+                breedMultCenti, generationMultCenti, Config);
+
         public RunScoreBreakdown CalculateScore(
             RunOutcome outcome,
             int stage,
@@ -278,30 +351,28 @@ namespace Sim.Core
             ValidateMultiplier(traitMult, nameof(traitMult));
 
             double stageMult = Config.GetStageMultiplier(stage);
-            double totalPlayerMult = breedMult * generationMult * traitMult;
 
             double baseScore = Config.BaseEscapeScore;
             double stageClearBonus = outcome == RunOutcome.Escape ? Config.StageClearBonus * (stage - 1) : 0.0;
             double fullPathBonus = outcome == RunOutcome.Escape && stage == MaxStage ? Config.FullPathBonus : 0.0;
             double outcomeFactor = outcome == RunOutcome.Escape ? 1.0 : Config.DeathScoreFactor;
 
-            double rawScore = (baseScore + stageClearBonus + fullPathBonus) * stageMult * outcomeFactor * totalPlayerMult;
+            return CalculateV1(outcome, stage, baseScore, stageClearBonus, fullPathBonus,
+                (decimal)stageMult, (decimal)outcomeFactor, (decimal)breedMult, (decimal)generationMult, (decimal)traitMult);
+        }
+
+        internal static RunScoreBreakdown CalculateV1(RunOutcome outcome, int stage, double baseScore,
+            double stageClearBonus, double fullPathBonus, decimal stageMult, decimal outcomeFactor,
+            decimal breedMult, decimal generationMult, decimal traitMult)
+        {
+            decimal totalPlayerMult = breedMult * generationMult * traitMult;
+            decimal points = (decimal)baseScore + (decimal)stageClearBonus + (decimal)fullPathBonus;
+            decimal rawScore = points * stageMult * outcomeFactor * totalPlayerMult;
             int roundedScore = (int)Math.Round(rawScore, 0, MidpointRounding.AwayFromZero);
 
-            return new RunScoreBreakdown(
-                outcome,
-                stage,
-                baseScore,
-                stageClearBonus,
-                fullPathBonus,
-                stageMult,
-                outcomeFactor,
-                breedMult,
-                generationMult,
-                traitMult,
-                totalPlayerMult,
-                rawScore,
-                roundedScore);
+            return new RunScoreBreakdown(outcome, stage, baseScore, stageClearBonus, fullPathBonus,
+                (double)stageMult, (double)outcomeFactor, (double)breedMult, (double)generationMult,
+                (double)traitMult, (double)totalPlayerMult, (double)rawScore, roundedScore);
         }
 
         public double ComputeEscapeSuccessProbability(
