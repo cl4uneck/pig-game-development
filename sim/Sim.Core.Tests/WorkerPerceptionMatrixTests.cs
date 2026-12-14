@@ -184,11 +184,12 @@ public class WorkerPerceptionMatrixTests
         overrideDurationSeconds: TunableF("ability/squeeze_time_s.json"),
         overrideNoise: TunableF("ability/squeeze_noise.json"));
 
-    private static ActionEvaluationResult Evaluate(TraitDefinition? trait, AbilityDefinition? ability)
+    private static ActionEvaluationResult Evaluate(
+        TraitDefinition? trait, AbilityDefinition? ability, int generation = 2, string breedId = "breed.large_white")
     {
-        // Generation 2 Full mode with no ancestor pool: exactly the given trait and ability.
+        // Full mode with no ancestor pool (default generation 2): exactly the given trait and ability.
         var loadout = BreedLoadoutEvaluator.ResolveLoadout(
-            "breed.large_white", 2, MetaProgressionMode.Full, trait, null, ability,
+            breedId, generation, MetaProgressionMode.Full, trait, null, ability,
             RngStreams.Create(7, "worker-perception.noise"));
         return BreedLoadoutEvaluator.EvaluateAction(
             loadout,
@@ -210,7 +211,7 @@ public class WorkerPerceptionMatrixTests
     [Fact]
     public void Noise01_NeutralLatchIsBaseTimeAndBaseNoise()
     {
-        var result = Evaluate(null, null);
+        var result = Evaluate(null, null, generation: 1);
 
         Assert.Equal(12f, result.DurationSeconds, Tolerance);
         Assert.Equal(20f, result.Noise, Tolerance);
@@ -258,7 +259,7 @@ public class WorkerPerceptionMatrixTests
     [Fact]
     public void Noise05_SqueezeIsEightSecondsNoise10()
     {
-        var result = Evaluate(null, Squeeze());
+        var result = Evaluate(null, Squeeze(), breedId: "breed.pot_bellied");
 
         Assert.Equal(8f, result.DurationSeconds, Tolerance);
         Assert.Equal(10f, result.Noise, Tolerance);
