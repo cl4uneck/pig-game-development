@@ -119,6 +119,7 @@
 2. **Проверки автора до PR** (по категориям диффа):
    - код, тулзы, тесты, файлы Unity — `tools/parallel_test_runner.py` без `fail-fast`;
    - файлы Unity (`Assets/**`, `*.meta`, `ProjectSettings/**`) — ещё `tools/unity_meta_check.py`;
+   - `game/**` и `sim/**` — ещё гейт Unity `python3 tools/checks/unity_gate.py` (`recompile --strict` → EditMode → PlayMode → сборка, отчёт `Reports/runs/<sha>/unity/`); статус и код возврата — в PR, `blocked` не равен `pass`. В CI тот же гейт — джоб `checks / unity-gate` в `.github/workflows/checks.yml` на self-hosted раннере с метками `self-hosted`, `unity`. Он запускается при переменной репозитория `UNITY_GATE_RUNNER=true`, без неё пропускается (`skipped`). Красный `checks / unity-gate`, в том числе `blocked` и `needs-human`, блокирует слияние (п. 5);
    - документы — `git diff --check` и проверка ссылок (`tools/supervisor_sync.py --dry-run --check-links`).
    Внутреннего ревью до открытия PR нет.
 3. **Зона самослияния — ревью не нужно.** Если каждый файл PR попадает в зону `self_merge` из `tools/swarm_config.json`, автор сливает PR сам сразу после своих проверок, в той же сессии:
