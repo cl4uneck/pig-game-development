@@ -165,28 +165,29 @@ def validators(manifest, pairs):
 
 
 def network(transfers):
-    seen = set()
-    mismatches = []
-    incomplete = []
-    matched = 0
+    outcomes = {}
     for row in transfers:
         tid = identifier(row, "transferId")
         status = identifier(row, "deliveryStatus")
         host, guest = (identifier(row, k) if row.get(k) is not None else None
                        for k in ("hostLayoutHash", "guestLayoutHash"))
-        if tid in seen or status != "completed" or not host or not guest:
-            incomplete.append(tid)
-        elif host != guest:
-            mismatches.append(tid)
+        if status != "completed" or not host or not guest:
+            outcome = "incomplete"
         else:
-            matched += 1
-        seen.add(tid)
+            outcome = "matched" if host == guest else "mismatch"
+        outcomes.setdefault(tid, []).append(outcome)
+
+    matched = sum(group == ["matched"] for group in outcomes.values())
+    incomplete = sorted(tid for tid, group in outcomes.items()
+                        if len(group) > 1 or "incomplete" in group)
+    mismatches = sorted(tid for tid, group in outcomes.items() if "mismatch" in group)
+    is_incomplete = len(outcomes) != TRANSFERS or bool(incomplete)
     reasons = []
-    if len(seen) != TRANSFERS or incomplete:
+    if is_incomplete:
         reasons.append("incomplete_transfers")
     if mismatches:
         reasons.append("host_guest_hash_mismatch")
-    return {"status": "INCOMPLETE" if incomplete or len(seen) != TRANSFERS else
+    return {"status": "INCOMPLETE" if is_incomplete else
             "FAIL" if mismatches else "PASS", "required": TRANSFERS, "matched": matched,
             "mismatches": mismatches, "incomplete": incomplete, "reasons": reasons}
 

@@ -128,13 +128,30 @@ class AgreementTests(unittest.TestCase):
                 result = recount(data)
                 self.assertEqual(result["validators"], baseline)
                 net = result["network"]
-                self.assertEqual(net["matched"], 19)
+                self.assertEqual(net["matched"], 18 if change == "duplicate" else 19)
                 self.assertEqual(result["status"], net["status"])
                 if change == "mismatch":
                     self.assertEqual(net["status"], "FAIL")
                     self.assertEqual(net["reasons"], ["host_guest_hash_mismatch"])
                 else:
                     self.assertEqual(net["status"], "INCOMPLETE")
+
+    def test_duplicate_transfer_preserves_mismatch_in_either_order(self):
+        _, baseline = cli(json.dumps(sample()))
+        for mismatch_first in (False, True):
+            with self.subTest(mismatch_first=mismatch_first):
+                data = sample()
+                transfers = data["transfers"]
+                duplicate = dict(transfers[0], guestLayoutHash="different")
+                transfers.insert(0 if mismatch_first else len(transfers), duplicate)
+                code, result = cli(json.dumps(data))
+                self.assertEqual((code, result["status"]), (1, "INCOMPLETE"))
+                self.assertEqual(result["validators"], baseline["validators"])
+                self.assertEqual(result["network"], {
+                    "status": "INCOMPLETE", "required": 20, "matched": 19,
+                    "mismatches": ["0"], "incomplete": ["0"],
+                    "reasons": ["incomplete_transfers", "host_guest_hash_mismatch"],
+                })
 
     def test_strict_cli(self):
         raw = json.dumps(sample())
