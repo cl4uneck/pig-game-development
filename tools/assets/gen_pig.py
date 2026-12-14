@@ -230,7 +230,7 @@ def main():
             for i, v in enumerate(kk.verts):
                 sk.data[i].co = v
     pg.set_provenance(obj, asset_id=f"pig_{breed['id'].split('.')[-1]}_{args.stage}",  # not the file name: rebuilds must be byte-comparable
-                      asset_class=f"pig.{args.stage}", script="toolkit/blender/gen_pig.py",
+                      asset_class=f"pig.{args.stage}", script="tools/assets/gen_pig.py",
                       breed=breed["id"], stage=args.stage, weight_kg=round(P["w"], 2),
                       condition=args.condition, length_m=round(P["L"], 3), palette=pal.id)
     pg.export_glb(args.out)

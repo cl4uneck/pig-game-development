@@ -1,5 +1,5 @@
 {
-  "note": "Jobs for build_models.py. green = must pass every gate; red = a planted defect that a named rule must catch. Relative paths are looked up next to this jobs file, then in the folder of build_models.py (toolkit/blender in the run folder, tools/assets in the game repo), then in the cwd.",
+  "note": "Jobs for build_models.py. green = must pass every gate; red = a planted defect that a named rule must catch. Relative paths are looked up next to this jobs file, then in the folder of build_models.py (tools/assets), then in the cwd.",
   "palette": "data/palettes/stage1-d1.json",
   "budgets": "data/budgets.json",
   "green": [

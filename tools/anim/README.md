@@ -48,7 +48,7 @@ python3 tools/anim/anim_gate.py --content content/anim --out .evidence/<task>/an
 
 `BODY_BREED`, `BODY_STAGE` (adult или piglet), `BODY_KG` (по умолчанию 60 для adult), `BODY_CONDITION` выбирают тело `gen_pig`. `SKIP_DEFECTS=1` пропускает заложенные дефекты и падения, `KEEP_BLEND=1` оставляет .blend.
 
-## 3. Что получилось (доказательства в `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/anim/`, прогон `fix-tools-a` 9 декабря 2026, 13:22–13:28 UTC)
+## 3. Что получилось (доказательства в `pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/anim/`, прогон `fix-tools-a` 9 декабря 2026, 13:22–13:28 UTC)
 
 | Что | Свинья на меше gen_pig (йоркшир 60 кг) | Беркшир 90 кг | Свинья из примитивов | Работник |
 |---|---|---|---|---|

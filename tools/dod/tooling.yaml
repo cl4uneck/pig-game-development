@@ -32,7 +32,7 @@
     "CLAUDE.md"
   ],
   "sources": [
-    "project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/checkpoints/verify-tools.verify.json (must_fix: gate shopping, bootstrap)",
+    "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/checkpoints/verify-tools.verify.json (must_fix: gate shopping, bootstrap)",
     "ADR-007",
     "ADR-008"
   ],
