@@ -1,38 +1,32 @@
 # game/ — проект Unity
 
-Здесь будет проект Unity 6.3 LTS (6000.3.30f1, URP), адаптер движка к `sim/`.
+Проект Unity 6.3 LTS (6000.3.30f1, URP), адаптер движка к `sim/`. Создан задачей C1 (роадмап 1.6a, issue #33).
 
-Пока папка пуста: без активированной лицензии `unity projects create` возвращает код 4. Лицензию активирует человек.
+## Состав
 
-## Когда лицензия активирована
+- Шаблон `com.unity.template.urp-blank`, создан CLI с `--bare` (без Cinemachine и без скилла Unity).
+- Пакеты закреплены точно в `Packages/manifest.json` по [toolchain.md](../../pig-game-base/architecture/unity/toolchain.md), раздел «Пакеты»: URP 17.3.0, Input System 1.20.2, Test Framework 1.6.0, `com.unity.pipeline` 1.1.0, NGO 2.14.0, UTP 2.7.5, Localization 1.5.14, Newtonsoft 3.2.2, Steamworks.NET 2025.165.0 (git-тег).
+- Asset Serialization = Force Text, Line Endings For New Scripts = Unix.
+- Сборка игры: `Assets/Scripts/Pig.Game.asmdef`, ссылается на `Sim.Core`.
 
-1. **Человек на этой машине выполняет:**
+## Sim.Core внутри Unity (решение П3)
 
-   ```
-   unity auth login
-   unity terms accept 6000.3.30f1
-   unity license activate --personal --accept-eula
-   ```
+Пакет `com.pig.sim` — это сам каталог `sim/Sim.Core`: там лежат `package.json`, `Sim.Core.asmdef` (`noEngineReferences: true`, без precompiled DLL) и `csc.rsp` (`-nullable:enable`). В `Packages/manifest.json` стоит `"com.pig.sim": "file:../../sim/Sim.Core"`. Копий исходников нет, симлинков нет.
 
-   Затем даёт T3 Code и терминалу право Screen Recording.
-2. **Агент проверяет готовность.** Должно вернуть `true`:
+- `.NET`-сборка складывает `bin/` и `obj/` в `sim/.artifacts/` (`UseArtifactsOutput` в `sim/Directory.Build.props`), поэтому Unity не видит сгенерированные `.cs` и DLL.
+- Unity создаёт `.meta` для файлов `sim/Sim.Core`. Их коммитим вместе с файлами. Новый файл в Sim.Core — открыть проект Unity (или `unity recompile`), закоммитить появившийся `.meta`.
+- Если в старой копии остались `sim/*/bin` или `sim/*/obj` (сборка до C1), удалите их один раз: иначе Unity скомпилирует `obj/**/*.cs` второй раз.
 
-   ```
-   unity preflight --format json
-   ```
+## Команды
 
-   В ответе смотрим `.data.auth.success`, `.data.license.success` и `.data.license.data.active`.
-3. **Агент создаёт проект отдельной задачей с PR** (роадмап, задача 1.6 «привет-PR»). Путь пишем буквально, без переменных:
+Путь проекта пишем буквально, без переменных (`AGENTS.md` §10.1). Пример для worktree задачи C1:
 
-   ```
-   unity projects create game --no-cloud --editor-version 6000.3.30f1 --template com.unity.template.urp-blank --output-dir /Users/<user>/work/180-days --format json
-   unity pipeline install --project-path /Users/<user>/work/180-days/game --version 1.0.1 --no-skill
-   ```
+```
+unity open /Users/<user>/work/project-pig/worktrees/<worktree>/game --batchmode --until-ready --timeout 1500 --format json
+unity recompile --strict --project-path /Users/<user>/work/project-pig/worktrees/<worktree>/game --format json
+unity close /Users/<user>/work/project-pig/worktrees/<worktree>/game --if-saved --format json
+```
 
-   Дальше:
-   - закрепить пакеты из `architecture-docs/unity/toolchain.md` (раздел «Пакеты»);
-   - Force Text, Unix line endings;
-   - подключить Sim.Core как исходники через asmdef или как DLL (решение в задаче);
-   - `unity recompile --strict`, затем снимок `unity command capture game_view` в PR.
+Перед работой `unity preflight --format json`: `.data.auth.success`, `.data.license.success`, `.data.license.data.active` должны быть `true`. Если редактор пишет «You are not signed in» при скачивании пакетов (`sessionState: stale`), повторный вход делает человек.
 
-Проверка `unity-meta-pairs` в `tools/check` начинает работать, как только появится `game/Assets`.
+Проверки после правок: `python3 tools/unity_meta_check.py game/Assets` и `tools/check` (проверка `unity-meta-pairs`).

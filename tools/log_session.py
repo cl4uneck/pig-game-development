@@ -2,7 +2,7 @@
 """Create and append per-session JSON logs without merge conflicts.
 
 Enforces:
-- Ban on ultra-heavy flagship models (Astra, Fable, etc.) as subagents.
+- Model policy for subagents, including the required Blender model and effort.
 - Effort tracking alongside model name.
 - Automatic home vs external origin classification against skills.md / subagents.md.
 - Equivalent API cost estimation from tools/pricing.json.
@@ -11,17 +11,25 @@ Enforces:
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
 import os
 import re
+import subprocess
 import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-VALID_EFFORTS = {"low", "medium", "high", "default", "none", "n/a"}
+from model_check import check_model
+from session_log_validator import MAX_BYTES, STOP_REASONS, check_origin, git_bytes, validate_commit, validate_log
+
+DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
+FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
+
+VALID_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"}
+BANNED_SUBAGENT_EFFORTS = {"persistent", "ultra", "max"}
 SCHEMA_VERSION = 2
 SUPPORTED_SCHEMAS = {1, 2}
 EVENT_TYPES = (
@@ -29,7 +37,7 @@ EVENT_TYPES = (
     "review", "return", "merge", "slice", "unblock", "needs_human", "proposal", "stop",
     "friction",
 )
-STOP_REASONS = ("quota", "queue-empty", "needs-human-only", "done", "error")
+
 
 
 def atomic_write_json(path: Path, data: dict) -> None:
@@ -135,19 +143,37 @@ def repo_root(override: str | None = None) -> Path:
 def load_pricing(root: Path) -> dict:
     pricing_file = root / "tools" / "pricing.json"
     if not pricing_file.exists():
-        return {"banned_subagent_patterns": ["astra", "fable"], "models": {}}
+        return {"banned_subagent_patterns": DEFAULT_BANNED_SUBAGENT_PATTERNS, "models": {}}
     return json.loads(pricing_file.read_text(encoding="utf-8"))
 
 
-def is_banned_subagent_model(model: str, pricing: dict, role: str = "") -> str | None:
-    allowed_roles = set(pricing.get("ultra_allowed_roles", ["orchestrator", "pr-reviewer"]))
-    if role in allowed_roles:
+def is_banned_subagent_model(model: str, pricing: dict, role: str = "", effort: str = "") -> str | None:
+    role = role.strip().lower()
+    if role == "3d-artist":
+        decision = check_model(role, model, effort)
+        return None if decision.allowed else decision.reason
+    if role == "orchestrator":
         return None
     lowered = model.lower()
-    for pattern in pricing.get("banned_subagent_patterns", ["astra", "fable"]):
+    for pattern in pricing.get("banned_subagent_patterns", DEFAULT_BANNED_SUBAGENT_PATTERNS):
         if pattern.lower() in lowered:
             return pattern
     return None
+
+
+def is_banned_subagent_effort(effort: str, role: str = "") -> str | None:
+    lowered = effort.lower()
+    return lowered if role != "orchestrator" and lowered in BANNED_SUBAGENT_EFFORTS else None
+
+
+def is_historical_pr_review(role: str, session_date: object) -> bool:
+    """Recognize reviewer telemetry recorded under the old policy."""
+    return bool(
+        role.strip().lower() == "pr-reviewer"
+        and isinstance(session_date, str)
+        and re.fullmatch(r"\d{4}-\d{2}-\d{2}", session_date)
+        and session_date < FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW
+    )
 
 
 def estimate_cost_usd(
@@ -161,16 +187,12 @@ def estimate_cost_usd(
         return None
     lowered = model.lower()
     matched = None
+    longest = 0
     for canonical, spec in pricing.get("models", {}).items():
-        if canonical.lower() in lowered:
-            matched = spec
-            break
-        for alias in spec.get("aliases", []):
-            if alias.lower() in lowered:
+        for pattern in (canonical, *spec.get("aliases", [])):
+            if len(pattern) > longest and pattern.lower() in lowered:
                 matched = spec
-                break
-        if matched:
-            break
+                longest = len(pattern)
     if not matched:
         return None
     uncached_in = max(0, (tokens_in or 0) - (tokens_cached or 0))
@@ -222,7 +244,7 @@ def classify_items(names: list[str], category: str, catalog: dict[str, set[str]]
     return items
 
 
-def validate_and_enrich_session(data: dict, root: Path) -> dict:
+def validate_and_enrich_session(data: dict, root: Path, *, new_task: dict | None = None) -> dict:
     pricing = load_pricing(root)
     catalog = parse_home_catalog(root)
 
@@ -259,10 +281,12 @@ def validate_and_enrich_session(data: dict, root: Path) -> dict:
             if effort not in VALID_EFFORTS:
                 raise ValueError(f"Invalid run effort {effort!r} for role {role!r}")
             run["effort"] = effort
-            banned = is_banned_subagent_model(model, pricing, role=role)
-            if banned:
+            if is_banned_subagent_effort(effort, role=role):
+                raise ValueError(f"Forbidden effort {effort!r} cannot be used for subagent {role!r}")
+            banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
+            if banned and (task is new_task or not is_historical_pr_review(role, data.get("date"))):
                 raise ValueError(
-                    f"Forbidden ultra-model {model!r} (matched {banned!r}) cannot be launched as subagent {role!r}"
+                    f"Model {model!r} at {effort!r} is not allowed for subagent {role!r}: {banned}"
                 )
             tok = run.get("tokens") or {}
             if run.get("estimated_api_cost_usd") is None:
@@ -295,6 +319,120 @@ def session_file_path(root: Path, session_id: str) -> Path:
     return root / "logs" / "sessions" / f"{safe}.json"
 
 
+WORKTREES_ENV = "PIG_WORKTREES_DIR"
+
+
+def _git(root: Path, *cmd: str) -> str:
+    try:
+        res = subprocess.run(["git", "-C", str(root), *cmd], capture_output=True, text=True)
+    except OSError as exc:
+        raise ValueError(f"git is unavailable: {exc}") from exc
+    if res.returncode != 0:
+        raise ValueError(f"git {' '.join(cmd)} failed: {(res.stderr or res.stdout).strip()}")
+    return res.stdout.strip()
+
+
+def _is_git_checkout(root: Path) -> bool:
+    try:
+        res = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True)
+    except OSError:
+        return False
+    return res.returncode == 0 and Path(res.stdout.strip()).resolve() == root.resolve()
+
+
+def resolve_log_root(root: Path, session_id: str, worktrees_dir: str | None = None) -> Path:
+    """Where `init` puts the log: a dedicated worktree `dev-logs-<S>` on branch `logs/<S>`.
+
+    Outside git, or when already inside a checkout of `logs/<S>`, the log stays in `root`,
+    so the main checkout is never dirtied by an untracked log.
+    """
+    if not _is_git_checkout(root):
+        return root
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", session_id).strip("-")
+    branch = f"logs/{safe}"
+    if _git(root, "rev-parse", "--abbrev-ref", "HEAD") == branch:
+        return root
+    base = Path(worktrees_dir or os.environ.get(WORKTREES_ENV) or
+                Path.home() / "work" / "project-pig" / "worktrees").expanduser().resolve()
+    wt = base / f"dev-logs-{safe}"
+    if wt.exists():
+        if _git(wt, "rev-parse", "--abbrev-ref", "HEAD") != branch:
+            raise ValueError(f"{wt} exists but is not a checkout of branch {branch}")
+        return wt
+    try:
+        _git(root, "fetch", "origin", "main")
+        start = "origin/main"
+    except ValueError:
+        start = "main"  # no remote: fall back to local main
+    base.mkdir(parents=True, exist_ok=True)
+    exists = subprocess.run(["git", "-C", str(root), "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"]).returncode == 0
+    if exists:
+        _git(root, "worktree", "add", str(wt), branch)
+    else:
+        _git(root, "worktree", "add", "-b", branch, str(wt), start)
+    return wt
+
+
+def publish(root: Path, source: Path) -> dict:
+    if ".." in source.parts or source.is_symlink() or not source.is_file():
+        raise ValueError("expected a regular session log")
+    path = "/".join(source.parts[-3:])
+    with source.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    validate_log(path, raw)
+
+    url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
+    check_origin(root, url)
+    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
+    env.pop("PIG_ALLOW_MAIN_PUSH", None)
+    for attempt in range(4):
+        git_bytes(root, "fetch", "origin", "main")
+        parent = git_bytes(root, "rev-parse", "--verify", "refs/remotes/origin/main").decode().strip()
+        if git_bytes(root, "rev-parse", "FETCH_HEAD").decode().strip() != parent:
+            raise ValueError("origin/main was not updated by fetch")
+        entry = git_bytes(root, "ls-tree", parent, "--", path)
+        if entry:
+            if not entry.startswith(b"100644 blob "):
+                raise ValueError("existing session path is not a regular file")
+            obj = f"{parent}:{path}"
+            if (int(git_bytes(root, "cat-file", "-s", obj)) == len(raw)
+                    and git_bytes(root, "cat-file", "blob", obj) == raw):
+                return {"ok": True, "already_published": True, "path": path, "sha": parent}
+            raise ValueError("a different log already exists at this path")
+        with tempfile.TemporaryDirectory(prefix="pig-publish-") as tmp:
+            wt = Path(tmp) / "checkout"
+            try:
+                add = subprocess.run(["git", "worktree", "add", "--detach", str(wt), parent],
+                                     cwd=root, env=env, capture_output=True)
+                if add.returncode:
+                    raise ValueError("could not create publication worktree")
+                dest = wt / path
+                if dest.resolve() != wt.resolve() / path:
+                    raise ValueError("unsafe session directory")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("xb") as stream:
+                    stream.write(raw)
+                # Preserve exact bytes even with core.autocrlf or clean filters.
+                oid = git_bytes(wt, "hash-object", "-w", "--no-filters", path).decode().strip()
+                git_bytes(wt, "update-index", "--add", "--cacheinfo", "100644", oid, path)
+                git_bytes(wt, "commit", "-m", f"Log session {source.stem}")
+                head = git_bytes(wt, "rev-parse", "HEAD").decode().strip()
+                if validate_commit(wt, parent, head) != (path, raw):
+                    raise ValueError("committed log differs from source")
+                check_origin(wt, url)
+                result = subprocess.run(["git", "push", "origin", "HEAD:refs/heads/main"],
+                                        cwd=wt, env=env, capture_output=True)
+                if not result.returncode:
+                    return {"ok": True, "already_published": False, "path": path, "sha": head}
+            finally:
+                if (wt / ".git").exists():
+                    git_bytes(root, "worktree", "remove", "--force", str(wt))
+        remote = git_bytes(root, "ls-remote", "--exit-code", "origin", "refs/heads/main")
+        if attempt == 3 or remote.split()[0].decode() == parent:
+            raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
+
+
 def split_csv(value: str | None) -> list[str]:
     if not value:
         return []
@@ -321,6 +459,10 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--worktree", action="store_true", default=True)
     p_init.add_argument("--session-id", default=None)
     p_init.add_argument("--machine", default=None, help="Machine label from docs/team/machines.yaml.")
+    p_init.add_argument("--out", default=None,
+                        help="Явный путь к файлу лога (без worktree logs/<S>; прежнее поведение).")
+    p_init.add_argument("--worktrees-dir", default=None,
+                        help=f"Каталог worktree (иначе ${WORKTREES_ENV} или ~/work/project-pig/worktrees).")
     p_init.add_argument("--vendor", default=None, help="Agent vendor (anthropic, openai, ...).")
 
     p_ev = sub.add_parser("add-event", help="Append a swarm event to an existing session file.")
@@ -336,6 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ev.add_argument("--at", default=None, help="ISO timestamp (default: now, UTC).")
 
     p_fin = sub.add_parser("finish", help="Write the swarm block (stop reason, limits) into a session file.")
+    sub.add_parser("publish", help="Publish one finished v2 log").add_argument("--session", required=True)
     p_fin.add_argument("--session", required=True)
     p_fin.add_argument("--stop-reason", required=True, choices=STOP_REASONS)
     p_fin.add_argument("--limit-start-pct", type=float, default=None)
@@ -350,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     p_task.add_argument("--role", required=True)
     p_task.add_argument("--model", required=True)
     p_task.add_argument("--effort", required=True)
-    p_task.add_argument("--active-sec", type=int, required=True)
+    p_task.add_argument("--active-sec", type=int, default=0)
     p_task.add_argument("--tokens-in", type=int, default=None)
     p_task.add_argument("--tokens-cached", type=int, default=None)
     p_task.add_argument("--tokens-out", type=int, default=None)
@@ -369,14 +512,20 @@ def main(argv: list[str] | None = None) -> int:
     root = repo_root(args.root)
 
     try:
+        if args.cmd == "publish":
+            print(json.dumps(publish(root, Path(args.session).expanduser())))
+            return 0
         if args.cmd == "init":
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             sid = args.session_id or f"{today}_{args.contributor}_{args.milestone}_{uuid.uuid4().hex[:6]}"
-            path = session_file_path(root, sid)
-            if path.exists():
-                raise ValueError(f"Session file already exists: {path}")
             if not args.orchestrator_model:
                 raise ValueError("--orchestrator-model is required")
+            if args.out:
+                path = Path(args.out).expanduser().resolve()
+            else:
+                path = session_file_path(resolve_log_root(root, sid, args.worktrees_dir), sid).resolve()
+            if path.exists():
+                raise ValueError(f"Session file already exists: {path}")
             if args.orchestrator_effort is None:
                 args.orchestrator_effort = "high"
             payload = {
@@ -438,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
                 },
             }
             data.setdefault("tasks", []).append(task)
-            data = validate_and_enrich_session(data, root)
+            data = validate_and_enrich_session(data, root, new_task=task)
             atomic_write_json(path, data)
             last_run = data["tasks"][-1]["runs"][-1]
             print(
@@ -511,7 +660,7 @@ def main(argv: list[str] | None = None) -> int:
             atomic_write_json(path, data)
             print(json.dumps({"status": "written", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
-    except ValueError as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 

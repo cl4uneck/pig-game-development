@@ -26,10 +26,24 @@ namespace Sim.Core
 
         public int Count => _pending.Count;
 
-        /// <summary>False when the tick was already drained or the (tick, slot, sequence) key is taken.</summary>
+        /// <summary>
+        /// For the same pending key, keeps the lexicographically smallest (Kind, Arg0, Arg1) payload.
+        /// Returns true if the command is added or replaces a pending command.
+        /// Duplicates, losing payloads, and commands for drained ticks return false.
+        /// </summary>
         public bool TryEnqueue(SimCommand command)
         {
             if (command.Tick <= _lastDrainedTick) return false;
+            if (_pending.Add(command)) return true;
+
+            var payload = (command.Kind, command.Arg0, command.Arg1);
+            if (!_pending.TryGetValue(command, out var existing) ||
+                payload.CompareTo((existing.Kind, existing.Arg0, existing.Arg1)) >= 0)
+            {
+                return false;
+            }
+
+            _pending.Remove(existing);
             return _pending.Add(command);
         }
 

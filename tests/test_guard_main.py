@@ -87,6 +87,72 @@ class PrePushHookTest(unittest.TestCase):
         self.assertIn("push в main запрещён", out.stderr)
         return out
 
+    def test_log_only_exception(self):
+        url = "https://github.com/cl4uneck/pig-game-development.git"
+        self.git("remote", "set-url", "origin", url)
+        (self.work / "tools").mkdir()
+        validator = self.work / "tools/session_log_validator.py"
+        shutil.copy(REPO / "tools/session_log_validator.py", validator)
+        sid = "2026-12-13_c_M1_test"
+        path = f"logs/sessions/{sid}.json"
+        data = json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
+                               contributor="c", milestone="M1", swarm={"stop_reason": "done"}))
+
+        def git(*args):
+            result = self.git(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        base = git("rev-parse", "HEAD")
+
+        def commit(body=data, mode="100644", parent=base, extra=False, merge=False):
+            git("read-tree", parent)
+            if body is None:
+                git("update-index", "--force-remove", path)
+            else:
+                (self.work / "blob").write_text(body)
+                oid = git("hash-object", "-w", "blob")
+                git("update-index", "--add", "--cacheinfo", mode, oid, path)
+                if extra:
+                    git("update-index", "--add", "--cacheinfo", mode, oid, "extra")
+            return git("commit-tree", git("write-tree"), "-m", "log", "-p", parent,
+                       *(["-p", base] if merge else []))
+
+        good = commit()
+        # No network: LFS stub records the exact stdin forwarded by the hook.
+        stub = self.work / "git-lfs"
+        stub.write_bytes(b"#!/bin/sh\ncat >lfs-input\n")
+        stub.chmod(0o755)
+        env = dict(self.env, PATH=str(self.work) + os.pathsep + self.env["PATH"],
+                   GIT_EXEC_PATH=str(self.work))
+
+        def hook(new=good, old=base, remote="origin", target=url, count=1, ok=False):
+            update = f"HEAD {new} refs/heads/main {old}\n" * count
+            result = subprocess.run(["sh", str(HOOKS_DIR / "pre-push"), remote, target],
+                                    cwd=self.work, input=update, env=env, capture_output=True, encoding="utf-8")
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            if ok:
+                self.assertEqual((self.work / "lfs-input").read_text(), update)
+
+        hook(ok=True)
+        hook(remote="fork")
+        hook(target=url.replace("development", "base"))
+        hook(target=url + ".evil")
+        hook(count=2)
+        hook(old="0" * 40)
+        hook(new="0" * 40)
+        for bad in (commit(extra=True), commit(mode="120000"), commit(mode="100755"),
+                    commit("{"), commit(data.replace('"done"', '"quota-invalid"')),
+                    commit(data[:-1] + ', "note":"ghp_example"}'), commit(None, parent=good),
+                    commit(data + " ", parent=good)):
+            with self.subTest(bad=bad):
+                hook(bad, git("rev-parse", bad + "^"))
+        intermediate = git("commit-tree", git("rev-parse", "HEAD^{tree}"), "-p", base, "-m", "empty")
+        hook(commit(parent=intermediate))
+        hook(commit(parent=intermediate, merge=True))
+        validator.unlink()
+        hook()
+
     def test_feature_branch_push_succeeds(self):
         self.git("checkout", "-q", "-b", "feature/main-menu")
         out = self.git("push", "origin", "feature/main-menu")
@@ -144,17 +210,15 @@ BLOCKED = [
     "git push --mirror",
     "git commit --no-verify -m x",
     "git push --no-verify origin feature/x",
-    "gh pr merge 12 --squash",
+    "gh pr merge 12 --squash --admin",
+    "gh pr merge 12 --auto --squash",
     "gh api -X PUT repos/o/r/pulls/12/merge",
     "gh api --method=PUT repos/o/r/pulls/12/merge -f merge_method=squash",
     "gh api repos/o/r/git/refs/heads/main -X PATCH -f sha=abc",
     "gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc",
     "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
-    "gh pr edit 12 --add-label accepted",
-    "gh pr edit 12 --add-label=accepted",
-    "gh issue edit 3 --add-label type:task,accepted",
-    "gh api -X POST repos/o/r/issues/12/labels -f 'labels[]=accepted'",
-    "gh api -X PATCH repos/o/r/issues/12 -f 'labels[]=accepted'",
+    "gh api -X PATCH repos/o/r/issues/12 -f 'labels[]=type:task'",
+    "gh pr edit 12 --remove-label human-gate",
     "gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=merge -f sha=abc",
     "gh api --method PUT repos/o/r/pulls/12/merge",
     "git push origin :claim/12",
@@ -164,15 +228,12 @@ BLOCKED = [
     "gh api -X DELETE repos/o/r/git/refs/heads/claim/12",
     "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/claim/12 -f sha=abc",
     "gh api -X PATCH repos/o/r/git/refs/heads/claim/merge-lock -f sha=abc",
-    "gh pr comment 12 --body '/accept'",
     "git config core.hooksPath /dev/null",
     "git config --unset core.hooksPath",
     "git -c core.hooksPath=/dev/null push origin feature/x",
     "GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git push origin feature/x",
     # gh flags before the subcommand, aliases (review round 1)
     "gh --repo o/r pr merge 1 --admin",
-    "gh -R o/r pr merge 1",
-    "gh pr -R o/r merge 1",
     "gh pr --repo o/r merge 1 --admin",
     "gh alias set m 'pr merge'",
     "gh alias set --shell m 'gh pr merge 1'",
@@ -226,7 +287,7 @@ BLOCKED = [
     "tee .claude/settings.local.json < /tmp/x",
     "python3 -c \"open('.git/config', 'a').write('[core]')\"",
     # other ways of running a command
-    "echo 'gh pr merge 1' | bash",
+    "echo 'gh api -X PUT repos/o/r/pulls/1/merge' | bash",
     "bash <<< 'git push origin main'",
     "bash -c -- 'git push origin main'",
     "bash -o pipefail -c 'git push origin main'",
@@ -234,7 +295,7 @@ BLOCKED = [
     "echo main | xargs -I{} git push origin {}",
     "find . -name x -exec git push origin {} \\;",
     "python3 -c \"import os; os.system('git push origin main')\"",
-    "perl -e 'system(\"gh pr merge 1\")'",
+    "perl -e 'system(\"gh api -X PUT repos/o/r/pulls/1/merge\")'",
     "git status # comment\ngit push origin main",
 ]
 
@@ -256,8 +317,17 @@ ALLOWED = [
     "git config --get core.hooksPath",
     "unity status --project-path /x --format json",
     "cat <<'EOF' > notes.md\ngit push origin main\nEOF",
-    "tools/merge 12 --dry-run",
-    "tools/merge 12 --repo cl4uneck/pig-game-base --session abc",
+    # the merge path since 12.12.2026 (gh pr merge, -R/--repo anywhere)
+    "gh pr merge 12 --repo o/r --squash --delete-branch --match-head-commit 0123abc",
+    "gh pr merge 12 --repo cl4uneck/pig-game-base --merge --delete-branch --match-head-commit 0123abc",
+    "gh -R o/r pr merge 12 --squash --delete-branch",
+    "gh --repo o/r pr merge 1 --squash",
+    "gh pr -R o/r merge 1 --merge",
+    "gh pr merge 12 -R o/r --squash --delete-branch --match-head-commit 0123abc",
+    "gh pr merge 12 --disable-auto",
+    "gh pr edit 12 --add-label accepted",
+    "gh pr comment 12 --body '/accept'",
+    "gh pr comment 12 --body '<!-- swarm:merge {\"pr\":12} -->'",
     "python3 tools/swarm_claim.py claim 12",
     "tools/install-agent-guards --check",
     "gh pr edit 12 --add-label status:in-review",
@@ -363,20 +433,37 @@ class GuardBashTest(unittest.TestCase):
         return self.run_hook(json.dumps({"tool_name": tool, "cwd": str(REPO),
                                          "tool_input": tool_input}), env).returncode
 
+    def test_publish_and_manual_push(self):
+        # Trust requires clean, tracked tools, even when the developer checkout is dirty.
+        env = git_env(self.tmp)
+        repo = make_repo(self.tmp, "publisher", "task/682", env=env)
+        (repo / "tools").mkdir()
+        for filename in ("log_session.py", "session_log_validator.py"):
+            shutil.copy(REPO / "tools" / filename, repo / "tools" / filename)
+        for args in (["add", "tools"], ["commit", "-qm", "publisher"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+        payload = json.dumps({"tool_name": "Bash", "cwd": str(repo),
+                              "tool_input": {"command": "py -3 tools/log_session.py publish --session L"}})
+        result = self.run_hook(payload, env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.file_hook("Bash", {"command": "git push origin HEAD:refs/heads/main"}), 2)
+        self.assertEqual(self.file_hook("Edit", {"file_path": "tools/session_log_validator.py"}), 2)
+
     def test_file_tools_cannot_edit_guard_files(self):
         for path in (".githooks/pre-push", ".claude/hooks/guard_bash.py", ".claude/settings.json",
                      ".claude/settings.local.json", ".codex/rules/guards.rules", ".git/config",
-                     "tools/merge.py", "tools/merge", "tools/install-agent-guards.py",
-                     "tools/merge_policy.json",
-                     "docs/team/humans.txt", "docs/team/audit-exceptions.txt",
-                     ".github/workflows/main-audit.yml",
+                     "tools/install-agent-guards.py", "tools/install-agent-guards",
+                     "tools/lib/github.py", "docs/team/humans.txt", ".github/CODEOWNERS",
                      str(REPO / ".githooks/pre-push"), "sim/../.githooks/pre-push"):
             with self.subTest(path=path):
                 self.assertEqual(self.file_hook("Edit", {"file_path": path}), 2)
         self.assertEqual(self.file_hook("Write", {"file_path": "/x/.git/hooks/pre-push"}), 2)
         self.assertEqual(self.file_hook("NotebookEdit", {"notebook_path": ".codex/x.ipynb"}), 2)
         for path in ("sim/Sim.Core/SimTick.cs", ".github/workflows/checks.yml",
-                     ".gitattributes", "tools/swarm_claim.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml"):
+                     ".gitattributes", "tools/swarm_claim.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml",
+                     # the merge script and the main audit are gone (12.12.2026)
+                     "tools/merge.py", "tools/merge_policy.json", ".github/scripts/x.py",
+                     "docs/team/audit-exceptions.txt"):
             with self.subTest(path=path):
                 self.assertEqual(self.file_hook("Edit", {"file_path": path}), 0)
 
@@ -411,9 +498,8 @@ class ClaudeSettingsTest(unittest.TestCase):
     def test_deny_and_allow(self):
         deny = set(self.settings["permissions"]["deny"])
         for rule in ("Bash(git push * main)", "Bash(git push *:main)", "Bash(git push --force*)",
-                     "Bash(git push -f*)", "Bash(git push --no-v*)", "Bash(gh pr merge*)",
-                     "Bash(gh -R * pr merge*)", "Bash(gh --repo * pr merge*)",
-                     "Bash(gh pr -R * merge*)", "Bash(gh pr --repo * merge*)",
+                     "Bash(git push -f*)", "Bash(git push --no-v*)",
+                     "Bash(gh pr merge*--admin*)", "Bash(gh pr merge*--auto*)",
                      "Bash(gh alias set *)", "Bash(export PIG_ALLOW_MAIN_PUSH*)",
                      "Bash(git config core.hooksPath *)", "Bash(unity auth *)",
                      "Bash(unity license *)", "Bash(unity terms *)", "Bash(unity setup *)"):
@@ -429,16 +515,22 @@ class ClaudeSettingsTest(unittest.TestCase):
                      "Bash(gh api *git/refs/heads/claim/*)", "Bash(git * push * main)",
                      "Bash(git *core.hookspath*)"):
             self.assertNotIn(rule, deny)
+        # gh pr merge is the merge path since 12.12.2026
+        for rule in ("Bash(gh pr merge*)", "Bash(gh -R * pr merge*)", "Bash(gh --repo * pr merge*)",
+                     "Bash(gh pr -R * merge*)", "Bash(gh pr --repo * merge*)"):
+            self.assertNotIn(rule, deny)
         allow = self.settings["permissions"]["allow"]
-        self.assertIn("Bash(tools/merge*)", allow)
+        self.assertFalse(any("tools/merge" in r for r in allow))
         self.assertIn("Bash(tools/install-agent-guards*)", allow)
         self.assertNotIn("Bash(dotnet test*)", allow)  # no dotnet here until ZR-01
         self.assertFalse(any("merge" in r and r.startswith("Bash(gh") for r in allow))
         ask = set(self.settings["permissions"]["ask"])
         for rule in ("Edit(/.git/**)", "Edit(/.githooks/**)", "Edit(/.claude/settings.json)",
-                     "Edit(/.claude/hooks/**)", "Edit(/.codex/**)", "Edit(/tools/merge*)",
-                     "Edit(/docs/team/humans.txt)", "Edit(/docs/team/audit-exceptions.txt)"):
+                     "Edit(/.claude/hooks/**)", "Edit(/.codex/**)",
+                     "Edit(/tools/install-agent-guards*)", "Edit(/docs/team/humans.txt)"):
             self.assertIn(rule, ask)
+        self.assertFalse(any(word in r for r in ask for word in
+                             ("tools/merge", "audit-exceptions", "main-audit", ".github/scripts")))
 
     def test_hook_and_mcp(self):
         self.assertIs(self.settings["enableAllProjectMcpServers"], False)
@@ -453,20 +545,22 @@ class ClaudeSettingsTest(unittest.TestCase):
 
 
 class PolicyTextsTest(unittest.TestCase):
-    """The texts agents see must not say that a human accepts ordinary PRs."""
+    """The texts agents see name gh pr merge, not the retired tools/merge or main audit."""
 
-    def test_no_human_accept_for_ordinary_prs(self):
-        for path in (SETTINGS, RULES, HOOKS_DIR / "pre-push"):
+    def test_texts_name_the_new_merge_path(self):
+        for path in (SETTINGS, RULES, HOOKS_DIR / "pre-push", GUARD):
             text = path.read_text(encoding="utf-8")
-            self.assertNotIn("метку accepted ставит человек;", text, path)
-            self.assertNotIn("the human accepted label", text, path)
-        self.assertIn("tools/merge", guard_bash.FLOW_HINT)
-        self.assertNotIn("метка accepted от человека", guard_bash.FLOW_HINT)
+            for gone in ("tools/merge", "main-audit", "аудит main", "audit-exceptions",
+                         "swarm:merge", "accepted"):
+                self.assertNotIn(gone, text, f"{path}: {gone}")
+        self.assertIn("gh pr merge", guard_bash.FLOW_HINT)
+        self.assertIn("--match-head-commit", guard_bash.FLOW_HINT)
+        self.assertIn("gh pr merge", (HOOKS_DIR / "pre-push").read_text(encoding="utf-8"))
 
-    def test_rules_forbid_accepted_label_commands(self):
+    def test_rules_keep_claim_and_human_gate(self):
         text = RULES.read_text(encoding="utf-8")
-        self.assertIn('"accepted"', text)
         self.assertIn("claim/*", text)
+        self.assertIn('"human-gate"', text)
 
 
 class LauncherTest(unittest.TestCase):
@@ -532,7 +626,7 @@ class CodexRulesTest(unittest.TestCase):
         "git push origin main", "git push origin HEAD:main", "git push origin +main",
         "git push origin :main", "git push -u origin main", "git push origin --delete main",
         "git push --force origin task/1", "git push -f", "git push origin --force-with-lease",
-        "git commit --no-verify -m x", "gh pr merge 12 --squash", "unity license activate",
+        "git commit --no-verify -m x", "unity license activate",
         "unity auth login", "unity terms accept", "unity setup claude",
         "git config core.hooksPath /dev/null",
         # review round 1
@@ -541,15 +635,18 @@ class CodexRulesTest(unittest.TestCase):
         "git push --no-veri origin task/1", "git push --forc origin task/1",
         "git -c core.hooksPath=/dev/null push origin task/1",
         "git config --replace-all core.hooksPath x", "git commit -nm x",
-        "gh -R o/r pr merge 1", "gh --repo o/r pr merge 1", "gh pr -R o/r merge 1",
-        "gh alias set m pr merge", "gh pr edit --add-label accepted",
-        "gh issue edit --add-label accepted",
+        "gh alias set m pr merge", "gh label delete human-gate", "gh auth token",
+        "gh pr review --dismiss 12",
     ]
     NOT_FORBIDDEN = [
         "git push origin feature/main-menu", "git push -u origin task/12-pig-ai",
         "git push origin HEAD", "gh pr view 12 --json state", "git commit -m main",
         "echo git push origin main", "unity status --project-path /abs/p --format json",
         "gh pr view 12 -R o/r", "git config user.name x", "git commit -m x",
+        # the merge path since 12.12.2026
+        "gh pr merge 12 --repo o/r --squash --delete-branch --match-head-commit 0123abc",
+        "gh pr merge 12 --squash", "gh -R o/r pr merge 1 --merge", "gh --repo o/r pr merge 1",
+        "gh pr -R o/r merge 1", "gh pr edit --add-label accepted",
     ]
 
     @classmethod

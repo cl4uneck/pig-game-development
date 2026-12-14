@@ -14,13 +14,13 @@
 | **Бриф задачи субагенту** | Постановка задачи, `worktree`, commit SHA, owned files, критерии приёмки, блок телеметрии; для задач роя — issue и ID роадмапы | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
 | **Лог сессии (JSON)** | По-сессионная фиксация задач, моделей, `effort`, активного времени, токенов, скиллов/ролей/тулзов; схема v2 с событиями роя (`swarm_events`) и блоком `swarm` | `orchestrator` / `tools/log_session.py` | [templates/session-log.json](templates/session-log.json) |
 | **Чекпоинт сессии** | Сохранение состояния при паузе, передаче работы или достижении лимита квоты; в рое публикуется комментарием в issue задачи | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
-| **Отчёт внутреннего ревью** | Единый формат замечаний (`P0`/`P1`/`P2`), вердикта и проверок внутри ветки | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
-| **Отчёт ревью PR майлстоуна** | Ревью PR задачи: по сути, формальности — замечаниями, маркер `agent-review`, класс изменения K0–K4, вердикт `RETURN FOR REVISION` / `RECOMMEND MERGE` | `pr-reviewer` другого участника | [templates/pr-review.md](templates/pr-review.md) |
-| **Предложение решения** | Предложение по протоколу совместных решений: PR с меткой `proposal`, два раунда, потом развязка | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
+| **Отчёт внутреннего ревью** *(по желанию)* | Формат замечаний (`P0`/`P1`/`P2`) и вердикта, если автор сам запросил ревью до PR | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
+| **Отчёт ревью PR** | Короткое ревью PR другого участника: критерии приёмки, реальные риски, вердикт `APPROVE` / `REQUEST_CHANGES` (`AGENTS.md` §8 п. 4) | ревьюер другого участника | [templates/pr-review.md](templates/pr-review.md) |
+| **Предложение решения** *(по желанию)* | Оформление спорного решения для PR в базу: вопрос, варианты, рекомендация, цена отката. Протокол `proposal` отменён 12.12.2026 | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
 | **Спецификация механики** | Игровая механика одним документом: правила, состояния, `tunables`, критерии бота (ADR-008), приёмка, открытые вопросы с классом; образец — [templates/examples/mechanic-spec-example.md](templates/examples/mechanic-spec-example.md) | `game-designer` | [templates/mechanic-spec.md](templates/mechanic-spec.md) |
-| **Рамки самостоятельности агентов** | Справочная таблица: что агент решает сам, что по протоколу `proposal`, что человеку; класс для `tunables` и открытых вопросов спеки. Не источник правил, правила — `AGENTS.md` §8–§9 | любой агент роя | [templates/autonomy-frames.md](templates/autonomy-frames.md) |
+| **Рамки самостоятельности агентов** | Справочная таблица: что агент решает сам, что через PR в базу, что человеку. Не источник правил, правила — `AGENTS.md` §8–§9 | любой агент роя | [templates/autonomy-frames.md](templates/autonomy-frames.md) |
 | **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
-| **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (файл — только запись; по каждой рекомендации задача `swarm-improve`, калибровка или `proposal` со ссылкой рядом) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
+| **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (файл — только запись; по каждой рекомендации задача или PR со ссылкой рядом) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---
 
@@ -34,7 +34,7 @@
 | Профили всех контрибьюторов, 3 таблицы и сводка | [README.md](README.md) | Обновляется только `library-supervisor` через `tools/supervisor_sync.py` |
 | Шаблоны документов и логов | `templates/` | Файлы из таблицы шаблонов выше |
 | Скрипты автоматизации, учёта и параллельных тестов | `tools/` | Python-скрипты и `tools/pricing.json` |
-| По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | 1 файл JSON на 1 сессию |
+| По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | Один обязательный JSON v2 на сессию. После `finish` выполни `tools/log_session.py publish --session <LOG>` без PR. Таймер, токены и стоимость по желанию |
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
 | Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
 | Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |

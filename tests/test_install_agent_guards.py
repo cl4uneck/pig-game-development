@@ -3,13 +3,15 @@
 Everything runs in temporary directories (CODEX_HOME and CLAUDE_CONFIG_DIR are
 redirected); the real ~/.codex, ~/.claude and git config are never touched.
 """
+import importlib.util
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -17,8 +19,38 @@ from test_guard_main import git_env, make_repo  # noqa: E402
 
 DEV_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push",
              ".claude/hooks/guard.sh", ".claude/hooks/guard_bash.py",
-             "tools/install-agent-guards.py")
+             "tools/session_log_validator.py", "tools/install-agent-guards.py")
 BASE_FILES = (".claude/settings.json", ".codex/rules/guards.rules", ".githooks/pre-push")
+
+
+class HookLauncherTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "install_agent_guards", REPO / "tools/install-agent-guards.py")
+        self.installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.installer)
+
+    def test_windows_main_checkout_uses_forward_slashes_in_shell_argv(self):
+        main_checkout = PureWindowsPath(r"C:\x y\repo")
+        result = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+        with patch.object(self.installer, "main_checkout", return_value=main_checkout), \
+                patch.object(self.installer.subprocess, "run", return_value=result) as run:
+            ok, error = self.installer.launcher_ok(Path("worktree"))
+
+        self.assertTrue(ok, error)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0],
+                         ["sh", "C:/x y/repo/.claude/hooks/guard.sh"])
+
+    def test_hook_exit_two_is_reported_as_failure(self):
+        result = subprocess.CompletedProcess([], 2, stdout="", stderr="hook rejected request\n")
+        with patch.object(self.installer, "main_checkout", return_value=Path("repo")), \
+                patch.object(self.installer.subprocess, "run", return_value=result) as run:
+            ok, error = self.installer.launcher_ok(Path("worktree"))
+
+        run.assert_called_once()
+        self.assertFalse(ok)
+        self.assertEqual(error, "hook rejected request")
 
 
 class InstallAgentGuardsTest(unittest.TestCase):
@@ -55,6 +87,13 @@ class InstallAgentGuardsTest(unittest.TestCase):
 
     def claude_settings(self):
         return json.loads((self.claude / "settings.json").read_text())
+
+    def test_missing_validator_fails_check(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        (self.dev / "tools/session_log_validator.py").unlink()
+        result = self.run_tool("--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("session_log_validator", result.stdout)
 
     def test_install_both_repos_is_idempotent_and_leaves_claude_alone(self):
         original = (self.claude / "settings.json").read_bytes()
@@ -180,6 +219,39 @@ class InstallAgentGuardsTest(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         repos = json.loads(out.stdout)["repos"]
         self.assertFalse(repos[1]["hooks_path"]["ok"])
+
+    def test_retired_merge_deny_is_removed_without_global_flag(self):
+        # an older --global-claude install put the ban on gh pr merge into the user settings
+        retired = ["Bash(gh pr merge*)", "Bash(gh -R * pr merge*)", "Bash(gh --repo * pr merge*)",
+                   "Bash(gh pr -R * merge*)", "Bash(gh pr --repo * merge*)"]
+        (self.claude / "settings.json").write_text(json.dumps({
+            "theme": "dark",
+            "permissions": {"deny": ["Bash(rm -rf *)", *retired, "Bash(git push --force*)"]}}))
+        check = self.run_tool("--check")
+        self.assertEqual(check.returncode, 1, check.stdout)
+        claude = json.loads(check.stdout)["repos"][0]["claude_deny"]
+        self.assertEqual(claude["retired"], retired)
+        self.assertFalse(claude["ok"])
+
+        out = self.run_tool()
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("устаревшие правила deny", out.stdout)
+        data = self.claude_settings()
+        self.assertEqual(data["theme"], "dark")
+        self.assertEqual(data["permissions"]["deny"], ["Bash(rm -rf *)", "Bash(git push --force*)"])
+        self.assertEqual(len(list(self.claude.glob("settings.json.bak-*"))), 1)
+        self.assertEqual(self.run_tool("--check").returncode, 0)
+
+    def test_outdated_codex_rules_are_replaced(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        rules = self.tmp / "codex/rules/pig-guards.rules"
+        rules.write_text('prefix_rule(pattern = ["gh", "pr", "merge"], decision = "forbidden")\n')
+        check = self.run_tool("--check")
+        self.assertEqual(check.returncode, 1)
+        self.assertFalse(json.loads(check.stdout)["repos"][0]["codex_rules"]["ok"])
+        self.assertEqual(self.run_tool().returncode, 0)
+        self.assertEqual(rules.read_bytes(), (REPO / ".codex/rules/guards.rules").read_bytes())
+        self.assertEqual(self.run_tool("--check").returncode, 0)
 
     def test_broken_user_settings_are_not_clobbered(self):
         (self.claude / "settings.json").write_text("{ not json")

@@ -1,6 +1,6 @@
 ---
 name: heavy-research
-description: Run heavy multi-agent research (Workflow fan-out, deep research, fact-checking rounds) in stages that can be stopped without losing results, with usage-limit checks that stop the research at 20% of the limit left. Use before launching any Workflow or more than two research agents in this project, and when the user asks to continue the research TODO.
+description: Run heavy multi-agent research (Workflow fan-out, deep research, fact-checking rounds) in stages that can be stopped without losing results, with usage-limit checks that stop the research at 20% of the five-hour limit left or below 10% of a weekly limit. Use before launching any Workflow or more than two research agents in this project, and when the user asks to continue the research TODO.
 ---
 
 # Тяжёлые исследования: этапы, чекпоинты, лимит
@@ -11,7 +11,7 @@ description: Run heavy multi-agent research (Workflow fan-out, deep research, fa
 
 Действуют, пока пользователь не сказал иначе. Его слова важнее, и их записываем в `policy.json` прогона.
 
-- **Порог остановки: 20% остатка** в любом окне (5 часов или 7 дней). Когда остаток ≤ 20%, новые этапы не запускаем. Текущий этап доводим до конца, если он не съест остаток целиком. Результаты записываем и говорим пользователю, что остановились и почему.
+- **Порог остановки:** пятичасовое и неизвестное окно — остаток ≤ 20%; недельное окно (7 дней) — остаток строго ниже 10% (недельный остаток ≥ 10% на исследование не влияет). Когда порог достигнут, новые этапы не запускаем. Текущий этап доводим до конца, если он не съест остаток целиком. Результаты записываем и говорим пользователю, что остановились и почему.
 - **Не больше 2 агентов параллельно.** Исследование на средней глубине (`effort: 'medium'`), до ~20 страниц на агента. Проверка облегчённая: 8–12 главных утверждений, до ~12 страниц.
 - **Ориентир расхода** по прогонам 8 декабря 2026: агент средней глубины ~120–250 тыс. токенов субагента и ~6–15 минут. Глубокий агент с высокой глубиной съедал ~10% пятичасового лимита. Шесть глубоких исследований, шесть проверок и критик съели ~70%.
 - **Остановка только на границе этапа.** Этап закончен, когда у всех его агентов есть файл чекпоинта. Если пользователь просит остановиться посреди этапа, сначала спрашиваем, не подождать ли конца этапа, и говорим, что потеряется.
@@ -19,12 +19,13 @@ description: Run heavy multi-agent research (Workflow fan-out, deep research, fa
 
 ## Где взять остаток лимита
 
-Модель остаток лимита напрямую не видит. Его читает `limits.py` из трёх источников, по порядку.
+Модель остаток лимита напрямую не видит. Его читает `limits.py` из четырёх источников, по порядку.
 
-1. **Кеш T3 Code.** T3 раз в несколько минут опрашивает провайдера и пишет окна лимитов в `~/.t3/caches/claudeAgent.json`, блок `usageLimits`: `five_hour`, `seven_day`, `seven_day_<модель>`, в каждом `usedPercent` и `resetsAt`. Это основной источник в сессиях T3. Данные старше 15 минут считаются устаревшими, а окно, у которого время сброса уже прошло, пропускается. Посмотреть все окна всех провайдеров глазами: `python3 pig-game-development/tools/t3_limits.py`.
-2. **Снимок статус-строки.** `scripts/statusline_rate_limits.py` подключён как `statusLine` в `~/.claude/settings.json` и сохраняет цифры в `~/.claude/state/rate-limits.json`. Работает только в терминальных сессиях Claude Code. В T3 (Agent SDK) статус-строка, скорее всего, не вызывается: проверь, обновляется ли файл.
-3. **Число от пользователя**, записанное в `limits-manual.json`. Годно 30 минут.
-4. **Ничего нет.** Скрипт отвечает `unknown`. Тогда перед каждым этапом одной строкой через `send_to_user` сообщаем: «этап N: X агентов, ~Y токенов, лимит не вижу». Ведём учёт по `<usage>` из уведомлений Workflow (`subagent_tokens`) в `ledger.md` прогона.
+1. **Кеш T3 Code.** T3 опрашивает провайдера раз в 5 минут, но только пока окно T3 видно и в фокусе, а экран не заблокирован. Результат он пишет окна лимитов в `~/.t3/caches/claudeAgent.json`, блок `usageLimits`: `five_hour`, `seven_day`, `seven_day_<модель>`, в каждом `usedPercent` и `resetsAt`. Это основной источник в сессиях T3. Данные старше 15 минут считаются устаревшими, а окно, у которого время сброса уже прошло, пропускается. Окно с невалидным процентом (не число, `NaN`, вне 0–100) отбрасывается; если валидных окон не осталось, скрипт идёт к следующему источнику, а не пропускает этап. Посмотреть все окна всех провайдеров глазами: `python3 pig-game-development/tools/t3_limits.py`.
+2. **Эндпоинт лимитов Anthropic.** Если кеш T3 устарел, `limits.py` через `tools/t3_limits.py` делает тот же запрос, что и T3: `GET api.anthropic.com/api/oauth/usage` с OAuth-токеном Claude Code из Keychain (или `~/.claude/.credentials.json`). Модель не вызывается, лимит не тратится. Ответ кешируется в `~/.cache/pig-game/claude-usage.json`, запрос — не чаще раза в 5 минут (отметка попытки пишется под локом до запроса; не записалась — запроса нет). В автономных прогонах это обычный источник. Отключить: `--no-api`.
+3. **Снимок статус-строки.** `scripts/statusline_rate_limits.py` подключён как `statusLine` в `~/.claude/settings.json` и сохраняет цифры в `~/.claude/state/rate-limits.json`. Работает только в терминальных сессиях Claude Code. В T3 (Agent SDK) статус-строка, скорее всего, не вызывается: проверь, обновляется ли файл.
+4. **Число от пользователя**, записанное в `limits-manual.json`. Годно 30 минут.
+5. **Ничего нет.** Скрипт отвечает `unknown`. Тогда перед каждым этапом одной строкой через `send_to_user` сообщаем: «этап N: X агентов, ~Y токенов, лимит не вижу». Ведём учёт по `<usage>` из уведомлений Workflow (`subagent_tokens`) в `ledger.md` прогона.
 
 Проверка: `python3 -I pig-game-development/.agents/skills/heavy-research/scripts/limits.py --run pig-game-base/research/architecture/<run>`. Печатает JSON и выходит с кодом 0 (`continue`), 10 (`stop`) или 20 (`unknown`). Порог берётся из `--threshold` или из `policy.json` (`stop_at_remaining_pct`). Поле `override_until` (unix-время) в `policy.json` отменяет остановку до этого момента; его ставим, только если пользователь прямо сказал продолжать.
 

@@ -1,0 +1,7 @@
+key,context,slot,max_chars,en,ru,origin_en,origin_ru,status,source_ref,notes
+dayhud.phase.feeding,"Day HUD: name of the current day phase, feeding (first of four, 90 s)",label,20,Feeding,Кормление,ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,
+dayhud.phase.inspection,"Day HUD: name of the current day phase, inspection round (second of four, 90 s)",label,20,Inspection,Обход,ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,
+dayhud.phase.freedom,"Day HUD: name of the current day phase, free window (third of four, 240 s)",label,20,Free time,Окно свободы,ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,
+dayhud.phase.cleaning,"Day HUD: name of the current day phase, cleaning (last of four, 90 s)",label,20,Cleaning,Уборка,ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,
+dayhud.phase.after_cleaning,"Day HUD: name of the stage after cleaning ends; the day goes on until sleep, no countdown to it is shown",label,24,Free time,Свободное время,ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,
+dayhud.next.countdown,"Day HUD: time left until the next phase starts; {time} is a formatted duration (m:ss) supplied by the code; shown only during the four phases, never after cleaning",hint,32,Next phase in {time},До следующей фазы: {time},ai_translated,ai_draft,draft,ЗР-11 day-fatigue-sleep,

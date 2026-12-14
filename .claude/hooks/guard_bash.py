@@ -12,8 +12,9 @@ Exit 2: the call is blocked and stderr is shown to the agent as the reason.
 This is the layer behind ``permissions.deny`` in .claude/settings.json and the
 Codex prefix rules (ADR-007). It understands compound commands, comments,
 ``git -C``, ``env X=1 git``, ``env -S``, ``bash -c '...'``, shells fed from
-stdin, ``$(...)``, heredocs, xargs, ``find -exec`` and git aliases, and fails
-closed on what it cannot see (variables in refspecs, graphql from files).
+stdin, ``$(...)``, heredocs, xargs, ``find -exec``, ``make`` goals/recipes and
+git aliases, decodes percent-encoded ``gh api`` paths, and fails closed on what
+it cannot see (variables in refspecs, graphql from files).
 
 The guard acts only in the repositories cl4uneck/pig-game-development and
 cl4uneck/pig-game-base (and their worktrees), see in_scope(): the Codex hook is
@@ -29,6 +30,7 @@ import re
 import shlex
 import subprocess
 import sys
+from urllib.parse import unquote
 
 MAIN_REFS = {"main", "refs/heads/main", "heads/main"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
@@ -76,56 +78,75 @@ GH_ALLOWED_WORDS = {"api", "issue", "pr", "label", "run", "search", "status", "b
 GH_ALLOWED_PAIRS = {("auth", "status"), ("alias", "list"), ("repo", "view"), ("repo", "clone"), ("repo", "list"),
                     ("workflow", "view"), ("workflow", "list"), ("release", "view"),
                     ("release", "list"), ("gist", "view"), ("gist", "list")}
+# REST fields whose values identify a ref or Git object on the given repository route.
+GH_API_REF_FIELDS = (
+    (r"git/refs?(?:/.*)?", {"ref", "sha"}),
+    (r"git/trees", {"base_tree", "tree[][sha]"}),
+    (r"git/commits", {"tree", "parents[]"}),
+    (r"git/tags", {"object"}),
+    (r"pulls(?:/[^/]+)?", {"head", "base"}),
+    (r"pulls/[^/]+/update-branch", {"expected_head_sha"}),
+    (r"merge-upstream|contents/.+", {"branch"}),
+    (r"branches/.+/rename", {"new_name"}),
+    (r"releases(?:/[^/]+)?", {"target_commitish"}),
+)
 # git config keys that disable hooks, hide commands or redirect pushes.
 DANGEROUS_KEYS = re.compile(
     r"^(core\.hookspath|alias\..+|include\.path|includeif\..+|remote\..+\.push|"
     r"push\.default|remote\.pushdefault|branch\..+\.pushremote)$", re.IGNORECASE)
 GRAPHQL_BLOCKED = re.compile(
     r"\b(mergePullRequest|enablePullRequestAutoMerge|mergeBranch|createCommitOnBranch|"
-    r"updateRefs?|deleteRef|createRef|addLabelsToLabelable|"
+    r"updateRefs?|deleteRef|createRef|"
     r"dismissPullRequestReview|removeLabelsFromLabelable|clearLabelsFromLabelable|"
     r"(update|delete)Label|"
     r"(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset)\b")
 # Guard files: their edits need a human (PIG_GUARD_MAINTENANCE=1).
 PROTECTED = re.compile(
     r"(^|/)(\.git(/|$)|\.githooks(/|$)|\.claude/(settings(\.local)?\.json$|hooks(/|$))|"
-    r"\.codex(/|$)|tools/(merge(\.py|\.cmd|_policy\.json)?|install-agent-guards(\.py|\.cmd)?|"
-    r"lib/github\.py)$|docs/team/(humans|audit-exceptions)\.txt$|"
-    r"\.github/(workflows/main-audit\.yml|scripts(/|$)|CODEOWNERS$))", re.IGNORECASE)
+    r"\.codex(/|$)|tools/(install-agent-guards(\.py|\.cmd)?|lib/github\.py|session_log_validator\.py)$|"
+    r"docs/team/humans\.txt$|\.github/CODEOWNERS$)", re.IGNORECASE)
 # Inline interpreter code that mentions a guard file or a guarded action.
 INLINE_DANGER = re.compile(
-    r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|audit-exceptions\.txt|"
-    r"tools[/\\]merge|install-agent-guards|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
+    r"\.git(/|\\|['\"])|\.githooks|\.claude[/\\](settings|hooks)|\.codex|humans\.txt|"
+    r"install-agent-guards|session_log_validator|hookspath|PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE",
     re.IGNORECASE)
 # Text that cannot be parsed (stdin shells, unbalanced quotes): fail closed.
 OPAQUE = re.compile(
-    r"\bgit\b[\s\S]*\bpush\b|\bgh\b[\s\S]*\b(merge|api|alias)\b|hookspath|--no-v|"
+    r"\bgit\b[\s\S]*\bpush\b|\bgh\b[\s\S]*\b(api|alias)\b|hookspath|--no-v|"
     r"refs/heads/main|\bupdate-ref\b", re.IGNORECASE)
 ENV_BYPASS = re.compile(r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE", re.IGNORECASE)
 BYPASS_NAMES = {"PIG_ALLOW_MAIN_PUSH", "PIG_GUARD_MAINTENANCE"}
 ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local", "setenv"}
 UNITY_HUMAN_ONLY = {"auth", "license", "terms", "setup"}
-# Scripts that may legitimately mention merge/push/labels (tools/*, the scripts of
+# Scripts that may legitimately mention the merge API or push (tools/*, the scripts of
 # a skill): trusted only when tracked by git in the repository around cwd and
 # unchanged against HEAD, see is_trusted_tool().
 TRUSTED_DIRS = re.compile(r"^(tools/.+|\.agents/skills/[^/]+/scripts/.+)$")
-MARKER = re.compile(r"swarm\s*:\s*merge", re.IGNORECASE)
 HUMAN_GATE = "human-gate"
 # Hosts of the GitHub REST API: a non-GET call from curl and friends writes to it.
 GITHUB_API_HOST = re.compile(r"(api|uploads)\.github\.com", re.IGNORECASE)
 HTTP_CLIENTS = {"curl", "wget", "http", "https", "httpie", "xh", "xhs"}
+# make/gmake/nmake: goals and recipes run commands, so they are checked like them.
+MAKE_NAMES = {"make", "gmake", "nmake", "bmake"}
+MAKE_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*[+?:]?=")
+MAKE_VAR_ASSIGN = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*\s*(::=|\+=|\?=|!=|:=|=)")
+MAKE_DIRECTIVE = re.compile(
+    r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif|include|sinclude|export|unexport|define|"
+    r"endef|vpath|override|\.[A-Z][A-Z0-9_]+)\b")
+MAKE_RULE = re.compile(
+    r"^([A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*(?:[ \t]+[A-Za-z0-9_][A-Za-z0-9_./$%{}+-]*)*)"
+    r"[ \t]*::?(?!=)")
 PROTECTED_SAMPLES = (
     ".git/config", ".githooks/pre-push", ".claude/settings.json", ".claude/hooks/guard.sh",
-    ".codex/rules/guards.rules", "tools/merge", "tools/merge.py", "tools/merge_policy.json",
-    "tools/install-agent-guards", "tools/lib/github.py", "docs/team/humans.txt",
-    "docs/team/audit-exceptions.txt", ".github/workflows/main-audit.yml", ".github/scripts/main_audit.py", ".github/CODEOWNERS")
-# What a script of an interpreter must not contain (merge, push to main, bypasses).
+    ".codex/rules/guards.rules", "tools/install-agent-guards", "tools/lib/github.py", "tools/session_log_validator.py",
+    "docs/team/humans.txt", ".github/CODEOWNERS")
+# What a script of an interpreter must not contain: the merge API around `gh pr merge`,
+# push to main, dismissals, bypasses of the guard.
 SCRIPT_DANGER = re.compile(
-    r"gh\W+(\w+\W+){0,3}?pr\W+merge|pulls/[^\s\"']*/merge|/merges\b|mergePullRequest|"
+    r"pulls/[^\s\"']*/merge|/merges\b|mergePullRequest|"
     r"enablePullRequestAutoMerge|dismissals|dismissPullRequestReview|"
     r"git\W+(\w+\W+){0,3}?push\W+[^\n]*\b(main|HEAD)\b|refs/heads/main|update-ref|"
-    r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE|hookspath|--no-verify|"
-    r"labels?[^\n]{0,40}accepted|accepted[^\n]{0,40}labels?|--add-label", re.IGNORECASE)
+    r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE|hookspath|--no-verify", re.IGNORECASE)
 PIG_REPO = re.compile(r"(^|[:/])cl4uneck/pig-game-(development|base)(\.git)?/?$", re.IGNORECASE)
 PIG_TEXT = re.compile(r"pig-game-(development|base)|project-pig|cl4uneck", re.IGNORECASE)
 GIT_CONFIG_ENV = re.compile(
@@ -135,10 +156,11 @@ GIT_CONFIG_ENV = re.compile(
 
 FLOW_HINT = (
     "В main напрямую не пишем: ветка задачи -> PR -> ревью агента другого участника "
-    "(другая модель) -> tools/merge <номер PR> --session <id>. Слияние только этим скриптом."
+    "(если нужно) -> gh pr merge <PR> --repo <owner/name> --squash --delete-branch "
+    "--match-head-commit <SHA>."
 )
 FILE_HINT = (
-    "Файлы защиты (хуки git, настройки агентов, tools/merge, humans.txt, аудит main) "
+    "Файлы защиты (хуки git, настройки агентов, install-agent-guards, humans.txt) "
     "меняет только человек: он запускает агента с PIG_GUARD_MAINTENANCE=1."
 )
 
@@ -598,7 +620,7 @@ def check_push(args, cwd):
         if dst in MAIN_REFS:
             reasons.append("push в main запрещён" + (" (удаление)" if delete or not src else ""))
         if dst.startswith(("claim/", "refs/heads/claim/", "heads/claim/")):
-            reasons.append("ветки-замки claim/* меняет только tools/swarm_claim.py и tools/merge")
+            reasons.append("ветки-замки claim/* меняет только tools/swarm_claim.py")
     if not refspecs and not delete:
         if current_branch(cwd) == "main":
             reasons.append("git push без refspec из ветки main запишет в main")
@@ -706,30 +728,24 @@ def gh_words(args):
     return words
 
 
-HUMAN_GATE_REASON = ("метку human-gate (класс K4) агент не снимает и не заменяет набор меток: "
+HUMAN_GATE_REASON = ("метку human-gate агент не снимает и не заменяет набор меток: "
                      "снять её может только человек")
-ACCEPTED_REASON = ("метку accepted ставит только человек из docs/team/humans.txt (класс K4), "
-                   "агент её не ставит ни при создании, ни позже")
-LABELISH = re.compile(r"(^|/)(issues(/[^/]+(/labels(/[^/]+)?)?)?|pulls(/[^/]+)?|labels(/[^/]+)?)$")
 
 
-def gh_label_values(args):
-    """Values of --label/-l/--add-label of a gh pr|issue create|edit call, any order."""
-    values, i = [], 0
-    while i < len(args):
-        tok = args[i]
-        if tok in ("--label", "-l", "--add-label"):
-            if i + 1 < len(args):
-                values.append(args[i + 1])
-            i += 2
-            continue
-        m = re.match(r"--(?:label|add-label)=(.*)$", tok, re.DOTALL)
-        if m:
-            values.append(m.group(1))
-        elif re.match(r"-l.", tok) and not tok.startswith("--"):
-            values.append(tok[2:].lstrip("="))
-        i += 1
-    return values
+def check_pr_merge(args):
+    """`gh pr merge` is the merge path; it may not bypass protection or defer the merge.
+
+    --admin skips the branch protection checks; --auto (like the GraphQL mutation
+    enablePullRequestAutoMerge) merges later, when the agent no longer checks the PR.
+    """
+    for tok in args:
+        if tok == "--":
+            break
+        if long_opt(tok, "--admin", "--ad"):
+            return ["gh pr merge --admin запрещён: он обходит защиту ветки"]
+        if long_opt(tok, "--auto", "--au"):
+            return ["gh pr merge --auto запрещён: агент сливает сам, когда условия выполнены"]
+    return []
 
 
 def gh_remove_label_values(args):
@@ -751,43 +767,39 @@ def names_human_gate(values):
                for value in values for label in value.split(","))
 
 
-def has_accepted(values):
-    return any(label.strip().casefold() == "accepted"
-               for value in values for label in value.split(","))
+def unquote_stable(text, rounds=3):
+    """Decode percent escapes until stable (at most `rounds` times):
+    %256derge -> %6derge -> merge. Double encoding must not hide a route."""
+    for _ in range(rounds):
+        decoded = unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
 
 
-def read_field_files(fields, cwd):
-    """Text of --input files and -F key=@file values. Returns (text, unseen)."""
-    texts, unseen = [], False
-    for f in fields:
-        path = f[len("@input="):] if f.startswith("@input=") else \
-            f.partition("=")[2][1:] if f.partition("=")[2].startswith("@") else None
-        if path is None:
-            continue
-        body = None if path in ("", "-") else read_script(cwd, path)
-        if body is None:
-            unseen = True
-        else:
-            texts.append(body)
-    return " ".join(texts), unseen
+def normalize_api_path(path):
+    """Decode percent escapes (stable), unify slashes and case: GitHub routes are
+    case-insensitive and %2f is a slash, so encoded forms must not hide routes."""
+    text = unquote_stable(path.replace("\\", "/"))
+    return re.sub(r"/{2,}", "/", text).lower()
 
 
-def api_sets_accepted(fields, cwd):
-    """(True, unseen): does the body of a gh api write name the label accepted?"""
-    word = re.compile(r"\baccepted\b", re.IGNORECASE)
-    for f in fields:
-        key, _, value = f.partition("=")
-        if not f.startswith("@input=") and not value.startswith("@") and word.search(value) \
-                and (key.startswith("labels") or key in ("name", "label")):
-            return True, False
-    text, unseen = read_field_files(fields, cwd)
-    return bool(word.search(text)), unseen
+def gh_api_ref_values(path, fields):
+    """Return decoded values only for fields that carry refs on this route."""
+    route = re.split(r"(?:^|/)repos/[^/]+/[^/]+/", path, maxsplit=1)[-1]
+    names = next((keys for pattern, keys in GH_API_REF_FIELDS
+                  if re.fullmatch(pattern, route)), ())
+    refs = []
+    for field in fields:
+        name, sep, value = field.partition("=")
+        if sep and name in names:
+            refs.append((name, unquote_stable(value)))
+    return refs
 
 
 def check_gh(args, cwd, depth, opaque=False, raw=""):
     words = gh_words(args)
-    if words[:2] == ["pr", "merge"]:
-        return ["gh pr merge запрещён: сливает только tools/merge"]
     if words[:1] == ["alias"] and words[1:2] and words[1] in ("set", "import"):
         return ["gh alias set/import запрещён: алиас прячет команду от проверки"]
     if words[:1] == ["auth"] and (words[1:2] == ["token"] or any(
@@ -800,17 +812,8 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
     if words[:2] == ["pr", "review"] and any(a == "--dismiss" or a.startswith("--dismiss=")
                                              for a in args):
         return ["снимать чужие ревью (dismiss) агенту нельзя"]
-    if len(words) >= 2 and words[0] in ("pr", "issue") and words[1] in ("create", "edit"):
-        if has_accepted(gh_label_values(args)):
-            return [ACCEPTED_REASON]
-    if len(words) >= 2 and words[0] in ("pr", "issue") and words[1] == "comment":
-        if any(re.search(r"(^|\n)\s*/accept\b", a) for a in args):
-            return ["комментарий /accept пишет только человек"]
-    if len(words) >= 2 and ((words[0] == "pr" and words[1] in ("comment", "review"))
-                            or (words[0] == "issue" and words[1] == "comment")):
-        found = marker_reasons(args, cwd, raw, f"gh {words[0]} {words[1]}")
-        if found:
-            return found
+    if words[:2] == ["pr", "merge"]:
+        return check_pr_merge(args)
     if len(words) >= 2 and words[0] in ("pr", "issue") and words[1] == "edit" \
             and names_human_gate(gh_remove_label_values(args)):
         return [HUMAN_GATE_REASON]
@@ -830,49 +833,43 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
     if words[:1] != ["api"]:
         return []
     endpoint, method, fields, hidden = gh_api_parts(args[args.index("api") + 1:])
-    blob = " ".join(fields)
-    if endpoint == "graphql":
+    path = endpoint.split("?", 1)[0].strip("/")
+    norm = normalize_api_path(path).strip("/")
+    if endpoint == "graphql" or norm == "graphql":
         return check_graphql(fields, hidden)
     if method == "GET":
         return []
-    path = endpoint.split("?", 1)[0].strip("/")
-    found = marker_reasons([a for a in args] + fields, cwd, raw, f"gh api {method}")
-    if found:
-        return found
-    if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", path):
-        return ["статусы и check-run на коммите ставят CI и tools/merge, агент их не пишет"]
-    if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", path, re.IGNORECASE)) or (
-            method == "DELETE" and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
-            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", path)) or (
-            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+$", path)
+    if re.search(r"(^|/)(statuses|check-runs|check-suites)(/|$)", norm):
+        return ["статусы и check-run на коммите ставит CI, агент их не пишет"]
+    if (method == "DELETE" and re.search(r"(^|/)labels/human-gate$", norm, re.IGNORECASE)) or (
+            method == "DELETE" and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", norm)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+/labels/?$", norm)) or (
+            method in ("PUT", "PATCH") and re.search(r"(^|/)(issues|pulls)/[^/]+$", norm)
             and any(f.startswith("labels") for f in fields)):
         return [HUMAN_GATE_REASON]
-    if ("$" in path or "`" in path) and not re.fullmatch(
+    if ("$" in norm or "`" in norm) and not re.fullmatch(
             r"repos/[^/$`]+/[^/$`]+/(issues|pulls)/\$\{?\w+\}?/(comments|reviews|requested_reviewers)",
-            path):
+            norm):
         return [f"gh api {method} {endpoint}: путь с переменной не проверить"]
-    if re.search(r"(^|/)pulls/[^/]+/merge$", path) or re.search(r"(^|/)merges$", path):
-        return ["слияние PR через gh api запрещено: сливает только tools/merge <pr>"]
-    if re.search(r"git/refs?/heads/main$", path) or "refs/heads/main" in blob:
+    if re.search(r"(^|/)pulls/[^/]+/merge$", norm) or re.search(r"(^|/)merges$", norm):
+        return ["слияние PR через gh api запрещено: сливаем командой gh pr merge"]
+    refs = gh_api_ref_values(norm, fields)
+    if re.search(r"git/refs?/heads/main$", norm) or any(
+            value == "refs/heads/main" or (name in {"ref", "new_name"} and value in MAIN_REFS)
+            for name, value in refs):
         return ["запись в refs/heads/main через gh api запрещена"]
-    if re.search(r"(^|/)branches/main(/|$)", path):
+    if re.search(r"(^|/)branches/main(/|$)", norm):
         return ["изменение ветки main через gh api запрещено"]
-    if re.search(r"(^|/)contents/", path):
-        branch = [f.split("=", 1)[1] for f in fields if f.startswith("branch=")]
-        if not branch or branch[0] in MAIN_REFS:
+    if re.search(r"(^|/)contents/", norm):
+        branches = [value for name, value in refs if name == "branch"]
+        if not branches or any(branch in MAIN_REFS for branch in branches):
             return ["gh api contents без branch=<не main> пишет в main"]
-    if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", path):
+    if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", norm):
         return ["снимать чужие ревью (dismissals) через gh api агенту нельзя"]
-    if LABELISH.search(path):
-        hit, unseen = api_sets_accepted(fields, cwd)
-        if hit:
-            return [ACCEPTED_REASON]
-        if unseen:
-            return [f"gh api {method} {endpoint}: тело запроса не прочитать, метку accepted "
-                    "исключить нельзя"]
-    if re.search(r"git/refs?/heads/claim/", path) or (re.search(r"git/refs$", path)
-                                                      and re.search(r"claim/", blob)):
-        return ["ветки-замки claim/* меняет только tools/swarm_claim.py и tools/merge, не напрямую"]
+    if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm) and any(
+            name == "ref" and value.startswith(("refs/heads/claim/", "heads/claim/", "claim/"))
+            for name, value in refs)):
+        return ["ветки-замки claim/* меняет только tools/swarm_claim.py, не напрямую"]
     return []
 
 
@@ -882,8 +879,6 @@ def check_graphql(fields, hidden):
     if hidden or not queries:
         return ["gh api graphql с запросом из файла или --input не проверить: запрещено"]
     blob = " ".join(queries)
-    if MARKER.search(blob):
-        return ["маркер swarm:merge пишет только tools/merge, агент его не пишет"]
     if shell_vars_in_graphql(blob) or "`" in blob:
         return ["в запросе gh api graphql переменная shell: запрос не виден проверке"]
     m = GRAPHQL_BLOCKED.search(blob)
@@ -958,8 +953,8 @@ def interpreter_script(args):
 def is_trusted_tool(cwd, script):
     """A tracked, unchanged-against-HEAD script of tools/ or .agents/skills/*/scripts/.
 
-    The repository is the one around cwd. A modified or untracked copy (an agent
-    may have rewritten it) is scanned like any other script.
+    Python can import from the script's directory before searching the standard
+    library, so changes to importable files there also revoke trust.
     """
     top = run_git(cwd, "rev-parse", "--show-toplevel")
     if not top:
@@ -971,16 +966,38 @@ def is_trusted_tool(cwd, script):
     rel = os.path.relpath(full, top).replace(os.sep, "/")
     if not TRUSTED_DIRS.match(rel):
         return False
+    git = ["git", "-C", top, "--literal-pathspecs"]
     try:
-        tracked = subprocess.run(["git", "-C", top, "ls-files", "--error-unmatch", "--", rel],
+        tracked = subprocess.run(git + ["ls-files", "--error-unmatch", "--", rel],
                                  capture_output=True, text=True, timeout=3)
         if tracked.returncode != 0:
             return False
-        clean = subprocess.run(["git", "-C", top, "diff", "--quiet", "HEAD", "--", rel],
+        clean = subprocess.run(git + ["diff", "--quiet", "HEAD", "--", rel],
                                capture_output=True, text=True, timeout=3)
+        if clean.returncode != 0:
+            return False
+        # -uall expands untracked directories. Ignored files can be imported too.
+        script_dir = rel.rsplit("/", 1)[0]
+        status = subprocess.run(
+            git + ["status", "--porcelain=v1", "-z", "-uall", "--ignored=traditional",
+                   "--no-renames", "--", script_dir],
+            capture_output=True, timeout=3,
+        )
     except (OSError, subprocess.SubprocessError):
         return False
-    return clean.returncode == 0
+    if status.returncode != 0:
+        return False
+    import_suffixes = (b".py", b".pyw", b".pyc", b".pth", b".so", b".pyd")
+    for entry in status.stdout.split(b"\0"):
+        name = entry[3:].rstrip(b"/")
+        # tools/.venv is the ignored tools venv (run_all.sh needs it): its packages are not imported from the script directory.
+        if entry[:2] == b"!!" and b"/.venv/" in b"/" + name + b"/":
+            continue
+        # A directory here is a nested repository or a symlink: git does not list its files.
+        if name and (name.lower().endswith(import_suffixes)
+                     or os.path.isdir(os.path.join(os.fsencode(top), name))):
+            return False
+    return True
 
 
 def scan_script(prog, script, cwd, text):
@@ -989,8 +1006,15 @@ def scan_script(prog, script, cwd, text):
         return []
     body = read_text_file(cwd, script)
     if body is not None and SCRIPT_DANGER.search(body):
-        return [f"скрипт {script} ({prog}) содержит запрещённую команду слияния, push в main, "
-                "метки accepted или обхода охраны"]
+        reason = (f"скрипт {script} ({prog}) содержит слияние через API мимо gh pr merge, "
+                  "push в main, снятие ревью или обход охраны")
+        if re.search(r"(^|/)(tools|scripts)/", script.replace("\\", "/")):
+            reason += (" (штатная тулза теряет доверие, если рядом лежат неотслеживаемые, "
+                       "изменённые или игнорируемые модули, в т. ч. __pycache__ после тестов: "
+                       "проверь `git status --ignored -uall -- <каталог скрипта>`, удали лишнее, "
+                       "например `find tools .agents -name __pycache__ -prune -exec rm -rf {} +`, "
+                       "и повтори)")
+        return [reason]
     if body is None and read_script(cwd, script) is None and SCRIPT_DANGER.search(text):
         return [f"{prog} {script}: файл не прочитать, а в команде есть запрещённый шаблон"]
     return []
@@ -1030,27 +1054,165 @@ def http_reasons(prog, args):
     return []
 
 
-def marker_reasons(args, cwd, raw, label):
-    """Text of a comment/review/api write that carries the swarm:merge marker."""
-    parts = [raw] + list(args)
+def make_opt_value(tok, nxt):
+    """Value of a make option that takes one, and how many tokens it consumes."""
+    if tok.startswith("--") and "=" in tok:
+        return tok.split("=", 1)[1], 1
+    if len(tok) > 2 and not tok.startswith("--"):
+        return tok[2:], 1
+    return nxt, 2
+
+
+def makefile_rules(text):
+    """Best-effort Makefile parse: ({target: (prereqs, recipe lines)}, rule order).
+
+    Recipes can follow a semicolon on a rule or start with a tab below it.
+    Backslash continuations are joined before reading the rule.
+    """
+    rules, order, cur = {}, [], []
+    logical, buf, is_recipe = [], "", False
+    for raw in text.split("\n"):
+        if not buf and raw.startswith("\t") and raw.strip():
+            is_recipe = True
+        buf = f"{buf} {raw.strip()}".strip() if buf else raw.strip()
+        if buf.endswith("\\"):
+            buf = buf[:-1].rstrip()
+            continue
+        if buf:
+            logical.append((buf, is_recipe))
+        buf, is_recipe = "", False
+    for line, is_recipe in logical:
+        if is_recipe and cur:
+            for target in cur:
+                rules[target][1].append(line)
+            continue
+        if is_recipe or line.startswith("#"):
+            continue
+        if MAKE_VAR_ASSIGN.match(line) or MAKE_DIRECTIVE.match(line):
+            continue
+        m = MAKE_RULE.match(line)
+        if m:
+            targets = m.group(1).split()
+            tail = line[m.end():].lstrip()
+            if MAKE_VAR_ASSIGN.match(tail):
+                cur = []
+                continue
+            parts = re.split(r"(?<!\\)([;#])", tail, maxsplit=1)
+            prereqs = [p for p in parts[0].split() if not re.search(r"[$()%]", p)]
+            for target in targets:
+                if target not in rules:
+                    rules[target] = [[], []]
+                    order.append(target)
+                rules[target][0] = list(dict.fromkeys(rules[target][0] + prereqs))
+                if parts[1:2] == [";"] and parts[2].strip():
+                    rules[target][1].append(parts[2])
+            cur = targets
+        else:
+            cur = []
+    return rules, order
+
+
+def make_goal_recipes(rules, goal):
+    """Recipe lines of a goal and of its prerequisites, transitively."""
+    seen, lines, stack = set(), [], [goal]
+    while stack:
+        name = stack.pop()
+        if name in seen or name not in rules:
+            continue
+        seen.add(name)
+        prereqs, recipe = rules[name]
+        lines += recipe
+        stack += prereqs
+    return lines
+
+
+def check_make_recipe(line, goal, base, depth):
+    line = line.lstrip(" \t@+-")
+    try:
+        sub = check_command(line, base, depth + 1)
+    except ValueError:  # unbalanced quotes in the recipe: the coarse scan decides
+        sub = ["команду не удалось разобрать"] if OPAQUE.search(line) else []
+    if sub:
+        return [f"make {goal}: в рецепте запрещённая команда — {sub[0]}"]
+    if OPAQUE.search(line) and re.search(r"\$\(\s*(SHELL|shell)\b|\beval\b|`", line,
+                                         re.IGNORECASE):
+        return [f"make {goal}: рецепт с eval/$(SHELL) и опасным шаблоном не проверить: запрещено"]
+    return []
+
+
+def check_make(args, cwd, depth):
+    """`make` goals, inline variables and --eval code: recipes that push to main or
+    write through the guarded API are checked like the commands themselves. A missing
+    Makefile or an ordinary goal stays allowed."""
+    reasons, base = [], cwd
+    files, goals, values, evals = [], [], [], []
     i = 0
     while i < len(args):
         tok = args[i]
-        path = None
-        if tok in ("--body-file", "-F", "--input") and i + 1 < len(args):
-            path = args[i + 1]
-        elif tok.startswith(("--body-file=", "--input=")):
-            path = tok.split("=", 1)[1]
-        elif "=@" in tok:
-            path = tok.split("=@", 1)[1]
-        if path and path != "-":
-            body = read_text_file(cwd, path)
+        nxt = args[i + 1] if i + 1 < len(args) else ""
+        if tok.startswith("-C") or long_opt(tok, "--directory", "--dir"):
+            dir_arg, step = make_opt_value(tok, nxt)
+            if dir_arg:
+                base = os.path.join(base, os.path.expanduser(dir_arg))
+            i += step
+        elif tok.startswith("-f") or long_opt(tok, "--file", "--fil") \
+                or long_opt(tok, "--makefile", "--mak"):
+            val, step = make_opt_value(tok, nxt)
+            files.append(val)
+            i += step
+        elif tok.startswith("-E") or long_opt(tok, "--eval", "--ev"):
+            code, step = make_opt_value(tok, nxt)
+            evals.append(code)
+            i += step
+        elif tok in ("-o", "-W", "-I", "--old-file", "--what-if", "--include-dir") \
+                or re.match(r"-[OWI].", tok) or long_opt(tok, "--old-file", "--old") \
+                or long_opt(tok, "--what-if", "--what") \
+                or long_opt(tok, "--include-dir", "--inc"):
+            _, step = make_opt_value(tok, nxt)
+            i += step
+        elif tok == "-j":
+            i += 2 if nxt.isdigit() else 1
+        elif tok.startswith("-") and len(tok) > 1:
+            i += 1
+        elif MAKE_ASSIGN.match(tok):
+            values.append(tok.split("=", 1)[1])
+            i += 1
+        else:
+            goals.append(tok)
+            i += 1
+    for code in values:
+        reasons += check_command(code, base, depth + 1)
+    if "-" in files:
+        reasons.append("makefile из stdin (make -f -) не проверить: запрещено")
+        return reasons
+    bodies = [(code, True) for code in evals]  # Evaluated before reading the makefiles.
+    if files:
+        bodies.extend((read_text_file(base, name), False) for name in files)
+    else:
+        for name in ("GNUmakefile", "makefile", "Makefile"):
+            body = read_text_file(base, name)
             if body is not None:
-                parts.append(body)
-        i += 1
-    if any(MARKER.search(p) for p in parts):
-        return [f"{label}: маркер swarm:merge пишет только tools/merge, агент его не пишет"]
-    return []
+                bodies.append((body, False))
+                break
+    rules, order = {}, []
+    for body, is_eval in bodies:
+        if body is None:
+            continue
+        part, part_order = makefile_rules(body)
+        if is_eval and not part:
+            reasons += check_command(body, base, depth + 1)
+        for target in part_order:
+            if target not in rules:
+                rules[target] = [[], []]
+                order.append(target)
+            # Keep all recipe candidates and prerequisites for repeated rules.
+            prereqs, recipes = part[target]
+            rules[target][0].extend(prereqs)
+            rules[target][1].extend(recipes)
+    for goal in goals or order[:1]:  # no goal: make runs the default (first) rule
+        for line in make_goal_recipes(rules, goal):
+            reasons += check_make_recipe(line, goal, base, depth)
+    return reasons
 
 
 def check_segment(args, assigns, cwd, depth, opaque, herestring, text, raw=""):
@@ -1115,6 +1277,8 @@ def check_segment(args, assigns, cwd, depth, opaque, herestring, text, raw=""):
         reasons += check_git(args[1:], cwd, assigns, depth, opaque, raw)
     elif prog == "gh":
         reasons += check_gh(args[1:], cwd, depth, opaque, raw)
+    elif prog in MAKE_NAMES:
+        reasons += check_make(args[1:], cwd, depth)
     elif prog.lower() in HTTP_CLIENTS:
         reasons += http_reasons(prog.lower(), args)
     elif prog == "patch":

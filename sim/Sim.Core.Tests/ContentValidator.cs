@@ -10,10 +10,10 @@ namespace Sim.Core.Tests;
 
 /// <summary>
 /// Validates content/ (ADR-003): every data file under data/ (any depth) against the schema named in its
-/// "$schema" (a path relative to the data file), schemas against draft 2020-12, id format and uniqueness,
-/// and references at any nesting depth: properties ending in "Id"/"Ids" must name an existing content id,
-/// properties ending in "Key" must name a key in loc/strings.csv. Only *.json (ordinal, case-sensitive on
-/// every OS) may live under data/; loc keys must be unique.
+/// "$schema" (a path relative to the data file) and schemas against draft 2020-12. Catalog items have unique
+/// ids, nested "Id"/"Ids" references and "Key" references to loc/strings.csv. Level module and layout v1 data
+/// have their own graph and catalog reference rules. Only lowercase .json files may live under data/;
+/// loc keys must be unique.
 /// Paths are relative to the content root with '/' separators: schemas "schemas/x.schema.json", data "data/x.json".
 /// </summary>
 public sealed class ContentValidator
@@ -72,6 +72,10 @@ public sealed class ContentValidator
         return string.Join("/", parts);
     }
 
+    /// <summary>
+    /// Reads unquoted, comma-delimited fields with one record per line and the same column count as the header.
+    /// The header starts with key, and blank lines after it are ignored. Quoted and multiline fields are invalid.
+    /// </summary>
     public static IEnumerable<string> ReadLocKeys(string csvPath)
     {
         var lines = File.ReadAllLines(csvPath);
@@ -79,7 +83,28 @@ public sealed class ContentValidator
         {
             throw new InvalidDataException(csvPath + ": first line must be the header starting with 'key,'");
         }
-        return lines.Skip(1).Where(l => l.Length > 0).Select(l => l.Split(',')[0]);
+        int columnCount = lines[0].Split(',').Length;
+        var keys = new List<string>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (line.Length == 0) continue;
+            if (line.Contains('"'))
+            {
+                throw new InvalidDataException(
+                    $"{csvPath}:{i + 1}: quoted fields and multiline records are not supported");
+            }
+
+            if (i == 0) continue;
+            var fields = line.Split(',');
+            if (fields.Length != columnCount)
+            {
+                throw new InvalidDataException(
+                    $"{csvPath}:{i + 1}: expected {columnCount} comma-delimited fields, found {fields.Length}");
+            }
+            keys.Add(fields[0]);
+        }
+        return keys;
     }
 
     public IReadOnlyList<DataFile> Data => _data;
@@ -98,6 +123,7 @@ public sealed class ContentValidator
 
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         var references = new List<(string Location, string Kind, string Target)>();
+        var levels = new LevelContentValidator();
         foreach (var file in _data)
         {
             JsonDocument doc;
@@ -120,6 +146,9 @@ public sealed class ContentValidator
                 }
                 var result = schema.Evaluate(root, ListOutput());
                 if (!result.IsValid) errors.AddRange(Describe(file.Path, result));
+                else if (root.TryGetProperty("schemaVersion", out _) &&
+                         schemaPath is ("schemas/module.schema.json" or "schemas/layout.schema.json"))
+                    levels.Add(schemaPath, file.Path, root.Clone());
 
                 if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
                 {
@@ -138,6 +167,7 @@ public sealed class ContentValidator
             if (kind == "id" && !ids.ContainsKey(target)) errors.Add($"{location}: reference to missing id '{target}'");
             if (kind == "loc" && !_locKeys.Contains(target)) errors.Add($"{location}: missing loc key '{target}' in loc/strings.csv");
         }
+        levels.Validate(errors);
         return errors;
     }
 

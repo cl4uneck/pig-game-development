@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.food.overeaten.cost",
+  "unit": "multiplier",
+  "value": 1.1,
+  "min": 0.5,
+  "max": 1.5,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); satiety class overeaten cost multiplier, independent of weight and multiplied with it (R12); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

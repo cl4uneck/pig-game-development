@@ -1,0 +1,50 @@
+#833 / 2.7.2-CRUSH-POSE / Blender 5.2.5 LTS
+Проба позы до среза, без симуляции. Unity ragdoll остаётся в #128.
+Команды из корня репозитория после git lfs pull.
+
+D=assets/source/deathclips/crush
+blender -b --factory-startup --python-exit-code 1 -P "$D/crush.py"
+15:56:23 | WARNING: Armature must be the parent of skinned meshArmature is selected by its name, but may be false in case of instances
+CRUSH_OK ragdoll.crush_v1 D2 bones=30 samples=25 fps=30 cut=0.8s
+Меш и риг у D2 на одном уровне. Экспортёр выбирает единственный риг по имени.
+При чтении проверяются привязка меша и иерархия костей.
+Две сборки, одинаковый SHA-256 GLB
+3dd83a8104a3c4023fac02581f7b1419fc52c2c66f5dc82e158c3d973d325a34  assets/source/deathclips/crush/ragdoll.crush_v1.glb
+
+Красная проба на копии GLB, у root.scale.z подменён отсчёт f23 с 0.4 на 1.0, --check вернул 1
+AssertionError: (23, 1.0)
+
+blender -b --factory-startup --python-exit-code 1 -P "$D/crush.py" -- --check
+15:56:26 | INFO: Data are loaded, start creating Blender stuff
+15:56:26 | INFO: Blender create Mesh node pig_body
+15:56:26 | INFO: glTF import finished in 0.01s
+f18 t=0.600s height=0.3356m scale=1.00 max_error=0.0000000m
+f19 t=0.633s height=0.2685m scale=0.80 max_error=0.0000001m
+f20 t=0.667s height=0.2014m scale=0.60 max_error=0.0000001m
+f21 t=0.700s height=0.1342m scale=0.40 max_error=0.0000001m
+f22 t=0.733s height=0.1342m scale=0.40 max_error=0.0000001m
+f23 t=0.767s height=0.1342m scale=0.40 max_error=0.0000001m
+f24 t=0.800s height=0.1342m scale=0.40 max_error=0.0000002m
+CRUSH_OK ragdoll.crush_v1 D2 bones=30 samples=25 fps=30 cut=0.8s
+Blender 5.2.5 LTS (hash 5f2fd03c4701 built 2026-11-24 01:31:25)
+
+Blender quit
+
+mkdir -p "$D/.evidence"
+blender -b --factory-startup --python-exit-code 1 -P tools/anim/anim_check.py -- \
+  --asset "$D/ragdoll.crush_v1.glb" --rig assets/source/pig/rig.json --clips "$D/clips.json" \
+  --thresholds tools/anim/anim-thresholds.json --build-report assets/source/pig/pig.build-report.json \
+  --require-morphs thin,fat --out "$D/.evidence/anim.json"
+ANIM_CHECK ragdoll.crush_v1: slide 0.079 cm, hover 0.0 cm, penetration 0.083 cm, loop 65.3296 deg / 0.32 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+
+npm install --prefix "$D/.evidence" --no-audit --no-fund --ignore-scripts gltf-validator@2.0.0-dev.3.10
+node tools/assets/checks/gltf_validate.js "$D/ragdoll.crush_v1.glb" "$PWD/$D/.evidence/node_modules/gltf-validator"  # 2.0.0-dev.3.10
+{"errors":0,"warnings":0,"generator":"Khronos glTF Blender I/O v5.2.42"}
+
+python3 tools/anim/deathclip/lint_deathclip.py content/deathclips --causes-file content/sim/death_causes.json
+OK   crush.none.json
+OK   electric_fence.none.json
+OK   fight.none.json
+DEATHCLIP_LINT PASS

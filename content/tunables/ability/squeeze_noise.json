@@ -1,0 +1,8 @@
+{
+  "key": "ability.squeeze.noise",
+  "unit": "noise",
+  "value": 10,
+  "min": 2,
+  "max": 40,
+  "source": "ZR-12 (killtest-spec section 6, default column); min and max are a tuning range (hypothesis), not a team decision: the range is not set by any source, Q12."
+}

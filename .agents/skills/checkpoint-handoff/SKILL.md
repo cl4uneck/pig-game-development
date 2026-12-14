@@ -6,7 +6,7 @@ description: Сохранение и возобновление состояни
 # Skill: `checkpoint-handoff`
 
 ## Сохранение чекпоинта
-1. Останови таймер: `python tools/timer.py stop --task <task> --label lead`.
+1. Если запускал таймер, останови его командой `python tools/timer.py stop --task <task> --label orchestrator`.
 2. Зафиксируй фактический `worktree`, ветку, полный `HEAD` SHA и `git status --short`.
 3. Создай файл в `logs/checkpoints/<YYYY-MM-DD>_<handle>_<M#>.md` строго по шаблону `templates/checkpoint.md`.
 4. Допиши выполненные прогоны в текущий файл `logs/sessions/*.json` через `tools/log_session.py`.
@@ -15,7 +15,7 @@ description: Сохранение и возобновление состояни
 Состояние задачи — ветка на GitHub плюс последний чекпоинт в issue; локальные файлы для продолжения не нужны ([дизайн роя](../../../../pig-game-base/production/swarm/README.md), раздел 4).
 1. Запушь рабочую ветку (`task/<N>-<slug>`): непушнутые коммиты на другой машине недоступны.
 2. Опубликуй чекпоинт по `templates/checkpoint.md` (с полями issue, ID роадмапы, машина, состояние клейма, PR) комментарием в issue: `python3 tools/swarm_claim.py checkpoint …`. Причина `claim-takeover` — при перехвате.
-3. Событие `checkpoint` пишется тулзой в `swarm_events` лога сессии.
+3. Передай `--session-log <LOG>`. Если сессия завершается, после последнего события выполни `finish` и `publish` обязательного лога без PR (§7). Событие `checkpoint` пишется тулзой в `swarm_events` лога сессии.
 4. Локальный файл в `logs/checkpoints/` в рое необязателен.
 
 ## Возобновление

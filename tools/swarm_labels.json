@@ -48,7 +48,12 @@
     {
       "name": "human-gate",
       "color": "d93f0b",
-      "description": "PR класса K4: слияние только после метки accepted"
+      "description": "PR сливает только человек кнопкой; агент не сливает"
+    },
+    {
+      "name": "partial-delivery",
+      "color": "fbca04",
+      "description": "Часть задачи слита PR с Refs, остаток не сделан: см. последний комментарий"
     },
     {
       "name": "accepted",

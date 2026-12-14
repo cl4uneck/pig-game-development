@@ -9,7 +9,7 @@ in README.md, and validates local documentation links & banned-model rules.
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
 import re
@@ -18,12 +18,67 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from contributor import empty_profile
-from log_session import estimate_cost_usd, is_banned_subagent_model, load_pricing
+from log_session import estimate_cost_usd, is_banned_subagent_model, is_historical_pr_review, load_pricing
 import swarm_stats
 
 START_MARKER = "<!-- STATS:START -->"
 END_MARKER = "<!-- STATS:END -->"
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+# Статусы записи задачи, подтверждающие завершение (после normalize_status).
+COMPLETED_STATUSES = frozenset({"done", "completed", "complete"})
+CALIBRATION_DOC = "docs/swarm/calibration.md"
+
+
+def normalize_status(value: object) -> str:
+    """'In-Review' / 'in review' -> 'in_review'; пустой статус -> 'unknown'."""
+    text = re.sub(r"[\s\-]+", "_", str(value or "").strip().lower())
+    return text or "unknown"
+
+
+def normalize_task_id(value: object) -> str | None:
+    text = str(value or "").strip()
+    if not text or text == "—":
+        return None
+    return text.upper()
+
+
+def load_limits(root: Path) -> dict:
+    path = root / "tools" / "swarm_config.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    limits = data.get("limits") if isinstance(data, dict) else None
+    return limits if isinstance(limits, dict) else {}
+
+
+def _int_or_none(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+LIMIT_LABELS = (
+    ("milestones_global", "майлстоунов", "майлстоуны"),
+    ("tasks_per_contributor", "тасков на участника", "таски на участника"),
+    ("subagents_per_session", "субагентов на сессию", "субагенты на сессию"),
+    ("open_prs_per_contributor", "открытых PR на участника", "открытые PR на участника"),
+)
+
+
+def limits_text(limits: dict) -> str:
+    """Текст о пределах строится из swarm_config.json: число, `null` (снят) или нет ключа (нет данных)."""
+    if not limits:
+        return "лимиты параллельности: нет данных в `tools/swarm_config.json`"
+    parts = []
+    for key, capped, free in LIMIT_LABELS:
+        if key not in limits:
+            parts.append(f"{free}: нет данных")
+        elif limits[key] is None:
+            parts.append(f"{free}: без предела (снят)")
+        elif _int_or_none(limits[key]) is not None:
+            parts.append(f"до {limits[key]} {capped}")
+        else:
+            parts.append(f"{free}: нет данных")
+    return f"лимиты параллельности по `tools/swarm_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -49,6 +104,20 @@ def format_int(value: int) -> str:
 
 def format_usd(value: float) -> str:
     return f"${value:.2f}"
+
+
+def format_profile_cost(p: dict) -> str:
+    total, known = p.get("runs_total", 0), p.get("runs_cost_known", 0)
+    if total and not known:
+        return "н/д"
+    usd = format_usd(p["estimated_api_cost_usd"])
+    return f"{usd}+ ({known}/{total})" if known < total else usd
+
+
+def format_cost_cell(row: dict) -> str:
+    if row.get("cost") is None:
+        return "н/д"
+    return f"{format_usd(row['cost'])}+" if row.get("cost_partial") else format_usd(row["cost"])
 
 
 def combine_accuracy(values: set[str]) -> str:
@@ -117,6 +186,14 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     active_milestones: set[str] = set()
     parallel_stats = {"tasks_with_tests": 0, "parallel_runs": 0, "suites_total": 0, "suites_passed": 0}
     total_sessions = 0
+    contrib_unique: defaultdict[str, set[str]] = defaultdict(set)
+    all_unique: set[str] = set()
+    status_counts: Counter[str] = Counter()
+    cost_stats = {"runs_total": 0, "runs_exact": 0, "runs_estimated": 0, "runs_unknown": 0}
+    completed_time_sec = 0
+    completed_timed = 0
+    full_cost_tasks = 0
+    full_cost_total = 0.0
 
     for sf in session_files:
         session = json.loads(sf.read_text(encoding="utf-8"))
@@ -131,23 +208,36 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
             profiles[handle] = empty_profile(handle)
         prof = profiles[handle]
         prof["sessions_count"] += 1
+        for key in ("tasks_attempted", "tasks_completed", "runs_total", "runs_cost_known"):
+            prof.setdefault(key, 0)
         if milestone and milestone != "—":
             contrib_milestones[handle].add(milestone)
 
         for task in session.get("tasks", []):
-            prof["tasks_completed"] += 1
+            status = normalize_status(task.get("status"))
+            status_counts[status] += 1
+            is_completed = status in COMPLETED_STATUSES
+            prof["tasks_attempted"] += 1
+            if is_completed:
+                prof["tasks_completed"] += 1
+                tid = normalize_task_id(task.get("task_id"))
+                if tid:
+                    contrib_unique[handle].add(tid)
+                    all_unique.add(tid)
             task_sec = 0
             task_cost = 0.0
+            task_runs = 0
+            task_known = 0
             task_models: list[str] = []
 
             for run in task.get("runs", []):
                 role = str(run.get("role", "unknown"))
                 model = str(run.get("model", "unknown"))
                 effort = str(run.get("effort", "n/a")).lower()
-                banned = is_banned_subagent_model(model, pricing, role=role)
-                if banned:
+                banned = is_banned_subagent_model(model, pricing, role=role, effort=effort)
+                if banned and not is_historical_pr_review(role, date):
                     violations.append(
-                        f"{sf.name}: forbidden ultra-model {model!r} launched as subagent {role!r}"
+                        f"{sf.name}: model {model!r} at {effort!r} is not allowed for {role!r}: {banned}"
                     )
                 sec = max(0, int(run.get("active_time_sec", 0) or 0))
                 tok = run.get("tokens") or {}
@@ -166,7 +256,17 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                         tok.get("output"),
                         pricing,
                     )
-                cost_val = float(cost or 0.0)
+                cost_known = cost is not None
+                cost_val = float(cost) if cost_known else 0.0
+                cost_stats["runs_total"] += 1
+                prof["runs_total"] += 1
+                if cost_known:
+                    prof["runs_cost_known"] += 1
+                    cost_stats["runs_exact" if acc == "exact" else "runs_estimated"] += 1
+                else:
+                    cost_stats["runs_unknown"] += 1
+                task_runs += 1
+                task_known += 1 if cost_known else 0
 
                 task_sec += sec
                 task_cost += cost_val
@@ -183,6 +283,14 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                 prof["tokens"]["cached_input"] += t_cached
                 prof["tokens"]["output"] += t_out
                 prof["tokens"]["total"] += t_in + t_out
+
+            if is_completed:
+                completed_time_sec += task_sec
+                if task_sec > 0:
+                    completed_timed += 1
+                if task_runs > 0 and task_known == task_runs:
+                    full_cost_tasks += 1
+                    full_cost_total += task_cost
 
             used_summary: list[str] = []
             for key, cat in (("skills_used", "skill"), ("subagents_used", "subagent"), ("tools_used", "tool")):
@@ -228,13 +336,18 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                     "models": ", ".join(dict.fromkeys(task_models)) or "—",
                     "active_sec": task_sec,
                     "used": ", ".join(dict.fromkeys(used_summary)) or "—",
-                    "cost": task_cost,
+                    "cost": task_cost if task_known else None,
+                    "cost_partial": 0 < task_known < task_runs,
+                    "status": status,
                 }
             )
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     for handle, prof in profiles.items():
         prof["updated_at"] = now
+        prof["tasks_unique_completed"] = len(contrib_unique[handle])
+        for key in ("tasks_attempted", "tasks_completed", "runs_total", "runs_cost_known"):
+            prof.setdefault(key, 0)
         prof["milestones"] = sorted(contrib_milestones[handle])
         prof["tokens"]["accuracy"] = combine_accuracy(contrib_accuracies[handle])
         counts = contrib_model_counts[handle]
@@ -255,6 +368,21 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
         "total_sessions": total_sessions,
         "parallel_stats": parallel_stats,
         "swarm": swarm_stats.build(sessions_dir),
+        "snapshot_date": now,
+        "limits": load_limits(root),
+        "task_stats": {
+            "attempted": sum(status_counts.values()),
+            "completed_records": sum(n for st, n in status_counts.items() if st in COMPLETED_STATUSES),
+            "unique_completed": len(all_unique),
+            "statuses": dict(status_counts.most_common()),
+            "completed_time_sec": completed_time_sec,
+            "completed_timed": completed_timed,
+        },
+        "cost_stats": {
+            **cost_stats,
+            "full_cost_tasks": full_cost_tasks,
+            "full_cost_total_usd": round(full_cost_total, 6),
+        },
     }
     return summary, violations
 
@@ -268,14 +396,16 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     parallel = summary["parallel_stats"]
 
     total_time = sum(p["active_time_sec"] for p in profiles.values())
-    total_tasks = sum(p["tasks_completed"] for p in profiles.values())
+    ts = summary.get("task_stats") or {"attempted": 0, "completed_records": 0, "unique_completed": 0, "statuses": {}, "completed_time_sec": 0}
+    cs = summary.get("cost_stats") or {"runs_total": 0, "runs_exact": 0, "runs_estimated": 0, "runs_unknown": 0, "full_cost_tasks": 0, "full_cost_total_usd": 0.0}
+    total_tasks = ts["completed_records"]
     total_cost = sum(p["estimated_api_cost_usd"] for p in profiles.values())
 
     lines: list[str] = []
     lines.append("## 1. Профили контрибьюторов")
     lines.append("")
     lines.append(
-        "| Контрибьютор | Задачи | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |"
+        "| Контрибьютор | Записей задач / завершено / уникальных `task_id` | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |"
     )
     lines.append("| :--- | :---: | :--- | :---: | :---: | :--- | :---: | :--- |")
 
@@ -292,7 +422,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
             share = f"{(p['active_time_sec'] / total_time * 100):.0f}%" if total_time > 0 else "0%"
             top = f"`{p['top_model']}` (`{p['top_effort']}`)" if p["top_model"] else "—"
             lines.append(
-                f"| `{h}` | {p['tasks_completed']} | {ms} | {format_duration(p['active_time_sec'])} | {share} | {top} | {format_usd(p['estimated_api_cost_usd'])} | [{h}.json](logs/contributors/{h}.json) |"
+                f"| `{h}` | {p.get('tasks_attempted', 0)} / {p['tasks_completed']} / {p.get('tasks_unique_completed', 0)} | {ms} | {format_duration(p['active_time_sec'])} | {share} | {top} | {format_profile_cost(p)} | [{h}.json](logs/contributors/{h}.json) |"
             )
 
     lines.append("")
@@ -319,17 +449,17 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     lines.append("## 3. Журнал задач и запусков")
     lines.append("")
     lines.append(
-        "| Дата | Майлстоун | Задача | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |"
+        "| Дата | Майлстоун | Задача | Статус | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |"
     )
-    lines.append("| :--- | :---: | :--- | :--- | :--- | :---: | :--- | :---: |")
+    lines.append("| :--- | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :---: |")
 
     if not task_rows:
-        lines.append("| — | M0 | *(Задачи появятся после первых сессий M0)* | — | — | — | — | — |")
+        lines.append("| — | M0 | *(Задачи появятся после первых сессий M0)* | — | — | — | — | — | — |")
     else:
         for row in task_rows[:max_tasks]:
             task_label = f"`{row['task_id']}` {row['title']}"
             lines.append(
-                f"| {row['date']} | {row['milestone']} | {task_label} | `{row['contributor']}` | {row['models']} | {format_duration(row['active_sec'])} | {row['used']} | {format_usd(row['cost'])} |"
+                f"| {row['date']} | {row['milestone']} | {task_label} | `{row['status']}` | `{row['contributor']}` | {row['models']} | {format_duration(row['active_sec'])} | {row['used']} | {format_cost_cell(row)} |"
             )
 
     swarm = summary.get("swarm") or swarm_stats.compute_metrics([])
@@ -352,8 +482,15 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     lines.append("## Общая сводка проекта")
     lines.append("")
 
-    avg_time = format_duration(round(total_time / total_tasks)) if total_tasks > 0 else "—"
-    avg_cost = format_usd(total_cost / total_tasks) if total_tasks > 0 else "—"
+    timed_n = ts.get("completed_timed", 0)
+    avg_time = (
+        format_duration(round(ts["completed_time_sec"] / timed_n)) if timed_n > 0 else "н/д"
+    )
+    runs_total = cs["runs_total"]
+    known_runs = cs["runs_exact"] + cs["runs_estimated"]
+    avg_cost = format_usd(total_cost / known_runs) if known_runs else "н/д"
+    known_pct = f"{known_runs / runs_total * 100:.0f}%" if runs_total > 0 else "—"
+    snapshot = summary.get("snapshot_date", "—")
     ms_text = (
         f"`{len(summary['active_milestones'])}` ({', '.join(summary['active_milestones'])})"
         if summary["active_milestones"]
@@ -372,7 +509,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
 
     contrib_summary = (
         "; ".join(
-            f"`{p['handle']}`: {format_duration(p['active_time_sec'])} / {format_usd(p['estimated_api_cost_usd'])}"
+            f"`{p['handle']}`: {format_duration(p['active_time_sec'])} / {format_profile_cost(p)}"
             for p in sorted_profs
         )
         or "—"
@@ -396,11 +533,25 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     else:
         par_text = "`—`"
 
-    lines.append(f"- **Всего сессий / выполнено задач:** `{summary['total_sessions']}` сессий / `{total_tasks}` задач")
-    lines.append(f"- **Активных майлстоунов:** {ms_text} *(лимит параллельности: до 3 майлстоунов, до 3 тасков)*")
-    lines.append(f"- **Суммарное активное время работы агентов:** `{format_duration(total_time)}` *(среднее на задачу: `{avg_time}`)*")
+    status_text = ", ".join(f"{st} {n}" for st, n in ts["statuses"].items()) or "—"
+    lines.append(f"- **Снимок на:** `{snapshot}` *(цифры ниже считаются по `logs/sessions/*.json` на эту дату)*")
     lines.append(
-        f"- **Суммарная расчётная стоимость по API (эквивалент):** `{format_usd(total_cost)}` *(средняя стоимость задачи: `{avg_cost}`; тарифы: `tools/pricing.json`)*"
+        f"- **Сессий / записей задач (попыток) / завершённых записей / уникальных `task_id` завершённых:** "
+        f"`{summary['total_sessions']}` / `{ts['attempted']}` / `{ts['completed_records']}` / `{ts['unique_completed']}` "
+        f"*(завершённая запись: статус `done`, `completed` или `complete`; уникальный `task_id`: ревью и доработки с отдельным id считаются отдельно, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: {status_text})*"
+    )
+    lines.append(f"- **Активных майлстоунов:** {ms_text} *({limits_text(summary.get('limits') or {})})*")
+    lines.append(
+        f"- **Суммарное активное время работы агентов:** `{format_duration(total_time)}` "
+        f"*(среднее на завершённую запись: `{avg_time}`"
+        f"{f' по {timed_n} записям с измеренным временем из {total_tasks}' if timed_n > 0 else ', время не измерено'})*"
+    )
+    lines.append(
+        f"- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `{format_usd(total_cost)}` "
+        f"*(средняя стоимость запуска с известной стоимостью: `{avg_cost}`; "
+        f"стоимость известна у `{known_runs}` из `{runs_total}` запусков (`{known_pct}`): "
+        f"точных `{cs['runs_exact']}`, оценочных `{cs['runs_estimated']}`, нет данных `{cs['runs_unknown']}`; "
+        f"тарифы: `tools/pricing.json`)*"
     )
     lines.append(f"- **Самые популярные модели и `effort`:** {top_models_str}")
     lines.append(f"- **Вклад контрибьюторов (время / API-$):** {contrib_summary}")
@@ -480,6 +631,9 @@ def main(argv: list[str] | None = None) -> int:
         "contributors": sorted(summary["profiles"].keys()),
         "sessions_processed": summary["total_sessions"],
         "tasks_processed": len(summary["task_rows"]),
+        "snapshot_date": summary["snapshot_date"],
+        "task_stats": summary["task_stats"],
+        "cost_stats": summary["cost_stats"],
         "policy_violations": violations,
         "link_issues": link_issues,
     }

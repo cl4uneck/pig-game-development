@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare installed tool versions with tools/versions.json and print a JSON report.
 
-    tools/env-check [--role lead|member|ci] [--manifest PATH] [--write docs/team/env/<label>.json]
+    tools/env-check [--role full|member|ci] [--manifest PATH] [--write docs/team/env/<label>.json]
 
 Exit codes: 0 all required tools ok; 1 a required tool is missing or has the wrong version;
 3 tools are ok but human steps are pending (Unity sign-in, license, terms: roadmap 1.9).
@@ -10,7 +10,7 @@ The report holds no host name, user name or install paths.
 from __future__ import annotations
 
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge (ЗР-01)
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py) (ЗР-01)
 import argparse
 import json
 import platform
@@ -31,7 +31,7 @@ from checks.common import find_dotnet  # noqa: E402
 from checks.versions_manifest import check_pins, validate_manifest  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-ROLE_NEEDS = {"lead": {"lead", "all"}, "member": {"all"}, "ci": {"ci"}}
+ROLE_NEEDS = {"full": {"full", "all"}, "member": {"all"}, "ci": {"ci"}}
 
 
 def resolve(executable: str) -> str | None:
@@ -48,7 +48,7 @@ def run_cmd(cmd: list[str]) -> tuple[int | None, str]:
         return None, f"{cmd[0]}: not found"
     try:
         proc = subprocess.run([exe, *cmd[1:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=90)
+                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", timeout=90)
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, f"{cmd[0]}: {e}"
     return proc.returncode, proc.stdout.replace(str(Path.home()), "~")
@@ -145,14 +145,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools/env-check", description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, default=REPO / "tools" / "versions.json")
     parser.add_argument("--role", choices=sorted(ROLE_NEEDS), default="member",
-                        help="lead also needs Blender and both agent CLIs; ci needs only CI tools")
+                        help="full also needs Blender and both agent CLIs; ci needs only CI tools")
     parser.add_argument("--write", type=Path, help="also write the report here, e.g. docs/team/env/<label>.json")
     parser.add_argument("--partial-manifest", action="store_true",
                         help="tests only: accept a manifest without every roadmap tool and pin")
     args = parser.parse_args(argv)
 
     try:
-        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8", errors="replace"))
         problems = validate_manifest(manifest)
         if args.partial_manifest:
             problems = [p for p in problems if not p.startswith("missing tools:")]
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         "tools": tools,
         "human_steps": human,
     }
-    text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    text = json.dumps(report, indent=2, ensure_ascii=True) + "\n"
     print(text, end="")
     if args.write:
         target = args.write if args.write.is_absolute() else Path.cwd() / args.write

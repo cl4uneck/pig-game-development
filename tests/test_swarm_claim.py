@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -15,13 +16,14 @@ import swarm_claim as sc  # noqa: E402
 import swarm_lib as lib  # noqa: E402
 from swarm_fakes import FakeGitHub  # noqa: E402
 
-TASK_BODY = '<!-- swarm:task {"id":"A1","depends_on":[],"repo":"development"} -->\n## Цель\nТест\n'
+TASK_BODY = '<!-- swarm:task {"id":"A1","depends_on":[],"repo":"development","files":["test/**"]} -->\n## Цель\nТест\n'
 
 
 def args(cmd, issue=12, handle="alice", session="s1", **kw):
     argv = [cmd, str(issue), "--handle", handle]
-    if cmd in ("claim", "heartbeat", "takeover"):
-        argv += ["--session", session]
+    if cmd in ("claim", "heartbeat", "takeover", "release"):
+        if session is not None:
+            argv += ["--session", session]
     if cmd in ("claim", "takeover"):
         argv += ["--branch", kw.pop("branch", "task/12-a1"), "--machine", kw.pop("machine", "m1")]
     for k, v in kw.items():
@@ -131,6 +133,18 @@ class TestMarkers(unittest.TestCase):
 
 
 class TestClaim(SwarmTestCase):
+    def test_claim_rejects_invalid_task_metadata_before_writes(self):
+        for body, fields in [('', ['id', 'files']),
+                             (lib.render_marker('task', {'task_id': 'A1', 'files': ['x']}), ['id']),
+                             (lib.render_marker('task', {'id': 'A1', 'files': []}), ['files']),
+                             (lib.render_marker('task', {'id': 'A1', 'files': 'x'}), ['files'])]:
+            with self.subTest(body=body):
+                self.gh.issues[12]['body'] = body
+                code, result = self.run_cmd(args('claim'))
+                self.assertEqual(code, 4)
+                self.assertEqual(result['fields'], fields)
+                self.assertNotIn('refs/heads/claim/12', self.gh.refs)
+
     def test_claim_success_and_mirror(self):
         code, out = self.run_cmd(args("claim"))
         self.assertEqual(code, 0, out)
@@ -206,6 +220,137 @@ class TestClaim(SwarmTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out["claim"]["kind"], "revision")
         self.assertEqual(self.labels(), ["status:claimed"])
+
+
+class TestClaimZones(SwarmTestCase):
+    def task(self, number, files, repo="development", **meta):
+        body = lib.render_marker("task", {"id": f"T{number}", "repo": repo, "files": files, **meta})
+        self.gh.add_issue(number, body=body, labels=["status:ready"])
+
+    def test_in_review_tombstone_blocks_overlapping_claim(self):
+        self.task(12, ["Assets/Level.unity"])
+        self.task(13, ["Assets/Level.unity"])
+        self.assertEqual(self.run_cmd(args("claim", issue=12))[0], 0)
+        self.assertEqual(self.run_cmd(args("release", issue=12, to="in-review"))[0], 0)
+        code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+        self.assertEqual(code, sc.EXIT_LOST, result)
+        self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
+    def test_active_label_without_ref_blocks_overlapping_claim(self):
+        for label in ("status:claimed", "status:in-review"):
+            with self.subTest(label=label):
+                self.task(12, ["Assets/Level.unity"])
+                self.task(13, ["Assets/Level.unity"])
+                self.gh.issues[12]["labels"] = [label]
+                code, result = self.run_cmd(args("claim", issue=13, handle="bob", session="s2"))
+                self.assertEqual(code, sc.EXIT_LOST, result)
+                self.assertEqual(result["file_zone_conflict"]["issue"], 12)
+
+    def test_normalized_aliases_reproduce_audit_pair(self):
+        # SW-ZONES: замок — только несливаемые файлы Unity; пара аудита перенесена на сцену
+        self.task(247, ["game/Assets/Main.unity", ".agents/skills/continue-work/SKILL.md"],
+                  " CL4UNECK/PIG-GAME-DEVELOPMENT/ ")
+        self.task(250, [r".\game\Assets\Main.unity", ".agents/skills/continue-work/SKILL.md"], "Development")
+        self.assertEqual(self.run_cmd(args("claim", issue=247))[0], 0)
+        for dry_run in (False, True):
+            flags = {"dry_run": True} if dry_run else {}
+            with self.subTest(dry_run=dry_run):
+                code, result = self.run_cmd(args("claim", issue=250, handle="bob", session="s2", **flags))
+                self.assertEqual(code, sc.EXIT_LOST, result)
+                self.assertEqual(result["reason"], "file_zone_conflict")
+                self.assertEqual(result["file_zone_conflict"], {
+                    "issue": 247, "holder": "alice", "candidate_path": r".\game\Assets\Main.unity",
+                    "active_path": "game/Assets/Main.unity",
+                })
+        self.assertNotIn("refs/heads/claim/250", self.gh.refs)
+        self.assertEqual(self.labels(250), ["status:ready"])
+
+    def test_paths_and_repository_boundaries(self):
+        self.task(12, ["./Assets/Scenes/*.unity"])
+        self.task(13, [r"Assets\Scenes\**\[LS]evel.unity"])
+        self.task(14, ["Assets/Scenes/Level.unity"], "base")
+        self.task(15, ["Assets/ScenesBackup/Level.unity"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=13))[0], sc.EXIT_LOST)
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=15))[0], 0)
+
+    def test_index_appends_allow_disjoint_keys_only(self):
+        index = "decisions/README.md"
+        self.task(12, [index], "base", index_appends={index: ["ADR-020"]})
+        self.task(13, [r".\decisions\README.md"], "cl4uneck/pig-game-base",
+                  index_appends={index: ["ADR-021"]})
+        self.task(14, [index], "base", index_appends={index: [" adr-020 "]})
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=13))[0], 0)
+        # SW-ZONES: текстовый индекс не замок — пересечение ключей разрешает автор при слиянии
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
+
+    def claim_concurrently(self):
+        barrier = threading.Barrier(2, timeout=5)
+        reserve = sc.reserve_claim
+
+        def after_scan(ctx, issue, payload, raw):
+            barrier.wait()
+            return reserve(ctx, issue, payload, raw)
+
+        with mock.patch.object(sc, "reserve_claim", side_effect=after_scan), ThreadPoolExecutor(2) as pool:
+            jobs = {n: pool.submit(self.run_cmd, args("claim", issue=n, handle=handle, session=f"s{n}"))
+                    for n, handle in [(12, "alice"), (13, "bob")]}
+            return {n: job.result() for n, job in jobs.items()}
+
+    def test_two_sessions_admit_exactly_one_overlapping_zone(self):
+        self.task(12, ["Assets/*.unity"])
+        self.task(13, ["Assets/Level.unity"])
+        self.task(14, ["tools/init.py"])
+        self.gh.page_size = 1
+        self.assertEqual(self.run_cmd(args("claim", issue=14))[0], 0)
+        results = self.claim_concurrently()
+        self.assertEqual(sorted(code for code, _ in results.values()), [0, sc.EXIT_LOST], results)
+        winner = next(n for n, (code, _) in results.items() if code == 0)
+        loser = 13 if winner == 12 else 12
+        self.assertEqual(results[loser][1]["file_zone_conflict"]["issue"], winner)
+        self.assertFalse(self.ref_data(winner).get("zone_pending"))
+        self.assertEqual(self.ref_data(loser)["kind"], lib.KIND_RELEASED)
+        self.assertEqual(self.labels(winner), ["status:claimed"])
+        self.assertEqual(self.labels(loser), ["status:ready"])
+        self.assertEqual(self.gh.comments[loser], [])
+
+    def test_two_sessions_retry_concurrently_for_disjoint_repositories(self):
+        self.task(12, ["AGENTS.md"])
+        self.task(13, ["AGENTS.md"], "base")
+        results = self.claim_concurrently()
+        self.assertEqual([code for code, _ in results.values()], [0, 0], results)
+        self.assertEqual(self.labels(12), ["status:claimed"])
+        self.assertEqual(self.labels(13), ["status:claimed"])
+
+    def test_takeover_heartbeat_and_reclaim_do_not_conflict_with_their_own_zone(self):
+        self.task(12, ["Assets/**"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertEqual(self.run_cmd(args("heartbeat"))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim"))[1]["result"], "already_held")
+        self.gh.advance(hours=25)
+        code, result = self.run_cmd(args("takeover", handle="bob", session="s2"))
+        self.assertEqual((code, result["result"]), (0, "taken_over"))
+        self.assertEqual(self.run_cmd(args("heartbeat", handle="bob", session="s2"))[0], 0)
+
+    def test_abandoned_reservation_can_retry_without_mirroring_first(self):
+        self.task(12, ["Assets/**"])
+        create_ref = sc.create_ref
+
+        def interrupt(ctx, issue, sha):
+            if issue == sc.ZONE_REF:
+                raise KeyboardInterrupt
+            return create_ref(ctx, issue, sha)
+
+        with mock.patch.object(sc, "create_ref", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_cmd(args("claim"))
+        self.assertTrue(self.ref_data()["zone_pending"])
+        self.assertEqual(self.run_cmd(args("heartbeat"))[1]["reason"], "zone_admission_pending")
+        self.assertEqual(self.run_cmd(["reap"])[0], 0)
+        self.assertEqual(self.labels(), ["status:ready"])
+        self.assertEqual(self.run_cmd(args("claim"))[0], 0)
+        self.assertFalse(self.ref_data().get("zone_pending"))
 
 
 class TestHeartbeat(SwarmTestCase):
@@ -535,7 +680,8 @@ class TestReleaseTombstone(SwarmTestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(("PATCH", "repos/cl4uneck/pig-game-development/git/refs/heads/claim/12"), self.gh.calls)
         self.assertNotIn(("POST", "repos/cl4uneck/pig-game-development/git/refs"), self.gh.calls)
-        self.assertEqual(self.gh.commits[self.gh.refs["refs/heads/claim/12"]]["parents"], [{"sha": tomb}])
+        pending = self.gh.commits[self.gh.refs["refs/heads/claim/12"]]["parents"][0]["sha"]
+        self.assertEqual(self.gh.commits[pending]["parents"], [{"sha": tomb}])
         self.assertEqual(self.ref_data()["holder"], "bob")
 
     def test_claim_over_tombstone_race_one_wins(self):
@@ -681,7 +827,7 @@ class TestReapRaces(SwarmTestCase):
         self.assertEqual(self.labels(), ["status:claimed"])
 
     def _reap_ref_without_issue(self, gone_status):
-        self.gh.add_issue(5, labels=["status:ready"])
+        self.gh.add_issue(5, body=TASK_BODY, labels=["status:ready"])
         self.gh.add_issue(6, labels=["status:claimed"])
         self.run_cmd(args("claim", issue=5))
         del self.gh.issues[5]  # issue удалён; GET вернёт 404 или 410 (Gone)
@@ -815,6 +961,278 @@ class TestSessionLogFlag(SwarmTestCase):
             self.assertEqual([(e["type"], e["details"]["result"]) for e in data["swarm_events"]],
                              [("claim", "won"), ("claim", "lost")])
             self.assertNotIn("swarm_events", json.loads(env_log.read_text(encoding="utf-8")))
+
+
+class TestSessionOwnership(SwarmTestCase):
+    """AUD-CLAIM-SESSION: операции записи привязаны к сессии-владельцу."""
+
+    def resume(self, session="NEW", machine="m1"):
+        return self.run_cmd(args("heartbeat", session=session, machine=machine))
+
+    def snapshot(self):
+        return (self.gh.refs["refs/heads/claim/12"], list(self.labels()), list(self.gh.issues[12]["assignees"]))
+
+    def test_resume_same_machine_records_handoff(self):
+        self.run_cmd(args("claim", session="OLD"))
+        code, out = self.resume()
+        self.assertEqual((code, out["result"]), (0, "resume"), out)
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"], d["from_session"], d["handoff_reason"]),
+                         ("NEW", 2, ["OLD"], "OLD", "same_machine"))
+        code, out = self.run_cmd(args("heartbeat", session="NEW", machine="m1"))  # свой heartbeat хранит версию
+        self.assertEqual((code, out["result"]), (0, "heartbeat"))
+        self.assertEqual((self.ref_data()["epoch"], self.ref_data()["superseded"]), (2, ["OLD"]))
+
+    def test_old_session_cannot_heartbeat_or_release_after_handoff(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("heartbeat", session="OLD", machine="m1", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+            code, out = self.run_cmd(args("release", session="OLD", to="ready", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["session"], "NEW")
+
+    def test_old_session_denied_also_on_other_machine_after_idle(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.gh.advance(minutes=45)
+        code, out = self.resume(machine="m2")
+        self.assertEqual((code, out["claim"]["epoch"]), (0, 2), out)
+        self.assertEqual(self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[1]["reason"], "session_superseded")
+        self.gh.advance(minutes=45)  # даже спустя простой вытесненная сессия не возвращает задачу
+        self.assertEqual(self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[1]["reason"], "session_superseded")
+        self.assertEqual(self.ref_data()["session"], "NEW")
+
+    def test_other_machine_within_30_min_still_denied(self):
+        self.run_cmd(args("claim", session="OLD"))
+        code, out = self.resume(machine="m2")
+        self.assertEqual((code, out["reason"]), (4, "live_session_other_machine"))
+        self.assertEqual(self.ref_data()["session"], "OLD")
+
+    def test_stale_reader_loses_cas_race(self):
+        """Старый процесс прочитал запись OLD, но между чтением и записью NEW принял владение."""
+        self.run_cmd(args("claim", session="OLD"))
+        self.gh.hook("PATCH", r"git/refs/heads/claim/12$", lambda gh: self.resume())
+        code, out = self.run_cmd(args("release", session="OLD", to="ready"))
+        self.assertEqual(code, 3, out)
+        self.assertEqual(self.ref_data()["session"], "NEW")
+        self.assertEqual(self.labels(), ["status:claimed"])
+
+    def test_release_by_unrelated_session_denied(self):
+        self.run_cmd(args("claim", session="OLD"))
+        code, out = self.run_cmd(args("release", session="X", to="ready", dry_run=True))
+        self.assertEqual((code, out["reason"]), (4, "not_session_owner"))
+        self.assertEqual(self.ref_data()["kind"], "claim")
+
+    def test_release_takes_session_from_log_or_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "s.json"
+            log.write_text(json.dumps({"session_id": "s1"}), encoding="utf-8")
+            self.run_cmd(args("claim"))
+            code, out = self.run_cmd(args("release", session=None, to="in-review", session_log=log))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.ref_data()["kind"], "released")
+            self.run_cmd(args("claim", kind="revision"))
+            with mock.patch.dict(os.environ, {"PIG_SESSION_LOG": str(log)}):
+                self.assertEqual(self.run_cmd(args("release", session=None, to="in-review"))[0], 0)
+            log.write_text(json.dumps({"session_id": "other"}), encoding="utf-8")
+            self.run_cmd(args("claim", kind="revision"))
+            code, out = self.run_cmd(args("release", session=None, to="in-review", session_log=log))
+            self.assertEqual((code, out["reason"]), (4, "not_session_owner"))
+
+    def test_release_without_any_session_fails_closed(self):
+        self.run_cmd(args("claim"))
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "s.json"
+            log.write_text("{}", encoding="utf-8")  # нет session_id
+            env = {k: v for k, v in os.environ.items() if k != "PIG_SESSION_LOG"}
+            with mock.patch.dict(os.environ, env, clear=True):
+                for extra in ({}, {"session_log": log}, {"session_log": Path(d) / "нет.json"}):
+                    code, out = self.run_cmd(args("release", session=None, to="ready", **extra))
+                    self.assertEqual((code, out["reason"]), (4, "session_required"), out)
+        self.assertEqual(self.ref_data()["kind"], "claim")
+        self.assertEqual(self.labels(), ["status:claimed"])
+
+    def test_release_without_claim_needs_no_session(self):
+        code, out = self.run_cmd(args("release", session=None, to="ready"))
+        self.assertEqual((code, out["result"]), (0, "no_claim"))
+
+    def test_legacy_claim_without_new_fields(self):
+        """Запись без epoch/superseded читается; from_session старой записи считается вытесненной."""
+        self.run_cmd(args("claim", session="NEW"))
+        legacy = {k: v for k, v in self.ref_data().items() if k not in ("epoch", "superseded")}
+        legacy["from_session"] = "OLD"
+        self.gh.refs["refs/heads/claim/12"] = sc.create_commit(self.ctx(), legacy, [])
+        self.assertEqual(sc.claim_epoch(legacy), 1)
+        self.assertEqual(self.run_cmd(["list"])[1]["claims"][0]["session"], "NEW")
+        self.assertEqual(self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[1]["reason"], "session_superseded")
+        code, out = self.run_cmd(args("heartbeat", session="NEW", machine="m1"))
+        self.assertEqual((code, out["result"]), (0, "heartbeat"))
+        self.assertEqual(self.ref_data()["superseded"], ["OLD"])
+        code, out = self.run_cmd(args("heartbeat", session="THIRD", machine="m1"))
+        self.assertEqual((code, out["claim"]["epoch"], out["claim"]["superseded"]), (0, 2, ["OLD", "NEW"]))
+
+    def test_takeover_bumps_epoch_and_old_session_of_previous_holder_denied(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.gh.advance(hours=7)
+        self.run_cmd(args("takeover", handle="bob", session="B1", reason="no-ready"))
+        d = self.ref_data()
+        self.assertEqual((d["holder"], d["epoch"], d["superseded"]), ("bob", 2, ["OLD"]))
+        self.assertEqual(self.run_cmd(args("release", session="OLD", to="ready"))[0], 4)
+        self.assertEqual(self.ref_data()["holder"], "bob")
+
+    def test_claim_after_release_continues_epoch_history(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        self.run_cmd(args("claim", session="NEW", kind="revision"))
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"]), ("NEW", 3, ["OLD"]))
+
+    def test_claim_other_holder_over_tombstone_starts_fresh_history(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="ready"))
+        code, _ = self.run_cmd(args("claim", handle="bob", session="B1"))
+        self.assertEqual(code, 0)
+        d = self.ref_data()
+        self.assertEqual((d["holder"], d["epoch"], d["superseded"]), ("bob", 1, []))
+
+    def test_pingpong_superseded_cannot_reclaim_after_release(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("claim", session="OLD", kind="revision", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_superseded_release_after_tombstone_keeps_labels(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        self.assertEqual(self.labels(), ["status:in-review"])
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("release", session="OLD", to="ready", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.labels(), ["status:in-review"])
+        for dry in (False, True):  # неизвестная сессия при надгробии чужой сессии: отказ, метки не трогаем
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("release", session="UNKNOWN", to="ready", **kw))
+            self.assertEqual((code, out["reason"]), (4, "not_session_owner"), out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.gh.issues[12]["assignees"], ["alice"])
+
+    def test_late_release_without_session_after_tombstone_keeps_review(self):
+        """P1-2: запоздалый release --to ready без сессии не возвращает задачу из ревью в очередь."""
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        self.run_cmd(args("release", session="NEW", to="in-review"))
+        before = self.snapshot()
+        self.assertEqual((before[1], before[2]), (["status:in-review"], ["alice"]))
+        env = {k: v for k, v in os.environ.items() if k != "PIG_SESSION_LOG"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            for dry in (False, True):
+                kw = {"dry_run": True} if dry else {}
+                code, out = self.run_cmd(args("release", session=None, to="ready", **kw))
+                self.assertEqual((code, out["reason"]), (4, "session_required"), out)
+        code, out = self.run_cmd(args("release", handle="bob", session="B1", to="ready"))  # чужой holder
+        self.assertEqual(code, 4, out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_repeat_release_by_same_session_and_no_ref_still_work(self):
+        """Повтор release той же сессией над своим надгробием и release задачи без ref — код 0."""
+        code, out = self.run_cmd(args("release", session=None, to="ready"))  # нет ref: починка меток
+        self.assertEqual((code, out["result"]), (0, "no_claim"))
+        self.run_cmd(args("claim", session="S1"))
+        self.assertEqual(self.run_cmd(args("release", session="S1", to="in-review"))[0], 0)
+        code, out = self.run_cmd(args("release", session="S1", to="in-review"))
+        self.assertEqual((code, out["result"]), (0, "no_claim"), out)
+        self.assertEqual(self.labels(), ["status:in-review"])
+
+    def test_service_lock_claimed_and_released_by_different_sessions_over_time(self):
+        """Служебный замок (SW-SLICE и т. п.): каждая сессия берёт и снимает его сама, в том числе прежняя."""
+        self.gh.issues[12]["labels"] = ["lock", "status:ready"]
+        for s in ("S1", "S2", "S1"):
+            code, out = self.run_cmd(args("claim", session=s))
+            self.assertEqual((code, out["result"]), (0, "claimed"), out)
+            self.assertEqual(self.run_cmd(args("heartbeat", session=s, machine="m1"))[0], 0)
+            self.assertEqual(self.run_cmd(args("release", session=s, to="ready"))[0], 0)
+        self.assertEqual(self.ref_data()["kind"], "released")
+
+    def test_late_heartbeat_of_released_session_cannot_steal_revision_claim(self):
+        """P1-1: OLD сняла клейм в ревью, NEW взяла доработку; запоздалый heartbeat OLD — код 4."""
+        self.run_cmd(args("claim", session="OLD"))
+        self.run_cmd(args("release", session="OLD", to="in-review"))
+        code, out = self.run_cmd(args("claim", session="NEW", kind="revision"))
+        self.assertEqual(code, 0, out)
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"], d["prior_release_sessions"]),
+                         ("NEW", 2, [], ["OLD"]))
+        before = self.snapshot()
+        for dry in (False, True):
+            kw = {"dry_run": True} if dry else {}
+            code, out = self.run_cmd(args("heartbeat", session="OLD", machine="m1", **kw))
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"), out)
+        self.gh.advance(minutes=45)  # и после простоя тоже
+        self.assertEqual(self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[0], 4)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.ref_data()["session"], "NEW")
+        code, out = self.run_cmd(args("heartbeat", session="NEW", machine="m1"))
+        self.assertEqual((code, out["result"]), (0, "heartbeat"), out)
+        self.assertEqual(self.ref_data()["prior_release_sessions"], ["OLD"])  # heartbeat переносит список
+        code, out = self.run_cmd(args("release", session="NEW", to="in-review"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.ref_data()["prior_release_sessions"], ["OLD"])  # и надгробие тоже
+
+    def test_denial_hints_do_not_advise_foreign_session(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "cp.md"
+            f.write_text("текст", encoding="utf-8")
+            outs = [
+                self.run_cmd(args("release", session="OLD", to="ready"))[1],
+                self.run_cmd(args("heartbeat", session="OLD", machine="m1"))[1],
+                self.run_cmd(["checkpoint", "12", "--handle", "alice", "--file", str(f), "--session", "OLD"])[1],
+                self.run_cmd(args("release", session="X", to="ready"))[1],
+            ]
+        for out in outs:
+            self.assertIn(out["hint"], sc.DENIAL_HINTS.values())
+            self.assertIn("не подставляй", out["hint"])
+            self.assertNotIn("или передай --session", out["hint"])
+        self.assertEqual([o["reason"] for o in outs],
+                         ["session_superseded", "session_superseded", "session_superseded", "not_session_owner"])
+        self.assertTrue(sc.DENIAL_HINTS["session_required"].startswith("передай --session-log"))
+
+    def test_resume_by_third_session_loses_cas_race(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.gh.hook("PATCH", r"git/refs/heads/claim/12$", lambda gh: self.resume())
+        code, out = self.run_cmd(args("heartbeat", session="THIRD", machine="m1"))
+        self.assertEqual(code, 3, out)
+        d = self.ref_data()
+        self.assertEqual((d["session"], d["epoch"], d["superseded"]), ("NEW", 2, ["OLD"]))
+
+    def test_checkpoint_from_superseded_session_denied(self):
+        self.run_cmd(args("claim", session="OLD"))
+        self.resume()
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "cp.md"
+            f.write_text("текст", encoding="utf-8")
+            base = ["checkpoint", "12", "--handle", "alice", "--file", str(f)]
+            code, out = self.run_cmd(base + ["--session", "OLD"])
+            self.assertEqual((code, out["reason"]), (4, "session_superseded"))
+            self.assertEqual(self.run_cmd(base + ["--session", "NEW"])[0], 0)
 
 
 class TestCli(unittest.TestCase):

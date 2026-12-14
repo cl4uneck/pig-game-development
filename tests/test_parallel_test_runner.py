@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -47,12 +48,14 @@ class ParallelTestRunnerTests(unittest.TestCase):
         tools_dir = self.root / "tools"
         tools_dir.mkdir()
         (tools_dir / "runner_fixture.py").write_text("VALUE = 1\n", encoding="utf-8")
-        for name in ("test_fails", "test_passes"):
+        failing, passing = "test_docs_commands", "test_kb_lookup"
+        for name, peer in ((failing, passing), (passing, failing)):
             self.write_suite(name, f"""
                 import json
                 import os
                 import sys
                 import tempfile
+                import time
                 import unittest
                 from pathlib import Path
 
@@ -69,20 +72,27 @@ class ParallelTestRunnerTests(unittest.TestCase):
                             key: os.environ[key] for key in
                             ('TMPDIR', 'TEMP', 'TMP', 'PYTHONDONTWRITEBYTECODE')
                         }} | {{'tempfile': str(work)}}), encoding='utf-8')
+                        deadline = time.monotonic() + 10
+                        while not (root / '{peer}.json').exists():
+                            if time.monotonic() >= deadline:
+                                self.fail('Other suite did not reach its private temp directory')
+                            time.sleep(0.01)
                         self.assertTrue(sys.flags.dont_write_bytecode)
                         self.assertEqual(runner_fixture.VALUE, 1)
-                        self.assertFalse({name == 'test_fails'})
+                        self.assertNotEqual(__name__, {failing!r}, 'intentional suite failure')
             """)
 
         suites = runner.discover_python_suites(self.tests)
         for suite in suites:
             self.assertEqual(suite["command"][:3], [sys.executable, "-I", "-B"])
-        report = runner.run_suites_parallel(suites, workers=2, timeout_sec=10)
-        self.assertEqual(report["failed_suites"], ["test_fails"])
+            self.assertEqual(suite["isolation"], "parallel")
+        report = runner.run_suites_parallel(suites, workers=2, timeout_sec=20)
+        self.assertEqual(report["failed_suites"], [failing])
+        self.assertIn("intentional suite failure", report["results"][0]["failure_tail"])
         self.assertEqual(report["suites_passed"], 1)
         self.assertTrue(report["fail_fast_disabled"])
         temp_dirs = set()
-        for name in ("test_fails", "test_passes"):
+        for name in (failing, passing):
             env = json.loads((self.root / f"{name}.json").read_text(encoding="utf-8"))
             self.assertEqual(env["TMPDIR"], env["TEMP"])
             self.assertEqual(env["TMPDIR"], env["TMP"])
@@ -100,13 +110,13 @@ class ParallelTestRunnerTests(unittest.TestCase):
             with (
                 self.subTest(error=error),
                 patch.object(runner.subprocess, "run", side_effect=error) as run,
-                patch.object(runner.shutil, "rmtree", wraps=runner.shutil.rmtree) as cleanup,
+                patch.object(runner, "_rmtree_force", wraps=runner._rmtree_force) as cleanup,
             ):
                 report = runner.run_one_suite({"name": "test_error", "command": [sys.executable]}, 1)
                 self.assertFalse(report["passed"])
                 self.assertEqual(report["returncode"], code)
                 temp_dir = run.call_args.kwargs["env"]["TMPDIR"]
-                cleanup.assert_called_once_with(temp_dir, ignore_errors=True)
+                cleanup.assert_called_once_with(temp_dir)
                 self.assertFalse(Path(temp_dir).exists())
 
     def test_parallel_group_finishes_before_serial_exclusive_group(self):
@@ -167,6 +177,38 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(report["failed_suites"], ["nested/"])
         self.assertIn("nested failure", report["results"][0]["failure_tail"])
 
+    def test_discovery_parallel_safe_package(self):
+        safe_pkg = self.tests / "game_tools"
+        safe_pkg.mkdir()
+        (safe_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (safe_pkg / "test_pass.py").write_text(dedent("""\
+            import unittest
+            class T(unittest.TestCase):
+                def test_ok(self): pass
+        """), encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests)
+        self.assertEqual(suites[0]["name"], "game_tools/")
+        self.assertEqual(suites[0]["isolation"], "parallel")
+
+    def test_discovery_parallel_safe_package_exclusive_marker(self):
+        pkg = self.tests / "game_tools"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("# parallel-test: exclusive\n", encoding="utf-8")
+        (pkg / "test_pass.py").write_text("pass\n", encoding="utf-8")
+        suites = runner.discover_python_suites(self.tests)
+        self.assertEqual(suites[0]["isolation"], "exclusive")
+
+    def test_rmtree_force_removes_readonly_files(self):
+        tmp = Path(tempfile.mkdtemp(dir=str(self.root)))
+        sub = tmp / "nested_dir"
+        sub.mkdir()
+        readonly_file = sub / "locked.txt"
+        readonly_file.write_text("content", encoding="utf-8")
+        readonly_file.chmod(0o444)
+        sub.chmod(0o555)
+        runner._rmtree_force(str(tmp))
+        self.assertFalse(tmp.exists())
+
     def test_existing_classification_can_opt_out_of_parallel(self):
         path = self.write_suite("test_parallel_runner", "# parallel-test: exclusive\npass\n")
         self.assertEqual(runner.python_suite_isolation(path), "exclusive")
@@ -198,6 +240,20 @@ class ParallelTestRunnerTests(unittest.TestCase):
             code, _ = self.run_cli("--full-gate")
         self.assertEqual(code, 1)
 
+    def test_full_gate_runs_queued_suites_after_a_parallel_failure(self):
+        failing = "test_docs_commands"
+        self.write_suite(failing, "raise RuntimeError('first parallel suite failed')\n")
+        self.write_suite("test_kb_lookup", PASSING_SUITE)
+        self.write_suite("test_unknown", PASSING_SUITE)
+
+        code, report = self.run_cli("--full-gate", "--workers", "1")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(report["failed_suites"], [failing])
+        self.assertEqual([(item["name"], item["returncode"]) for item in report["results"]], [
+            (failing, 1), ("test_kb_lookup", 0), ("test_unknown", 0),
+        ])
+
     def test_cli_reruns_only_failures_from_previous_json_report(self):
         self.write_suite("test_passes", PASSING_SUITE)
         self.write_suite("test_fails", "raise RuntimeError('first run failure')\n")
@@ -228,7 +284,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
             ("--changed-files", r"tools\alpha.py", names[:2]),
             ("--changed-files", "tools/alpha.py,tests/test_beta.py", names),
             ("--changed-files", "tools/alpha.py,tools/swarm_lib.py", names),
-            ("--changed-files", "tools/merge.py", names),
+            ("--changed-files", "tools/swarm_rules.py", names),
             ("--changed-files", "tools/unknown.py", names),
             ("--changed-files", "README.md", names),
         ]

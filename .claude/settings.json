@@ -3,8 +3,6 @@
   "enableAllProjectMcpServers": false,
   "permissions": {
     "allow": [
-      "Bash(tools/merge*)",
-      "Bash(python3 tools/merge.py*)",
       "Bash(python3 tools/swarm_*)",
       "Bash(tools/swarm_*)",
       "Bash(tools/install-agent-guards*)"
@@ -16,15 +14,11 @@
       "Edit(/.claude/settings.local.json)",
       "Edit(/.claude/hooks/**)",
       "Edit(/.codex/**)",
-      "Edit(/tools/merge*)",
       "Edit(/tools/install-agent-guards*)",
       "Edit(/tools/lib/github.py)",
+      "Edit(/tools/session_log_validator.py)",
       "Edit(/docs/team/humans.txt)",
-      "Edit(/docs/team/audit-exceptions.txt)",
-      "Edit(/.github/workflows/main-audit.yml)",
-      "Edit(/.github/scripts/**)",
-      "Edit(/.github/CODEOWNERS)",
-      "Edit(/tools/merge_policy.json)"
+      "Edit(/.github/CODEOWNERS)"
     ],
     "deny": [
       "Bash(git push * main)",
@@ -48,11 +42,8 @@
       "Bash(git push * --no-v*)",
       "Bash(git commit --no-v*)",
       "Bash(git commit * --no-v*)",
-      "Bash(gh pr merge*)",
-      "Bash(gh -R * pr merge*)",
-      "Bash(gh --repo * pr merge*)",
-      "Bash(gh pr -R * merge*)",
-      "Bash(gh pr --repo * merge*)",
+      "Bash(gh pr merge*--admin*)",
+      "Bash(gh pr merge*--auto*)",
       "Bash(gh api *dismissals*)",
       "Bash(gh api *dismissPullRequestReview*)",
       "Bash(gh pr review*--dismiss*)",
@@ -108,6 +99,17 @@
             "command": "sh \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.sh\"",
             "timeout": 15,
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c '[ -e \"$CLAUDE_PROJECT_DIR/.task.json\" ] || [ -e \"$CLAUDE_PROJECT_DIR/.evidence\" ] || exit 0; for py in python3 python \"py -3\"; do if $py -c \"import sys; sys.exit(sys.version_info < (3, 8))\" </dev/null >/dev/null 2>&1; then exec $py \"${CLAUDE_PROJECT_DIR}/tools/harness/stop_gate.py\" --vendor claude --accept-incomplete --require-task-json; fi; done; echo \"stop_gate: Python 3 not found\" >&2; exit 2'",
+            "timeout": 120
           }
         ]
       }

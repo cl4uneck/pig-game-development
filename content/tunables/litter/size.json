@@ -1,0 +1,8 @@
+{
+  "key": "litter.size",
+  "unit": "piglets",
+  "value": 8,
+  "min": 8,
+  "max": 12,
+  "source": "Q6 litter-size card (pig-game-base design/killtest-mechanics/litter-size.md, base PR #168, sections 1, 3 and 8); killtest-spec R8, R21, R24. Value 8 is the card proposal; min 8 = 2 x max_players (4), strict reading of RA-9: at least one free sibling per player at the start; max 12 is a tuning range (hypothesis, Q12; control size of the 2.15 model run), not a team decision."
+}

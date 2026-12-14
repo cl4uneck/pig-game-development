@@ -25,16 +25,20 @@ once per machine and again after the guard files change. For each repo:
 Claude Code loads the project .claude/settings.json by itself, so the user
 settings $CLAUDE_CONFIG_DIR/settings.json (default ~/.claude/settings.json)
 are NOT touched, unless --global-claude is given: then permissions.deny of
-the repo is merged into them (backup and diff).
+the repo is merged into them (backup and diff). One exception: deny rules
+that an earlier version of this tool merged there and the guards no longer
+have (RETIRED_DENY, e.g. the old ban on `gh pr merge`) are removed on every
+install, with or without --global-claude, so they do not keep blocking.
 
 --check changes nothing and prints the state as JSON (exit 0 when everything
-is installed in every repo, 1 otherwise).
+is installed in every repo, 1 otherwise; leftover RETIRED_DENY rules and an
+outdated copy of the Codex rules count as not installed).
 --uninstall puts everything back: hooksPath (to pig.prevHooksPath or unset),
 the Codex rules file, the hook groups of this repo in hooks.json, and with
 --global-claude the deny rules this repo contributed.
 """
 import sys
-sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: его отвергает проверка целостности tools/merge
+sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/: из-за него хук перестаёт доверять тулзам
 import argparse
 import difflib
 import json
@@ -45,6 +49,16 @@ import time
 from pathlib import Path
 
 HOOKS_PATH = ".githooks"
+# Deny rules that earlier versions put into the user settings with --global-claude
+# and that the guards dropped since: until 12.12.2026 `gh pr merge` was forbidden
+# (merging went through tools/merge); now agents merge with `gh pr merge`.
+RETIRED_DENY = (
+    "Bash(gh pr merge*)",
+    "Bash(gh -R * pr merge*)",
+    "Bash(gh --repo * pr merge*)",
+    "Bash(gh pr -R * merge*)",
+    "Bash(gh pr --repo * merge*)",
+)
 
 
 def codex_home():
@@ -169,6 +183,27 @@ def write_with_backup(path, old_text, data, changed):
         fromfile=f"{path} (было)", tofile=f"{path} (стало)"))
 
 
+def retired_in(data):
+    deny = (data.get("permissions") or {}).get("deny") or []
+    return [d for d in deny if d in RETIRED_DENY]
+
+
+def drop_retired_deny(changed):
+    """Remove RETIRED_DENY rules from the user settings of Claude (backup and diff)."""
+    path = claude_home() / "settings.json"
+    if not path.exists():
+        return
+    try:
+        data, old_text = read_user_settings(path)
+    except ValueError:
+        return  # not ours to repair; --global-claude reports the broken file
+    stale = retired_in(data)
+    if stale:
+        data["permissions"]["deny"] = [d for d in data["permissions"]["deny"] if d not in stale]
+        write_with_backup(path, old_text, data, changed)
+        changed.append(f"из {path} убраны устаревшие правила deny: {', '.join(stale)}")
+
+
 def prev_hooks_path(repo):
     code, value = git(repo, "config", "--local", "--get", "pig.prevHooksPath")
     return value if code == 0 else None
@@ -180,12 +215,13 @@ def state(repo, global_claude=False):
     rules_path = rules_dst(repo)
     settings = claude_home() / "settings.json"
     missing, settings_error = [], None
+    try:
+        user, _ = read_user_settings(settings)
+    except ValueError as exc:
+        user, settings_error = {}, str(exc)
+    retired = retired_in(user)
     if global_claude:
-        try:
-            user, _ = read_user_settings(settings)
-            user_deny = set((user.get("permissions") or {}).get("deny") or [])
-        except ValueError as exc:
-            user_deny, settings_error = set(), str(exc)
+        user_deny = set((user.get("permissions") or {}).get("deny") or [])
         missing = [d for d in repo_deny(repo) if d not in user_deny]
     hooks_file = codex_home() / "hooks.json"
     try:
@@ -199,16 +235,22 @@ def state(repo, global_claude=False):
     result = {
         "repo": str(repo),
         "main_checkout": str(main_checkout(repo)),
+        "session_log_validator": {"ok": repo_identity(repo) != "pig-game-development"
+                                  or (repo / "tools/session_log_validator.py").is_file()},
         "hooks_path": {"expected": HOOKS_PATH, "actual": hooks or None, "ok": hooks == HOOKS_PATH},
         "codex_rules": {
             "path": str(rules_path),
             "ok": rules_path.exists() and rules_path.read_bytes() == rules_src.read_bytes(),
         },
         "claude_deny": {"path": str(settings), "checked": global_claude, "missing": missing,
-                        "error": settings_error, "ok": not missing and not settings_error,
-                        "note": "без --global-claude пользовательские настройки Claude не "
-                                "проверяются и не меняются (проектный .claude/settings.json "
-                                "Claude загружает сам)"},
+                        "retired": retired,
+                        "error": settings_error if global_claude else None,
+                        "ok": not missing and not retired
+                              and not (settings_error and global_claude),
+                        "note": "без --global-claude пользовательские настройки Claude "
+                                "проверяются только на устаревшие правила deny (retired, их "
+                                "снимает установка); проектный .claude/settings.json Claude "
+                                "загружает сам"},
         "codex_hooks": {"path": str(hooks_file), "missing_groups": codex_missing,
                         "error": hooks_error, "ok": codex_missing == 0,
                         "note": "Codex запустит хук только после /hooks -> trust (человек)"},
@@ -240,6 +282,7 @@ def install(repo, global_claude=False):
         shutil.copyfile(src, dst)
         changed.append(f"скопированы правила Codex в {dst}")
 
+    drop_retired_deny(changed)
     if global_claude:
         path = claude_home() / "settings.json"
         data, old_text = read_user_settings(path)
@@ -304,7 +347,7 @@ def uninstall(repo, global_claude=False):
         if path.exists():
             data, old_text = read_user_settings(path)
             deny = (data.get("permissions") or {}).get("deny") or []
-            mine = set(repo_deny(repo))
+            mine = set(repo_deny(repo)) | set(RETIRED_DENY)
             kept = [d for d in deny if d not in mine]
             if len(kept) != len(deny):
                 data["permissions"]["deny"] = kept

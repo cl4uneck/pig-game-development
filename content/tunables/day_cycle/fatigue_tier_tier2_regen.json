@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.fatigue_tiers.tier2.regen",
+  "unit": "multiplier",
+  "value": 0.85,
+  "min": 0.3,
+  "max": 1.0,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); stamina regeneration multiplier once F reaches tier tier2; the penalty must stay finite and below 1 at F >= 40 (R11); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

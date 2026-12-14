@@ -1,15 +1,11 @@
 {
-  "updated_at": "2026-12-09",
+  "updated_at": "2026-12-12",
   "currency": "USD",
   "unit": "per_1m_tokens",
   "notes": "Ориентировочные API-тарифы для расчёта эквивалентной стоимости работы, даже при использовании подписок или бесплатных квот. Обновляйте при изменении прайсов провайдеров.",
   "banned_subagent_patterns": [
-    "astra",
-    "fable"
-  ],
-  "ultra_allowed_roles": [
-    "orchestrator",
-    "pr-reviewer"
+    "fable",
+    "neon"
   ],
   "models": {
     "claude-haiku": {
@@ -82,9 +78,16 @@
       "cached_input": 1.25,
       "output": 20.00
     },
+    "gpt-6.3-astra": {
+      "family": "GPT",
+      "aliases": ["gpt-6-3-astra", "astra"],
+      "input": 8.00,
+      "cached_input": 0.40,
+      "output": 40.00
+    },
     "gpt-6.2-astra": {
       "family": "GPT",
-      "aliases": ["astra", "gpt-6-2-astra"],
+      "aliases": ["gpt-6-2-astra"],
       "input": 25.00,
       "cached_input": 6.25,
       "output": 100.00
