@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "task_id": "2.10.1",
+  "issue": "cl4uneck/pig-game-development#834",
+  "measured_date": "2026-12-14",
+  "measurement": {
+    "sha": "5f63be8278f215c26e66e05ac1e3274785ad0d6f",
+    "command": "tools/lfs-usage",
+    "exit_code": 0,
+    "status": "ok",
+    "unique_oids": 23,
+    "total_bytes": 21397319,
+    "total_gib": 0.02,
+    "warn_bytes": 6442450944,
+    "fail_bytes": 9663676416,
+    "refs_coverage": {
+      "command": "git for-each-ref --format='%(refname)' | cut -d/ -f1-2 | sort | uniq -c",
+      "total_refs": 284,
+      "by_namespace": {
+        "refs/heads": 56,
+        "refs/remotes": 60,
+        "refs/t3": 166,
+        "refs/pig-merge": 2
+      },
+      "scope": "git rev-list --objects --all по всем локальным refs общего клона плюс индекс worktree; LFS-объекты считаются по указателям без скачивания. Снимок 2026-12-14; число refs живого клона меняется при параллельных worktree."
+    },
+    "baseline_breakdown": {
+      "index_unique_lfs_objects": 21,
+      "index_unique_lfs_bytes": 18691130,
+      "history_only_lfs_objects": 2,
+      "history_only_lfs_bytes": 2706189,
+      "by_format_index": {
+        "png": {"objects": 8, "bytes": 9890492},
+        "mp4": {"objects": 2, "bytes": 5236069},
+        "fbx": {"objects": 1, "bytes": 2108604},
+        "glb": {"objects": 9, "bytes": 858472},
+        "blend": {"objects": 1, "bytes": 597493}
+      },
+      "note": "Сумма указателей индекса 18691130 + 2 исторических объекта вне индекса (597505 + 2108684 = 2706189) = 21397319 байт = total_bytes tools/lfs-usage."
+    },
+    "reference_objects_bytes": {
+      "pig_glb": 401796,
+      "pig_fbx": 2108604,
+      "pig_blend": 597493,
+      "pig_landrace_piglet_glb": 101004,
+      "char_worker_glb": 84528,
+      "d1_props_glb_count": 6,
+      "d1_props_glb_sum": 271144,
+      "d1_props_glb_avg": 45191,
+      "hello_png": 319241,
+      "sheet_png": 5680593,
+      "palette_png": 852,
+      "reel_mp4": 2806928,
+      "turntable_mp4": 2429141
+    }
+  },
+  "current_bytes": 21397319,
+  "groups": [
+    {
+      "name": "M2-производство 2.22: 5 модулей по брифу — GLB-кит",
+      "count": 20,
+      "bytes_per_object": 45191,
+      "basis": "5 модулей (roadmap 2.22) × 4 предмета; средний измеренный GLB-предмет пробы 2.5 = 271144 / 6 = 45190.67 → 45191 байт (вверх)"
+    },
+    {
+      "name": "M4: 2 новые породы свиней (GLB+FBX+BLEND на породу)",
+      "count": 2,
+      "bytes_per_object": 3107893,
+      "basis": "M4: 3 породы; в базе уже есть пробы landrace piglet и pig → 2 новых пакета; измеренный пакет pig.glb 401796 + pig.fbx 2108604 + pig.blend 597493 = 3107893 байт"
+    },
+    {
+      "name": "M4: NPC — люди и собака (GLB)",
+      "count": 3,
+      "bytes_per_object": 84528,
+      "basis": "Р8: работник и ветеринар (worker уже в базе), style-data-v1: собака; измеренный char_worker.glb = 84528 байт; 2 человека + собака = 3"
+    },
+    {
+      "name": "M4: стадия 1 — модульный кит (30 модулей × 4 GLB)",
+      "count": 120,
+      "bytes_per_object": 45191,
+      "basis": "Р15: 20–30 модулей, верхняя граница 30 × 4 уникальных GLB на модуль; средний измеренный предмет пробы 2.5 = 45191 байт"
+    },
+    {
+      "name": "M4: UI-иконки и текстуры (PNG)",
+      "count": 40,
+      "bytes_per_object": 64000,
+      "basis": "иконки пород, черт, способностей, тегов и HUD; оценка 64 КБ на PNG 128–256 px; измеренные PNG в репозитории — рендеры 319 КБ–5,7 МБ, для UI не используются"
+    },
+    {
+      "name": "M4: звук стадии 1 — 2 банка (WAV/OGG, CC0)",
+      "count": 120,
+      "bytes_per_object": 150000,
+      "basis": "roadmap 2.18: 2 банка; M4: звук стадии 1 из Kenney/Freesound CC0/Pixabay; оценка 120 коротких звуков × 150 КБ (1–3 с WAV/OGG)"
+    },
+    {
+      "name": "M4: шрифты с кириллицей (TTF/OTF, OFL)",
+      "count": 2,
+      "bytes_per_object": 300000,
+      "basis": "roadmap M4: шрифт с кириллицей (OFL) в реестре; 2 начертания (regular/bold) × ~300 КБ"
+    }
+  ],
+  "forecast_input": {
+    "command": "python3 tools/recount/lfs_forecast.py docs/team/bench/lfs-m2-m4.json --json",
+    "note": "Файл сам является входом lfs_forecast.py: читаются только поля current_bytes и groups[].name/count/bytes_per_object."
+  },
+  "forecast": {
+    "current_bytes": 21397319,
+    "groups": [
+      {"name": "M2-производство 2.22: 5 модулей по брифу — GLB-кит", "count": 20, "bytes_per_object": 45191, "added_bytes": 903820},
+      {"name": "M4: 2 новые породы свиней (GLB+FBX+BLEND на породу)", "count": 2, "bytes_per_object": 3107893, "added_bytes": 6215786},
+      {"name": "M4: NPC — люди и собака (GLB)", "count": 3, "bytes_per_object": 84528, "added_bytes": 253584},
+      {"name": "M4: стадия 1 — модульный кит (30 модулей × 4 GLB)", "count": 120, "bytes_per_object": 45191, "added_bytes": 5422920},
+      {"name": "M4: UI-иконки и текстуры (PNG)", "count": 40, "bytes_per_object": 64000, "added_bytes": 2560000},
+      {"name": "M4: звук стадии 1 — 2 банка (WAV/OGG, CC0)", "count": 120, "bytes_per_object": 150000, "added_bytes": 18000000},
+      {"name": "M4: шрифты с кириллицей (TTF/OTF, OFL)", "count": 2, "bytes_per_object": 300000, "added_bytes": 600000}
+    ],
+    "added_bytes": 33956110,
+    "forecast_bytes": 55353429,
+    "limit_bytes": 6442450944,
+    "headroom_bytes": 6387097515,
+    "status": "PASS",
+    "exit_code": 0
+  },
+  "limits": {
+    "alarm_6gib_bytes": 6442450944,
+    "hard_fail_9gib_bytes": 9663676416,
+    "github_free_lfs_quota_10gib_bytes": 10737418240,
+    "working_copy_asset_limit_1gib_bytes": 1073741824,
+    "forecast_bytes": 55353429,
+    "forecast_mib": 52.79,
+    "forecast_gib": 0.0516,
+    "forecast_share_of_6gib_alarm_percent": 0.86,
+    "headroom_to_6gib_alarm_bytes": 6387097515,
+    "headroom_to_6gib_alarm_gib": 5.948,
+    "headroom_to_10gib_quota_bytes": 10682064811,
+    "headroom_to_1gib_working_copy_bytes": 1018388395,
+    "working_copy_check": "PASS"
+  },
+  "commands": [
+    {"command": "git -C /Users/serafym_fpv/work/project-pig/worktrees/dev-task-834 rev-parse HEAD", "exit_code": 0, "result": "5f63be8278f215c26e66e05ac1e3274785ad0d6f"},
+    {"command": "tools/lfs-usage", "exit_code": 0, "result": "unique_oids=23, total_bytes=21397319, total_gib=0.02, status=ok"},
+    {"command": "git for-each-ref --format='%(refname)' | cut -d/ -f1-2 | sort | uniq -c", "exit_code": 0, "result": "284 refs: refs/heads 56, refs/remotes 60, refs/t3 166, refs/pig-merge 2"},
+    {"command": "python3 tools/recount/lfs_forecast.py docs/team/bench/lfs-m2-m4.json --json", "exit_code": 0, "result": "PASS: added_bytes=33956110, forecast_bytes=55353429, limit_bytes=6442450944, headroom_bytes=6387097515"},
+    {"command": "git diff --check", "exit_code": 0, "result": "clean"}
+  ],
+  "assumptions": [
+    "База — total_bytes tools/lfs-usage на SHA 5f63be8278f215c26e66e05ac1e3274785ad0d6f: 23 уникальных LFS-объекта по всем локальным refs плюс индекс; та же логика, что в CI-тревоге ADR-007 (6 ГиБ по всей истории).",
+    "M2–M3 не добавляют LFS-арта после kill-критерия (РА-4): M3 — greybox; ролики смерти рисуются в движке по DeathClipSpec (ADR-005 §5), видео и скриншоты-доказательства идут в PR/Actions, не в LFS (ADR-007).",
+    "Пробы 2.5 (6 предметов, болванка свиньи, работник) и 2.6 (pig.glb/fbx/blend, клипы) уже входят в измеренную базу (assets/source/d1, assets/source/pig) и повторно не считаются.",
+    "Размеры объектов взяты из измеренных указателей, где есть аналог: средний GLB-предмет пробы 2.5 = 271144 / 6 = 45190.67 → 45191 байт (округление вверх); пакет породы = 401796 + 2108604 + 597493 = 3107893 байт; NPC GLB = char_worker.glb = 84528 байт.",
+    "Где аналога нет, использована оценка сверху: 40 UI PNG × 64000 байт; 120 звуков × 150000 байт (roadmap 2.18: 2 банка; M4: Kenney/Freesound CC0/Pixabay); 2 шрифта × 300000 байт (OFL, кириллица, roadmap M4).",
+    "Количество ассетов из роадмапы и style-data-v1: Р15 20–30 модулей (взята верхняя граница 30) × 4 уникальных GLB на модуль (общий кит переиспользуется, оценка сверху); M4 — 3 породы, в базе уже пробы landrace piglet и pig → 2 новых пакета; Р8 — работник и ветеринар, style-data-v1 — собака (worker уже в базе → 3 новых GLB); 2.22 — 5 модулей × 4 GLB.",
+    "Не считаны как прирост LFS: код, JSON/схемы, тексты и локализация, сейвы, ADR, контентные данные (породы, черты, способности, маршруты, развилки, DeathClipSpec) — это текстовые файлы не в LFS; .gitattributes отправляет в LFS бинарные форматы (png/jpg/fbx/glb/blend/wav/ogg/mp3/ttf/otf/mp4 и другие).",
+    "Генерация ассетов bpy-скриптами не отменяет LFS для GLB/FBX с .meta: иначе нестабильны GUID в Unity (П12, ADR-007).",
+    "Замер и прогноз сделаны 2026-12-14; refs общего клона меняются параллельными worktree, поэтому число refs зафиксировано на момент замера (284).",
+    "Лимиты: тревога 6 ГиБ, hard fail 9 ГиБ (tools/lfs-usage, ADR-007), квота GitHub Free 10 ГиБ LFS; рабочая копия ассетов до M4 — меньше 1 ГиБ (ADR-007)."
+  ],
+  "decision": "PASS: прогноз 55353429 байт (52.79 МиБ, 0.0516 ГиБ) — 0.86% от тревоги 6 ГиБ; запас до 6 ГиБ — 6387097515 байт (5.948 ГиБ); до квоты 10 ГиБ — 10682064811 байт (9.948 ГиБ); до лимита рабочей копии 1 ГиБ — 1018388395 байт (971.2 МиБ)."
+}
