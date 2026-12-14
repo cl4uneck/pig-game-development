@@ -1,0 +1,89 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "ui",
+  "version": 1,
+  "title": "UI/UX и 2D",
+  "dod_owner": "C",
+  "applies_to": [
+    "game/Assets/UI/**",
+    "content/ui/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «UI/UX и 2D»",
+    "steam-release.md (текст ≥ 9 px при 1280×800)"
+  ],
+  "checks": [
+    {
+      "id": "ui.strings",
+      "title": "Строки экранов проходят check_strings (ключи, плейсхолдеры, max_chars)",
+      "impl": "planned",
+      "lane": "content",
+      "red_test": "tools/tests/cases.json: check_strings red",
+      "inputs": {
+        "globs": [
+          "content/loc/ui*.csv"
+        ],
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "loc_report.json"
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
+    },
+    {
+      "id": "ui.lint_uxml",
+      "title": "USS/UXML: шрифт ≥ 17 px, только ключи строк",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M2 2.19"
+    },
+    {
+      "id": "ui.check_font",
+      "title": "Шрифт OFL, покрытие глифов en/ru/псевдо",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M2 2.19"
+    },
+    {
+      "id": "ui.flow_tests",
+      "title": "FlowTests: 100% переходов геймпадом, 0 ловушек фокуса",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M2 2.19"
+    },
+    {
+      "id": "ui.layout_tests",
+      "title": "LayoutTests en/ru/псевдо × 4 разрешения: 0 вылезаний",
+      "impl": "planned",
+      "lane": "unity-gui",
+      "planned_in": "M2 2.19"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "screens_sheet.png",
+      "title": "Лист экранов en/ru/псевдо",
+      "who": "agent",
+      "required": true,
+      "lane": "unity-gui"
+    },
+    {
+      "path": "flow.mp4",
+      "title": "Видео 10 с",
+      "who": "agent",
+      "required": false,
+      "lane": "gpu"
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "S"
+    ],
+    "checklist": [
+      "Читается на Deck 1280×800",
+      "Подсказки кнопок совпадают с устройством",
+      "Шрифт выбран из 3"
+    ],
+    "label": "human-gate"
+  }
+}

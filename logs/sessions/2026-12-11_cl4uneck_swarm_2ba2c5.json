@@ -1,0 +1,113 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_cl4uneck_swarm_2ba2c5",
+  "date": "2026-12-11",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "task/193-weekly-quota-stop",
+  "worktree": true,
+  "base_sha": "9e520192880efe7f2ada14b75877a2ceb3effe20",
+  "orchestrator_model": "openai/gpt-6.2-sol",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-QUOTA-WEEKLY",
+      "title": "Внутреннее ревью предложения по недельной квоте",
+      "summary": "Одобрено без P0/P1. Уточнено описание текущего JSON квоты. Активное время исполнителя недоступно.",
+      "status": "complete",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "slice",
+      "at": "2026-12-11T00:31:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 193,
+      "pr": null,
+      "task_id": "SW-QUOTA-WEEKLY",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "id": "SW-QUOTA-WEEKLY",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-11T00:31:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-11T00:32:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 193,
+      "pr": null,
+      "task_id": "SW-QUOTA-WEEKLY",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/193-weekly-quota-stop",
+        "result": "won"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T00:34:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 193,
+      "pr": null,
+      "task_id": "SW-QUOTA-WEEKLY",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    }
+  ]
+}

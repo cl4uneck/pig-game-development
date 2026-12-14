@@ -1,0 +1,11 @@
+{
+  "vote": {
+    "events": [
+      {"id": "stage_transition", "trigger": "подтверждённый переход всей группы через границу стадии", "decision": "confirm"},
+      {"id": "irreversible_fork", "trigger": "выбор ветки, необратимо меняющий общий маршрут или мир", "decision": "confirm"},
+      {"id": "group_ending", "trigger": "запуск концовки всей группы", "decision": "confirm"},
+      {"id": "abandon_run", "trigger": "отказ от общего забега", "decision": "confirm"},
+      {"id": "irreversible_shared_action", "trigger": "иное рискованное или обычное действие с необратимым общим эффектом", "decision": "add_catch_all"}
+    ]
+  }
+}

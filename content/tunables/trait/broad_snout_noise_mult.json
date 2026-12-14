@@ -1,0 +1,8 @@
+{
+  "key": "trait.broad_snout.noise_mult",
+  "unit": "multiplier",
+  "value": 1.25,
+  "min": 1.0,
+  "max": 2.0,
+  "source": "ZR-12, trait Broad snout (noise cost); killtest-spec section 6 table, row trait.broad_snout; value is from the decision, min and max are a tuning range (hypothesis, Q12), not a team decision."
+}
