@@ -15,13 +15,14 @@ internal enum RunnerMode
     Rewind,
     Siblings,
     Api,
+    Fork,
 }
 
 internal sealed record RunnerOptions(
     ulong[] Seeds, int Jobs, int Repeat, string? ReportPath, bool Bench, int? Port, string? LobbyKey)
 {
     internal const string Usage =
-        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
+        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api|fork] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
         "[--jobs N] [--repeat K] [--report ABSOLUTE_PATH] [--summary ABSOLUTE_PATH] [--port 0..65535] [--lobby-key KEY] " +
         "[--content DIR] [--stage STAGE_ID] [--minutes M] [--players P] [--siblings N|N,N] " +
         "[--sibling-model accumulator|full] [--policy idle|wander|forage|route]";
@@ -35,6 +36,7 @@ internal sealed record RunnerOptions(
     };
 
     public RunnerMode Mode { get; init; } = RunnerMode.Herd;
+    public ulong? ForkSeed { get; init; }
     public string? SummaryPath { get; init; }
     public string? ContentDir { get; init; }
     public string StageId { get; init; } = "stage.farm_1";
@@ -124,7 +126,8 @@ internal sealed record RunnerOptions(
                         "rewind" => RunnerMode.Rewind,
                         "siblings" => RunnerMode.Siblings,
                         "api" => RunnerMode.Api,
-                        _ => throw new ArgumentException("--mode requires herd, levelgen, rewind, siblings or api"),
+                        "fork" => RunnerMode.Fork,
+                        _ => throw new ArgumentException("--mode requires herd, levelgen, rewind, siblings, api or fork"),
                     };
                     break;
                 case "--content": content = value; break;
@@ -159,9 +162,12 @@ internal sealed record RunnerOptions(
             throw new ArgumentException("--bench applies to --mode herd only");
         if (mode != RunnerMode.Siblings && siblings.Length != 1)
             throw new ArgumentException("--siblings takes a list only in --mode siblings");
+        if (mode == RunnerMode.Fork && (seeds.Length != 1 || seen.Any(flag => flag is not ("--mode" or "--report" or "--seeds"))))
+            throw new ArgumentException("--mode fork accepts only --report and an optional single --seeds value");
         return new RunnerOptions(seeds, jobs, repeat, reportPath, bench, port, lobbyKey)
         {
             Mode = mode,
+            ForkSeed = mode == RunnerMode.Fork && seen.Contains("--seeds") ? seeds[0] : null,
             SummaryPath = summaryPath,
             ContentDir = content,
             StageId = stage,
