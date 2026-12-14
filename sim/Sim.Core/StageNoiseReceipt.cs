@@ -83,11 +83,19 @@ namespace Sim.Core
                 return NoiseReceiptOutcome.PlaceMismatch;
             }
 
-            // The counter validates values first, so a rejected call leaves no receipt behind.
-            _counter.AddNoise(actionNoise, noiseMultiplier);
+            // Validate first so a rejected call leaves no receipt behind.
+            if (actionNoise < 0m) throw new ArgumentOutOfRangeException(nameof(actionNoise));
+            if (noiseMultiplier < 0m) throw new ArgumentOutOfRangeException(nameof(noiseMultiplier));
+
+            // Record the receipt before the counter changes: AddNoise raises NoiseThresholdCrossed
+            // synchronously, so a re-entrant Confirm of the same ID sees Duplicate, and an exception
+            // thrown by a handler cannot lose the receipt. The counter advances its threshold index
+            // before invoking handlers, so after such an exception the noise stays applied once and
+            // a redelivery of the same ID yields Duplicate.
             var stimulus = new NoiseStimulus(eventId, source, tick, actionNoise * noiseMultiplier);
             _byId.Add(eventId, stimulus);
             _stimuli.Add(stimulus);
+            _counter.AddNoise(actionNoise, noiseMultiplier);
             return NoiseReceiptOutcome.Applied;
         }
 

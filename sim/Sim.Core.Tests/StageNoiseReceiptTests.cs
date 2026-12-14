@@ -76,4 +76,36 @@ public class StageNoiseReceiptTests
         Assert.Equal(NoiseReceiptOutcome.Applied, receipt.Confirm("a", new NoiseSourceCell(0, 0), 1, 1m));
         Assert.Throws<ArgumentException>(() => receipt.Confirm("", new NoiseSourceCell(0, 0), 1, 1m));
     }
+
+    [Fact]
+    public void ReentrantConfirmFromThresholdHandlerCountsOnce()
+    {
+        var counter = new StageNoiseCounter(10m);
+        var receipt = new StageNoiseReceipt(counter);
+        var inner = new System.Collections.Generic.List<NoiseReceiptOutcome>();
+        counter.NoiseThresholdCrossed += _ =>
+            inner.Add(receipt.Confirm("a", new NoiseSourceCell(1, 2), 7, 20m));
+
+        Assert.Equal(NoiseReceiptOutcome.Applied, receipt.Confirm("a", new NoiseSourceCell(1, 2), 7, 20m));
+
+        Assert.Equal(new[] { NoiseReceiptOutcome.Duplicate }, inner);
+        Assert.Equal(20m, counter.Noise);
+        Assert.Single(receipt.Stimuli);
+    }
+
+    [Fact]
+    public void HandlerExceptionKeepsReceiptAndRedeliveryDoesNotDoubleCount()
+    {
+        var counter = new StageNoiseCounter(10m);
+        var receipt = new StageNoiseReceipt(counter);
+        counter.NoiseThresholdCrossed += _ => throw new InvalidOperationException("handler");
+
+        Assert.Throws<InvalidOperationException>(() => receipt.Confirm("a", new NoiseSourceCell(1, 2), 7, 20m));
+        Assert.Equal(20m, counter.Noise);
+        Assert.Single(receipt.Stimuli);
+
+        Assert.Equal(NoiseReceiptOutcome.Duplicate, receipt.Confirm("a", new NoiseSourceCell(1, 2), 8, 20m));
+        Assert.Equal(20m, counter.Noise);
+        Assert.Single(receipt.Stimuli);
+    }
 }
