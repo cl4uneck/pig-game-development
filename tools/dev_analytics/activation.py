@@ -77,6 +77,12 @@ def _verify_delivery(directory, commit):
             raise ValueError("Merge did not deliver the metric registry")
         registry = json.loads(git("show", f"{sha}:{path}"))
         validate_registry(registry)
+        if git("ls-tree", "--name-only", sha + "^1", "--", path):
+            parent = json.loads(git("show", f"{sha}^1:{path}"))
+            validate_registry(parent)
+            previous = {(m["metric_id"], m["metric_version"]): m for m in parent["metrics"]}
+            registry["metrics"] = [m for m in registry["metrics"]
+                                   if previous.get((m["metric_id"], m["metric_version"])) != m]
         return format_utc(git("show", "-s", "--format=%cI", sha)), registry
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Cannot verify analytics delivery on main") from exc

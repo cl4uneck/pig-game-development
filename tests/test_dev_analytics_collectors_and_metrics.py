@@ -139,6 +139,21 @@ class CollectorTests(Sandbox):
         self.assertEqual(len(snap["coverage"]["manifest_errors"]), 2)
         self.assertFalse(snap["coverage"]["report_complete"])
 
+    def test_manifest_export_checks_all_output_names_under_same_directory(self):
+        directory = self.state / "manifests"
+        original, other = directory / "z.json", directory / "a.json"
+        with patch("tools.dev_analytics.collectors.manifest.subprocess.run") as run:
+            run.return_value.stdout = "a" * 40
+            args = ("manifest", "export", "--build-id", "demo", "--game-version")
+            self.command(*args, "1.0", "--out", str(original))
+            before = original.read_bytes()
+            self.command(*args, "1.1", "--out", str(other), expected=1)
+            self.command(*args, "1.1", expected=1)
+            self.command(*args, "1.0", "--out", str(original))
+        self.assertEqual(list(directory.glob("*.json")), [original])
+        self.assertEqual(original.read_bytes(), before)
+        self.assertIn("1.0", self.command("manifest", "list"))
+
     def test_git_history_worktrees_and_build_manifest(self):
         dev, sha = self.repository("dev")
         base, other = self.repository("base")
@@ -180,6 +195,69 @@ class CollectorTests(Sandbox):
         result = compute_cross_analytics(events, [dict(repository_id=DEV_REPO_ID, task_key=key, run_id="r")],
                                          [dict(build_id="demo", repo_commits={DEV_REPO_ID:sha})])
         self.assertEqual(result["links"][0]["build_manifest"]["link_status"], "confirmed")
+
+    def test_pr_without_marker_fetches_confirmed_links_from_graphql(self):
+        queries = []
+        def runner(args, body):
+            path = args[-1].split("?")[0].removeprefix(f"repos/{DEV_REPO_ID}/")
+            if path == "pulls":
+                data = [dict(number=n, updated_at=AT) for n in range(43, 48)]
+            elif path == "pulls/43":
+                data = dict(body='<!-- swarm:pr {"issue":41} -->')
+            elif path == "graphql":
+                request = json.loads(body)
+                queries.append(request)
+                number = request["variables"]["number"]
+                if number == 47:
+                    return 1, "HTTP/2.0 403 Forbidden\r\n\r\n{}", ""
+                repo = BASE_REPO_ID if number == 45 else DEV_REPO_ID
+                nodes = [dict(number=i, repository=dict(nameWithOwner=repo))
+                         for i in ([42, 49] if number == 46 else [42])]
+                pr = dict(closingIssuesReferences=dict(nodes=nodes, pageInfo=dict(hasNextPage=False)))
+                data = dict(data=dict(repository=dict(pullRequest=pr)))
+            elif path in {f"pulls/{n}" for n in range(44, 48)}:
+                data = dict(body="Closes #42")
+            else:
+                data = []
+            return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
+
+        rows, meta = collect_github(DEV_REPO_ID, runner=runner, max_runs=0)
+        self.assertEqual(meta["status"], "available")
+        self.assertEqual([q["variables"]["number"] for q in queries], [44, 45, 46, 47])
+        self.assertTrue(all("closingIssuesReferences" in q["query"] for q in queries))
+        self.assertEqual({r["pr_id"]: r["task_key"] for r in rows},
+                         {43: DEV_REPO_ID + "#41", 44: DEV_REPO_ID + "#42", 45: None, 46: None, 47: None})
+        # A retry can fill the link even when GitHub has not changed the PR's updated_at.
+        linked = next(row for row in rows if row["pr_id"] == 44)
+        missing = dict(linked, issue_id=None, task_key=None)
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events([missing, linked, missing])
+            self.assertEqual([e["task_key"] for e in normalize(store)], [DEV_REPO_ID + "#42"])
+
+    def test_issue_reopening_preserves_closed_day_across_refreshes(self):
+        created, closed, reopened = (f"2026-03-0{d}T12:00:00Z" for d in (4, 5, 6))
+        issue = dict(number=42, created_at=created, closed_at=closed,
+                     updated_at="2026-03-06T01:00:00Z", state="closed")
+        def collect():
+            return collect_github(DEV_REPO_ID, runner={"issues": [issue]})[0]
+        with AnalyticsStore(self.paths) as store:
+            old = collect()
+            store.upsert_events(old)
+            def stats():
+                return compute_progress(normalize(store), cutoff=reopened)["tasks"]
+            self.assertEqual([d["completed"] for d in stats()["backlog"]], [0, 1, 1])
+            issue.update(state="open", closed_at=None, updated_at=reopened)
+            new = collect()
+            store.upsert_events(new)
+            self.assertEqual(store.upsert_events(old + new)["duplicated"], 2)
+            result = stats()
+            self.assertEqual([d["completed"] for d in result["backlog"]], [0, 1, 0])
+            self.assertEqual((result["unique_tasks"], result["completed"], result["reopened"]), (1, 0, 1))
+            closed_again = "2026-03-07T12:00:00Z"
+            issue.update(state="closed", closed_at=closed_again, updated_at=closed_again)
+            store.upsert_events(collect())
+            result = compute_progress(normalize(store), cutoff=closed_again)["tasks"]
+            self.assertEqual([d["completed"] for d in result["backlog"]], [0, 1, 0, 1])
 
     def test_actions_refresh_same_attempt_without_regression(self):
         run = dict(id=9, head_sha="abc", created_at=BEFORE, updated_at=AT, status="in_progress")
@@ -227,7 +305,26 @@ class CollectorTests(Sandbox):
         self.assertEqual(links, ["missing", "inferred"])
         self.assertEqual(delta[0]["accuracy"], "estimated")
 
-    def test_activation_proves_delivery_once_then_records_first_eligible_event(self):
+    def test_build_event_does_not_displace_file_or_lose_playtest_sha(self):
+        dev, sha = self.repository("dev")
+        base, _ = self.repository("base")
+        directory = self.state / "manifests"
+        manifest = export_build_manifest(dev, base, build_id="demo", game_version="1.0",
+                                         linked_tasks=[DEV_REPO_ID + "#42"], out_dir=directory)
+        ledger = [dict(repository_id=DEV_REPO_ID, task_key=DEV_REPO_ID + "#42", run_id="r")]
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events([event("playtest_signal", gameVersion=sha, win_rate=1, baseline_win_rate=0)])
+            before = compute_cross_analytics(normalize(store), ledger, load_manifests(directory))
+            store.upsert_events([event("build_manifest", build_id="demo",
+                                       payload=dict(commits=manifest["repo_commits"], game_version="1.0"))])
+            after = compute_cross_analytics(normalize(store), ledger, load_manifests(directory))
+            standalone = compute_cross_analytics(normalize(store), [])
+        self.assertEqual(after, before)
+        self.assertEqual(after["links"][0]["build_manifest"]["link_status"], "confirmed")
+        self.assertEqual(standalone["balance_delta"], before["balance_delta"])
+        self.assertEqual([(d["accuracy"], d["delta"]) for d in before["balance_delta"]], [("exact", 1)])
+
+    def deliver_registry(self):
         self.git("init", "-b", "main")
         self.git("commit", "--allow-empty", "-m", "base")
         self.git("checkout", "-b", "analytics")
@@ -242,7 +339,36 @@ class CollectorTests(Sandbox):
         merged = "2026-12-13T01:00:00Z"
         with patch.dict(os.environ, GIT_COMMITTER_DATE=merged):
             self.git("merge", "--no-ff", "analytics", "-m", "analytics")
-        sha = self.git("rev-parse", "HEAD")
+        return branch, merged, self.git("rev-parse", "HEAD")
+
+    def test_activation_requires_delivery_of_the_selected_metric_version(self):
+        _, first_at, first_sha = self.deliver_registry()
+        self.git("checkout", "-b", "change-active")
+        registry_path = self.state / "metric-registry.json"
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        active = next(m for m in registry["metrics"] if m["metric_id"] == "tasks.active")
+        active["formula"] = "changed"
+        write_json(registry_path, registry)
+        self.git("commit", "-am", "change only active")
+        self.git("checkout", "main")
+        second_at = "2026-12-13T02:00:00Z"
+        with patch.dict(os.environ, GIT_COMMITTER_DATE=second_at):
+            self.git("merge", "--no-ff", "change-active", "-m", "change active")
+        second_sha = self.git("rev-parse", "HEAD")
+        path = self.state / "activation-state.json"
+        before = path.read_bytes()
+        with patch.object(activation, "now_utc", return_value="2026-12-13T03:00:00Z"):
+            args = ("activate", "--post-merge", "--metric-version", "1", "--metric")
+            self.command(*args, "tasks.completed", "--commit", second_sha, expected=1)
+            self.assertEqual(path.read_bytes(), before)
+            self.command(*args, "tasks.completed", "--commit", first_sha)
+            self.command(*args, "tasks.active", "--commit", second_sha)
+        rows = activation.load_activation_state(self.state)["metrics"]
+        self.assertEqual(rows["tasks.completed:v1"]["merged_at"], first_at)
+        self.assertEqual(rows["tasks.active:v1"]["merged_at"], second_at)
+
+    def test_activation_proves_delivery_once_then_records_first_eligible_event(self):
+        branch, merged, sha = self.deliver_registry()
         path = self.state / "activation-state.json"
         before = path.read_bytes()
         def activate(commit, *args, expected=0):

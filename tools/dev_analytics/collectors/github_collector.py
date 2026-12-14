@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 from hashlib import sha256
-from swarm_lib import GitHub, parse_marker
+from swarm_lib import GitHub, GitHubError, parse_marker
 from ..constants import make_scoped_task_key, parse_utc
 from ..security import redact_value, validate_safe_export
 from ..storage import write_json
@@ -25,17 +25,48 @@ def _ci_payload(run, item):
                 status=item.get('status'), conclusion=item.get('conclusion'))
 
 
-def _linked_issue(marker, detail, repo_id):
+_CLOSING_ISSUES = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      closingIssuesReferences(first: 100) {
+        nodes { number repository { nameWithOwner } }
+        pageInfo { hasNextPage }
+      }
+    }
+  }
+}
+"""
+
+
+def _closing_issues(gh, repo_id, number):
+    owner, name = repo_id.split("/", 1)
+    try:
+        status, data, _ = gh.api("POST", "graphql", {
+            "query": _CLOSING_ISSUES, "variables": dict(owner=owner, name=name, number=number)})
+        if status == 200 and not data.get("errors"):
+            return data["data"]["repository"]["pullRequest"]["closingIssuesReferences"]
+    except (GitHubError, OSError, KeyError, TypeError, AttributeError):
+        pass  # Optional enrichment must not discard the REST results.
+    return {}
+
+
+def _linked_issue(marker, detail, repo_id, gh):
     def valid(number):
         return int(number) if re.fullmatch(r"[1-9][0-9]*", str(number)) else None
     number = valid((marker or {}).get("issue"))
     if number:
         return number
-    refs = detail.get("closingIssuesReferences") or {}
-    nodes = refs.get("nodes", []) if isinstance(refs, dict) else refs
+    refs = detail.get("closingIssuesReferences")
+    default_repo = repo_id if refs is not None else None
+    if refs is None and gh is not None:
+        refs = _closing_issues(gh, repo_id, detail["number"])
+    if not refs or (isinstance(refs, dict) and refs.get("pageInfo", {}).get("hasNextPage")):
+        return None
+    nodes = (refs.get("nodes") or []) if isinstance(refs, dict) else refs
     issues = {valid(node.get("number")) for node in nodes
               if isinstance(node, dict) and
-              (node.get("repository") or {}).get("nameWithOwner", repo_id) == repo_id}
+              (node.get("repository") or {}).get("nameWithOwner", default_repo) == repo_id}
     issues.discard(None)
     return next(iter(issues)) if len(issues) == 1 else None
 
@@ -108,7 +139,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
                 review_duration_seconds=duration,
                 approvals=sum(r.get('state') == 'APPROVED' for r in reviews),
                 changes_requested=sum(r.get('state') == 'CHANGES_REQUESTED' for r in reviews))
-            issue_id = _linked_issue(marker, detail, repo_id)
+            issue_id = _linked_issue(marker, detail, repo_id, gh)
             rows.append(dict(event_type='pr_event', source_id='github', repository_id=repo_id,
                              pr_id=number, issue_id=issue_id,
                              task_key=make_scoped_task_key(repo_id, issue_id) if issue_id else None,

@@ -30,8 +30,7 @@ def _matches(manifest, repo, task, prs, commits):
         if isinstance(p, dict) and p.get("repository_id", p.get("repo")) == repo and str(
                 p.get("pr_id", p.get("number"))) in prs:
             return "linked_prs"
-    mapping = manifest.get("repo_commits") or manifest.get("commits") or {}
-    if isinstance(mapping, dict) and commits.intersection(items(mapping.get(repo))):
+    if commits.intersection(items(manifest["repo_commits"].get(repo))):
         return "repo_commits"
 
 
@@ -41,10 +40,10 @@ def _resolve_signal(signal, builds):
     if bid:
         return (bid, "build_id") if bid in builds else (None, None)
     if version:
-        if not re.fullmatch("[0-9a-fA-F]{40}", str(version)):
+        if not isinstance(version, str) or not re.fullmatch("[0-9a-fA-F]{40}", version):
             return None, None
         matches = [key for key, m in builds.items()
-                   if m.get("repo_commits", {}).get(DEV_REPO_ID, "").lower() == version.lower()]
+                   if str(m["repo_commits"].get(DEV_REPO_ID, "")).lower() == version.lower()]
         return (matches[0], "repo_commits") if len(matches) == 1 else (None, None)
     milestone, at = signal.get("milestone_id"), signal.get("occurred_at")
     if not milestone or not at:
@@ -64,7 +63,13 @@ def _resolve_signal(signal, builds):
 
 
 def compute_cross_analytics(events, ledger, manifests=None):
-    builds = {m["build_id"]: m for m in list(manifests or []) + select(events, "build_manifest") if m.get("build_id")}
+    # Validated manifests own the build ID. Events can supply builds not yet in the directory.
+    builds = {}
+    for m in [*(manifests or []), *select(events, "build_manifest")]:
+        bid = m.get("build_id")
+        if bid and bid not in builds:
+            commits = m.get("repo_commits") or m.get("commits")
+            builds[bid] = dict(m, repo_commits=commits if isinstance(commits, dict) else {})
     signals = []
     by_build = defaultdict(list)
     unresolved = False

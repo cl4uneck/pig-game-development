@@ -118,16 +118,21 @@ def save_manifest(path, manifest):
     path = Path(path)
     with file_lock(path.parent):
         # created_at is generated on export. An identical retry keeps the original timestamp.
-        canonical = path.parent / (manifest['build_id'] + '.json')
-        for existing in dict.fromkeys((canonical, path)):
-            if not existing.exists():
+        for existing in path.parent.glob('*.json'):
+            if existing == path:
                 continue
-            prior = json.loads(existing.read_text(encoding='utf-8-sig'))
+            try:
+                other = json.loads(existing.read_text(encoding='utf-8-sig'))
+            except ValueError:
+                continue  # Unparseable files have no usable ID and are reported by list.
+            if isinstance(other, dict) and other.get('build_id') == manifest['build_id']:
+                raise ValueError('Conflicting build_id or output path')
+        if path.exists():
+            prior = json.loads(path.read_text(encoding='utf-8-sig'))
             if validate_manifest(prior) or prior != dict(manifest, created_at=prior['created_at']):
                 raise ValueError('Conflicting build_id or output path')
-            manifest = prior
-        if not path.exists():
-            write_json(path, manifest)
+            return prior
+        write_json(path, manifest)
     return manifest
 
 

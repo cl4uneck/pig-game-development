@@ -27,11 +27,21 @@ def _task(rows, runs, start, cutoff):
     task = overlay(rows)
     intervals = defaultdict(list)
     opened = {}
+    history = []
+    issue_status = None
     for e in rows:
         state = e.get("action") or e.get("status")
-        stage = ALIASES.get(state, state)
         stamp = e.get("occurred_at")
+        if e.get("source_id") == "github_issues" and state in ("open", "closed"):
+            previous, issue_status = issue_status, state
+            if state == "closed":
+                stamp = e.get("closed_at") or stamp
+                task["done_at"] = stamp
+            elif previous == "closed":
+                state = "reopened"
+        stage = ALIASES.get(state, state)
         if stage and stamp:
+            history.append((stamp, state))
             task.setdefault(stage + "_at", stamp)
         for alias, name in ALIASES.items():
             if e.get(alias + "_at"):
@@ -85,8 +95,7 @@ def _task(rows, runs, start, cutoff):
         times[a + "_to_" + b] = seconds(task.get(a + "_at"), task.get(b + "_at"))
     attempts = {e.get("attempt_id", e.get("attempt")) for e in rows+runs
                 if e.get("attempt_id", e.get("attempt")) is not None}
-    changes = [(e.get("occurred_at"), e.get("action") or e.get("status")) for e in rows]
-    task["history"] = [(at, state) for at, state in changes if at and state]
+    task["history"] = history
     task.update(observation=observation, times=times, done_at=done,
                 attempts=task.get("attempt_count", len(attempts) or len(runs) or None),
                 human_intervention=any(e.get("human_intervention") or e.get("action") == "human_intervention"
@@ -248,15 +257,14 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
     attempts_without_task_record = [len(rs) for k, rs in by_task.items() if k and
                                     k not in {t["task_key"] for t in tasks}]
     attempts.extend(attempts_without_task_record)
-    def observed(stage):
-        return len({e.get("task_key") for e in records if e.get("action") == stage or e.get("status") == stage})
     stats = dict(unique_tasks=len(tasks), records=len(records), agent_runs=len(group(runs, "repository_id", "task_key", "run_id")),
                  attempts=total(attempts), retries=total(a-1 for a in attempts),
                  created=sum(bool(t.get("created_at")) and (not effective_start or
                              parse_utc(t["created_at"]) >= parse_utc(effective_start)) for t in tasks),
                  completed=completed, active=sum(statuses[s] for s in ("started", "active", "in_progress")),
                  blocked=statuses["blocked"], cancelled=statuses["cancelled"]+statuses["canceled"],
-                 reopened=observed("reopened"), abandoned=statuses["abandoned"], backlog=backlog,
+                 reopened=sum(any(state == "reopened" for _, state in t["history"]) for t in tasks),
+                 abandoned=statuses["abandoned"], backlog=backlog,
                  distribution={k: counts(tasks, k) for k in ("task_type", "complexity", "area", "module")},
                  age=dict(ages), overdue_dependencies=overdue,
                  requirements_changes=sum(e.get("action") in ("requirements_changed", "requirement_change") for e in records),
