@@ -35,7 +35,7 @@ namespace Sim.Core
         public bool Equals(NoiseStimulus other) => EventId == other.EventId && Source == other.Source
             && Tick == other.Tick && AppliedNoise == other.AppliedNoise;
         public override bool Equals(object? obj) => obj is NoiseStimulus other && Equals(other);
-        public override int GetHashCode() => unchecked((EventId.GetHashCode() * 397 ^ Source.GetHashCode()) * 397 ^ Tick);
+        public override int GetHashCode() => unchecked((int)StableHash.Mix64(StableHash.Mix64(StableHash.Fnv1a64(EventId) ^ (ulong)Source.X ^ ((ulong)Source.Y << 32)) ^ (ulong)Tick));
     }
 
     public enum NoiseReceiptOutcome
