@@ -147,9 +147,13 @@
             "id": "west_to_east",
             "from": "west",
             "to": "east",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
             "clearanceMm": {
-              "width": 1200,
+              "width": 400,
               "height": 1000
             },
             "routeIds": [
@@ -160,9 +164,13 @@
             "id": "east_to_west",
             "from": "east",
             "to": "west",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
             "clearanceMm": {
-              "width": 1200,
+              "width": 400,
               "height": 1000
             },
             "routeIds": [
