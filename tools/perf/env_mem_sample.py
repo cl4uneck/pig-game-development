@@ -4,7 +4,11 @@
 Ничего не запускает и не трогает: читает `sysctl vm.swapusage`, `vm_stat`,
 `memory_pressure` и `footprint <pid>` (физическая память с учётом сжатой, в отличие от RSS).
 Вывод - JSON в stdout. Категории: unity_editor (с -projectpath, в том числе -batchmode), unity_import_workers (AssetImportWorker),
-unity_helpers (остальные процессы внутри Unity.app), agent_cli (claude/codex CLI), прочее не считается.
+unity_helpers (остальные процессы внутри Unity.app), agent_cli (claude/codex CLI),
+agent_mcp (MCP-серверы агентов), lane_dotnet (dotnet, testhost, VBCSCompiler), lane_python (python3 - дорожки тестов и сам сэмплер), прочее не считается.
+Для нагрузочного прогона: `--out <файл.ndjson>` дописывает каждый замер строкой сразу (ряд не теряется при обрыве),
+`--duration <с>` задаёт длительность вместо `--samples`. Системные счётчики `vm_stat` (Swapins, Swapouts, Pageouts,
+сжатая память) пишутся в каждом замере: своп во времени - это рост `swap.used_mb` и `vm.swapouts`.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ sys.dont_write_bytecode = True
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import time
@@ -32,9 +37,17 @@ def swap() -> dict:
     return {"total_mb": float(m[1]), "used_mb": float(m[2]), "free_mb": float(m[3])} if m else {}
 
 
-def pageouts() -> int | None:
-    m = re.search(r"Pageouts:\s+(\d+)", run("vm_stat"))
-    return int(m[1]) if m else None
+def vm_counters(text: str | None = None) -> dict:
+    """Счётчики vm_stat: накопительные pageouts/swapins/swapouts и сжатая память в МБ."""
+    text = run("vm_stat") if text is None else text
+    page = re.search(r"page size of (\d+) bytes", text)
+    out: dict = {}
+    for key, label in (("pageouts", "Pageouts"), ("swapins", "Swapins"), ("swapouts", "Swapouts")):
+        m = re.search(rf"{label}:\s+(\d+)", text)
+        out[key] = int(m[1]) if m else None
+    m = re.search(r"Pages occupied by compressor:\s+(\d+)", text)
+    out["compressor_mb"] = round(int(m[1]) * int(page[1]) / (1024 * 1024), 1) if m and page else None
+    return out
 
 
 def free_pct() -> int | None:
@@ -53,6 +66,12 @@ def category(cmd: str) -> str | None:
     exe = cmd.split(" ", 1)[0].rsplit("/", 1)[-1]
     if exe in ("claude", "codex") and "Applications" not in cmd.split(" ", 1)[0]:
         return "agent_cli"
+    if re.search(r"mcp[-_]|/mcp\b|\bmcp-server", cmd, re.IGNORECASE):
+        return "agent_mcp"
+    if exe in ("dotnet", "testhost", "VBCSCompiler") or "VBCSCompiler.dll" in cmd or "testhost.dll" in cmd:
+        return "lane_dotnet"
+    if re.fullmatch(r"[Pp]ython(3(\.\d+)?)?", exe):
+        return "lane_python"
     return None
 
 
@@ -77,20 +96,37 @@ def sample() -> dict:
         c["count"] += 1
         c["footprint_mb"] = round(c["footprint_mb"] + fp, 1)
         c["max_mb"] = round(max(c["max_mb"], fp), 1)
-    return {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "swap": swap(), "pageouts": pageouts(),
-            "free_pct": free_pct(), "categories": cats}
+    vm = vm_counters()
+    return {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "swap": swap(), "pageouts": vm["pageouts"],
+            "vm": vm, "free_pct": free_pct(), "categories": cats}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--samples", type=int, default=3)
     ap.add_argument("--interval", type=float, default=10.0)
+    ap.add_argument("--duration", type=float, default=None,
+                    help="окно начала замеров в секундах; --interval — пауза между ними, --samples игнорируется")
+    ap.add_argument("--out", default=None, help="NDJSON: каждый замер дописывается строкой сразу")
     args = ap.parse_args()
+    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+        ap.error("--duration должна быть конечной и положительной")
+    if not math.isfinite(args.interval) or args.interval < 0:
+        ap.error("--interval должен быть конечным и неотрицательным")
+    deadline = time.monotonic() + args.duration if args.duration is not None else None
     out = []
-    for i in range(args.samples):
-        if i:
+    while deadline is not None or len(out) < args.samples:
+        if out:
+            if deadline is not None and time.monotonic() + args.interval >= deadline:
+                break
             time.sleep(args.interval)
-        out.append(sample())
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+        reading = sample()
+        out.append(reading)
+        if args.out:
+            with open(args.out, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(reading, ensure_ascii=False) + "\n")
     print(json.dumps({"samples": out}, ensure_ascii=False, indent=2))
     return 0
 
