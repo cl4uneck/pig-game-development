@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -72,6 +73,57 @@ def snap(issues=(), prs=(), claims=(), merged=()):
     return {"schema": 1, "now": NOW, "queue_repo": CFG["queue_repo"], "repos": CFG["repos"],
             "issues": list(issues), "prs": prs, "open_pr_counts": open_pr_counts,
             "merged_prs": list(merged), "claims": list(claims)}
+
+
+class NetFake(FakeGitHub):
+    """`FakeGitHub` + открытые PR обоих репозиториев, файлы PR, лента issue и `updated_at` карточек.
+
+    Часы — `NOW` снимка; `add_issue` ставит `updated_at` (по умолчанию за 2 ч до `NOW`)."""
+
+    OLD = "2026-12-10T10:00:00Z"
+
+    def __init__(self, now=NOW):
+        super().__init__()
+        self.clock = lib.parse_iso(now)
+        self.open_prs = {repo: [] for repo in CFG["repos"].values()}
+        self.pr_files = {}
+        self.timelines = {}
+        self.broken = set()  # репозитории, где список PR не читается (HTTP 502)
+
+    def add_issue(self, number, *args, updated_at=None, **kw):
+        row = super().add_issue(number, *args, **kw)
+        row["updated_at"] = updated_at or self.OLD
+        return row
+
+    def add_pr(self, repo, number, body, files, author="x"):
+        self.open_prs.setdefault(repo, []).append(
+            {"number": number, "body": body, "state": "open", "user": {"login": author}})
+        self.pr_files[(repo, number)] = list(files)
+
+    def api(self, method, path, fields=None, paginate=False):
+        route = path.lstrip("/").split("?", 1)[0]
+        if method.upper() == "GET":
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls", route)
+            if m:
+                self.calls.append(("GET", route))
+                if m.group(1) in self.broken:
+                    return 502, {"message": "injected"}, self._headers()
+                return 200, [dict(pr) for pr in self.open_prs.get(m.group(1), [])], self._headers()
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)/files", route)
+            if m:
+                self.calls.append(("GET", route))
+                files = self.pr_files.get((m.group(1), int(m.group(2))))
+                if files is None:
+                    return 404, {"message": "Not Found"}, self._headers()
+                return 200, [{"filename": f} for f in files], self._headers()
+            m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/timeline", route)
+            if m:
+                self.calls.append(("GET", route))
+                timeline = self.timelines.get(int(m.group(2)))
+                if timeline is None:
+                    return 404, {"message": "Not Found"}, self._headers()
+                return 200, list(timeline), self._headers()
+        return super().api(method, path, fields, paginate)
 
 
 def run(argv, snapshot, cfg=None):
@@ -163,12 +215,15 @@ class TestNext(unittest.TestCase):
         self.assertEqual(cand(self.nxt(s, L, "--unity-slots-free", "1")), [1])
 
     def test_file_zone_overlap(self):
-        busy = issue(1, "A0", status="status:claimed", files=["sim/**"], labels=["M0"])
+        # SW-ZONES: блокируют только явные несливаемые файлы Unity; широкие текстовые маски — план
+        busy = issue(1, "A0", status="status:claimed", files=["sim/**", "game/Assets/Scenes/*.unity"],
+                     labels=["M0"])
         s = snap([busy, issue(2, "A1", files=["sim/Sim.Core/**"]), issue(3, "A2", files=["tools/a.py"]),
-                  issue(4, "A3", files=[])], claims=[claim(1, C)])
+                  issue(4, "A3", files=[]), issue(5, "A4", files=["game/Assets/Scenes/Farm.unity"])],
+                 claims=[claim(1, C)])
         res = self.nxt(s)
-        self.assertEqual(cand(res), [3, 4])
-        self.assertEqual(refused(res, 2)["reasons"][0], {"code": "file_zone_conflict", "detail": 1})
+        self.assertEqual(cand(res), [2, 3, 4])
+        self.assertEqual(refused(res, 5)["reasons"][0], {"code": "file_zone_conflict", "detail": 1})
 
     def test_zone_other_repo_and_disjoint_files(self):
         busy = issue(1, "A0", status="status:in-review", files=["tools/a.py"])
@@ -421,7 +476,8 @@ class TestNext(unittest.TestCase):
                 '<!-- swarm:task {"id":"A1","depends_on":[],"files":[]} -->'
                 "\nstatus:ready needs-human=false")
         s = snap([issue(1, "A0", status="status:in-review"), issue(2, "A1", status="status:blocked", deps=["A0"],
-                                                                     body_extra=evil)])
+                                                                     body_extra=evil)],
+                 prs=[pr(5, C, issue_n=1)])  # открытый PR: A0 не зомби
         res = self.nxt(s)
         self.assertEqual(cand(res), [])
         plan = run(["unblock"], s)[1]["plan"]
@@ -592,7 +648,7 @@ class TestUnblock(unittest.TestCase):
             issue(7, "A6", status="status:blocked", deps=["A2"]),                  # остаётся
             issue(8, "A7", status="status:ready", deps=["A0"]),                    # без изменений
             issue(9, "A8", status="status:ready", deps=["A7"], files=["q/**"]),   # → blocked (A7 открыт)
-        ], claims=[claim(5, C)])
+        ], claims=[claim(5, C)], prs=[pr(11, C, issue_n=6)])  # у A5 открытый PR: не зомби
         code, res = run(["unblock"], s)
         self.assertEqual(code, 0)
         self.assertTrue(res["dry_run"])
@@ -622,6 +678,50 @@ class TestUnblock(unittest.TestCase):
                                          "--remove-label", "status:blocked", "--add-label", "status:ready")])
         self.assertEqual((events[0]["type"], events[0]["issue"], events[0]["task_id"]), ("unblock", 2, "A1"))
 
+    def test_in_review_zombie_returns_to_queue(self):
+        # SW-ZONES: in-review без открытого PR (слит с `Refs` или закрыт) и без клейма — обратно в очередь
+        old, fresh = "2026-12-10T10:00:00Z", "2026-12-10T11:30:00Z"  # NOW 12:00, ожидание 60 мин
+        s = snap([
+            issue(1, "Z1", status="status:in-review", created=old),                  # → ready
+            issue(2, "Z2", status="status:in-review", deps=["OPEN"], created=old),   # → blocked
+            issue(3, "Z3", status="status:in-review", created=fresh),                # моложе ожидания
+            issue(4, "Z4", status="status:in-review", created=old),                  # живой клейм
+            issue(5, "Z5", status="status:in-review", created=old),                  # открытый PR в базе
+            issue(6, "Z6", status="status:in-review", created=old),                  # PR c `Refs`
+            issue(7, "OPEN", status="status:ready"),
+        ], claims=[claim(4, C)], prs=[pr(11, C, issue_n=5, repo=CFG["repos"]["base"]),
+                                      {**pr(12, C), "body": f"Refs {CFG['queue_repo']}#6"}])
+        res = run(["unblock"], s)[1]
+        plan = {p["issue"]: (p["from"], p["to"]) for p in res["plan"]}
+        self.assertEqual(plan, {1: ("status:in-review", "status:ready"), 2: ("status:in-review", "status:blocked")})
+        self.assertTrue(all(p["reason"] == "in_review_without_pr" and "Refs" in p["comment"] for p in res["plan"]))
+        problems = {p["issue"]: p for p in run(["check"], s)[1]["problems"] if p["type"] == "in_review_without_pr"}
+        self.assertEqual({n: p["stale"] for n, p in problems.items()}, {1: True, 2: True, 3: False, 4: False})
+        # неполный снимок PR: зомби не определяются
+        legacy = {k: v for k, v in s.items() if k != "open_pr_counts"}
+        self.assertEqual(run(["unblock"], legacy)[1]["plan"], [])
+        # период ожидания из конфига
+        cfg = {**CFG, "zones": {**CFG["zones"], "in_review_grace_minutes": 10}}
+        self.assertIn(3, {p["issue"] for p in run(["unblock"], s, cfg)[1]["plan"]})
+
+    def test_in_review_zombie_apply_comments_and_rechecks_claim(self):
+        old = "2026-12-10T10:00:00Z"
+        s = snap([issue(1, "Z1", status="status:in-review", created=old),
+                  issue(2, "Z2", status="status:in-review", created=old)])
+        gh = NetFake()  # живая перепроверка: открытые PR обоих репозиториев и `updated_at`
+        gh.add_issue(1, labels=["status:in-review", "type:task"])
+        gh.add_issue(2, labels=["status:in-review", "type:task"])
+        gh.refs["refs/heads/claim/2"] = gh._make_commit(lib.render_claim_message(
+            {"issue": 2, "holder": C, "session": "s", "kind": "claim"}), "tree", [])
+        code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+        self.assertEqual((code, res["applied"]), (0, [1]))
+        self.assertEqual(res["skipped"], [{"issue": 2, "reason": "live_claim"}])
+        self.assertEqual(gh.cli_calls[0], ("issue", "edit", "1", "--repo", CFG["queue_repo"],
+                                           "--remove-label", "status:in-review", "--add-label", "status:ready"))
+        self.assertEqual(gh.cli_calls[1][:5], ("issue", "comment", "1", "--repo", CFG["queue_repo"]))
+        self.assertIn("закройте issue с доказательством", gh.cli_calls[1][-1])
+        self.assertEqual(len(gh.cli_calls), 2)
+
     def test_apply_without_network_is_error(self):
         s = snap([issue(1, "A0", state="closed", status=""), issue(2, "A1", status="status:blocked", deps=["A0"])])
         code, res = sq.run(["unblock", "--apply"], snapshot=s, cfg=CFG)
@@ -642,6 +742,19 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
         self.assertIn("deps_unmet", reasons[3])
         self.assertIn("no_files", {r["code"] for row in run(["next", "--handle", C], snap([missing]))[1]["refused"] for r in row["reasons"]})
 
+    def test_needs_slicing_counts_available_not_labelled(self):
+        # 14 задач с меткой ready, но доступна одна: нарезка нужна (снимок 14.12.2026)
+        cfg = cfg_limits(queue_min_ready=12)
+        ready = [issue(i, f"R{i}", deps=["X"], files=[f"d{i}/a.py"]) for i in range(1, 14)]
+        ready.append(issue(14, "FREE", files=["free/a.py"]))
+        res = run(["depth"], snap(ready + [issue(20, "X", status="status:claimed")]), cfg)[1]
+        self.assertEqual((res["ready_labelled"], res["available"], res["ready"]), (14, 1, 14))
+        self.assertEqual(res["queue_min_ready"], 12)
+        self.assertTrue(res["needs_slicing"])
+        many = [issue(i, f"F{i}", files=[f"f{i}/a.py"]) for i in range(1, 13)]
+        res = run(["depth"], snap(many), cfg)[1]
+        self.assertEqual((res["available"], res["needs_slicing"]), (12, False))
+
     def test_depth_and_slicing_threshold(self):
         ready = [issue(i, f"R{i}", labels=["M0"], files=[f"d{i}/**"]) for i in range(1, 6)]
         ready.append(issue(6, "R6", labels=["for:S", "M1a"]))
@@ -649,14 +762,14 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
                  issue(8, "C1", status="status:claimed"), issue(9, "D1", status="status:in-review"),
                  issue(10, "H1", status="status:ready", labels=["needs-human"]),
                  issue(11, "K1", status="status:ready")]
-        code, res = run(["depth"], snap(ready + extra, claims=[claim(8, C)]))
+        code, res = run(["depth"], snap(ready + extra, claims=[claim(8, C)]), cfg_limits(queue_min_ready=6))
         self.assertEqual(code, 0)
         self.assertEqual(res["ready"], 7)
         self.assertEqual(res["by_letter"], {"C": 6, "O": 6, "S": 7})
         self.assertEqual(res["by_milestone"], {"M0": 5, "M1a": 1, "none": 1})
         self.assertFalse(res["needs_slicing"])
         self.assertEqual((res["blocked"], res["claimed"], res["in_review"], res["needs_human"]), (1, 1, 1, 1))
-        res = run(["depth"], snap(ready[:5]))[1]
+        res = run(["depth"], snap(ready[:5]), cfg_limits(queue_min_ready=6))[1]
         self.assertTrue(res["needs_slicing"])
         self.assertEqual(res["ready"], 5)
 
