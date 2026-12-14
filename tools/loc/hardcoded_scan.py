@@ -254,7 +254,7 @@ def ui_arguments(items, index):
             yield from expression
 
 
-def scan_cs(path):
+def scan_cs(path, keys=None):
     source = path.read_text(encoding='utf-8-sig')
     items = tokens(source)
     findings = []
@@ -271,14 +271,17 @@ def scan_cs(path):
         else:
             continue
         for literal in expression:
-            if (not literal.literal or literal.offset in seen or not literal.value.strip()
-                    or (not literal.interpolated and lint_uxml.KEY_RE.fullmatch(literal.value))):
+            if not literal.literal or literal.offset in seen or not literal.value.strip():
+                continue
+            is_key = not literal.interpolated and lint_uxml.KEY_RE.fullmatch(literal.value)
+            if is_key and (keys is None or literal.value in keys):
                 continue
             seen.add(literal.offset)
             findings.append(dict(file=path.as_posix(),
                                  line=source.count('\n', 0, literal.offset) + 1,
-                                 code='hardcoded_text', sink=name, value=literal.value,
-                                 message=f'{name}: expected a localization key, got {literal.value!r}'))
+                                 code='missing_key' if is_key else 'hardcoded_text', sink=name, value=literal.value,
+                                 message=f'{name}: unknown key {literal.value!r}' if is_key else
+                                 f'{name}: expected a localization key, got {literal.value!r}'))
     return sorted(findings, key=lambda item: (item['line'], item['file']))
 
 
@@ -321,6 +324,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('paths', nargs='*', type=Path)
     parser.add_argument('--loc', type=Path, default=ROOT / 'content/loc')
+    parser.add_argument('--coverage', action='store_true', help='also resolve C# keys against --loc')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_intermixed_args(argv)
     findings = []
@@ -337,20 +341,22 @@ def main(argv=None):
     checked = []
     keys = actions = None
     loc_error = None
-    if any(p.suffix.lower() == '.uxml' for p in files):
+    if args.coverage or any(p.suffix.lower() == '.uxml' for p in files):
         try:
             keys = lint_uxml.load_keys(args.loc)
             actions_path = ROOT / 'content/input/actions.json'
+            if not actions_path.is_file():
+                actions_path = args.loc / 'actions.json'
             actions = lint_uxml.load_actions(actions_path) if actions_path.is_file() else None
         except (OSError, ValueError, KeyError, TypeError) as error:
             loc_error = str(error)
     for path in sorted(files):
         checked.append(path.as_posix())
         try:
-            if path.suffix.lower() == '.cs':
-                findings.extend(scan_cs(path))
-            elif loc_error:
+            if loc_error and (args.coverage or path.suffix.lower() == '.uxml'):
                 raise ValueError(loc_error)
+            if path.suffix.lower() == '.cs':
+                findings.extend(scan_cs(path, keys if args.coverage else None))
             else:
                 findings.extend(scan_uxml(path, keys, actions))
         except (OSError, ValueError) as error:
