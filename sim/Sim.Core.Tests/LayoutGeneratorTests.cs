@@ -81,7 +81,7 @@ public class LayoutGeneratorTests(ITestOutputHelper output)
         }
     }
 
-    private static HashSet<(string, string)> CountermeasureReplacements() =>
+    internal static HashSet<(string, string)> CountermeasureReplacements() =>
         Directory.GetFiles(Path.Combine(RepoPaths.Content, "data", "countermeasures"), "*.json")
             .Select(f => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(f)))
             .Select(c => (c.GetProperty("target").GetProperty("moduleId").GetString()!,
