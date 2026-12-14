@@ -34,6 +34,16 @@ class TestTrackingAndSupervisor(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_invalid_event_target_reports_loss_without_overwriting(self):
+        import swarm_lib
+        log = self.tmp / "session.json"
+        log.write_text("[]")
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+        self.assertIn(str(log), errors.getvalue())
+        self.assertEqual(log.read_text(), "[]")
+
     def test_contributor_ensure_and_check(self) -> None:
         self.assertEqual(contributor.main(["--root", str(self.tmp), "check", "cl4uneck"]), 2)
         self.assertEqual(contributor.main(["--root", str(self.tmp), "ensure", "cl4uneck"]), 0)

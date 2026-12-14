@@ -24,6 +24,7 @@ BODY = f"Closes {DEV}#391\n\nОписание изменений.\n"
 AUTHOR = "cl4uneck"
 REVIEWER = "Serafym-lab"
 PREVIOUS_REVIEWER = "o-e-lytvynskyi"
+DEV_CHECKS = ("checks / diff", "checks / python", "checks / dotnet")
 
 
 class LifecycleGitHub(FakeGitHub):
@@ -47,6 +48,8 @@ class LifecycleGitHub(FakeGitHub):
         self.merge_confirmed = True
 
     def open_pr(self, repo=DEV):
+        self.checks = [{"name": name, "status": "completed", "conclusion": "success"}
+                       for name in DEV_CHECKS] if repo == DEV else []
         self.pr = {
             "number": 44, "html_url": f"https://github.com/{repo}/pull/44", "state": "open",
             "head": {"sha": HEAD, "ref": BRANCH, "repo": {"full_name": repo}},
@@ -87,6 +90,8 @@ class LifecycleGitHub(FakeGitHub):
         if path.endswith("/pulls/44/files"):
             return ok([{"filename": "tools/swarm_ops.py"}])
         if path.endswith("/check-runs"):
+            if path != f"repos/{self.pr['head']['repo']['full_name']}/commits/{self.pr['head']['sha']}/check-runs":
+                return 404, {}, {}
             return ok({"check_runs": self.checks})
         if path.endswith("/status"):
             if self.shift_on_checks:
@@ -294,6 +299,34 @@ class TestLifecycle(unittest.TestCase):
         code, result = self.land()
         self.assertEqual(code, claim.EXIT_DENIED)
         self.assertEqual(result["items"][0]["merge"]["reasons"], ["conflict", "checks_red"])
+        self.assertFalse(self.gh.cli_calls)
+
+    def test_land_blocks_missing_skipped_or_failed_dotnet_then_accepts_success(self):
+        self.gh.open_pr()
+        dotnet = self.gh.checks.pop()
+        for conclusion in (None, "skipped", "failure", "success"):
+            with self.subTest(conclusion=conclusion):
+                if conclusion is not None:
+                    dotnet["conclusion"] = conclusion
+                    self.gh.checks = [*self.gh.checks[:2], dotnet]
+                code, result = self.land("--dry-run")
+                row = result["items"][0]
+                if conclusion == "success":
+                    self.assertEqual((code, row["status"]), (0, "would_merge"))
+                else:
+                    self.assertEqual(code, claim.EXIT_DENIED, result)
+                    self.assertEqual(row["merge"]["required_checks_not_passed"], ["checks / dotnet"])
+                    self.assertEqual("checks_red" in row["reasons"], conclusion == "failure")
+        self.assertFalse(self.gh.cli_calls)
+
+    def test_land_refuses_invalid_required_policy_before_posting_approval(self):
+        self.gh.open_pr()
+        cfg = {**lib.load_config(), "required_checks": {}}
+        self.start_patch("lib.load_config", return_value=cfg)
+        code, result = self.land()
+        self.assertEqual(code, claim.EXIT_ERROR, result)
+        self.assertIn("required_checks", str(result))
+        self.assertFalse(self.gh.posts)
         self.assertFalse(self.gh.cli_calls)
 
     def test_current_head_changes_requested_blocks_merge_after_review(self):
