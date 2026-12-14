@@ -69,6 +69,21 @@ jobs:
           fi
 
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+
+          # While main stays red every new commit fails the same way: do not open an issue per commit.
+          # If an open fix-main issue titled "main-red: ..." exists, comment on the oldest one instead (dev#977).
+          open_red=$(gh api --paginate --method GET "repos/${GITHUB_REPOSITORY}/issues" \
+            -f state=open -f labels=fix-main -f sort=created -f direction=asc -F per_page=100 \
+            --jq '.[] | select(has("pull_request") | not) | select(.title | startswith("main-red: ")) | .number' | sed -n 1p)
+          if [ -n "$open_red" ]; then
+            gh issue comment "$open_red" --repo "$GITHUB_REPOSITORY" --body-file - <<EOF
+          \`main-checks\` снова красный на коммите \`${GITHUB_SHA}\`.
+
+          Прогон: ${run_url}
+          EOF
+            exit 0
+          fi
+
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label fix-main --body-file - <<EOF
           Проверка \`main-checks\` завершилась ошибкой на коммите \`${GITHUB_SHA}\`.
 
