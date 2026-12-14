@@ -16,7 +16,9 @@ compare its archive reference, and distributableFiles (list of artifact paths)
 to scan the proposed X-2 exclusions. Extra fields are ignored.
 
 Platform spellings and X-2 patterns remain proposals: win-* expects PDB,
-osx-*/macos-* expects dSYM (including bundle contents). Other platform families
+osx-*/macos-* expects a nonempty dSYM Contents/Resources/DWARF payload
+(not a PDB); bundle metadata alone is insufficient. Windows PDBs must be nonempty.
+Any dSYM bundle content is still forbidden in distributables. Other platform families
 are unsupported (ERROR); adding them needs a real build protocol. SHA values
 compare case-insensitively; all version/ID/platform strings compare exactly.
 
@@ -76,6 +78,14 @@ def _kind(path):
     return None
 
 
+def _dwarf_payload(path):
+    # Archive payload rules are narrower than the inventory leak patterns.
+    parts = path.replace(chr(92), '/').lower().split('/')
+    return (len(parts) >= 5 and parts[-5].endswith('.dsym') and
+            parts[-4:-1] == ['contents', 'resources', 'dwarf'] and
+            parts[-1] not in ('', '.', '..') and not parts[-1].endswith('.pdb'))
+
+
 def _platform(value):
     # Family only: architecture vocabulary has not been ratified yet.
     if value.startswith('win-') and len(value) > 4:
@@ -91,7 +101,12 @@ def _validate(build, archive):
     _object(archive, 'archive')
     _binding(archive.get('build'), 'archive.build')
     _text(build, 'platform', 'build')
-    _platform(_text(archive, 'platform', 'archive'))
+    archive_platform = _text(archive, 'platform', 'archive')
+    try:
+        _platform(archive_platform)
+    except ValueError as exc:
+        raise ValueError(f'{exc}; build.platform={build["platform"]!r}, '
+                         f'archive.platform={archive_platform!r}') from exc
     for field in ('archiveId', 'access', 'distributableInventoryRef'):
         _text(archive, field, 'archive')
     _hash(archive, 'sha256', 'archive', HEX64)
@@ -151,9 +166,15 @@ def check_cards(build, archive):
             compare(field, build[field], archive[field])
     expected_kind = _platform(archive['platform'])
     for entry in archive['symbolFiles']:
-        if _kind(entry['path']) != expected_kind:
+        if (_kind(entry['path']) != expected_kind or
+                (expected_kind == 'pdb' and entry['sizeBytes'] == 0)):
             findings.append({'field': 'symbolFiles', 'path': entry['path'],
-                             'reason': f'expected {expected_kind} for {archive["platform"]}'})
+                             'reason': f'expected nonempty {expected_kind} for {archive["platform"]}'})
+    if expected_kind == 'dsym' and not any(
+            _dwarf_payload(entry['path']) and entry['sizeBytes'] > 0
+            for entry in archive['symbolFiles']):
+        findings.append({'field': 'symbolFiles',
+                         'reason': 'expected nonempty dSYM Contents/Resources/DWARF payload (not PDB)'})
     for path in build.get('distributableFiles', []):
         if _kind(path) or 'backupthisfolder_butdontshipitwithyourgame' in path.lower():
             findings.append({'field': 'distributableFiles', 'path': path,

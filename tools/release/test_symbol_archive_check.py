@@ -239,6 +239,44 @@ class CardTests(unittest.TestCase):
             with self.subTest(platform=platform, path=path):
                 self.assertEqual(checker.check_cards(b, a)[1], expected)
 
+    def test_archive_requires_nonempty_symbol_payload(self):
+        cases = [('win-x64', 'Game.pdb', 0),
+                 ('osx-arm64', 'Game.dSYM/Contents/Info.plist', 100),
+                 ('osx-arm64', 'Game.dSYM', 100),
+                 ('osx-arm64', 'Game.dSYM/Contents/Resources/DWARF/', 100),
+                 ('osx-arm64', 'Game.dSYM/Contents/Resources/DWARF/Game', 0),
+                 ('osx-arm64', 'Game.dSYM/Contents/Resources/DWARF/Game.pdb', 100)]
+        for platform, path, size in cases:
+            with self.subTest(platform=platform, path=path, size=size):
+                b, a = cards()
+                b['platform'] = a['platform'] = platform
+                a['symbolFiles'][0].update(path=path, sizeBytes=size)
+                report, code = checker.check_cards(b, a)
+                self.assertEqual(code, 1)
+                self.assertTrue(any(f['field'] == 'symbolFiles' for f in report['findings']))
+
+    def test_dsym_metadata_with_payload_and_inventory_leaks(self):
+        for platform in ('osx-arm64', 'macos-x64'):
+            for separator in ('/', chr(92)):
+                with self.subTest(platform=platform, separator=separator):
+                    b, a = cards()
+                    b['platform'] = a['platform'] = platform
+                    a['symbolFiles'][0]['path'] = 'Game.dSYM/Contents/Info.plist'
+                    payload = dict(a['symbolFiles'][0],
+                                   path='Game.dSYM/Contents/Resources/DWARF/Game'.replace('/', separator))
+                    a['symbolFiles'].append(payload)
+                    self.assertEqual(checker.check_cards(b, a)[1], 0)
+                    b['distributableFiles'].append(a['symbolFiles'][0]['path'])
+                    self.assertEqual(checker.check_cards(b, a)[1], 1)
+
+    def test_unsupported_archive_platform_reports_both_values(self):
+        b, a = cards()
+        a['platform'] = 'win_x64'
+        with self.assertRaises(ValueError) as error:
+            checker.check_cards(b, a)
+        self.assertIn(b['platform'], str(error.exception))
+        self.assertIn(a['platform'], str(error.exception))
+
     def test_inventory_leaks_and_symbolization(self):
         for path in ['Game.PDB', r'Game.dSYM\Contents\Info.plist',
                      'Game_BackUpThisFolder_ButDontShipItWithYourGame/data']:
@@ -318,6 +356,22 @@ class CliTests(unittest.TestCase):
         self.assertEqual(green.returncode, 0, green.stderr)
         self.assertEqual(json.loads(green.stdout)['status'], 'PASS')
         self.assertEqual(green.stdout, self.run_cli(b, a).stdout)
+
+    def test_incomplete_symbol_archive_cli(self):
+        for platform, path, size in [
+                ('win-x64', 'Game.pdb', 0),
+                ('osx-arm64', 'Game.dSYM/Contents/Info.plist', 100)]:
+            with self.subTest(platform=platform):
+                b, a = cards()
+                b['platform'] = a['platform'] = platform
+                a['symbolFiles'][0].update(path=path, sizeBytes=size)
+                out = self.run_cli(b, a, encoding='cp1251')
+                self.assertEqual(out.returncode, 1)
+                self.assertEqual(json.loads(out.stdout)['status'], 'FAIL')
+                a['symbolFiles'][0].update(sizeBytes=100, path=(
+                    'Game.pdb' if platform == 'win-x64' else
+                    'Game.dSYM/Contents/Resources/DWARF/Game'))
+                self.assertEqual(self.run_cli(b, a).returncode, 0)
 
     def test_bad_json(self):
         for raw in [b'{', b'[]', b'null', b'{"tag":1,"tag":2}',
