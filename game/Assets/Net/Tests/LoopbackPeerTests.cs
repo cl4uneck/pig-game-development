@@ -88,17 +88,29 @@ namespace Pig.Net.Tests
 
             // The slot is reserved, but the guest leaves before NGO applies the approval.
             var (request, response) = held[0];
+            var quitterId = request.ClientNetworkId;
             decide(request, response);
             Assert.That(response.Approved, Is.True);
             quitter.Manager.Shutdown();
-            yield return Until(() => !_host.Manager.PendingClients.ContainsKey(request.ClientNetworkId),
+            yield return Until(() => !_host.Manager.PendingClients.ContainsKey(quitterId),
                 "Host did not drop the cancelled pending client");
             Assert.That(_host.ControllerPeerId, Is.Zero);
+            Assert.That(response.Approved, Is.False, "Cancelled approval must turn into a refusal");
+            Assert.That(response.Pending, Is.False, "NGO must be able to process the refusal");
+
+            // Release the test hold too, as a synchronous approval would have: NGO now applies the queued
+            // answer on its next update. A stale Approved = true here would add the departed guest.
+            response.Pending = false;
+            for (var frame = 0; frame < 3; frame++) yield return null;
+            Assert.That(_host.Manager.ConnectedClientsIds, Has.No.Member(quitterId));
 
             _host.Manager.ConnectionApprovalCallback = decide;
             var next = Join(key);
             yield return Until(() => next.ControllerPeerId != 0, "Cancelled reservation kept the slot");
-            Assert.That(_host.ControllerPeerId, Is.EqualTo(next.Manager.LocalClientId));
+            var nextId = next.Manager.LocalClientId;
+            Assert.That(_host.ControllerPeerId, Is.EqualTo(nextId));
+            Assert.That(_host.Manager.ConnectedClientsIds,
+                Is.EquivalentTo(new[] { NetworkManager.ServerClientId, nextId }));
         }
 
         private LoopbackPeer Join(Guid key)

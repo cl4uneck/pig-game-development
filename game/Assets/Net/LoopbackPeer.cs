@@ -24,6 +24,10 @@ namespace Pig.Net
         // processes its answer in a later frame, so a second request must already see the slot taken.
         private ulong _slotHolder;
 
+        // NGO's answer for the slot holder until NGO applies it. NGO queues the answer (ClientsToApprove) and
+        // still applies Approved = true after the guest has left, adding it to ConnectedClients.
+        private NetworkManager.ConnectionApprovalResponse _slotResponse;
+
         public static LoopbackPeer StartHost(Guid lobbyKey) => new LoopbackPeer(lobbyKey, 0, true);
 
         public static LoopbackPeer StartClient(Guid lobbyKey, ushort port)
@@ -64,7 +68,9 @@ namespace Pig.Net
                         }
                         response.Approved = _slotHolder == 0 && request.Payload is { Length: 16 } &&
                             new Guid(request.Payload) == lobbyKey;
-                        if (response.Approved) _slotHolder = request.ClientNetworkId;
+                        if (!response.Approved) return;
+                        _slotHolder = request.ClientNetworkId;
+                        _slotResponse = response;
                     };
                     Manager.OnClientConnectedCallback += OnConnected;
                     if (!Manager.StartHost() || Port == 0)
@@ -86,6 +92,7 @@ namespace Pig.Net
         private void OnConnected(ulong clientId)
         {
             if (_slotHolder == 0 || clientId != _slotHolder) return;
+            _slotResponse = null;
             ControllerPeerId = clientId;
             using var writer = new FastBufferWriter(sizeof(ulong), Allocator.Temp);
             writer.WriteValueSafe(clientId);
@@ -108,6 +115,15 @@ namespace Pig.Net
             }
             // Fires for pending clients too, so a cancelled or timed-out approval frees its reservation.
             if (_slotHolder == 0 || clientId != _slotHolder) return;
+            if (_slotResponse != null)
+            {
+                // The guest left before NGO applied the approval. A completed refusal makes NGO drop the queued
+                // answer. Reason stays empty: with a reason NGO would message a client that is already gone.
+                _slotResponse.Approved = false;
+                _slotResponse.Reason = null;
+                _slotResponse.Pending = false;
+                _slotResponse = null;
+            }
             _slotHolder = 0;
             ControllerPeerId = 0;
         }
@@ -118,6 +134,7 @@ namespace Pig.Net
             Manager.OnClientConnectedCallback -= OnConnected;
             Manager.OnClientDisconnectCallback -= OnDisconnected;
             _slotHolder = 0;
+            _slotResponse = null;
             ControllerPeerId = 0;
             Release(Manager, Manager.gameObject);
         }
