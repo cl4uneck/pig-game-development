@@ -5,7 +5,8 @@ warmup_seconds, sample_interval_seconds, conditions) and ordered samples
 (time_seconds, cycle_id, conditions and METRICS). Conditions contain machine_id,
 resolution, graphics_profile, seed and scenario. Times are seconds, memory is MB.
 Only samples at or after warmup_seconds enter the trend. FAIL means at least
-one metric has strictly positive steps throughout that window (no MB threshold).
+one metric never decreases and has positive total growth in that window
+(equal steps do not hide a leak; no MB threshold).
 """
 
 import argparse
@@ -118,8 +119,10 @@ def recount(data):
             delta_mb=_output_number(delta),
             delta_percent=_output_number(delta * 100 / values[0]) if values[0] else None,
             rate_mb_per_minute=_output_number(delta / minutes),
-            strictly_increasing=all(b > a for a, b in zip(values, values[1:])))
-    failed = [key for key in METRICS if metrics[key]['strictly_increasing']]
+            strictly_increasing=all(b > a for a, b in zip(values, values[1:])),
+            nondecreasing_growth=delta > 0 and all(
+                b >= a for a, b in zip(values, values[1:])))
+    failed = [key for key in METRICS if metrics[key]['nondecreasing_growth']]
     return _report('FAIL' if failed else 'PASS', metrics=metrics, failed_metrics=failed,
                    sample_count=len(window), window_minutes=_output_number(minutes), errors=[])
 

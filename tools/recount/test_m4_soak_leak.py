@@ -49,6 +49,39 @@ class SoakTests(unittest.TestCase):
             self.assertAlmostEqual(r['metrics'][name]['rate_mb_per_minute'],rate)
             self.assertTrue(r['metrics'][name]['strictly_increasing'])
 
+    def test_stepped_leak_with_equal_interval_is_failure(self):
+        data = fixture(True)
+        for name in soak.METRICS:
+            data['samples'][3][name] = data['samples'][2][name]
+        # RSS after warmup: 1260, 1335, 1335, 1490, 1568, 1645.
+        report = soak.recount(data)
+        self.assertEqual((report['status'], report['exit_code']), ('FAIL', 1))
+        self.assertEqual(report['failed_metrics'], list(soak.METRICS))
+        self.assertEqual(report['metrics']['process_rss_mb']['delta_mb'], 385)
+        for metric in report['metrics'].values():
+            self.assertFalse(metric['strictly_increasing'])
+            self.assertTrue(metric['nondecreasing_growth'])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'stepped-leak.json'
+            path.write_text(json.dumps(data), encoding='utf-8')
+            result = subprocess.run([sys.executable, '-B', soak.__file__, str(path)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['status'], 'FAIL')
+
+    def test_one_stepped_metric_is_failure(self):
+        for name in soak.METRICS:
+            for values in ([100, 101, 101, 102, 103, 104],
+                           [100, 100, 100, 100, 100, 101],
+                           [100, 101, 101, 101, 101, 101]):
+                with self.subTest(metric=name, values=values):
+                    data = fixture()
+                    for sample, value in zip(data['samples'][1:], values):
+                        sample[name] = value
+                    report = soak.recount(data)
+                    self.assertEqual((report['status'], report['exit_code']), ('FAIL', 1))
+                    self.assertEqual(report['failed_metrics'], [name])
+
     def test_one_metric_leak_is_failure(self):
         data = fixture()
         for i,s in enumerate(data['samples']):
