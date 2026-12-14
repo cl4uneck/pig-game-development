@@ -181,7 +181,11 @@ class GateFlowTest(GateCase):
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
         self.assertEqual(self.unity.subcommands(),
-                         ["version", "editors", "status", "open", "recompile", "close", "test", "test", "build"])
+                         ["version", "editors", "status", "open", "command", "recompile", "close", "test", "test",
+                          "build"])
+        evaluated = next(c for c in self.unity.calls if c[1] == "command")
+        self.assertEqual(evaluated[2:4], ["script", "eval"])
+        self.assertIn("CleanBuildCache", evaluated[4])
         modes = [c[c.index("--mode") + 1] for c in self.unity.calls if c[1] == "test"]
         self.assertEqual(modes, ["EditMode", "PlayMode"])
         open_call = next(c for c in self.unity.calls if c[1] == "open")
@@ -206,16 +210,44 @@ class GateFlowTest(GateCase):
         self.assertEqual(report["steps"][1]["tests"]["total"], 2)
 
     def test_red_cs0618_stops_after_recompile_and_still_closes(self):
-        self.unity.answer("recompile", (6, envelope(False, {}, (
-            "COMPILE_FAILED", "Assets/GateFixtures/GateObsoleteCall.cs(16,36): warning CS0618: obsolete"))))
+        # Shape of the real answer (CLI 1.3.0, live red run of this task).
+        self.unity.answer("recompile", (6, envelope(False, {"status": "completed", "warnings": [{
+            "type": "compile-warning", "code": "CS0618",
+            "raw": "Assets/GateFixtures/GateObsoleteCall.cs(15,36): warning CS0618: 'GateObsoleteCall.Old()' is obsolete",
+        }]}, ("RECOMPILE_STRICT_WARNINGS", "Compilation succeeded, but 1 warning is treated as an error."))))
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
-        self.assertEqual(self.unity.subcommands(), ["version", "editors", "status", "open", "recompile", "close"])
+        self.assertEqual(self.unity.subcommands(), ["version", "editors", "status", "open", "command", "recompile",
+                                                       "close"])
         recompile = record["steps"][0]
         self.assertEqual(recompile["status"], "fail")
-        self.assertIn("CS0618", recompile["messages"][0])
+        self.assertIn("GateObsoleteCall.cs(15,36): warning CS0618", recompile["messages"][0])
+        self.assertEqual(recompile["compiler"]["status"], "completed")
         self.assertEqual([s["status"] for s in record["steps"][1:]], ["not-run"] * 3)
         self.assertEqual(self.slot.events, ["acquire", "release"])
+
+    def test_red_warning_printed_while_opening_is_caught_from_editor_log(self):
+        def open_with_log(args, timeout):
+            if args[0] == "open":
+                log = Path(args[args.index("--args") + 1].split(" ", 1)[1])
+                log.write_text("Csc Assembly-CSharp.dll\nAssets/X.cs(3,5): warning CS0618: 'Old' is obsolete\n"
+                               "Assets/X.cs(3,5): warning CS0618: 'Old' is obsolete\n", encoding="utf-8")
+            return fake(args, timeout)
+
+        fake = self.unity
+        self.unity = open_with_log
+        record = self.gate(steps=("recompile", "editmode")).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertEqual(record["steps"][0]["messages"],
+                         ["compiler warnings/errors in Editor.log: Assets/X.cs(3,5): warning CS0618: 'Old' is obsolete"])
+        self.assertIn("close", fake.subcommands())
+
+    def test_eval_failure_is_red_and_closes(self):
+        self.unity.answer("command", (13, envelope(False, {}, ("COMMAND_FAILED", "eval disabled"))))
+        record = self.gate(steps=("recompile",)).run()
+        self.assertEqual(record["status"], "fail")
+        self.assertNotIn("recompile", self.unity.subcommands())
+        self.assertIn("close", self.unity.subcommands())
 
     def test_red_failing_editmode_test_keeps_running_other_suites(self):
         self.unity.nunit["EditMode"] = NUNIT_FAILED

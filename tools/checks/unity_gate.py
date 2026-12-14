@@ -4,7 +4,9 @@
     python3 tools/checks/unity_gate.py [--project <abs path to game>] [--steps recompile,editmode,playmode,build]
 
 Steps, in order, each through the Unity CLI (AGENTS.md section 10; architecture/unity/toolchain.md):
-  1. recompile  unity open --batchmode --until-ready (own -logFile) -> unity recompile --strict -> unity close --if-saved
+  1. recompile  unity open --batchmode --until-ready (own -logFile) -> unity command script eval (request a clean
+                script build: a warm Library makes recompile answer up_to_date) -> unity recompile --strict ->
+                compiler warnings in that Editor.log -> unity close --if-saved
   2. editmode   unity test --mode EditMode (NUnit + JUnit XML)
   3. playmode   unity test --mode PlayMode (NUnit + JUnit XML)
   4. build      unity build --target <host default: StandaloneWindows64> --output <report>/build/...
@@ -40,6 +42,7 @@ import datetime as dt
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -83,6 +86,9 @@ UNITY_ENV = {
 }
 NEEDS_HUMAN_CODES = {18: "modal dialog in the editor", 3: "Unity login required", 4: "Unity setup or licence required"}
 RETRY_CODES = {12, 17}
+FORCE_COMPILE = ("UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation("
+                 "UnityEditor.Compilation.RequestScriptCompilationOptions.CleanBuildCache); return \"requested\";")
+DIAGNOSTIC_RE = re.compile(r"^\S.*?\.cs\(\d+,\d+\): (?:warning|error) CS\d+:.*$", re.MULTILINE)
 
 
 @dataclass
@@ -196,6 +202,27 @@ def summarize_nunit(path: Path) -> dict:
                 message = node.text.strip()[:MESSAGE_LIMIT]
             failed.append({"name": case.get("fullname") or case.get("name") or "?", "message": message})
     return {"result": root.get("result"), **totals, "failed_tests": failed}
+
+
+def compiler_diagnostics(payload: dict | None) -> list[str]:
+    """Raw compiler warnings and errors from a `unity recompile` answer."""
+    data = (payload or {}).get("data") or {}
+    items = []
+    for key in ("errors", "warnings"):
+        for entry in data.get(key) or []:
+            text = entry.get("raw") or entry.get("message") if isinstance(entry, dict) else entry
+            if text:
+                items.append(str(text)[:MESSAGE_LIMIT])
+    return items
+
+
+def log_diagnostics(log: Path) -> list[str]:
+    """Distinct `<file>.cs(line,col): warning|error CSxxxx:` lines in an Editor.log."""
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
 def default_editor_log() -> Path:
@@ -342,16 +369,37 @@ class Gate:
                 self.fail(step, f"unity open failed (exit {opened.code}, {opened.error_code}): "
                                 + "; ".join(opened.error_messages))
                 return
+            # A warm Library makes `unity recompile` answer up_to_date and hide the warnings of cached
+            # assemblies, so the gate asks for a clean script build first (checked live: CS0618 was missed
+            # without it).
+            verdict, forced = self.call(step, ["command", "script", "eval", FORCE_COMPILE, "--project-path", project,
+                                               "--format", "json"], RECOMPILE_TIMEOUT)
+            if verdict == "needs-human":
+                self.needs_human(step, forced)
+                return
+            if verdict != "ok":
+                self.fail(step, f"cannot request a clean script build (exit {forced.code}, {forced.error_code}): "
+                                + "; ".join(forced.error_messages))
+                return
             verdict, compiled = self.call(step, ["recompile", "--strict", "--project-path", project,
                                                  "--timeout", str(RECOMPILE_TIMEOUT), "--format", "json"],
                                           RECOMPILE_TIMEOUT, retry_codes=frozenset(RETRY_CODES | {7}))
             if verdict == "needs-human":
                 self.needs_human(step, compiled)
                 return
+            diagnostics = compiler_diagnostics(compiled.payload)
+            step["compiler"] = {"status": ((compiled.payload or {}).get("data") or {}).get("status"),
+                                "diagnostics": diagnostics[:50]}
             if verdict != "ok":
-                details = "; ".join(compiled.error_messages) or compiled.output.strip()[-MESSAGE_LIMIT:]
+                details = "; ".join(diagnostics[:20] or compiled.error_messages) \
+                    or compiled.output.strip()[-MESSAGE_LIMIT:]
                 self.fail(step, f"unity recompile --strict failed (exit {compiled.code}, "
                                 f"{compiled.error_code}): {details}")
+                return
+            # Second line of defence: warnings printed while the editor opened (own -logFile).
+            logged = log_diagnostics(log)
+            if logged:
+                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
                 return
             step["status"] = "pass"
         finally:
