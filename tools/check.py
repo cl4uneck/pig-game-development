@@ -9,7 +9,8 @@
     tools/check --list          print check names
 
 Writes Reports/runs/<run-id>/check.json and publishes the latest report to
-Reports/check.json (or --report). Exit code 0 only when every selected check passes.
+Reports/check.json (or --report). Exit code 0 means no errors, not that a blocked
+check passed. For game/ or sim/ changes the author must supply a local Unity gate report.
 """
 from __future__ import annotations
 
@@ -156,7 +157,6 @@ def run_check(name: str, repo: Path, ci: bool, run_dir: Path) -> dict:
     if not ok:
         status = "fail"
     elif "blocked" in severities:
-        # The check should have run but cannot here (unity-gate until A6b.2): visible, not a silent skip.
         status = "blocked"
     elif findings and severities == {"skipped"}:
         status = "skipped"
