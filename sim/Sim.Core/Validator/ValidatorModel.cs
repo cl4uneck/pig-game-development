@@ -214,9 +214,10 @@ namespace Sim.Core.Validator
         public IReadOnlyList<string> ClosedEdges { get; }
         public IReadOnlyList<string> BlockedTags { get; }
         /// <summary>
-        /// Slots whose variation was substituted by an active countermeasure (R33, ADR-004 ZR-13). A countermeasure closes a
-        /// found route on purpose, so the size-class exclusive-route rule (R7) is checked on the base layout (each slot back
-        /// on its base variation); every other L1 guarantee still applies to the substituted layout.
+        /// Slots whose variation was substituted by an active countermeasure (R33, ADR-004 ZR-13). Every L1 guarantee, the
+        /// size-class exclusive-route rule (R7) included, applies to the substituted layout; the base layout (each slot back
+        /// on its base variation) must pass L1 as well. A class that loses its only exclusive route through the measure is
+        /// reported as the countermeasure's content error (countermeasure.removes_exclusive_route).
         /// </summary>
         public IReadOnlyList<CountermeasureSlot> CountermeasureSlots { get; }
 

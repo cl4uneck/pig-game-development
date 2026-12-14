@@ -190,26 +190,58 @@ namespace Sim.Core.Validator
             if (_rules.RequireSizeClassExclusiveRoute)
             {
                 if (context.CountermeasureSlots.Count == 0) CheckExclusiveRoutes(context, results, issues);
-                else CheckBaseLayout(layout, context, issues);
+                else CheckWithCountermeasures(layout, context, results, issues);
             }
 
             return new ValidationReport(layout, issues, results);
         }
 
         /// <summary>
-        /// A countermeasure closes a found route on purpose (R33), so the exclusive-route rule (R7) belongs to the base
-        /// layout: every countermeasure slot goes back to its base variation and that layout must pass L1 in full. A measure
-        /// therefore cannot hide base content that already lost a size class's exclusive route.
+        /// ADR-004 (ZR-13): L1 checks the layout after the substitution with every guarantee, the exclusive-route rule (R7)
+        /// included. The countermeasure context only attributes the cause and adds the base check:
+        /// <list type="bullet">
+        /// <item>the base layout (every countermeasure slot back on its base variation) must pass L1 in full, so a measure
+        /// cannot hide base content that already broke a guarantee;</item>
+        /// <item>a size class that keeps an exclusive route in the base layout but loses it after the substitution is a
+        /// content error of the countermeasure (<c>countermeasure.removes_exclusive_route</c>): a measure may close a found
+        /// route (R33) only where the class keeps another exclusive one. The generator then rerolls or falls back to the
+        /// reserve layout without the measure (ADR-004 ZR-13).</item>
+        /// </list>
         /// </summary>
-        private void CheckBaseLayout(LayoutDescriptor layout, ValidationContext context, List<ValidationIssue> issues)
+        private void CheckWithCountermeasures(LayoutDescriptor layout, ValidationContext context, List<ProfileRoutes> results,
+            List<ValidationIssue> issues)
+        {
+            var baseIssues = CheckBaseLayout(layout, context, issues);
+            var substituted = new List<ValidationIssue>();
+            CheckExclusiveRoutes(context, results, substituted);
+            var slots = context.CountermeasureSlots.Select(m => m.SlotId).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            foreach (var issue in substituted)
+            {
+                bool baseKeepsRoute = baseIssues != null &&
+                    !baseIssues.Any(b => b.Code == issue.Code && b.Subject == issue.Subject);
+                issues.Add(baseKeepsRoute
+                    ? new ValidationIssue("countermeasure.removes_exclusive_route", slots.Length == 1 ? slots[0] : null, issue.Subject,
+                        "countermeasure on " + string.Join(",", slots) + " removes the only route exclusive to this size class")
+                    : issue);
+            }
+        }
+
+        /// <summary>
+        /// Validates the base layout: every countermeasure slot goes back to its base variation. Its issues are reported
+        /// with a prefix; returns them, or null when a countermeasure slot is not in the layout (nothing to compare).
+        /// </summary>
+        private IReadOnlyList<ValidationIssue>? CheckBaseLayout(LayoutDescriptor layout, ValidationContext context,
+            List<ValidationIssue> issues)
         {
             var baseSlots = layout.Slots.ToArray();
+            bool known = true;
             foreach (var measure in context.CountermeasureSlots)
             {
                 int index = Array.FindIndex(baseSlots, p => p.SlotId == measure.SlotId);
                 if (index < 0)
                 {
                     issues.Add(new ValidationIssue("countermeasure.slot_unknown", null, measure.SlotId, "countermeasure slot is not in the layout"));
+                    known = false;
                     continue;
                 }
                 var p = baseSlots[index];
@@ -217,8 +249,10 @@ namespace Sim.Core.Validator
             }
             var baseLayout = new LayoutDescriptor(layout.RunSeed, layout.StageId, layout.ContentVersion,
                 layout.GenerationContextHash, baseSlots, layout.RainIntensity);
-            foreach (var issue in Validate(baseLayout, context.WithCountermeasures(null)).Issues)
+            var baseIssues = Validate(baseLayout, context.WithCountermeasures(null)).Issues;
+            foreach (var issue in baseIssues)
                 issues.Add(new ValidationIssue(issue.Code, issue.SlotId, issue.Subject, "base layout without countermeasure: " + issue.Detail));
+            return known ? baseIssues : null;
         }
 
         private List<Placed> ResolveSlots(LayoutDescriptor layout, List<ValidationIssue> issues)
