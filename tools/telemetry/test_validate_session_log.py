@@ -347,7 +347,6 @@ class GameEventTests(unittest.TestCase):
                                                    "branchId", "routeIds", "distanceMeters", "guardExposureSeconds", "outcome", "errors"]),
             "m3_countermeasure.py": ("countermeasure_applied", ["runSeed", "contentVersion", "stageId", "slots", "conditions"]),
             "m3_score_tag.py": ("run_score_tag", ["seed", "breed", "outcome", "stage", "raw_score", "tag"] + list(TAG)),
-            "m3_r33.py": ("run_started", ["runNumber"]),
         }
         for fname, (event, fields) in wanted.items():
             with open(os.path.join(recount, fname), encoding="utf-8") as f:
@@ -359,6 +358,53 @@ class GameEventTests(unittest.TestCase):
             self.assertIn(field, GAME["fork_branch_chosen"] | GCOMMON)
         branch = next(b for b in SCHEMA["allOf"] if b["if"]["properties"]["event"]["const"] == "run_score_tag")
         self.assertEqual(set(TAG), set(branch["then"]["properties"]["tag"]["properties"]))
+
+    def test_r33_window_starts_at_first_control(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools", "recount"))
+        try:
+            import m3_r33
+        finally:
+            sys.path.pop(0)
+        with open(os.path.join(ROOT, "tools", "recount", "m3_r33.py"), encoding="utf-8") as f:
+            src = f.read()
+        for name in ("started_at", "run3_control_at", "run3_control_granted", "run3_started"):
+            self.assertIn(name, src)
+        events = [
+            gev("run_started", runNumber=1, tUtc="2026-02-01T10:00:00.000Z"),
+            gev("control_granted", runNumber=1, tUtc="2026-02-01T10:00:20.000Z"),
+            gev("run_started", runNumber=3, tUtc="2026-02-01T11:30:00.000Z"),
+            gev("control_granted", runNumber=3, tUtc="2026-02-01T11:30:10.000Z"),
+        ]
+        self.assertEqual(codes([json.dumps(e) for e in events]), [])
+
+        def at(name, n):
+            return next(e["tUtc"] for e in events if e["event"] == name and e["runNumber"] == n)
+
+        def sec(t):
+            return int(t[11:13]) * 3600 + int(t[14:16]) * 60 + int(t[17:19]) - 10 * 3600
+        started_at = sec(at("control_granted", 1))
+        run3_control_at = sec(at("control_granted", 3))
+        self.assertEqual(run3_control_at - started_at, 89 * 60 + 50)
+        self.assertLessEqual(run3_control_at - started_at, m3_r33.WINDOW_SECONDS)
+        # отсчёт от run_started дал бы 90:10 и выход за окно
+        self.assertGreater(sec(at("control_granted", 3)) - sec(at("run_started", 1)), m3_r33.WINDOW_SECONDS)
+
+    def test_huge_integer_does_not_abort_journal(self):
+        lines = [ev("session_created").replace("tester-01", "host"), attempt(), result()]
+        lines += [gline(n) for n in GAME]
+        lines += [gline("pig_died") for _ in range(7)]
+        lines.append(gline("pig_died").replace("12.5", "1" + "0" * 309))
+        with tempfile.TemporaryDirectory() as d:
+            journal = os.path.join(d, "journal.jsonl")
+            out = os.path.join(d, "report.json")
+            with open(journal, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = v.main([journal, "--out", out])
+            rep = json.loads(buf.getvalue())
+            self.assertEqual((code, rep["errors"], rep["files"][0]["lines"]), (0, 0, 18))
+            self.assertTrue(os.path.exists(out))
 
     def test_synthetic_journal_cli_and_pii_scan(self):
         lines = [ev("session_created").replace("tester-01", "host"), attempt(), result()]

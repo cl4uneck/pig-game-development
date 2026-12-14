@@ -46,7 +46,7 @@ def is_type(value, kind):
         return isinstance(value, list)
     if kind == "number":
         # конечное число; bool не число, NaN и бесконечность (их принимает json.loads) отклоняются
-        return type(value) in (int, float) and math.isfinite(value)
+        return type(value) is int or (type(value) is float and math.isfinite(value))
     if kind == "integer":
         # как в JSON Schema 2020-12: число с нулевой дробной частью (1.0) - целое; bool не число
         return type(value) is int or (type(value) is float and value.is_integer())

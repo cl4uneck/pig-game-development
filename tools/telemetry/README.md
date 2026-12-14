@@ -39,10 +39,18 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 | Наблюдение памяти | `memory_observed` | `escape_tag`, `runNumber` | `m3_countermeasure.py` (`memory`) |
 | Смерть | `pig_died` | `runNumber`, `deathReason`, `stage`, `deathScore` | R34, B11 |
 | Бирка забега | `run_score_tag` | `seed`, `breed`, `outcome` (`escape`, `death`), `stage`, `raw_score`, `tag{stage, outcome, base_escape_score, stage_mult, outcome_factor, breed_mult, generation_mult, trait_mult, total_player_mult, stage_clear_bonus, full_path_bonus, raw_score}` | `m3_score_tag.py` (`runs[]`) |
-| Начало забега | `run_started` | `runNumber` | `m3_r33.py` (старт забега, окно 90 минут от `tUtc`) |
-| Получение управления | `control_granted` | `runNumber` | `m3_r33.py` (`run3_control_granted`) |
+| Начало забега | `run_started` | `runNumber` | `m3_r33.py` (`run3_started`, см. ниже) |
+| Получение управления | `control_granted` | `runNumber` | `m3_r33.py` (`started_at`, `run3_control_at`, `run3_control_granted`, см. ниже) |
 
-Сверка имён с пересчётами выполнена тестом `test_field_names_match_recount_inputs` (имя поля должно встречаться в исходнике соответствующего скрипта). Поля не содержат PII: только идентификаторы формата `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, числа и перечни; сквозной тест прогоняет синтетический журнал через `tools/privacy/pii_scan.py` (код 0).
+Соответствие событий полям протокола `m3_r33.py` для одного слота (`testerSlot`) и одной сессии (`testSessionId`). Окно 90 минут отсчитывается от первого получения управления (ЗР-17), а не от `run_started`:
+
+| Событие журнала | Поле протокола |
+| :--- | :--- |
+| первое `control_granted` при `runNumber=1`, `tUtc` | `started_at` (начало окна) |
+| `control_granted` при `runNumber=3`, `tUtc` | `run3_control_at`; факт события = `run3_control_granted` |
+| `run_started` при `runNumber=3` | `run3_started` |
+
+Третий забег идёт на зачёт, если `run3_control_at - started_at` не больше 90 минут (5400 с). Имена полей журнала не менялись. Сверка имён с остальными пересчётами выполнена тестом `test_field_names_match_recount_inputs` (имя поля должно встречаться в исходнике соответствующего скрипта); для `m3_r33.py` проверяется пример с задержкой выдачи управления (`test_r33_window_starts_at_first_control`). Поля не содержат PII: только идентификаторы формата `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, числа и перечни; сквозной тест прогоняет синтетический журнал через `tools/privacy/pii_scan.py` (код 0).
 
 Решения по формату (источники не определяют, значения не выдуманы):
 
