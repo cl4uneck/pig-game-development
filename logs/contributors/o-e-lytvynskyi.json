@@ -4,8 +4,8 @@
   "display_name": "o-e-lytvynskyi",
   "created_at": "2026-12-09",
   "updated_at": "2026-12-14",
-  "sessions_count": 24,
-  "tasks_completed": 166,
+  "sessions_count": 25,
+  "tasks_completed": 167,
   "milestones": [
     "M0",
     "M2",
@@ -26,7 +26,8 @@
     "anthropic/claude-fable-5-2 (high)": 2,
     "claude-opus-5-5 (high)": 1,
     "anthropic/claude-fable-5-2 (medium)": 1,
-    "anthropic/claude-sonnet-5-5 (default)": 1
+    "anthropic/claude-sonnet-5-5 (default)": 1,
+    "claude-opus-5-5 (medium)": 1
   },
   "tokens": {
     "input": 69089711,
@@ -35,8 +36,8 @@
     "total": 71682887,
     "accuracy": "mixed (exact+est.)"
   },
-  "tasks_attempted": 177,
-  "runs_total": 177,
+  "tasks_attempted": 178,
+  "runs_total": 178,
   "runs_cost_known": 100,
-  "tasks_unique_completed": 127
+  "tasks_unique_completed": 128
 }
