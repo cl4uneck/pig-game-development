@@ -1,0 +1,3 @@
+{"id": "char_dog", "kind": "dog", "class": "dog", "length_m": 0.9, "withers_m": 0.55,
+ "note": "Farm dog (R8, later stages), collie-like black and white coat.",
+ "colors": {"coat": "pig_black", "chest": "white_plastic", "muzzle": "white_plastic", "paws": "white_plastic", "tail_tip": "white_plastic", "nose": "steel_dark", "eye": "steel_dark"}}

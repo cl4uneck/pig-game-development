@@ -1,0 +1,170 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_508ff8",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-10T16:56:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 19,
+            "action": "label_stale"
+          },
+          {
+            "issue": 159,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 163,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T16:57:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-10_o-e-lytvynskyi_swarm_b8a214",
+        "reason": "idle"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T17:00:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 175,
+      "pr": null,
+      "task_id": "SI-06",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SI-06",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T17:00:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T17:00:28Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": ".github/workflows/main-audit.yml",
+        "what": "запуск main-audit для d876592 отменён в очереди concurrency при 4 пушах за 12 с; коммит не проверен",
+        "cost_min": 10,
+        "fix": "аудит от последнего проверенного коммита",
+        "issue": 175,
+        "link": true
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T17:00:28Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "what": "зона #47 (ЗР-08, PR base#6 proposal) блокирует 15 задач; зона #19 (ЗР-01, ждёт ревью #157) блокирует SW-4, SW-5, SW-7",
+        "cost_min": 5,
+        "fix": "сузить зоны #47 и #19 до реально меняемых файлов"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T17:00:28Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/log_session.py",
+        "what": "init кладёт лог сессии в основной checkout main: дерево перестаёт быть чистым, а tools/merge и pig-sync требуют чистый main",
+        "cost_min": 2,
+        "fix": "класть лог в worktree или игнорировать logs/sessions в проверке чистоты"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T17:00:33Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": ".github/workflows/main-audit.yml",
+        "what": "запуск main-audit для d876592 отменён в очереди concurrency при 4 пушах за 12 с; коммит не проверен",
+        "cost_min": 10,
+        "issue": 175
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": 42.0,
+      "end_left_pct": 40.0
+    }
+  }
+}

@@ -1,0 +1,777 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_o-e-lytvynskyi_swarm_bd88d3",
+  "date": "2026-12-12",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "task_id": "review-base-33",
+      "title": "Ревью base#33 FU-pin-toolchain",
+      "summary": "RECOMMEND MERGE; merge отказ: вендор в swarm:pr",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 75,
+          "tokens": {
+            "input": 78000,
+            "cached_input": null,
+            "output": 4500,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.5075
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "curl",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "review-base-34",
+      "title": "Ревью base#34 SW-6-S",
+      "summary": "предложен возврат (Closes при невыполненном критерии 3); оркестратор завёл dev#273/#274 и одобрил",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 66,
+          "tokens": {
+            "input": 72364,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.08546
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "grep",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "impl-256",
+      "title": "SI-TESTS-NO-BYTECODE: проверка",
+      "summary": "уже сделано в main (#232), найден красный тест → #281/#282",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 117,
+          "tokens": {
+            "input": 48639,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.145917
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "revision-187",
+      "title": "SI-07 #187: ревью 2 — merge main + 3 P1",
+      "summary": "9a4b252, 58 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": 132238,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.98357
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-12T00:26:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/250-fewer-spawned-tasks",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T00:27:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 150,
+      "pr": null,
+      "task_id": "SW-6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/150-live-check",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T00:27:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 150,
+      "pr": null,
+      "task_id": "SW-6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T00:28:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T00:28:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:31:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 238,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "f14033893880314f8ec026ca5a3b567b3ab6ecdb"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:32:18Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 26,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "c37bc3f9c929af0decf6d8d14b822ae44d9084a1"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T00:34:39Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 103,
+      "pr": 26,
+      "task_id": "ЗР-12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "class": "K1",
+        "sha": "c37bc3f9c929af0decf6d8d14b822ae44d9084a1"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:36:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 236,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "a5f6a51e86460c6c3653f094f2efe4ef9e03d01c"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:36:58Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 27,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "278a276ae40ba0960e8e547c571f435e88f8d593"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T00:39:19Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 234,
+      "pr": 27,
+      "task_id": "SI-GUARD-SYSPATH",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "class": "K3",
+        "sha": "278a276ae40ba0960e8e547c571f435e88f8d593"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:40:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 270,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "d21f8aa5803838acd1c962fd39dbc3bcb403f416"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:40:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 266,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "fb87922443ef21371a17e2d377a3153138d29d68"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:42:50Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 33,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "3825a8b3707a3902b5fce918ca94f7a7879fd800"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T00:43:10Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/merge",
+        "what": "base#33: одобренный K0 не сливается из-за расхождения префикса модели mistral-vibe и author_vendor mistral в swarm:pr; правка маркера требует нового одобрения — лишний раунд",
+        "cost_min": 3,
+        "fix": "нормализовать префиксы вендоров (mistral-vibe→mistral, qoder, opencode) в проверке merge или проверять маркер при открытии PR"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T00:43:14Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/merge",
+        "issue": 196,
+        "link": true
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:44:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 271,
+      "pr": null,
+      "task_id": "FU-ZR12-P2",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "FU-ZR12-P2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:44:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 272,
+      "pr": null,
+      "task_id": "FU-TOOLCHAIN-1-1",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "FU-TOOLCHAIN-1-1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:44:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 273,
+      "pr": null,
+      "task_id": "SW-6-GUARDS-CHECK-SCOPE",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SW-6-GUARDS-CHECK-SCOPE",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:44:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 274,
+      "pr": null,
+      "task_id": "SW-6-SETUP-HUMAN-CHECKLIST",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SW-6-SETUP-HUMAN-CHECKLIST",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:44:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 4,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 4,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T00:44:55Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 34,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "fddd044dbac9fc0682a5de8d265b4997d344ee6f"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T00:47:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-11_o-e-lytvynskyi_swarm_9aef42",
+        "reason": "idle"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T00:50:55Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "what": "широкая зона #19 (ЗР-01) после слияния #157 блокировала ~14 готовых задач; сужена держателем вручную",
+        "cost_min": 5,
+        "issue": 259
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T00:50:55Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "issue": 259,
+        "link": true
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-12T00:50:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "branch": "task/19-import-game-code",
+        "head_sha": "7ddf4ff0832695f32dbdeb388cc007dbe0a49a33"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T00:51:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 256,
+      "pr": null,
+      "task_id": "SI-TESTS-NO-BYTECODE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/256-tests-no-bytecode",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T00:54:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 256,
+      "pr": null,
+      "task_id": "SI-TESTS-NO-BYTECODE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:54:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 281,
+      "pr": null,
+      "task_id": "FIX-MAIN-CW-SESSION-LOG",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "FIX-MAIN-CW-SESSION-LOG",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T00:54:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T00:54:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 281,
+      "pr": null,
+      "task_id": "FIX-MAIN-CW-SESSION-LOG",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/281-fix-main-cw-session-log",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T00:58:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 281,
+      "pr": null,
+      "task_id": "FIX-MAIN-CW-SESSION-LOG",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-12T00:58:56Z",
+      "repo": null,
+      "issue": 281,
+      "pr": 282,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T01:03:23Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/log_session.py",
+        "what": "init с --worktree из основного checkout снова создал лог в main (неотслеживаемый файл ломает tools/merge); перенёс в worktree logs/<S> вручную",
+        "cost_min": 2,
+        "issue": 267
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T01:03:23Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/log_session.py",
+        "issue": 267,
+        "link": true
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T01:03:29Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "skill",
+        "where": ".agents/skills/continue-work/SKILL.md",
+        "issue": 258,
+        "link": true
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T01:06:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/183-claude-usage-api",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T01:14:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T01:14:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 183,
+      "pr": null,
+      "task_id": "SI-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 34.0,
+      "end_left_pct": 30.0
+    }
+  }
+}

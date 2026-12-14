@@ -1,0 +1,19 @@
+{
+  "schema": "clips.v1",
+  "rig": "pig.grower.fitted.landrace.piglet",
+  "fps": 30,
+  "clips": [{
+    "id": "pig.death_shock", "frames": 24, "loop": false, "speed_mps": 0, "requiredBy": "M2",
+    "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0},
+    "columns": ["frame", "D2_getup_frame", "neck_x", "head_x", "ear_x", "ear_z_out", "tail_01_x"],
+    "keys": [
+      [ 0, 60,  0,   0,   0,  0,   0],
+      [ 9, 60,  3,   4,   6,  0,  -6],
+      [11, 60, -9, -17, -25, 16,  62],
+      [12, 57, -9, -17, -30, 18,  70],
+      [15, 26, -4,  -6, -15, 30,  55],
+      [18,  0, -6,  -2,  -9, 38,  42],
+      [24,  0, -6,  -2,  -9, 38,  42]
+    ]
+  }]
+}
