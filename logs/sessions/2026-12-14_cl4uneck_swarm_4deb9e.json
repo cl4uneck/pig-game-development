@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_cl4uneck_swarm_4deb9e",
+  "date": "2026-12-14",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "3dbace5",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

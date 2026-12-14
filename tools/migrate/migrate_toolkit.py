@@ -17,7 +17,7 @@ Check step (--check): in every shipped file of the target,
   - each path under check.roots (tools/, content/schemas/, docs/cards/, .claude/skills/, ...) must exist,
     unless listed in check.planned (reported as planned);
   - DoD commands: {tools}/x and {repo}/x are resolved the same way;
-  - no toolkit/ path may remain outside a line that cites project-pig-research:;
+  - no toolkit/ path may remain outside a line containing citation_prefix from the path map;
   - relative Markdown links must resolve.
 Run it only into a scratch dir or a fresh branch worktree of the game repo (bootstrap card), never over a
 working copy with unsaved work.
@@ -151,7 +151,7 @@ def rewrite_text(text, files, dirs, pm):
     # toolkit/<path>, except inside a citation that already names the research repo
     out_lines = []
     for line in text.split("\n"):
-        if "project-pig-research:" in line and cite in line and "toolkit/" in line:
+        if cite in line and "toolkit/" in line:
             out_lines.append(line)
             continue
         line = re.sub(r"(?<![A-Za-z0-9_\-/.])toolkit/(%s+)" % PATH_CHARS, sub_toolkit, line)
@@ -247,14 +247,15 @@ def check_target(target, pm):
                 shipped.append(rel)
     for rel in sorted(shipped):
         try:
-            text = open(os.path.join(target, rel), encoding="utf-8").read()
+            with open(os.path.join(target, rel), encoding="utf-8") as source:
+                text = source.read()
         except UnicodeDecodeError:
             continue
         if rel.endswith(".json"):
             text = text.replace("{tools}/", "tools/").replace("{repo}/", "")
         for ln, line in enumerate(text.split("\n"), 1):
             for m in re.finditer(r"(?<![A-Za-z0-9_\-/.])toolkit/%s*" % PATH_CHARS, line):
-                if "project-pig-research:" in line:
+                if pm["citation_prefix"] in line:
                     continue
                 misses.append({"file": rel, "line": ln, "ref": m.group(0), "why": "toolkit path in a shipped file"})
             for m in REF_RE.finditer(line):

@@ -61,7 +61,7 @@ blender --background --factory-startup --python-exit-code 1 --python tools/anim/
 | `nomorph` (тело gen_pig) | Морфы `thin`/`fat` убраны перед экспортом | `glb_lint` `required_morphs`; `anim_check` на GLB и FBX: `shape key 'thin' missing` | 1 |
 | `raise_build_anim`, `raise_render_anim`, `raise_anim_check` | `PG_TEST_RAISE=<шаг>`: исключение Python внутри шага, до записи выхода | ненулевой код и нет выходного файла | 1 или 2 |
 
-Доказательства (`project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/toolkit/evidence/anim/`): `pig-body/run-summary.tsv` (тело gen_pig, йоркшир 60 кг), `pig-body-berkshire/`, `pig/` (тело из примитивов), `human/`, `logs/defect_*_check.log`, `defects/*/pig.check*.json`.
+Доказательства (`pig-game-base/research/architecture/2026-12-09-autonomy-readiness/toolkit/evidence/anim/`): `pig-body/run-summary.tsv` (тело gen_pig, йоркшир 60 кг), `pig-body-berkshire/`, `pig/` (тело из примитивов), `human/`, `logs/defect_*_check.log`, `defects/*/pig.check*.json`.
 
 ## Чего эти проверки не видят
 

@@ -1,0 +1,11 @@
+{
+  "note": "Список причин смерти для lint_deathclip. Временный: потом заменяется генерацией из Sim.Core DeathCause (M2-SIM-DEATH-CLIP-TIMELINE). gore_levels: один уровень none (РА-5, gore_level отложен).",
+  "gore_levels": [
+    "none"
+  ],
+  "causes": [
+    "electric_fence",
+    "crush",
+    "fight"
+  ]
+}

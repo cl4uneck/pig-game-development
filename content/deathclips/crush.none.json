@@ -1,0 +1,96 @@
+{
+  "schema": "deathclip.v1",
+  "id": "crush.none",
+  "cause": "crush",
+  "gore_level": "none",
+  "duration_s": 3.3,
+  "skippable": true,
+  "finale": "tag_card",
+  "seed": 7,
+  "camera": {
+    "preset": "top_down",
+    "offset_m": [
+      0,
+      0,
+      6
+    ],
+    "fov_deg": 40
+  },
+  "victim": {
+    "mode": "baked_ragdoll",
+    "ragdoll": "ragdoll.crush_v1"
+  },
+  "steps": [
+    {
+      "t": 0.0,
+      "type": "sfx",
+      "id": "sfx.stomp_rhythm_01"
+    },
+    {
+      "t": 0.0,
+      "type": "vfx",
+      "set": "dust_cloud_hooves",
+      "gore": "none"
+    },
+    {
+      "t": 0.4,
+      "type": "sfx",
+      "id": "sfx.whoosh_01"
+    },
+    {
+      "t": 0.6,
+      "type": "squash",
+      "dur": 0.1,
+      "curve": [
+        [
+          0,
+          1.0
+        ],
+        [
+          0.1,
+          0.4
+        ]
+      ]
+    },
+    {
+      "t": 0.6,
+      "type": "vfx",
+      "set": "hoofprint_stamp",
+      "gore": "none"
+    },
+    {
+      "t": 0.6,
+      "type": "freeze",
+      "dur": 0.2,
+      "time_scale": 0.0
+    },
+    {
+      "t": 0.8,
+      "type": "cut",
+      "dur": 0.0
+    },
+    {
+      "t": 0.8,
+      "type": "audio_cut"
+    },
+    {
+      "t": 0.8,
+      "type": "sfx",
+      "id": "sfx.stamp_print_01"
+    },
+    {
+      "t": 0.8,
+      "type": "tag",
+      "dur": 1.5,
+      "key": "death.crush.title"
+    },
+    {
+      "t": 2.3,
+      "type": "card",
+      "dur": 1.0,
+      "key": "death.crush.card"
+    }
+  ],
+  "coop_visibility": "victim_fullscreen_others_inworld",
+  "notes": "Один уровень (gore_level отложен, РА-5); ключ титра-заглушка, строки в NR-15; тон принимает S после kill-теста."
+}

@@ -179,6 +179,66 @@
         }
       ],
       "guardVisibility": []
+    },
+    {
+      "variationId": "welded_gap",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.fence_gap_welded_mesh",
+      "collisionRef": "resource.fence_gap_welded_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [],
+      "guardVisibility": []
     }
   ]
 }
