@@ -21,7 +21,7 @@ class RoutingTests(unittest.TestCase):
         self.now = datetime(2026, 12, 11, tzinfo=timezone.utc)
         self.quota = {'checked_at': self.now.isoformat(), 'pools': {
             key: {'status': 'OK', 'remaining_credits': 10}
-            for key in ('codex', 'pi_packet', 'qoder_cli', 'kiro_cli')}}
+            for key in ('codex', 'opencode_freeinference', 'qoder_cli', 'kiro_cli')}}
         self.quota['pools']['kiro_cli']['status'] = 'WARN'
         self.caps = {'inheritedProviderInstanceId': 'local-codex', 'providers': []}
         for c in self.profile['candidates'].values():
@@ -59,8 +59,8 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(self.select('3d_model')['ok'])
 
     def test_four_routes(self):
-        for task, expected in [('standalone_runner', 'packet'),
-                               ('bounded_public_code', 'packet'),
+        for task, expected in [('standalone_runner', 'flash'),
+                               ('bounded_public_code', 'flash'),
                                ('compact_review', 'kiro'), ('final_review', 'review-astra')]:
             with self.subTest(task=task):
                 self.assertEqual(self.name(task, input_scope='sanitized',
@@ -71,21 +71,19 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(input_scope='public', prefer='qoder-fast'), 'qoder-fast')
         self.assertEqual(self.name(input_scope='public', codex_only=True), 'luna')
 
-    def test_expiry_cannot_be_overridden(self):
-        self.now = datetime(2026, 12, 15, 22, tzinfo=timezone.utc)
+    def test_flash_warn_uses_live_expiry(self):
+        self.now = datetime(2026, 12, 16, tzinfo=timezone.utc)
         self.quota['checked_at'] = self.now.isoformat()
-        self.assertEqual(self.name(input_scope='public', prefer='packet'), 'qoder-efficient')
+        pool = self.quota['pools']['opencode_freeinference']
+        pool['status'] = 'WARN'
+        self.assertEqual(self.name(input_scope='sanitized'), 'flash')
+        pool['free_until_utc'] = (self.now + timedelta(seconds=2)).isoformat()
+        self.assertEqual(self.name(input_scope='public', expected_seconds=1), 'flash')
+        self.assertEqual(self.name(input_scope='public', expected_seconds=2), 'qoder-efficient')
+        pool['free_until_utc'] = self.now.isoformat()
+        self.assertEqual(self.name(input_scope='public', prefer='flash'), 'qoder-efficient')
         self.quota['pools']['qoder_cli']['free_until_utc'] = self.now.isoformat()
         self.assertEqual(self.name(), 'luna')
-
-    def test_packet_warn_is_eligible_until_cutoff(self):
-        self.now = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
-        self.quota['checked_at'] = self.now.isoformat()
-        self.quota['pools']['pi_packet']['status'] = 'WARN'
-        self.assertEqual(self.name(input_scope='sanitized'), 'packet')
-        self.now = datetime(2026, 12, 15, 22, tzinfo=timezone.utc)
-        self.quota['checked_at'] = self.now.isoformat()
-        self.assertEqual(self.name(input_scope='sanitized'), 'qoder-efficient')
 
     def test_malformed_candidate_preserves_fallback(self):
         self.profile['candidates']['qoder-efficient']['options'] = []
@@ -94,11 +92,11 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(), 'luna')
 
     def test_profile_cannot_widen_pool_rules(self):
-        self.profile['candidates']['packet']['input_scopes'].append('private')
-        self.assertEqual(self.name(prefer='packet'), 'qoder-efficient')
+        self.profile['candidates']['flash']['input_scopes'].append('private')
+        self.assertEqual(self.name(prefer='flash'), 'qoder-efficient')
         self.profile['routes']['standalone_runner'].insert(0, 'kiro')
         self.assertEqual(self.name(prefer='kiro'), 'qoder-efficient')
-        for cheap in ('luna', 'packet', 'qoder-efficient', 'kiro'):
+        for cheap in ('luna', 'flash', 'qoder-efficient', 'kiro'):
             with self.subTest(candidate=cheap):
                 self.profile['candidates'][cheap]['review_level'] = 'heavy'
                 self.profile['routes']['final_review'].insert(0, cheap)
@@ -107,7 +105,7 @@ class RoutingTests(unittest.TestCase):
 
     def test_known_provider_cannot_use_another_pools_quota(self):
         for name, old_id, actual_id, pool, task, fallback in (
-            ('packet', 'local-packet', 'pi_packet', 'pi_packet', 'standalone_runner', 'qoder-efficient'),
+            ('flash', 'opencode_freeinference', 'opencode_freeinference', 'opencode_freeinference', 'standalone_runner', 'qoder-efficient'),
             ('qoder-efficient', 'local-qoder', 'acpRegistry_qoder_cli', 'qoder_cli', 'standalone_runner', 'luna'),
             ('kiro', 'local-kiro', 'acpRegistry_kiro_cli', 'kiro_cli', 'compact_review', 'review-terra'),
         ):
@@ -117,7 +115,7 @@ class RoutingTests(unittest.TestCase):
                 provider['providerInstanceId'] = actual_id
                 self.profile['candidates'][name].update(providerInstanceId=actual_id, pool='codex')
                 self.quota['pools'][pool]['status'] = 'STOP'
-                scope = 'private' if pool != 'pi_packet' else 'sanitized'
+                scope = 'private' if pool != 'opencode_freeinference' else 'sanitized'
                 self.assertEqual(self.name(task, prefer=name, input_scope=scope,
                                            author_model='gpt-6.2-astra'), fallback)
 
@@ -129,10 +127,12 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.name(), 'qoder-efficient')
 
     def test_null_capability_options_and_strict_values(self):
-        packet = next(p for p in self.caps['providers'] if p['driverKind'] == 'pi')
-        packet['models'][0]['options'] = None
+        flash = next(p for p in self.caps['providers'] if p['driverKind'] == 'opencode')
+        flash['models'][0]['options'] = None
+        self.assertEqual(self.name(input_scope='public'), 'flash-free')
+        flash['models'][1]['options'] = [{'id': 'variant', 'values': ['max']}]
         self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
-        self.quota['pools']['pi_packet']['free_until_utc'] = ''
+        self.quota['pools']['opencode_freeinference']['free_until_utc'] = ''
         self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
         self.profile['candidates']['qoder-efficient']['input_scopes'] = 'public,sanitized,private'
         self.assertEqual(self.name(), 'qoder-fast')
@@ -183,9 +183,9 @@ class RoutingTests(unittest.TestCase):
         for stamp in ('2026-12-10T00:00:00Z', '2026-12-12T00:00:00Z', '2026-12-11'):
             self.quota['checked_at'] = stamp
             self.assertFalse(self.select(input_scope='public')['ok'])
-        self.profile['candidates']['packet']['expires_at'] = '2026-12-16'
+        self.profile['candidates']['flash']['expires_at'] = '2026-12-16'
         self.quota['checked_at'] = self.now.isoformat()
-        self.assertEqual(self.name(input_scope='public'), 'qoder-efficient')
+        self.assertEqual(self.name(input_scope='public'), 'flash-free')
 
     def test_invalid_preference_and_unsafe_options(self):
         self.assertFalse(self.select(prefer='review-astra')['ok'])
@@ -234,8 +234,7 @@ class RoutingTests(unittest.TestCase):
                          route.model_identity('claude-sonnet-5-5'))
 
     def test_profile_cannot_remove_lifetime_and_freshness_guards(self):
-        for name, date in (('packet', '2026-12-15T22:00:00Z'),
-                           ('qoder-efficient', '2026-12-20T00:00:00Z'), ('kiro', '2027-01-01T00:00:00Z')):
+        for name, date in (('qoder-efficient', '2026-12-20T00:00:00Z'), ('kiro', '2027-01-01T00:00:00Z')):
             with self.subTest(name=name):
                 self.setUp()
                 c = self.profile['candidates'][name]
@@ -303,36 +302,45 @@ class RoutingTests(unittest.TestCase):
             'checkpoint_after_each_step', 'compact_read_only_review',
         ])
 
-    def test_packet_requires_actual_high_effort_support(self):
-        self.profile['routes']['standalone_runner'] = ['packet']
-        self.profile['candidates']['packet']['options'] = {}
-        self.assertFalse(self.select(input_scope='public')['ok'])
+    def test_deepseek_targets_and_author_ids(self):
+        for name, model in [('flash', 'freeinference/deepseek-v4-flash'),
+                            ('flash-free', 'opencode/deepseek-v4.1-flash-free')]:
+            with self.subTest(model=model):
+                result = self.select('bounded_public_code', input_scope='public', prefer=name)
+                self.assertEqual(result['target'], {
+                    'providerInstanceId': 'opencode_freeinference', 'driverKind': 'opencode',
+                    'model': model, 'options': {'variant': 'high'}})
+                self.assertEqual(self.name('final_review', author_model=model), 'review-astra')
 
-    def test_packet_kyiv_cutoff_without_profile_or_quota_expiry(self):
-        packet = self.profile['candidates']['packet']
-        self.assertEqual(packet.pop('expires_at'), '2026-12-15T22:00:00Z')
-        self.profile['routes']['standalone_runner'] = ['packet']
-        for moment, expected_seconds, reason in (
-                ('2026-12-16T00:00:00+02:00', 1, 'policy_expired'),
-                ('2026-12-15T21:59:58Z', 2, 'policy_would_reach_expiry'),
-                ('2026-12-15T21:59:58Z', 3, 'policy_would_reach_expiry'),
-                ('2026-12-15T21:59:58Z', 1, None)):
-            with self.subTest(moment=moment, expected_seconds=expected_seconds):
-                self.now = route.timestamp(moment)
-                self.quota['checked_at'] = moment
-                result = self.select(input_scope='public', expected_seconds=expected_seconds)
-                if reason:
-                    self.assertEqual(result['skipped'][0]['reason'], reason)
-                else:
-                    self.assertEqual(result['candidate'], 'packet')
+    def test_deepseek_requires_exact_high_variant(self):
+        self.profile['routes']['standalone_runner'] = ['flash']
+        invalid = [{}, {'reasoningEffort': 'high'}, {'variant': 'high', 'effort': 'max'}]
+        invalid.extend({'variant': v} for v in ('low', 'medium', 'xhigh', 'persistent', 'ultra', 'max'))
+        for options in invalid:
+            with self.subTest(options=options):
+                self.profile['candidates']['flash']['options'] = options
+                result = self.select(input_scope='public')
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['skipped'][0]['reason'], 'deepseek_requires_high')
+
+    def test_deepseek_cannot_review_or_model(self):
+        for task in ('compact_review', 'final_review', '3d_model'):
+            with self.subTest(task=task):
+                self.profile['routes'][task] = ['flash', 'flash-free']
+                result = self.select(task, input_scope='public', author_model='gpt-6.1-sol')
+                self.assertFalse(result['ok'])
+                reason = '3d_model_requires_astra_high' if task == '3d_model' else 'deepseek_routine_only'
+                self.assertEqual([s['reason'] for s in result['skipped']], [reason, reason])
 
     def test_expiring_candidates_require_runtime_and_use_tighter_bounds(self):
+        self.profile['routes']['standalone_runner'].remove('flash-free')
+        self.profile['candidates']['flash']['expires_at'] = '2026-12-12T00:00:00Z'
         result = self.select(input_scope='public', expected_seconds=None)
         self.assertEqual(result['candidate'], 'luna')
         self.assertTrue(all(item['reason'] == 'runtime_estimate_required'
                             for item in result['skipped']))
         soon = (self.now + timedelta(seconds=30)).isoformat()
-        self.profile['candidates']['packet']['expires_at'] = soon
+        self.profile['candidates']['flash']['expires_at'] = soon
         self.quota['pools']['qoder_cli']['free_until_utc'] = soon
         result = self.select(input_scope='public', expected_seconds=60)
         self.assertEqual(result['candidate'], 'luna')

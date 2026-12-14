@@ -15,7 +15,7 @@ import re
 
 REVIEW_TASKS = {'compact_review', 'final_review'}
 PROVIDER_POOLS = {
-    'pi_packet': 'pi_packet',
+    'opencode_freeinference': 'opencode_freeinference',
     'acpregistry_qoder_cli': 'qoder_cli',
     'acpregistry_kiro_cli': 'kiro_cli',
 }
@@ -30,16 +30,15 @@ def timestamp(value):
 
 
 # Policy bounds are code, never profile metadata. Dates are exclusive UTC bounds.
-POOL_EXPIRY = {'pi_packet': '2026-12-15T22:00:00Z',
-               'qoder_cli': '2026-12-20T00:00:00Z',
+POOL_EXPIRY = {'qoder_cli': '2026-12-20T00:00:00Z',
                'kiro_cli': '2027-01-01T00:00:00Z'}
 QUOTA_MAX_AGE = 900
-PACKET_MODEL = 'packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017'
+DEEPSEEK_MODELS = {'freeinference/deepseek-v4-flash', 'opencode/deepseek-v4.1-flash-free'}
 CODEX_MODELS = {'gpt-6-luna', 'gpt-6-1-sol', 'gpt-6-1-terra', 'gpt-6-2-astra', 'gpt-6-3-astra'}
 # Recognize Sol 6.2 in past runs without selecting it for new work.
 AUTHOR_MODELS = CODEX_MODELS | {'gpt-6-2-sol', 'claude-sonnet-5-5',
     'claude-opus-5-5', 'claude-fable', 'gemini-4-neon', 'gemini-4-hydrogen',
-    'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner'}
+    'deepseek-v4-flash', 'deepseek-v4-1-flash', 'deepseek-v4-1-reasoner'}
 
 
 def model_identity(value):
@@ -52,7 +51,7 @@ def model_identity(value):
     value = re.sub(r'[^a-z0-9]+', '-', value).strip('-')
     if value == 'astra':
         value = 'gpt-6-3-astra'
-    if value == 'deepseek-ai-deepseek-v4-1-flash-1017':
+    if value in ('deepseek-v4-1-flash-free', 'deepseek-ai-deepseek-v4-1-flash-1017'):
         value = 'deepseek-v4-1-flash'
     return value if value in AUTHOR_MODELS else None
 
@@ -61,8 +60,6 @@ def known_pool(candidate):
     model = candidate['model']
     provider = candidate['providerInstanceId'].casefold()
     detected = PROVIDER_POOLS.get(provider)
-    if model.startswith('packet-token-factory/'):
-        return 'pi_packet'
     if detected:
         return detected
     # Aliased provider IDs still obey the model/driver policy.
@@ -96,13 +93,13 @@ def admission(c, task, pool):
             return 'luna_routine_only'
         if identity == 'gpt-6-3-astra' and effort not in ('medium', 'high'):
             return 'astra_requires_medium_or_high'
-    elif pool == 'pi_packet':
-        if c['driverKind'] != 'pi' or model != PACKET_MODEL:
+    elif pool == 'opencode_freeinference':
+        if c['driverKind'] != 'opencode' or model not in DEEPSEEK_MODELS:
             return 'model_not_admitted'
-        if task in REVIEW_TASKS:
-            return 'packet_routine_only'
+        if task not in ('standalone_runner', 'bounded_public_code'):
+            return 'deepseek_routine_only'
         # Never claim high if the capability schema cannot express it.
-        if options != {'reasoningEffort': 'high'}:
+        if options != {'variant': 'high'}:
             return 'deepseek_requires_high'
     elif pool == 'qoder_cli':
         if c['driverKind'] != 'acpRegistry' or model not in ('efficient', 'fast'):
@@ -128,7 +125,7 @@ def rejection(c, caps, quota, now, task, scope, codex_only, author, expected_sec
         return 'codex_only'
     scopes = c['input_scopes']
     if (not isinstance(scopes, list) or scope not in scopes
-            or (pool_kind == 'pi_packet' and scope == 'private')):
+            or (pool_kind == 'opencode_freeinference' and scope == 'private')):
         return 'input_scope'
     if author and model_identity(c['model']) == author:
         return 'author_model'

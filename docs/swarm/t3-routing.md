@@ -17,8 +17,8 @@ JSON, печатает пригодный `target` для `delegate_task`, пр�
 
 | Класс | Назначение | Порядок примера |
 | --- | --- | --- |
-| `standalone_runner` | Прогоны тестов/плейтестов, lint, поиск, логи | Packet → Qoder efficient/fast → Luna |
-| `bounded_public_code` | Ограниченный код с проверяемой приёмкой | Packet → Qoder efficient/fast → Sol 6.1 medium |
+| `standalone_runner` | Прогоны тестов/плейтестов, lint, поиск, логи | DeepSeek V4 Flash → V4.1 Flash Free → Qoder efficient/fast → Luna |
+| `bounded_public_code` | Ограниченный код с проверяемой приёмкой | DeepSeek V4 Flash → V4.1 Flash Free → Qoder efficient/fast → Sol 6.1 medium |
 | `3d_model` | Создание и доработка 3D-моделей в Blender | `codex / gpt-6.3-astra` (`high`) |
 | `compact_review` | Малое внутреннее read-only ревью | Kiro Sonnet medium draining → Terra 6.1 medium → Astra 6.3 high |
 | `final_review` | Финальное внутреннее ревью | Astra 6.3 high → Terra 6.1 medium |
@@ -87,7 +87,7 @@ py -3 tools/t3_route.py --profile "$inputsDir/profile.json" --capabilities "$inp
 
 Кандидаты перечислены в `candidates`, порядок по классу — в `routes`. Машина без
 локального `quota_check.py` может сформировать тот же JSON из проверенных квот
-своих провайдеров. Используй канонические ключи `codex`, `pi_packet`, `qoder_cli`, `kiro_cli` в `pools` и время
+своих провайдеров. Используй канонические ключи `codex`, `opencode_freeinference`, `qoder_cli`, `kiro_cli` в `pools` и время
 замера с часовым поясом в `checked_at`. Непроверенные пулы пропускай. Например,
 для машины с одним доступным Codex запиши `{"checked_at": "<время замера>", "pools": {"codex": {"status": "OK"}}}`
 после проверки лимита в T3.
@@ -95,12 +95,12 @@ py -3 tools/t3_route.py --profile "$inputsDir/profile.json" --capabilities "$inp
 `--prefer NAME`
 поднимает только имя из текущего маршрута, не отменяя проверок. `--codex-only`
 фильтрует строго по `driverKind=codex`, а не ID аккаунта. Default scope — `private`;
-Packet доступен для public/sanitized при подтверждённой поддержке `high`. Определяй scope по брифу, вложениям
+`opencode_freeinference` доступен для public/sanitized при подтверждённой поддержке `high`. Определяй scope по брифу, вложениям
 и файлам, доступным делегату. Для работы в приватном checkout выбирай `private`.
-Пулы Packet, Qoder, Kiro и модель Luna пропускаются при финальном ревью.
+Пулы `opencode_freeinference`, Qoder, Kiro и модель Luna пропускаются при финальном ревью.
 
 Все статусы кроме OK отклоняются; WARN допускается только с `allow_warn: true`.
-Packet, Qoder и Kiro сверяются с квотой своего пула, определённого по провайдеру,
+`opencode_freeinference`, Qoder и Kiro сверяются с квотой своего пула, определённого по провайдеру,
 модели и драйверу; `pool` из профиля не может подменить квоту. Нулевые/отрицательные
 credits отклоняются. Для Kiro положительный остаток обязателен. Для каждого
 пула, включая Codex, обязателен `checked_at` с часовым поясом. Селектор принимает
@@ -111,8 +111,7 @@ credits отклоняются. Для Kiro положительный оста�
 Пул без подтверждённого времени замера исключи из снимка.
 `fresh_quota_seconds` может только уменьшить допустимый возраст.
 
-Границы допуска в UTC исключительные: Packet — `2026-12-15T22:00:00Z`
-(16 декабря в 00:00 по Киеву), Qoder — `2026-12-20T00:00:00Z`,
+Границы допуска в UTC исключительные: Qoder — `2026-12-20T00:00:00Z`,
 Kiro — `2027-01-01T00:00:00Z`. `expires_at`, `free_until_utc` и `trial_end`
 из входов могут сократить срок. Для `trial_end` граница — начало дня UTC.
 Для кандидата со сроком допуска укажи верхнюю оценку времени от вызова селектора до завершения делегата. Включи оставшиеся проверки, отправку задания, ожидание запуска и исполнение. Если задержка делает оценку неактуальной, пересчитай её и заново вызови селектор перед делегированием. Если верхняя оценка неизвестна, пропусти кандидата со сроком допуска.
@@ -135,13 +134,14 @@ Kiro — `2027-01-01T00:00:00Z`. `expires_at`, `free_until_utc` и `trial_end`
 Qoder efficient/fast допускает только `mode: auto`; Kiro Sonnet 5.5 — только
 `mode: semantic_reviewer` и `effortLevel: medium` для компактного ревью.
 
-DeepSeek Flash в этом селекторе требует `reasoningEffort: high`. В локальном снимке T3
-от 10–11 декабря 2026 модель Packet не публикует options: с таким снимком кандидат
-из примера **будет пропущен** (`unsupported_option:reasoningEffort`), и сработает
-Qoder/Codex. Не удаляй high для обхода отказа: профиль без него тоже отклоняется.
-Пример показывает требуемую политику, а не обещание поддержки опции провайдером.
-До запуска Packet нужно подтверждение настройки high в живой схеме; если адаптер
-экспортирует другой ключ, потребуется отдельное проверенное изменение селектора.
+Для `opencode_freeinference` (драйвер `opencode`) пример сначала проверяет
+`freeinference/deepseek-v4-flash` (`flash`), затем `opencode/deepseek-v4.1-flash-free`
+(`flash-free`). Обе модели доступны только для `standalone_runner` и `bounded_public_code`.
+Единственная допустимая настройка — `{"variant": "high"}`. Если живая схема модели
+не предлагает `high` для `variant`, селектор переходит к следующему кандидату
+(`unsupported_option:variant`). Даже если схема предлагает `max`, он запрещён по §5.
+У пула нет фиксированной даты отключения в коде. Сроки из профиля и квоты обязательны,
+если заданы.
 
 `requirements` из профиля игнорируются. Выход содержит только фиксированные
 требования Kiro: `checkpoint_after_each_step`, `compact_read_only_review`.

@@ -1,13 +1,15 @@
 {
   "routes": {
     "standalone_runner": [
-      "packet",
+      "flash",
+      "flash-free",
       "qoder-efficient",
       "qoder-fast",
       "luna"
     ],
     "bounded_public_code": [
-      "packet",
+      "flash",
+      "flash-free",
       "qoder-efficient",
       "qoder-fast",
       "implementation-sol"
@@ -26,19 +28,33 @@
     ]
   },
   "candidates": {
-    "packet": {
-      "providerInstanceId": "local-packet",
-      "driverKind": "pi",
-      "model": "packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017",
+    "flash": {
+      "providerInstanceId": "opencode_freeinference",
+      "driverKind": "opencode",
+      "model": "freeinference/deepseek-v4-flash",
       "options": {
-        "reasoningEffort": "high"
+        "variant": "high"
       },
-      "pool": "pi_packet",
+      "pool": "opencode_freeinference",
       "input_scopes": [
         "public",
         "sanitized"
       ],
-      "expires_at": "2026-12-15T22:00:00Z",
+      "allow_warn": true,
+      "fresh_quota_seconds": 900
+    },
+    "flash-free": {
+      "providerInstanceId": "opencode_freeinference",
+      "driverKind": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "options": {
+        "variant": "high"
+      },
+      "pool": "opencode_freeinference",
+      "input_scopes": [
+        "public",
+        "sanitized"
+      ],
       "allow_warn": true,
       "fresh_quota_seconds": 900
     },
