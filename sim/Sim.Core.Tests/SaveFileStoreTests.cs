@@ -111,6 +111,7 @@ public sealed class SaveFileStoreTests(ITestOutputHelper output)
     [InlineData("kind", SaveErrorCode.InvalidFormat)]
     [InlineData("trailing", SaveErrorCode.InvalidFormat)]
     [InlineData("comma", SaveErrorCode.InvalidFormat)]
+    [InlineData("leadingZero", SaveErrorCode.InvalidFormat)]
     [InlineData("missing", SaveErrorCode.InvalidFormat)]
     [InlineData("utf8", SaveErrorCode.InvalidFormat)]
     public void RejectsDamagedEnvelopeOnDisk(string fault, SaveErrorCode expected)
@@ -125,6 +126,12 @@ public sealed class SaveFileStoreTests(ITestOutputHelper output)
             case "utf8": File.WriteAllBytes(slot.Path, [0x7b, 0xff, 0x7d]); break;
             case "trailing": File.AppendAllText(slot.Path, "{}"); break;
             case "comma": File.WriteAllText(slot.Path, json[..^1] + ", }"); break;
+            case "leadingZero":
+                const string versionKey = "\"schemaVersion\":";
+                int versionIndex = json.IndexOf(versionKey, StringComparison.Ordinal);
+                Assert.True(versionIndex >= 0);
+                File.WriteAllText(slot.Path, json.Insert(versionIndex + versionKey.Length, "0"));
+                break;
             default:
                 if (fault == "checksum") fields["checksum"] = "bad";
                 else if (fault == "missing") fields.Remove("kind");

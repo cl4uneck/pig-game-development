@@ -64,6 +64,9 @@ namespace Sim.Core
                 if (token is ' ' or '\t' or '\n' or '\r') continue;
                 if (previous == '}' || (token == '}' && previous == ',')) return false;
                 if (previous == '\0' ? token != '{' : token is '{' or '[' or ']') return false;
+                if ((previous == ':' || previous == '-') && token == '0' &&
+                    index + 1 < bytes.Length && bytes[index + 1] >= '0' && bytes[index + 1] <= '9')
+                    return false;
                 inString = token == '"';
                 previous = token;
             }
