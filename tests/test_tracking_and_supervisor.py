@@ -267,7 +267,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
 
         readme = (self.tmp / "README.md").read_text(encoding="utf-8")
         self.assertIn("| `cl4uneck` | 1 | 1 / 1 | 10m | `███████░░░` 67% | н/д | gpt-6.1-terra |", readme)
-        self.assertIn("| `teammate2` | 1 | 1 / 1 | 5m | `███░░░░░░░` 33% | н/д | deepseek/deepseek-v4.1-reasoner |", readme)
+        self.assertIn("| `teammate2` | 1 | 1 / 1 | 5m | `███░░░░░░░` 33% | н/д | deepseek-v4.1-reasoner |", readme)
         self.assertIn("| `my-personal-skill` | `external` | 1 | 1 |", readme)
         self.assertIn("| `task-delegation` | `home` | 2 | 2 |", readme)
         self.assertIn("| `custom-helper.sh` | `external` | 1 | 1 |", readme)
@@ -374,7 +374,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("*(Нет событий роя)*", readme)
         self.assertIn("Параллельные тесты · н/д", readme)
         self.assertNotIn("$0.00", readme)
-        self.assertIn("📋 Последние 30 задач и запусков", readme)
+        self.assertIn("📋 Журнал задач и запусков · 0", readme)
 
         sfile = self._init("sw_tbl", "--machine", "m1")
         def add(*args):
@@ -405,11 +405,11 @@ class TestTrackingAndSupervisor(unittest.TestCase):
 
     # --- честная сводка: попытки / завершённые / уникальные, стоимость, лимиты ---
 
-    def _write_session(self, name: str, handle: str, tasks: list[dict]) -> None:
+    def _write_session(self, name: str, handle: str, tasks: list[dict], milestone="M0") -> None:
         d = self.tmp / "logs" / "sessions"
         d.mkdir(parents=True, exist_ok=True)
         (d / f"{name}.json").write_text(
-            json.dumps({"session_id": name, "date": "2026-12-12", "contributor": handle, "milestone": "M0", "tasks": tasks}),
+            json.dumps({"session_id": name, "date": "2026-12-12", "contributor": handle, "milestone": milestone, "tasks": tasks}),
             encoding="utf-8",
         )
 
@@ -421,7 +421,42 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             run["estimated_api_cost_usd"] = cost
         return run
 
+    def test_empty_dashboard(self):
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["total_sessions"], 0)
+        self.assertFalse(summary["profiles"])
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| 0 | 0 / 0 · готово н/д |", text)
+        self.assertIn("Журнал задач и запусков · 0", text)
+
+    def test_untimed_milestones_by_volume_then_name(self):
+        for name, count in (("z", 1), ("a", 1), ("M1b", 9)):
+            self._write_session(name, "alice", [{"task_id": f"{name}-{i}", "runs": []}
+                                                for i in range(count)], milestone=name)
+        text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        self.assertLess(text.index("| M1b |"), text.index("| a |"))
+        self.assertLess(text.index("| a |"), text.index("| z |"))
+
+    def test_journal_code_pipe(self):
+        self._write_session("a", "alice", [{"task_id": "A|B", "runs": []}])
+        text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        self.assertIn(r"`A\|B`", text)
+        self.assertIn("Журнал задач и запусков · 1", text)
+
+    def test_hit_rate_uses_only_paired_input(self):
+        self._write_session("a", "alice", [{"task_id": "A", "runs": [
+            dict(self._run(), tokens={"input": 100, "cached_input": 95}),
+            dict(self._run(), tokens={"input": 50}),
+        ]}])
+        text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        self.assertEqual(text.count("| 150 | 95 (95% из 100) |"), 2)
+
     def test_dashboard_aliases_and_partial_telemetry(self):
+        self.assertEqual(supervisor_sync.role_name("research"), "researcher")
+        self.assertEqual(supervisor_sync.resource_name("tool", "functions.exec", {}), "exec_command")
+        self.assertEqual(supervisor_sync.resource_name("tool", "merge.py", {}), "tools/merge")
+        for provider in ("deepseek", "opencode"):
+            self.assertEqual(supervisor_sync.model_name(provider + "/deepseek-v4-flash"), "deepseek-v4-flash")
         contributor.ensure_profile(self.tmp, "Alice")
         (self.tmp / "tools/example.py").touch()
         skill = self.tmp / ".agents/skills/example"

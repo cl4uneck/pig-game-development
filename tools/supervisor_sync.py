@@ -67,7 +67,7 @@ LIMIT_LABELS = (
 def limits_text(limits: dict) -> str:
     """Текст о пределах строится из swarm_config.json: число, `null` (снят) или нет ключа (нет данных)."""
     if not limits:
-        return "лимиты параллельности: нет данных в `tools/swarm_config.json`"
+        return "Лимиты параллельности: нет данных в `tools/swarm_config.json`"
     parts = []
     for key, capped, free in LIMIT_LABELS:
         if key not in limits:
@@ -78,7 +78,7 @@ def limits_text(limits: dict) -> str:
             parts.append(f"до {limits[key]} {capped}")
         else:
             parts.append(f"{free}: нет данных")
-    return f"лимиты параллельности по `tools/swarm_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
+    return f"Лимиты параллельности по `tools/swarm_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -109,7 +109,9 @@ def cost_cell(amount: float, known: int, total: int) -> str:
     return f"~{value}{'+' if known < total else ''} ({known}/{total})"
 
 
+TOOL_ALIASES = {"merge.py": "tools/merge", "functions.exec": "exec_command"}
 ROLE_ALIASES = {
+    "research": "researcher",
     "tools-engineer": "tool-engineer", "tools-programmer": "tool-engineer",
     "tooling": "tool-engineer", "technical-writer": "tech-writer",
 }
@@ -122,10 +124,10 @@ def role_name(name: str) -> str:
 
 def model_name(name: str) -> str:
     name = re.sub(r"[\s_]+", "-", name.strip().casefold())
-    name = re.sub(r"^(openai|codex|anthropic|google|antigravity)/", "", name)
+    name = re.sub(r"^(openai|codex|anthropic|google|antigravity|deepseek|opencode)/", "", name)
     name = re.sub(r"^codex-luna(?:-low|-medium)?$", "gpt-6-luna", name)
     name = name.replace("qoder-cli/", "qoder/").replace("mistral-vibe/", "mistral/")
-    name = re.sub(r"^(deepseek/|packet-token-factory/deepseek-ai-)(?=deepseek-v4-1-flash-1017$)", "", name)
+    name = re.sub(r"^packet-token-factory/deepseek-ai-(?=deepseek-v4-1-flash-1017$)", "", name)
     if name == "codex-terra":
         return "gpt-6.1-terra"
     if name.startswith(("gpt-", "claude-", "deepseek-")):
@@ -170,6 +172,7 @@ def resource_name(cat: str, raw: str, home: dict) -> str:
         return role_name(name) if not name.isdecimal() and " " not in name else ""
     if cat == "tool":
         name = name.replace("\\", "/").removeprefix("./").partition(" ")[0].rstrip(";")
+        name = TOOL_ALIASES.get(name, name)
         if re.fullmatch(r"py|python(?:3(?:\.\d+)*)?", name):
             return "python"
     return home.get((cat, name), name)
@@ -401,7 +404,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
                 model_effort_sec[pair] += sec
                 model_effort_cost[pair] += cost_val
                 contrib_model_counts[handle][pair] += 1
-                task_models.append(f"`{cell(model)}` (`{cell(effort)}`)")
+                task_models.append(f"`{cell(model, code=True)}` (`{cell(effort, code=True)}`)")
 
                 prof["active_time_sec"] += sec
                 prof["estimated_api_cost_usd"] = round(prof["estimated_api_cost_usd"] + cost_val, 6)
@@ -527,11 +530,11 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     return summary, violations
 
 
-def cell(value, limit=None):
+def cell(value, limit=None, *, code=False):
     text = " ".join(str(value).split())
     if limit and len(text) > limit:
         text = text[:limit - 1].rstrip() + "…"
-    return text.replace("|", "&#124;").replace("<", "&lt;").replace("`", "&#96;")
+    return text.replace("|", r"\|" if code else "&#124;").replace("<", "&lt;").replace("`", "&#96;")
 
 
 def percent(value, total=1):
@@ -561,7 +564,7 @@ def table(lines, header, rows):
 def ranked(summary, kind, total, limit=None):
     items = sorted(summary[kind].items(), key=lambda pair: (-pair[1]["runs"], pair[0]))
     for name, data in items[:limit]:
-        row = [f"`{cell(name)}`", data["runs"], duration(data["sec"]), share(data["sec"], total)]
+        row = [f"`{cell(name, code=True)}`", data["runs"], duration(data["sec"]), share(data["sec"], total)]
         if kind == "models":
             row.append(cost_cell(data["cost"], data["known"], data["runs"]))
         yield row
@@ -590,8 +593,10 @@ def token_row(label, tokens, counts, accuracy, cost, known, runs):
         return format_int(tokens[key]) if counts[key] else "н/д"
 
     cached = amount("cached_input")
-    if counts["cache_base"]:
-        cached += f" ({percent(counts['cache_hits'], counts['cache_base'])})"
+    base = counts["cache_base"]
+    if base:
+        scope = f" из {format_int(base)}" if base < tokens["input"] else ""
+        cached += f" ({percent(counts['cache_hits'], base)}{scope})"
     reported = counts["reported"]
     total = format_int(tokens["total"]) if reported else "н/д"
     accuracy = {"mixed (exact+est.)": "смешанная", "estimated": "оценка", "n/a": "н/д"}.get(accuracy, accuracy)
@@ -604,11 +609,12 @@ def render_flow(lines, summary):
     people = summary["swarm"]["participants"].values()
     pt = summary["parallel_stats"]
     used, runs = pt["parallel_runs"], pt["tasks_with_tests"]
-    tests = f"{used}/{runs} ({percent(used, runs)})" if runs else "н/д"
+    tests = f"{used} из {runs} задач с тестами ({percent(used, runs)})" if runs else "н/д"
     suites = f"{pt['suites_passed']}/{pt['suites_total']} наборов пройдено" if pt["suites_total"] else "н/д"
+    details = f"{suites} · no-fail-fast {pt.get('no_fail_fast', 0)} из {runs}" if runs else "н/д"
     lines.extend(["### 🐝 Поток роя и качество", ""])
     if not sw["events_total"]:
-        lines.extend(["*(Нет событий роя)*", "", f"Параллельные тесты · {tests} · {suites}", ""])
+        lines.extend(["*(Нет событий роя)*", "", f"Параллельные тесты · {tests} · {details}", ""])
         return
     claims = sum(p["claims"] for p in people)
     reviews = sum(p["reviews"] for p in people)
@@ -626,7 +632,7 @@ def render_flow(lines, summary):
         ("needs-human", sw["needs_human"], f"{percent(sw['merged_without_needs_human_share'])} слияний без эскалации"),
         ("Конкуренция", f"Перехваты {sw['takeovers']}",
          f"Проиграно гонок {sw['lost_races']} · очищено stale {sw['stale_claims_reaped']} · групп трений {len(summary['frictions'])}"),
-        ("Параллельные тесты", tests, f"{suites} · no-fail-fast {pt.get('no_fail_fast', 0)}/{runs}" if runs else "н/д"),
+        ("Параллельные тесты", tests, details),
         ("Остановки сессий", sum(summary["stops"].values()) or "н/д", stops or "н/д"),
     ])
     table(lines, "Показатель | Значение | Детали", rows)
@@ -659,7 +665,7 @@ def journal_rows(tasks):
         resources = ", ".join(cell(name) for name in used[:4]) or "—"
         if len(used) > 4:
             resources += f" +{len(used) - 4}"
-        yield (task["date"], f"`{cell(task['task_id'])}` {cell(task['title'], 60)}", f"{icon} `{cell(status)}`",
+        yield (task["date"], f"`{cell(task['task_id'], code=True)}` {cell(task['title'], 60)}", f"{icon} `{cell(status, code=True)}`",
                cell(task["contributor"]), task["models"], format_duration(task["active_sec"]) if task["active_sec"] else "—",
                resources, cost_cell(task["cost"], task["known"], task["runs"]))
 
@@ -673,7 +679,7 @@ def efficiency_rows(summary):
             if stats["reported"]:
                 tokens = format_int(round(stats["tokens"] / merged)) + f" ({stats['reported']}/{stats['runs']})"
             cost = cost_cell(stats["cost"] / merged, stats["known"], stats["runs"])
-        yield (f"`{cell(handle)}`", person["claims"], merged, person["reviews"], person["returns"], person["takeovers"],
+        yield (f"`{cell(handle, code=True)}`", person["claims"], merged, person["reviews"], person["returns"], person["takeovers"],
                swarm_stats.fmt_dur(person["claim_to_merge_median_sec"]), tokens, cost)
 
 
@@ -687,11 +693,11 @@ def render_details(lines, summary, total, max_tasks):
     for category, title in (("skill", "Скиллы"), ("subagent", "Субагенты"), ("tool", "Инструменты")):
         lines.extend([f"#### {title}", ""])
         table(lines, "Название | Источник | Использования | Участники | Последняя дата", (
-            (f"`{cell(r['name'])}`", f"`{r['origin']}`", r["uses"], len(r["contributors"]), r["last_used"])
+            (f"`{cell(r['name'], code=True)}`", f"`{r['origin']}`", r["uses"], len(r["contributors"]), r["last_used"])
             for r in resources if r["category"] == category))
     tasks = summary["task_rows"]
     lines.extend(["</details>", "",
-                  f"<details><summary><b>📋 Последние {max_tasks} задач и запусков</b> (из {len(tasks)})</summary>", ""])
+                  f"<details><summary><b>📋 Журнал задач и запусков · {min(max_tasks, len(tasks))}</b> (из {len(tasks)})</summary>", ""])
     lines.extend(["Внутри одной даты записи идут в обратном порядке чтения журналов. Время запуска в них не указано.", ""])
     table(lines, "Дата | Задача | Статус | Автор | Модель (effort) | Время | Ресурсы | API-оценка",
           journal_rows(tasks[:max_tasks]))
@@ -739,7 +745,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     sessions = summary["total_sessions"]
     lines = ["## 📊 Статистика проекта", "",
              f"> Снимок `{summary['snapshot_date']}` · период `{summary['period']}` · сессий `{sessions}` · автосборка `tools/supervisor_sync.py`", ""]
-    table(lines, "Сессии | Задачи (уник. / всего) | Активное время | Слито в рое | Цикл claim → merge | API-эквивалент (оценка)", [
+    table(lines, "Сессии | Задачи (уник. готово / записей) | Активное время | Слито в рое | Цикл claim → merge | API-эквивалент (оценка)", [
         (sessions, f"{ts['unique_completed']} / {ts['attempted']} · готово {percent(ts['completed_records'], ts['attempted'])}",
          duration(total), f"{sw['tasks_merged']} · возвраты {percent(sw['pr_return_share'])}" if sw["events_total"] else "н/д",
          timing, cost_cell(cost, cs["runs_total"] - cs["runs_unknown"], cs["runs_total"]))])
@@ -762,11 +768,12 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     table(lines, "Майлстоун | Сессии | Задачи (готово / всего) | Активное время | Доля | Ведущая модель", (
         (cell(name), ms["sessions"], f"{ms['done']} / {ms['tasks']}", duration(ms["sec"]), share(ms["sec"], total),
          cell(ms["models"].most_common(1)[0][0]) if ms["models"] else "н/д")
-        for name, ms in sorted(summary["milestones"].items(), key=lambda item: -item[1]["sec"])))
+        for name, ms in sorted(summary["milestones"].items(), key=lambda item: (
+            -item[1]["sec"], -item[1]["tasks"], -item[1]["sessions"], item[0]))))
     render_flow(lines, summary)
-    lines.extend(["### 🤖 Модели, роли и расход токенов", "", "#### Топ моделей", ""])
+    lines.extend(["### 🤖 Модели, роли и расход токенов", "", "#### Топ моделей *(по запускам)*", ""])
     table(lines, MODEL_HEADER, ranked(summary, "models", total, 6))
-    lines.extend(["#### Топ ролей субагентов", ""])
+    lines.extend(["#### Топ ролей субагентов *(по запускам)*", ""])
     table(lines, ROLE_HEADER, ranked(summary, "roles", total, 6))
     lines.extend(["#### Расход токенов", ""])
     table(lines, "Контрибьютор | Input | Cached (hit %) | Output | Всего | API-оценка | Покрытие / точность",

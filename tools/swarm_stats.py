@@ -94,9 +94,15 @@ def canonicalize_handles(sessions: list[dict], preferred=()) -> None:
     """Resolve case variants before event deduplication and owner attribution."""
     counts = Counter()
     for session in sessions:
-        counts[session.get("contributor") or "unknown"] += 1
+        if not isinstance(session.get("contributor"), str) or not session["contributor"]:
+            session["contributor"] = "unknown"
+        counts[session["contributor"]] += 1
         for event in session.get("swarm_events") or []:
-            if isinstance(event, dict) and event.get("actor"):
+            if not isinstance(event, dict):
+                continue
+            if not isinstance(event.get("actor"), str):
+                event.pop("actor", None)
+            elif event["actor"]:
                 counts[event["actor"]] += 1
     names = {"unknown": "unknown"}
     for name in preferred:
@@ -104,7 +110,7 @@ def canonicalize_handles(sessions: list[dict], preferred=()) -> None:
     for name in sorted(counts, key=lambda h: (-counts[h], h.islower(), h)):
         names.setdefault(name.casefold(), name)
     for session in sessions:
-        session["contributor"] = names[(session.get("contributor") or "unknown").casefold()]
+        session["contributor"] = names[session["contributor"].casefold()]
         for event in session.get("swarm_events") or []:
             if isinstance(event, dict) and event.get("actor"):
                 event["actor"] = names[event["actor"].casefold()]

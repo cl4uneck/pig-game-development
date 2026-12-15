@@ -192,6 +192,13 @@ class TestCliAndGithub(unittest.TestCase):
             rc = swarm_stats.main(list(argv))
         return rc, buf.getvalue()
 
+    def test_non_string_handles_fall_back_before_deduplication(self):
+        event = {"type": "review", "at": "2026-12-14T10:00:00Z", "actor": ["alice"]}
+        sessions = [{"contributor": {}, "swarm_events": [event]},
+                    {"contributor": "Bob", "swarm_events": [dict(event, actor=42)]}]
+        swarm_stats.canonicalize_handles(sessions)
+        self.assertCountEqual([e["actor"] for e in swarm_stats.collect_events(sessions)], ["unknown", "Bob"])
+
     def test_handle_case_before_event_deduplication(self):
         event = {"type": "review", "at": "2026-12-14T10:00:00Z", "actor": "alice"}
         sessions = [{"contributor": "ALICE", "swarm_events": [event, dict(event, actor="Alice")]}]

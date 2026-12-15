@@ -23,7 +23,7 @@
     "gpt-6.1-sol (high)": 7,
     "mistral/zai-glm-5-3-flash-vibe-free (high)": 7,
     "gpt-6.2-sol (low)": 6,
-    "opencode/deepseek-v4.1-flash-free (high)": 6,
+    "deepseek-v4.1-flash-free (high)": 6,
     "gpt-6.1-sol (low)": 4,
     "qoder/efficient (default)": 3,
     "claude-sonnet-5.5 (high)": 2,
