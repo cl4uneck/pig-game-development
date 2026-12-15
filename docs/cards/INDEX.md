@@ -19,7 +19,7 @@
 | C-02 | Сессия уровня T3 на двух машинах (повторяется) | C | M1b (1.14), M2 (2.1), M3 | [`C-coop-qa.md`](C-coop-qa.md) |
 | C-03 | Шлюз B: четыре игрока через Steam | C | M4 | [`C-coop-qa.md`](C-coop-qa.md) |
 | C-04 | Сессии через SDR в разных регионах | C | M5 | [`C-coop-qa.md`](C-coop-qa.md) |
-| C-05 | GPU-раннер и ночные доказательства | C | M1b | [`C-coop-qa.md`](C-coop-qa.md) |
+| C-05 | Локальные снимки и видео на GPU автора PR | C | M1b | [`C-coop-qa.md`](C-coop-qa.md) |
 | C-06 | Проверка на Steam Deck и геймпадах | C (или владелец Deck из L-16) | M2 (2.19, геймпады), M4 (Deck), M6 | [`C-coop-qa.md`](C-coop-qa.md) |
 | C-07 | Внешние люди: тестеры, носители английского, четвёртый игрок | C | M2 (набор), M3, M4, M5 | [`C-coop-qa.md`](C-coop-qa.md) |
 | L-01 | Тикет Unity (0.3) и правило по умолчанию | O | M0 (0.3) | [`L-steam-legal.md`](L-steam-legal.md) |
@@ -120,7 +120,7 @@
 | Б3 | readiness-review §3 | O | Сгенерированные ассеты, .meta, LFS | L-03 |
 | Б4 | readiness-review §3 | S, O | Формат спеки и рамки самостоятельности | GD-00, GD-04 |
 | Б5 | readiness-review §3 | S | 5 кооп-вопросов до 2.2 | GD-01 |
-| Б6 | readiness-review §3 | C | Раннер с GPU для снимков | C-05 |
+| Б6 | readiness-review §3 | C | Локальные снимки на GPU автора PR | C-05 |
 | Б7 | readiness-review §3 | S | Конвейер строк, NR-00 | NR-00, NR-02 |
 | Б8 | readiness-review §3 | O | Стек UI | L-04 |
 | Б9 | readiness-review §3 | S | Числовая модель цикла и спека kill-теста | GD-02, GD-05, GD-11 |
@@ -142,7 +142,7 @@
 | 0.6+ | readiness-review §4 | все | CC0 запасной путь, без звуков страдания, субтитры | ALL-01, AUI-ALL1 |
 | 0.7+ | readiness-review §4 | O | Steam Deck и эталонный ПК | L-16 |
 | 0.8+ | readiness-review §4 | S | Референсы стиля | ALL-04 |
-| 1.11+ | readiness-review §4 | C | Манифест, dod, Stop-хуки, GPU-раннер | PROD-C1, C-05 |
+| 1.11+ | readiness-review §4 | C | Манифест, dod, Stop-хуки, локальные GPU-проверки | PROD-C1, C-05 |
 | 1.12+ | readiness-review §4 | C | Метрики, учёт лимитов | PROD-C3 |
 | 1.16 | readiness-review §4 | O | Бэклог как код | PROD-L1 |
 | 1.17 | readiness-review §4 | S | Дайджест приёмки | PROD-S1 |
@@ -217,7 +217,7 @@
 | narr-store | plan.json toolkit-tasks: бэклог S | S | Текст магазина | NR-09 |
 | 6a-a11y | readiness-review §6а | S, C | Доступность: минимум M3 | GD-10, AUI-ALL1, NR-19 |
 | 6a-release-steamworks | readiness-review §6а | O | Релиз: ручные шаги и live ops | L-08, L-09, L-10, L-11, PROD-L3, PROD-C4 |
-| §9-cards | readiness-review §9 | S, O, C | Осталось построить: арт и анимация, ADR-007 для O, GPU-раннер, замер на Deck | ART-S1, ART-S2, ART-S3, ANIM-S1, ANIM-S3, ANIM-S4, L-03, C-05, C-06, ART-S4, ART-S5 |
+| §9-cards | readiness-review §9 | S, O, C | Осталось построить: арт и анимация, ADR-007 для O, локальные GPU-проверки, замер на Deck | ART-S1, ART-S2, ART-S3, ANIM-S1, ANIM-S3, ANIM-S4, L-03, C-05, C-06, ART-S4, ART-S5 |
 | 6a-3d | readiness-review §6а | S | 3D-модели и окружение: спека, сборка в Blender, лист на 16 ассетов, модули пачками по 10 | ART-S1, ART-S2, ART-S3, ART-S5 |
 | 6a-anim | readiness-review §6а | S | Анимация: риги, клипы, ролики смерти, люди из CC0 и мокапа | ANIM-S1, ANIM-S2, ANIM-S3, ANIM-S4, ANIM-ALL1, ANIM-L1, ALL-05 |
 | 6a-design | readiness-review §6а | S | Геймдизайн и уровни: модель цикла, полосы баланса, стадии | GD-00, GD-01, GD-02, GD-03, GD-04, GD-05, GD-06, GD-07, GD-09, GD-11, GD-12, GD-13, GD-15 |
@@ -228,7 +228,7 @@
 | 6a-vfx | readiness-review §6а | S | VFX, материалы, свет: свет стадии, контраст, проверка по метрикам | ART-S4 |
 | 6a-code | readiness-review §6а | O, C | Код и архитектура: стек, бэклог как граф задач, перенос инструментов | L-04, PROD-L1, C-00 |
 | 6a-harness | readiness-review §6а | C, S | Харнесс и процесс: «готово», приёмка только человеком, дайджест, метрики | PROD-C1, C-00, ALL-06, L-20, PROD-S1, PROD-C3, ALL-02 |
-| 6a-qa | readiness-review §6а | C, S | QA, боты, производительность: GPU-раннер, Deck, калибровка ботов | C-05, C-06, GD-08, L-16 |
+| 6a-qa | readiness-review §6а | C, S | QA, боты, производительность: локальные GPU-проверки, Deck, калибровка ботов | C-05, C-06, GD-08, L-16 |
 | 6a-marketing | readiness-review §6а | O, S, C | Релиз и маркетинг: Next Fest, «Скоро», страница, трейлер, девлоги | L-06, PROD-L4, PROD-S2, PROD-C4, NR-09, NR-16 |
 | 6a-legal | readiness-review §6а | O | Юридическое и лицензии: юрист, лицензии кода и звука, договор участников | L-13, L-17, AUI-L1, L-03, L-19, PROD-L2 |
 | 6a-coop-qa | readiness-review §6а | C | Кооп-QA по сети: сессии на двух машинах, четыре игрока, SDR, внешние люди | C-01, C-02, C-03, C-04, C-07 |

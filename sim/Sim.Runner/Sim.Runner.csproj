@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Sim.Core/Sim.Core.csproj" />
+    <Compile Include="../Sim.Core.Tests/RepoPaths.cs" Link="Forks/RepoPaths.cs" />
+    <Compile Include="../Sim.Core.Tests/Forks/ForkAcceptance.cs;../Sim.Core.Tests/Forks/ForkBot.cs;../Sim.Core.Tests/Forks/ForkFixture.cs" Link="Forks/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

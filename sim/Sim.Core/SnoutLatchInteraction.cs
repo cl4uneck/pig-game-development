@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using Sim.Core.Validator;
 
 namespace Sim.Core
 {
@@ -15,6 +17,8 @@ namespace Sim.Core
     {
         private const float BaseDurationSeconds = 12f;
         private const float BaseNoise = 20f;
+        private const int PreparationTicks = 12 * SimTick.Hz;
+        private const float PreparationNoise = 20f;
         private const string LeverAbilityId = "lever";
 
         private bool _pinNeedsPreparation;
@@ -25,14 +29,19 @@ namespace Sim.Core
 
         public bool IsOpen { get; private set; }
         public int HeldTicks { get; private set; }
+        public event Action<float>? PinPrepared;
 
         public SnoutLatchInteraction(bool hasInstalledPin = false)
         {
             _pinNeedsPreparation = hasInstalledPin;
         }
 
-        /// <summary>Records preparation completed by the host or fixture.</summary>
-        public void ConfirmPinPrepared() => _pinNeedsPreparation = false;
+        public static SnoutLatchInteraction FromEdge(EdgeDef edge)
+        {
+            if (edge == null) throw new ArgumentNullException(nameof(edge));
+            var latch = edge.Requirements.Single(requirement => requirement.TagId == RequirementDef.LatchTag);
+            return new SnoutLatchInteraction(latch.LatchSplint);
+        }
 
         /// <summary>
         /// Advances one tick with the host's selected holder. Valid contact includes the
@@ -48,7 +57,7 @@ namespace Sim.Core
             PigResourceState resources,
             bool useLever = false)
         {
-            if (IsOpen || _pinNeedsPreparation || !held || !hasValidContact || !hasFreeTravel)
+            if (IsOpen || !held || !hasValidContact || !hasFreeTravel)
             {
                 ResetHold();
                 return null;
@@ -63,29 +72,59 @@ namespace Sim.Core
                 if (useLever && !string.Equals(loadout.ActiveAbility?.Id, LeverAbilityId, StringComparison.Ordinal))
                     return null;
 
-                var profile = BreedLoadoutEvaluator.EvaluateAction(loadout, BaseDurationSeconds, BaseNoise, useLever);
-                // Keep the multiplication at the evaluator's float precision before rounding to whole ticks.
-                int requiredTicks = Math.Max(1, checked((int)Math.Ceiling(profile.DurationSeconds * SimTick.Hz)));
-                if (float.IsNaN(profile.Noise) || float.IsInfinity(profile.Noise))
-                    throw new ArgumentOutOfRangeException(nameof(loadout), "Evaluated noise must be finite.");
-
-                // Activating lever spends resources at the start; dropping contact cancels the hold.
-                if (useLever && !BreedLoadoutEvaluator.TryActivateAbility(loadout, resources).Succeeded)
+                if (_pinNeedsPreparation)
+                    _requiredTicks = PreparationTicks;
+                else if (!TryStartOpening(loadout, resources, useLever))
                     return null;
 
                 _holder = resources;
                 _usingLever = useLever;
-                _requiredTicks = requiredTicks;
-                _openingNoise = profile.Noise;
             }
 
             HeldTicks++;
             if (HeldTicks < _requiredTicks)
                 return null;
 
-            IsOpen = true;
             ResetHold();
+            if (_pinNeedsPreparation)
+            {
+                _pinNeedsPreparation = false;
+                PinPrepared?.Invoke(PreparationNoise);
+                return null;
+            }
+
+            IsOpen = true;
             return new SnoutLatchOpening(_openingNoise);
+        }
+
+        private bool TryStartOpening(ResolvedLoadout loadout, PigResourceState resources, bool useLever)
+        {
+            var profile = BreedLoadoutEvaluator.EvaluateAction(loadout, BaseDurationSeconds, BaseNoise, useLever);
+            // Keep the multiplication at the evaluator's float precision before rounding to whole ticks.
+            int requiredTicks = Math.Max(1, checked((int)Math.Ceiling(profile.DurationSeconds * SimTick.Hz)));
+            if (float.IsNaN(profile.Noise) || float.IsInfinity(profile.Noise))
+                throw new ArgumentOutOfRangeException(nameof(loadout), "Evaluated noise must be finite.");
+
+            // Activating lever spends resources at the start; dropping contact cancels the hold.
+            if (useLever && !BreedLoadoutEvaluator.TryActivateAbility(loadout, resources).Succeeded)
+                return false;
+
+            _requiredTicks = requiredTicks;
+            _openingNoise = profile.Noise;
+            return true;
+        }
+
+        /// <summary>
+        /// Cancels an unfinished hold of this pig exactly as lost input does: the latch stays in
+        /// its last confirmed state and the next hold starts from zero. Returns false when the
+        /// pig is not holding this latch.
+        /// </summary>
+        public bool CancelHold(PigResourceState resources)
+        {
+            if (resources == null) throw new ArgumentNullException(nameof(resources));
+            if (!ReferenceEquals(_holder, resources)) return false;
+            ResetHold();
+            return true;
         }
 
         private void ResetHold()

@@ -35,8 +35,8 @@ Result (gate.json "status" and the exit code):
 Exit 12/17 (no editor answered, editor busy) and 7 for recompile: unity status --until-ready, then retry,
 at most RETRY_MAX times.
 
-As a tools/check check the gate is opt-in until A6b.2 (cl4uneck/pig-game-development#37) wires it into
-CI: without PIG_UNITY_GATE=1, and always with --ci, it reports status "blocked".
+For game/ or sim/ changes the PR author runs all steps locally and attaches the report for HEAD.
+The tools/check wrapper reports "blocked" without PIG_UNITY_GATE=1 and always with --ci.
 Stdlib only.
 """
 from __future__ import annotations
@@ -70,7 +70,6 @@ except ImportError:  # run as a script
 
 STEPS = ("recompile", "editmode", "playmode", "build")
 ENABLE_ENV = "PIG_UNITY_GATE"
-FOLLOW_UP = "cl4uneck/pig-game-development#37 (A6b.2)"
 
 EXIT = {"pass": 0, "fail": 1, "usage": 2, "blocked": 3, "needs-human": 4}
 RETRY_MAX = 2
@@ -82,6 +81,8 @@ TEST_TIMEOUT = 1800
 BUILD_TIMEOUT = 3600
 SLOT_TIMEOUT = 900
 LOCK_POLL = 0.2
+LOCK_BYTES = 1           # the locked byte of a PathLock file (msvcrt needs a region, flock does not)
+HOLDER_OFFSET = LOCK_BYTES  # holder metadata starts after it: Windows blocks reads of a locked byte
 CLI_MARGIN = 120         # outer timeout over the CLI's own --timeout (toolchain.md: wrap every call)
 MESSAGE_LIMIT = 1500
 
@@ -157,6 +158,18 @@ def parse_json_output(text: str) -> dict | None:
             pass
         start = text.find("{", start + 1)
     return None
+
+
+def quote_arg(value: str, *, windows: bool | None = None) -> str:
+    """One argument of `unity open --args`, quoted for the parser that will read it.
+
+    `--args` reaches the editor as its own command line, so it is split with the Windows C runtime
+    rules on Windows and with POSIX shell rules elsewhere. `shlex.quote` is always POSIX: on Windows
+    it wraps a path in single quotes (`-logFile 'C:\\...'`), the editor passes them on literally and
+    no report log is written. POSIX shells also need quoting to preserve backslashes."""
+    if windows is None:
+        windows = os.name == "nt"
+    return subprocess.list2cmdline([value]) if windows else shlex.quote(value)
 
 
 def make_cli(unity: str) -> Cli:
@@ -300,7 +313,11 @@ def canonical(path: Path) -> str:
 class PathLock:
     """Exclusive OS file lock named after one canonical path (flock on POSIX, msvcrt on Windows).
 
-    The OS drops the lock when the process dies, so a crashed gate never blocks the next run."""
+    The OS drops the lock when the process dies, so a crashed gate never blocks the next run.
+
+    Windows byte locks also block reads of the locked bytes by other processes, so the holder
+    metadata starts after the locked region (HOLDER_OFFSET): the blocked run can always name the
+    pid that holds the lock. The layout is the same on POSIX, where flock is advisory."""
     target: Path
     lock_dir: Path
     handle: object | None = None
@@ -321,7 +338,7 @@ class PathLock:
                 import msvcrt
 
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, LOCK_BYTES)
             else:
                 import fcntl
 
@@ -333,7 +350,7 @@ class PathLock:
             raise
         self.handle = handle
         try:  # who holds it, for the blocked message of the next run; best effort
-            handle.seek(0)
+            handle.seek(HOLDER_OFFSET)
             handle.truncate()
             handle.write(json.dumps({"pid": os.getpid(), "path": self.key, "since_utc": utc_now()}).encode())
             handle.flush()
@@ -342,8 +359,10 @@ class PathLock:
         return True
 
     def holder(self) -> str:
-        try:
-            return self.file.read_text(encoding="utf-8", errors="replace").strip() or "unknown"
+        try:  # read past the locked byte: Windows refuses to read a byte another process locked
+            with self.file.open("rb") as handle:
+                handle.seek(HOLDER_OFFSET)
+                return handle.read().decode("utf-8", errors="replace").strip() or "unknown"
         except OSError:
             return "unknown"
 
@@ -355,7 +374,7 @@ class PathLock:
                 import msvcrt
 
                 self.handle.seek(0)
-                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, LOCK_BYTES)
             else:
                 import fcntl
 
@@ -499,7 +518,7 @@ class Gate:
         project = str(self.project)
         verdict, opened = self.call(step, ["open", project, "--batchmode", "--until-ready",
                                            "--timeout", str(OPEN_TIMEOUT),
-                                           "--args", f"-logFile {shlex.quote(str(log))}",
+                                           "--args", f"-logFile {quote_arg(str(log))}",
                                            "--format", "json"], OPEN_TIMEOUT, retry_codes=frozenset())
         step["editor_log"] = {"path": log.name}
         opened_data = (opened.payload or {}).get("data") or {}
@@ -866,12 +885,12 @@ def findings_from(record: dict) -> list[dict]:
 
 
 def run(repo: Path, ci: bool) -> list[dict]:
-    """tools/check entry point. Blocked (never skipped) until A6b.2 enables it."""
+    """Local tools/check integration. Hosted CI cannot attest to the author's run."""
     if ci:
-        return [finding("blocked", f"unity-gate is not enabled in CI yet ({FOLLOW_UP}); "
-                                   "run tools/checks/unity_gate.py on a machine with Unity")]
+        return [finding("blocked", "unity-gate is local only; the PR author runs "
+                                   "python3 tools/checks/unity_gate.py and attaches the report for HEAD")]
     if os.environ.get(ENABLE_ENV) != "1":
-        return [finding("blocked", f"unity-gate is opt-in until {FOLLOW_UP}: set {ENABLE_ENV}=1 or run "
+        return [finding("blocked", f"unity-gate: set {ENABLE_ENV}=1 locally or run "
                                    "python3 tools/checks/unity_gate.py")]
     project = repo / "game"
     return findings_from(build_gate(repo, project).run())

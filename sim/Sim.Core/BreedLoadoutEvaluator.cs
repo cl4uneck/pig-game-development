@@ -95,6 +95,7 @@ namespace Sim.Core
         public string Id { get; }
         public string ExclusiveGroup { get; }
         public bool IsNeutral { get; }
+        public int BonusCenti { get; }
         public float DurationMultiplier { get; }
         public float NoiseMultiplier { get; }
         public float StaminaCostMultiplier { get; }
@@ -107,7 +108,8 @@ namespace Sim.Core
             float durationMultiplier = 1.0f,
             float noiseMultiplier = 1.0f,
             float staminaCostMultiplier = 1.0f,
-            float cooldownMultiplier = 1.0f)
+            float cooldownMultiplier = 1.0f,
+            int bonusCenti = 0)
         {
             if (string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("Trait id must not be empty.", nameof(id));
@@ -119,6 +121,9 @@ namespace Sim.Core
 
             Id = id;
             ExclusiveGroup = exclusiveGroup ?? string.Empty;
+            if (bonusCenti < 0 || (isNeutral && bonusCenti != 0))
+                throw new ArgumentOutOfRangeException(nameof(bonusCenti));
+            BonusCenti = bonusCenti;
             IsNeutral = isNeutral;
             DurationMultiplier = durationMultiplier;
             NoiseMultiplier = noiseMultiplier;
@@ -228,6 +233,32 @@ namespace Sim.Core
         public IReadOnlyList<TraitDefinition> ActiveTraits { get; }
         public AbilityDefinition? ActiveAbility { get; }
         public TraitDefinition? InheritedAncestorTrait { get; }
+
+        public int TraitMultCenti => ComputeTraitMult(CaptureTraits());
+
+        // ResolveLoadout already handles exclusive groups and ancestor replacement.
+        internal Dictionary<string, int> CaptureTraits()
+        {
+            var bonuses = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (Mode == MetaProgressionMode.Off || Generation == 1) return bonuses;
+
+            int slots = Mode == MetaProgressionMode.Reduced
+                ? BreedLoadoutEvaluator.MaxActiveTraitsReduced : BreedLoadoutEvaluator.MaxActiveTraitsFull;
+            for (int i = 0; i < Math.Min(slots, ActiveTraits.Count); i++)
+            {
+                var trait = ActiveTraits[i];
+                if (!trait.IsNeutral) bonuses[trait.Id] = trait.BonusCenti;
+            }
+            return bonuses;
+        }
+
+        internal static int ComputeTraitMult(Dictionary<string, int> bonuses)
+        {
+            const int maxCenti = 120;
+            long total = 100;
+            foreach (int bonus in bonuses.Values) total += bonus;
+            return (int)Math.Min(maxCenti, total);
+        }
 
         public ResolvedLoadout(
             string breedId,

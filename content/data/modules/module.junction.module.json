@@ -211,6 +211,160 @@
         }
       ],
       "guardVisibility": []
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.junction_alt_mesh",
+      "collisionRef": "resource.junction_alt_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "north",
+            "positionMm": [
+              2000,
+              0,
+              -2000
+            ],
+            "socketId": "north"
+          },
+          {
+            "id": "south",
+            "positionMm": [
+              2000,
+              0,
+              2000
+            ],
+            "socketId": "south"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "center",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_center",
+            "from": "west",
+            "to": "center",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "center_to_west",
+            "from": "center",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "center_to_east",
+            "from": "center",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "east_to_center",
+            "from": "east",
+            "to": "center",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "center_to_north",
+            "from": "center",
+            "to": "north",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "north_to_center",
+            "from": "north",
+            "to": "center",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "center_to_south",
+            "from": "center",
+            "to": "south",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "south_to_center",
+            "from": "south",
+            "to": "center",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "center",
+          "nodeId": "center",
+          "type": "hideout"
+        }
+      ],
+      "guardVisibility": []
     }
   ]
 }

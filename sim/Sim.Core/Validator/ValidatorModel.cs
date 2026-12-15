@@ -33,9 +33,17 @@ namespace Sim.Core.Validator
     /// <summary>A passage tag requirement. <see cref="Verified"/> mirrors the schema's crowd_verified param.</summary>
     public sealed class RequirementDef
     {
+        public const string LatchTag = "tag.passage.latch";
         public string TagId { get; }
         public bool Verified { get; }
-        public RequirementDef(string tagId, bool verified = false) => (TagId, Verified) = (tagId, verified);
+        public bool LatchSplint { get; }
+
+        public RequirementDef(string tagId, bool verified = false, bool latchSplint = false)
+        {
+            if (latchSplint && tagId != LatchTag)
+                throw new ArgumentException("Only a latch can require splint preparation.", nameof(latchSplint));
+            (TagId, Verified, LatchSplint) = (tagId, verified, latchSplint);
+        }
     }
 
     public sealed class NodeDef
@@ -213,13 +221,47 @@ namespace Sim.Core.Validator
         public IReadOnlyList<TraversalProfile> Profiles { get; }
         public IReadOnlyList<string> ClosedEdges { get; }
         public IReadOnlyList<string> BlockedTags { get; }
+        /// <summary>
+        /// Slots whose variation was substituted by an active countermeasure (R33, ADR-004 ZR-13). Every L1 guarantee, the
+        /// size-class exclusive-route rule (R7) included, applies to the substituted layout; the base layout (each slot back
+        /// on its base variation) must pass L1 as well. A class that loses its only exclusive route through the measure is
+        /// reported as the countermeasure's content error (countermeasure.removes_exclusive_route).
+        /// </summary>
+        public IReadOnlyList<CountermeasureSlot> CountermeasureSlots { get; }
 
         public ValidationContext(IEnumerable<TraversalProfile> profiles, IEnumerable<string>? closedEdges = null,
-            IEnumerable<string>? blockedTags = null)
+            IEnumerable<string>? blockedTags = null, IEnumerable<CountermeasureSlot>? countermeasureSlots = null)
         {
+            CountermeasureSlots = Lists.Copy(countermeasureSlots);
             Profiles = Lists.Copy(profiles);
             ClosedEdges = Lists.Copy(closedEdges);
             BlockedTags = Lists.Copy(blockedTags);
         }
+
+        /// <summary>The same traversal context with the given countermeasure slots instead of the current ones.</summary>
+        public ValidationContext WithCountermeasures(IEnumerable<CountermeasureSlot>? countermeasureSlots) =>
+            new ValidationContext(Profiles, ClosedEdges, BlockedTags, countermeasureSlots);
+    }
+
+    /// <summary>
+    /// Catalog entry of a countermeasure (content/data/countermeasures, R33): an active measure replaces
+    /// <see cref="BaseVariationId"/> of <see cref="ModuleId"/> with <see cref="ReplacementVariationId"/>. Replacement
+    /// variations are excluded from the base pool, so a replacement in a layout means the measure was applied.
+    /// </summary>
+    public sealed class CountermeasureVariant
+    {
+        public string ModuleId { get; }
+        public string BaseVariationId { get; }
+        public string ReplacementVariationId { get; }
+        public CountermeasureVariant(string moduleId, string baseVariationId, string replacementVariationId) =>
+            (ModuleId, BaseVariationId, ReplacementVariationId) = (moduleId, baseVariationId, replacementVariationId);
+    }
+
+    /// <summary>A layout slot where an active countermeasure substituted <see cref="BaseVariationId"/>.</summary>
+    public sealed class CountermeasureSlot
+    {
+        public string SlotId { get; }
+        public string BaseVariationId { get; }
+        public CountermeasureSlot(string slotId, string baseVariationId) => (SlotId, BaseVariationId) = (slotId, baseVariationId);
     }
 }

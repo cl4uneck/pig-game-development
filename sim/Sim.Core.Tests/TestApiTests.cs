@@ -323,7 +323,7 @@ public class TestApiTests(ITestOutputHelper output)
 public class RunnerLobbyKeyTests
 {
     private const string SyntheticKey = "SYNTH-PR687-equals";
-    private static readonly Lazy<string> RunnerDll = new(LocateRunner);
+    internal static readonly Lazy<string> RunnerDll = new(LocateRunner);
 
     private static string Hash(string key) =>
         "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
@@ -391,7 +391,7 @@ public class RunnerLobbyKeyTests
         return (process.ExitCode, stdout, stderr.Result);
     }
 
-    private static string DotnetHost() => Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
+    internal static string DotnetHost() => Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet";
 
     /// <summary>Sim.Runner of the same configuration as this test assembly (sim/.artifacts/bin/&lt;project&gt;/&lt;config&gt;/).</summary>
     private static string LocateRunner()

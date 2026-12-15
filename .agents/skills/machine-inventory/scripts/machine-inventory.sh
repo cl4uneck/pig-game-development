@@ -66,6 +66,5 @@ cat <<EOF
   # Заполняет человек:
   at_or_below_reference_pc: null   # true, если не мощнее эталона (Windows 11, 6–8 ядер, 16 ГБ, класс RTX 3060)
   second_steam_account: null       # true, если на этой машине можно войти вторым аккаунтом Steam для кооп-тестов
-  runner_candidate: null           # true, если машина может держать self-hosted раннер (включена днём, место на диске)
   notes: ""
 EOF

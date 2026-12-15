@@ -22,13 +22,21 @@ namespace Sim.Core.Validator
 
         private readonly SkeletonDef _skeleton;
         private readonly ValidatorRules _rules;
+        private readonly (CountermeasureVariant Measure, string EdgeId)[] _preservedEdges;
         private readonly Dictionary<string, ModuleDef> _modules = new Dictionary<string, ModuleDef>(StringComparer.Ordinal);
         private readonly Dictionary<string, SkeletonSlotDef> _slots = new Dictionary<string, SkeletonSlotDef>(StringComparer.Ordinal);
 
         public LevelValidatorL1(SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidatorRules rules)
+            : this(skeleton, modules, rules, Array.Empty<(CountermeasureVariant, string)>())
+        {
+        }
+
+        public LevelValidatorL1(SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidatorRules rules,
+            IEnumerable<(CountermeasureVariant Measure, string EdgeId)> preservedEdges)
         {
             _skeleton = skeleton;
             _rules = rules;
+            _preservedEdges = preservedEdges.ToArray();
             foreach (var module in modules)
                 if (!_modules.ContainsKey(module.Id)) _modules.Add(module.Id, module);
                 else throw new ArgumentException("Duplicate module " + module.Id);
@@ -187,10 +195,101 @@ namespace Sim.Core.Validator
                 if (!results.Any(r => r.OptionalRoutes.Contains(route)))
                     issues.Add(new ValidationIssue("route.unreachable", null, route, "no profile can use this route"));
 
+            if (_preservedEdges.Length > 0)
+                foreach (var placement in placed) CheckPreservedEdges(placement, issues);
+
             if (_rules.RequireSizeClassExclusiveRoute)
-                CheckExclusiveRoutes(context, results, issues);
+            {
+                if (context.CountermeasureSlots.Count == 0) CheckExclusiveRoutes(context, results, issues);
+                else CheckWithCountermeasures(layout, context, results, issues);
+            }
 
             return new ValidationReport(layout, issues, results);
+        }
+
+        private void CheckPreservedEdges(Placed placement, List<ValidationIssue> issues)
+        {
+            var slot = placement.Slot;
+            foreach (var (measure, edgeId) in _preservedEdges)
+            {
+                if (slot.ModuleId != measure.ModuleId || slot.VariationId != measure.ReplacementVariationId) continue;
+                var original = placement.Module.Variations.FirstOrDefault(variation => variation.VariationId == measure.BaseVariationId)
+                    ?.Edges.FirstOrDefault(edge => edge.Id == edgeId);
+                var replacement = placement.Variation.Edges.FirstOrDefault(edge => edge.Id == edgeId);
+                string subject = slot.SlotId + "/" + edgeId;
+                if (original == null || replacement == null || original.From != replacement.From || original.To != replacement.To)
+                    issues.Add(new ValidationIssue("countermeasure.edge_missing", slot.SlotId, subject,
+                        "base and replacement must contain the same directed passage"));
+                else if (replacement.ClearanceWidthMm > original.ClearanceWidthMm ||
+                         replacement.ClearanceHeightMm > original.ClearanceHeightMm ||
+                         original.Requirements.Any(required => !replacement.Requirements.Any(candidate =>
+                             candidate.TagId == required.TagId && !RelaxesCondition(required, candidate))))
+                    issues.Add(new ValidationIssue("countermeasure.requirement_weaker", slot.SlotId, subject,
+                        "replacement must not widen the passage or relax its requirements"));
+            }
+        }
+
+        private bool RelaxesCondition(RequirementDef original, RequirementDef replacement) =>
+            !original.Verified && replacement.Verified && _rules.ConditionalTags.Contains(original.TagId) &&
+            _rules.VerifiedMandatoryTags.Contains(original.TagId);
+
+        /// <summary>
+        /// ADR-004 (ZR-13): L1 checks the layout after the substitution with every guarantee, the exclusive-route rule (R7)
+        /// included. The countermeasure context only attributes the cause and adds the base check:
+        /// <list type="bullet">
+        /// <item>the base layout (every countermeasure slot back on its base variation) must pass L1 in full, so a measure
+        /// cannot hide base content that already broke a guarantee;</item>
+        /// <item>a size class that keeps an exclusive route in the base layout but loses it after the substitution is a
+        /// content error of the countermeasure (<c>countermeasure.removes_exclusive_route</c>): a measure may close a found
+        /// route (R33) only where the class keeps another exclusive one. The generator then rerolls or falls back to the
+        /// reserve layout without the measure (ADR-004 ZR-13).</item>
+        /// </list>
+        /// </summary>
+        private void CheckWithCountermeasures(LayoutDescriptor layout, ValidationContext context, List<ProfileRoutes> results,
+            List<ValidationIssue> issues)
+        {
+            var baseIssues = CheckBaseLayout(layout, context, issues);
+            var substituted = new List<ValidationIssue>();
+            CheckExclusiveRoutes(context, results, substituted);
+            var slots = context.CountermeasureSlots.Select(m => m.SlotId).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            foreach (var issue in substituted)
+            {
+                bool baseKeepsRoute = baseIssues != null &&
+                    !baseIssues.Any(b => b.Code == issue.Code && b.Subject == issue.Subject);
+                issues.Add(baseKeepsRoute
+                    ? new ValidationIssue("countermeasure.removes_exclusive_route", slots.Length == 1 ? slots[0] : null, issue.Subject,
+                        "countermeasure on " + string.Join(",", slots) + " removes the only route exclusive to this size class")
+                    : issue);
+            }
+        }
+
+        /// <summary>
+        /// Validates the base layout: every countermeasure slot goes back to its base variation. Its issues are reported
+        /// with a prefix; returns them, or null when a countermeasure slot is not in the layout (nothing to compare).
+        /// </summary>
+        private IReadOnlyList<ValidationIssue>? CheckBaseLayout(LayoutDescriptor layout, ValidationContext context,
+            List<ValidationIssue> issues)
+        {
+            var baseSlots = layout.Slots.ToArray();
+            bool known = true;
+            foreach (var measure in context.CountermeasureSlots)
+            {
+                int index = Array.FindIndex(baseSlots, p => p.SlotId == measure.SlotId);
+                if (index < 0)
+                {
+                    issues.Add(new ValidationIssue("countermeasure.slot_unknown", null, measure.SlotId, "countermeasure slot is not in the layout"));
+                    known = false;
+                    continue;
+                }
+                var p = baseSlots[index];
+                baseSlots[index] = new SlotPlacement(p.SlotId, p.ModuleId, measure.BaseVariationId, p.Rotation);
+            }
+            var baseLayout = new LayoutDescriptor(layout.RunSeed, layout.StageId, layout.ContentVersion,
+                layout.GenerationContextHash, baseSlots, layout.RainIntensity);
+            var baseIssues = Validate(baseLayout, context.WithCountermeasures(null)).Issues;
+            foreach (var issue in baseIssues)
+                issues.Add(new ValidationIssue(issue.Code, issue.SlotId, issue.Subject, "base layout without countermeasure: " + issue.Detail));
+            return known ? baseIssues : null;
         }
 
         private List<Placed> ResolveSlots(LayoutDescriptor layout, List<ValidationIssue> issues)

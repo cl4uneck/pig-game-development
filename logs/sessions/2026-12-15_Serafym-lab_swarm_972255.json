@@ -1,0 +1,702 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_Serafym-lab_swarm_972255",
+  "date": "2026-12-15",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "s-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-15T14:08:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 1102,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1165,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1166,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1167,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1168,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T14:09:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 60,
+      "pr": null,
+      "task_id": "C5.2",
+      "actor": "Serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T14:10:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:12:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/85-1101-hello-pr-s",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:12:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1063,
+      "pr": null,
+      "task_id": "M3-QA-SNOUT-EDGE-CASES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1063-m3-qa-snout-edge-cases",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:12:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1160,
+      "pr": null,
+      "task_id": "M4-SIM-SCORE-TAG-SNAPSHOT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1160-m4-sim-score-tag-snapshot",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:17:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:17:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:18:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1161,
+      "pr": null,
+      "task_id": "M4-SIM-ESCAPE-RECORD",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1161-m4-sim-escape-record",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:18:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 60,
+      "pr": null,
+      "task_id": "C5.2",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/60-c52-tick-input-snapshot",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:20:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1063,
+      "pr": null,
+      "task_id": "M3-QA-SNOUT-EDGE-CASES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:20:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1160,
+      "pr": null,
+      "task_id": "M4-SIM-SCORE-TAG-SNAPSHOT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:20:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1063,
+      "pr": null,
+      "task_id": "M3-QA-SNOUT-EDGE-CASES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T14:20:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 113,
+      "pr": null,
+      "task_id": "2.3.2",
+      "actor": "Serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:21:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:25:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:25:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1161,
+      "pr": null,
+      "task_id": "M4-SIM-ESCAPE-RECORD",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:25:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 85,
+      "pr": null,
+      "task_id": "1.10.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:26:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1160,
+      "pr": null,
+      "task_id": "M4-SIM-SCORE-TAG-SNAPSHOT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1174,
+      "pr": null,
+      "task_id": "M4-SIM-Q3-EVENT-ID-COMMIT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SIM-Q3-EVENT-ID-COMMIT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1175,
+      "pr": null,
+      "task_id": "M4-SIM-FORK-VOTE-ORACLES",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SIM-FORK-VOTE-ORACLES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1176,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-TIMELINE-BOUNDARIES",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-SIM-CAPTION-TIMELINE-BOUNDARIES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1177,
+      "pr": null,
+      "task_id": "M3-SIM-BODY-RESOURCES-IDEMPOTENCY",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-SIM-BODY-RESOURCES-IDEMPOTENCY",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1178,
+      "pr": null,
+      "task_id": "M4-TOOLS-CYCLE-MODEL-Q1",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-TOOLS-CYCLE-MODEL-Q1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1179,
+      "pr": null,
+      "task_id": "M4-TOOLS-BALANCE-CORPUS-PLANNER",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-TOOLS-BALANCE-CORPUS-PLANNER",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1180,
+      "pr": null,
+      "task_id": "M4-SIM-LINEAGE-LEGACY-MIGRATION",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SIM-LINEAGE-LEGACY-MIGRATION",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1181,
+      "pr": null,
+      "task_id": "M4-CONTENT-PARTY-JOURNAL-LOC",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-CONTENT-PARTY-JOURNAL-LOC",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1182,
+      "pr": null,
+      "task_id": "M4-CONTENT-REBIND-LOC",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-CONTENT-REBIND-LOC",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1183,
+      "pr": null,
+      "task_id": "M4-TOOLS-SEED-REPORT-CHECK",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-TOOLS-SEED-REPORT-CHECK",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T14:27:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 10,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 10,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:28:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:29:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1174,
+      "pr": null,
+      "task_id": "M4-SIM-Q3-EVENT-ID-COMMIT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1174-m4-sim-q3-event-id-commit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:30:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1175,
+      "pr": null,
+      "task_id": "M4-SIM-FORK-VOTE-ORACLES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1175-m4-sim-fork-vote-oracles",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:30:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1176,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-TIMELINE-BOUNDARIES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1176-m3-sim-caption-timeline",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:30:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1178,
+      "pr": null,
+      "task_id": "M4-TOOLS-CYCLE-MODEL-Q1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1178-m4-tools-cycle-model-q1",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:33:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 60,
+      "pr": null,
+      "task_id": "C5.2",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:33:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 60,
+      "pr": null,
+      "task_id": "C5.2",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T14:34:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1177,
+      "pr": null,
+      "task_id": "M3-SIM-BODY-RESOURCES-IDEMPOTENCY",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1177-m3-sim-body-resources",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:36:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1174,
+      "pr": null,
+      "task_id": "M4-SIM-Q3-EVENT-ID-COMMIT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:36:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1161,
+      "pr": null,
+      "task_id": "M4-SIM-ESCAPE-RECORD",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:37:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1177,
+      "pr": null,
+      "task_id": "M3-SIM-BODY-RESOURCES-IDEMPOTENCY",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:37:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1177,
+      "pr": null,
+      "task_id": "M3-SIM-BODY-RESOURCES-IDEMPOTENCY",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:37:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1178,
+      "pr": null,
+      "task_id": "M4-TOOLS-CYCLE-MODEL-Q1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:38:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1178,
+      "pr": null,
+      "task_id": "M4-TOOLS-CYCLE-MODEL-Q1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:39:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1175,
+      "pr": null,
+      "task_id": "M4-SIM-FORK-VOTE-ORACLES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:40:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1175,
+      "pr": null,
+      "task_id": "M4-SIM-FORK-VOTE-ORACLES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:41:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1174,
+      "pr": null,
+      "task_id": "M4-SIM-Q3-EVENT-ID-COMMIT",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T14:45:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1176,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-TIMELINE-BOUNDARIES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T14:45:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1176,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-TIMELINE-BOUNDARIES",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

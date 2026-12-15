@@ -455,6 +455,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="dev_analytics", description="Аналитика разработки 180 DAYS")
     sub = p.add_subparsers(dest="command", metavar="КОМАНДА")
 
+    from .build_analytics import register_commands
+    register_commands(sub)
+
     def base(name, help_, handler, *, flt=False):
         sp = sub.add_parser(name, help=help_, description=help_)
         sp.set_defaults(func=handler)
