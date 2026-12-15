@@ -311,6 +311,149 @@
           ]
         }
       ]
+    },
+    {
+      "variationId": "latch_splint",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.pen_gate_latch_splint_mesh",
+      "collisionRef": "resource.pen_gate_latch_splint_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "latch",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "west_to_latch",
+            "from": "west",
+            "to": "latch",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "latch_to_west",
+            "from": "latch",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "latch_to_east",
+            "from": "latch",
+            "to": "east",
+            "requirements": [
+              {
+                "tagId": "tag.passage.latch",
+                "params": {
+                  "latch_splint": true
+                }
+              }
+            ],
+            "clearanceMm": {
+              "width": 800,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.latch"
+            ]
+          },
+          {
+            "id": "east_to_latch",
+            "from": "east",
+            "to": "latch",
+            "requirements": [
+              {
+                "tagId": "tag.passage.latch",
+                "params": {
+                  "latch_splint": true
+                }
+              }
+            ],
+            "clearanceMm": {
+              "width": 800,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.latch"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "latch",
+          "nodeId": "latch",
+          "type": "guard_post"
+        }
+      ],
+      "guardVisibility": [
+        {
+          "guardId": "latch",
+          "visiblePointIds": [
+            "latch"
+          ]
+        }
+      ]
     }
   ]
 }
