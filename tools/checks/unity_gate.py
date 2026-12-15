@@ -35,8 +35,8 @@ Result (gate.json "status" and the exit code):
 Exit 12/17 (no editor answered, editor busy) and 7 for recompile: unity status --until-ready, then retry,
 at most RETRY_MAX times.
 
-As a tools/check check the gate is opt-in until A6b.2 (cl4uneck/pig-game-development#37) wires it into
-CI: without PIG_UNITY_GATE=1, and always with --ci, it reports status "blocked".
+For game/ or sim/ changes the PR author runs all steps locally and attaches the report for HEAD.
+The tools/check wrapper reports "blocked" without PIG_UNITY_GATE=1 and always with --ci.
 Stdlib only.
 """
 from __future__ import annotations
@@ -70,7 +70,6 @@ except ImportError:  # run as a script
 
 STEPS = ("recompile", "editmode", "playmode", "build")
 ENABLE_ENV = "PIG_UNITY_GATE"
-FOLLOW_UP = "cl4uneck/pig-game-development#37 (A6b.2)"
 
 EXIT = {"pass": 0, "fail": 1, "usage": 2, "blocked": 3, "needs-human": 4}
 RETRY_MAX = 2
@@ -866,12 +865,12 @@ def findings_from(record: dict) -> list[dict]:
 
 
 def run(repo: Path, ci: bool) -> list[dict]:
-    """tools/check entry point. Blocked (never skipped) until A6b.2 enables it."""
+    """Local tools/check integration. Hosted CI cannot attest to the author's run."""
     if ci:
-        return [finding("blocked", f"unity-gate is not enabled in CI yet ({FOLLOW_UP}); "
-                                   "run tools/checks/unity_gate.py on a machine with Unity")]
+        return [finding("blocked", "unity-gate is local only; the PR author runs "
+                                   "python3 tools/checks/unity_gate.py and attaches the report for HEAD")]
     if os.environ.get(ENABLE_ENV) != "1":
-        return [finding("blocked", f"unity-gate is opt-in until {FOLLOW_UP}: set {ENABLE_ENV}=1 or run "
+        return [finding("blocked", f"unity-gate: set {ENABLE_ENV}=1 locally or run "
                                    "python3 tools/checks/unity_gate.py")]
     project = repo / "game"
     return findings_from(build_gate(repo, project).run())

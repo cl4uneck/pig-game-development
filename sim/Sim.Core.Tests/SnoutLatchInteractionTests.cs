@@ -86,7 +86,6 @@ public sealed class SnoutLatchInteractionTests
         Assert.Equal(0, latch.HeldTicks);
         Assert.Equal(10f, pig.WeightKg);
 
-        latch.ConfirmPinPrepared();
         Assert.False(latch.IsOpen);
         HoldWithoutOpening(latch, loadout, pig, useLever ? 239 : 359, useLever);
         Assert.Equal(useLever ? 25f : 20f,

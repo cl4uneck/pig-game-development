@@ -20,7 +20,7 @@ import argparse
 import json
 import math
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -90,6 +90,32 @@ def _session_files(logs: Path) -> list[Path]:
     return sorted(logs.glob("*.json")) if logs.is_dir() else []
 
 
+def canonicalize_handles(sessions: list[dict], preferred=()) -> None:
+    """Resolve case variants before event deduplication and owner attribution."""
+    counts = Counter()
+    for session in sessions:
+        if not isinstance(session.get("contributor"), str) or not session["contributor"]:
+            session["contributor"] = "unknown"
+        counts[session["contributor"]] += 1
+        for event in session.get("swarm_events") or []:
+            if not isinstance(event, dict):
+                continue
+            if not isinstance(event.get("actor"), str):
+                event.pop("actor", None)
+            elif event["actor"]:
+                counts[event["actor"]] += 1
+    names = {"unknown": "unknown"}
+    for name in preferred:
+        names.setdefault(name.casefold(), name)
+    for name in sorted(counts, key=lambda h: (-counts[h], h.islower(), h)):
+        names.setdefault(name.casefold(), name)
+    for session in sessions:
+        session["contributor"] = names[session["contributor"].casefold()]
+        for event in session.get("swarm_events") or []:
+            if isinstance(event, dict) and event.get("actor"):
+                event["actor"] = names[event["actor"].casefold()]
+
+
 def load_sessions(logs: Path) -> list[dict]:
     sessions = []
     for path in _session_files(logs):
@@ -100,6 +126,7 @@ def load_sessions(logs: Path) -> list[dict]:
         if isinstance(data, dict):
             data["_file"] = path.name
             sessions.append(data)
+    canonicalize_handles(sessions, sorted(p.stem for p in (logs.parent / "contributors").glob("*.json")))
     return sessions
 
 

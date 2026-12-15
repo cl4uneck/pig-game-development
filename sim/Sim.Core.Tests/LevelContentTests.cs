@@ -125,7 +125,7 @@ public class LevelContentTests
 
     private static string ReadContent(string path) => File.ReadAllText(Path.Combine(RepoPaths.Content, path));
 
-    private static List<string> Validate(string changedPath, string json, bool singleFile = false)
+    internal static List<string> Validate(string changedPath, string json, bool singleFile = false)
     {
         var schemas = new[] { "schemas/module.schema.json", "schemas/layout.schema.json", "schemas/skeleton.schema.json" }
             .ToDictionary(path => path, ReadContent);

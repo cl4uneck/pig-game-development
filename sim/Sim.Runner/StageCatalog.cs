@@ -178,13 +178,20 @@ internal sealed class StageCatalog
             Items(v.GetProperty("graph"), "nodes").Select(n => new NodeDef(Str(n, "id"),
                 n.TryGetProperty("socketId", out JsonElement socket) && socket.ValueKind == JsonValueKind.String ? socket.GetString() : null)),
             Items(v.GetProperty("graph"), "edges").Select(e => new EdgeDef(Str(e, "id"), Str(e, "from"), Str(e, "to"),
-                Items(e, "requirements").Select(r => new RequirementDef(Str(r, "tagId"),
-                    r.TryGetProperty("params", out JsonElement p) && p.TryGetProperty("crowd_verified", out JsonElement verified) &&
-                    verified.GetBoolean())),
+                Items(e, "requirements").Select(ToRequirement),
                 e.GetProperty("clearanceMm").GetProperty("width").GetInt32(), e.GetProperty("clearanceMm").GetProperty("height").GetInt32(),
                 Strs(e, "routeIds"))),
             Items(v, "keyPoints").Select(k => new KeyPointDef(Str(k, "id"), Str(k, "nodeId"), Str(k, "type"))),
             Items(v, "guardVisibility").Select(g => new GuardVisibilityDef(Str(g, "guardId"), Strs(g, "visiblePointIds"))))));
+
+    private static RequirementDef ToRequirement(JsonElement requirement)
+    {
+        string tag = Str(requirement, "tagId");
+        if (!requirement.TryGetProperty("params", out var parameters)) return new RequirementDef(tag);
+        return new RequirementDef(tag,
+            verified: parameters.TryGetProperty("crowd_verified", out var verified) && verified.GetBoolean(),
+            latchSplint: parameters.TryGetProperty("latch_splint", out var splint) && splint.GetBoolean());
+    }
 
     private static SkeletonDef ToSkeletonDef(JsonElement s) => new(Str(s, "stageId"), Str(s, "entrySlotId"), Str(s, "exitSlotId"),
         Items(s, "slots").Select(x => new SkeletonSlotDef(Str(x, "slotId"), Strs(x, "allowedModuleIds"),
