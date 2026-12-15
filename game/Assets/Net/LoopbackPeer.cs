@@ -6,6 +6,8 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Pig.Telemetry.PlayMode.Tests")]
+
 namespace Pig.Net
 {
     /// <summary>One endpoint of the T1 host/guest probe. Use one instance per manager.</summary>
@@ -28,6 +30,14 @@ namespace Pig.Net
         /// <summary>Sends a guest movement command. Application is confirmed in a later snapshot.</summary>
         public bool TrySendInput(SimCommand command) => _replication.TrySendInput(command);
 
+        /// <summary>Raised on the guest after accepting a newer snapshot, before the next message.</summary>
+        public event Action<long> SnapshotAccepted
+        {
+            add => _replication.SnapshotAccepted += value;
+            remove => _replication.SnapshotAccepted -= value;
+        }
+
+        internal LoopbackReplication Replication => _replication;
         private readonly LoopbackReplication _replication;
 
         // Host only: guest that holds the slot from approval on. NGO calls the approval callback and

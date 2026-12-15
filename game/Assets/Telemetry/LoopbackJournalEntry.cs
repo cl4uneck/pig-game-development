@@ -174,6 +174,7 @@ namespace Pig.Game.Telemetry
             }
             else
             {
+                Peer.SnapshotAccepted += FirstSnapshot;
                 Peer.Manager.OnClientDisconnectCallback += Disconnected;
                 Peer.Manager.OnClientStopped += Stopped;
             }
@@ -218,23 +219,21 @@ namespace Pig.Game.Telemetry
         {
             if (!_started && Peer.ControllerPeerId != 0 &&
                 Peer.Manager.ConnectedClients.ContainsKey(Peer.ControllerPeerId))
-                FirstSnapshot();
+                FirstSnapshot(Peer.LatestSnapshot?.Tick ?? 0);
         }
 
         private void Update()
         {
-            if (Peer == null || _host) return;
-            if (_stopped) Leave();
-            // NGO drains incoming messages before Update. Consume the first state visible to gameplay.
-            else if (_connected && !_started) FirstSnapshot();
+            if (_stopped && Peer != null) Leave();
         }
 
-        private void FirstSnapshot()
+        private void FirstSnapshot(long tick)
         {
-            var snapshot = Peer.LatestSnapshot;
-            if (snapshot == null || snapshot.Tick < 1) return;
+            if (_started || tick < 1 || (!_host && !_connected)) return;
+            // NGO can accept several snapshots before Update. Timestamp the first one here.
+            var received = DateTimeOffset.UtcNow;
             _started = true;
-            Write(j => j.RecordNetPlayStarted(DateTimeOffset.UtcNow, Mode, Method, _attempt, snapshot.Tick));
+            Write(j => j.RecordNetPlayStarted(received, Mode, Method, _attempt, tick));
         }
 
         private static bool IsFileError(Exception error) =>
@@ -278,6 +277,7 @@ namespace Pig.Game.Telemetry
                 }
                 else
                 {
+                    Peer.SnapshotAccepted -= FirstSnapshot;
                     Peer.Manager.OnClientDisconnectCallback -= Disconnected;
                     Peer.Manager.OnClientStopped -= Stopped;
                 }

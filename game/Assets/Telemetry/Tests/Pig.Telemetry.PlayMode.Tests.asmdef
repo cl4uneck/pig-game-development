@@ -1,5 +1,5 @@
 {
     "name": "Pig.Telemetry.PlayMode.Tests",
-    "references": ["Pig.Telemetry", "Pig.Net", "Sim.Core", "Unity.Netcode.Runtime"],
+    "references": ["Pig.Telemetry", "Pig.Net", "Sim.Core", "Unity.Netcode.Runtime", "Unity.Collections"],
     "optionalUnityReferences": ["TestAssemblies"]
 }

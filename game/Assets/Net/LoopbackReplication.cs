@@ -20,6 +20,7 @@ namespace Pig.Net
         private readonly CustomMessagingManager _messages;
         private readonly FakeSimSnapshotSource _source;
 
+        public event Action<long> SnapshotAccepted;
         public ISimSnapshot LatestSnapshot { get; private set; }
 
         public LoopbackReplication(LoopbackPeer peer, bool host)
@@ -88,7 +89,7 @@ namespace Pig.Net
             _messages.SendNamedMessage(SnapshotMessage, guest, writer, NetworkDelivery.Unreliable);
         }
 
-        private void ReceiveSnapshot(ulong sender, FastBufferReader reader)
+        internal void ReceiveSnapshot(ulong sender, FastBufferReader reader)
         {
             int size = reader.Length - reader.Position;
             if (sender != NetworkManager.ServerClientId || size <= 0) return;
@@ -111,8 +112,9 @@ namespace Pig.Net
                 return;
             }
             // Full snapshots are independent, so a late datagram can simply be dropped.
-            if (LatestSnapshot == null || snapshot.Tick > LatestSnapshot.Tick)
-                LatestSnapshot = snapshot;
+            if (LatestSnapshot != null && snapshot.Tick <= LatestSnapshot.Tick) return;
+            LatestSnapshot = snapshot;
+            SnapshotAccepted?.Invoke(snapshot.Tick);
         }
 
         public void Dispose()

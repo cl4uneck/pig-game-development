@@ -6,6 +6,9 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using Pig.Net;
+using Sim.Core.Snapshot;
+using Unity.Collections;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
@@ -58,7 +61,7 @@ namespace Pig.Game.Telemetry.Tests
             var g = AssertEvents("tester-02", "connect_attempt", "connect_result", "net_play_started");
             Assert.That(h[1].playerCount, Is.EqualTo(2));
             Assert.That(h[2].tick, Is.EqualTo(published).And.GreaterThan(soloTick));
-            Assert.That(g[2].tick, Is.EqualTo(firstVisible).And.GreaterThanOrEqualTo(published));
+            Assert.That(g[2].tick, Is.InRange(published, firstVisible));
             Assert.That(g[0].tPressUtc, Is.EqualTo(g[0].tUtc));
             Assert.That(g[0].attemptId.Length, Is.InRange(1, 31));
             Assert.That(g[1].attemptId, Is.EqualTo(g[0].attemptId));
@@ -67,7 +70,48 @@ namespace Pig.Game.Telemetry.Tests
             Assert.That(g[1].outcome, Is.EqualTo("ok"));
             Assert.That(g[1].reason, Is.EqualTo("connected"));
             Assert.That(g[1].connectMs, Is.GreaterThanOrEqualTo(0));
-            Debug.Log($"T1 journal: host first published={published}, guest first visible={firstVisible}");
+            Debug.Log($"T1 journal: host first published={published}, guest first received={g[2].tick}, first visible={firstVisible}");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoSnapshotsBeforeUpdateRecordOnlyTheFirstAndResetOnReconnect()
+        {
+            var host = Host();
+            host.Enter(false);
+            var guest = Client(host.Peer.Port);
+            string previousAttempt = null;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                guest.Enter(true);
+                var peer = guest.Peer;
+                long first = attempt == 0 ? 4 : 8;
+                long latest = 0;
+                long before = 0, after = 0;
+                // Run after the entry's connect callback and before NGO can deliver another message.
+                peer.Manager.OnClientConnectedCallback += id =>
+                {
+                    if (id != peer.Manager.LocalClientId) return;
+                    Deliver(peer, 0);
+                    before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    Deliver(peer, first);
+                    after = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    Deliver(peer, first + 1);
+                    latest = peer.LatestSnapshot.Tick;
+                };
+                yield return Until(() => latest != 0);
+                Assert.That(latest, Is.EqualTo(first + 1));
+                var rows = Rows("tester-02").Select(JsonUtility.FromJson<Row>).ToArray();
+                Assert.That(rows, Has.Length.EqualTo(3 * (attempt + 1)));
+                var start = rows.Last();
+                Assert.That(start.@event, Is.EqualTo("net_play_started"));
+                Assert.That(start.attemptId, Is.EqualTo(rows[3 * attempt].attemptId).And.Not.EqualTo(previousAttempt));
+                Assert.That(start.tick, Is.EqualTo(first));
+                Assert.That(DateTimeOffset.Parse(start.tUtc).ToUnixTimeMilliseconds(), Is.InRange(before, after));
+                previousAttempt = start.attemptId;
+
+                peer.Manager.Shutdown();
+                yield return Until(() => guest.Peer == null && host.Peer.ControllerPeerId == 0);
+            }
         }
 
         [UnityTest]
@@ -142,6 +186,17 @@ namespace Pig.Game.Telemetry.Tests
                 Assert.That(LoopbackJournalEntry.Create(args, _root), Is.Null);
             }
             Assert.That(Directory.Exists(_root), Is.False);
+        }
+
+        private static void Deliver(LoopbackPeer peer, long tick)
+        {
+            var snapshot = new SimSnapshot(tick, new[]
+            {
+                new PigSnapshot(1, default, default, 0),
+                new PigSnapshot(LoopbackPeer.GuestPigId, default, default, peer.Manager.LocalClientId)
+            });
+            using var reader = new FastBufferReader(SimSnapshotSerializer.Serialize(snapshot), Allocator.Temp);
+            peer.Replication.ReceiveSnapshot(NetworkManager.ServerClientId, reader);
         }
 
         private LoopbackJournalEntry Host() =>
