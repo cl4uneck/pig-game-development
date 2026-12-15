@@ -1,0 +1,26 @@
+{
+    "name": "Pig.Presentation.Editor.Tests",
+    "rootNamespace": "Pig.Presentation.Tests",
+    "references": [
+        "Pig.Presentation",
+        "Pig.Presentation.Editor",
+        "Sim.Core",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

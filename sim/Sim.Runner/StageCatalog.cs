@@ -21,6 +21,9 @@ internal sealed class StageCatalog
     public required T0Stage Stage { get; init; }
     public required T0Config Config { get; init; }
     public required string ContextJson { get; init; }
+    internal required SkeletonDef Skeleton { get; init; }
+    internal required ModuleDef[] Modules { get; init; }
+    internal required JsonElement[] Measures { get; init; }
 
     /// <summary>The stage folder holds a single skeleton for now: content/data/modules/stage1.skeleton.json.</summary>
     public static StageCatalog Load(string? contentDir, string stageId, int players, int siblings, SiblingModel model)
@@ -81,9 +84,10 @@ internal sealed class StageCatalog
         // Countermeasure catalog (R33, ADR-004 ZR-13): replacement variations never enter the base pool, so a replacement
         // in a layout means the measure was applied; the L1 context reads it from the layout itself.
         string measuresDir = Path.Combine(content, "data", "countermeasures");
-        var countermeasures = (Directory.Exists(measuresDir)
+        var measures = (Directory.Exists(measuresDir)
                 ? Directory.GetFiles(measuresDir, "*.json").Order(StringComparer.Ordinal).Select(Read)
-                : Enumerable.Empty<JsonElement>())
+                : Enumerable.Empty<JsonElement>()).ToArray();
+        var countermeasures = measures
             .Select(c => new CountermeasureVariant(c.GetProperty("target").GetProperty("moduleId").GetString()!,
                 c.GetProperty("target").GetProperty("variationId").GetString()!,
                 c.GetProperty("effect").GetProperty("replacementVariationId").GetString()!)).ToArray();
@@ -107,7 +111,9 @@ internal sealed class StageCatalog
         };
         var rules = new ValidatorRules((int)TunableValue("layout", "min_routes_per_breed"),
             ["tag.passage.crowd", "tag.passage.electric_fence"], [], ["spawn", "exit"], true);
-        var l1 = new LevelValidatorL1(ToSkeletonDef(skeleton), moduleFiles.Select(ToModuleDef), rules);
+        var definition = ToSkeletonDef(skeleton);
+        var definitions = moduleFiles.Select(ToModuleDef).ToArray();
+        var l1 = new LevelValidatorL1(definition, definitions, rules);
         var validator = new T0LevelValidator(l1, new ValidationContext(profiles), countermeasures);
 
         var stage = new T0Stage(stageId, version, contextHash, generator, validator,
@@ -118,12 +124,34 @@ internal sealed class StageCatalog
         return new StageCatalog
         {
             ContentDir = content,
+            Skeleton = definition,
+            Modules = definitions,
+            Measures = measures,
             ContentVersion = version,
             SkeletonId = skeleton.GetProperty("skeletonId").GetString()!,
             Stage = stage,
             Config = config,
             ContextJson = contextJson,
         };
+    }
+
+    public (LayoutDescriptor Layout, string? AppliedId, FarmMemoryLedger Ledger) SecondRun(ulong seed, bool observeGap)
+    {
+        var entry = Measures.Single(item => Str(item, "id") == "countermeasure.welded_gap_v1");
+        var target = entry.GetProperty("target");
+        if (Str(target, "stageId") != Stage.StageId) throw new ArgumentException("B9 requires the gap stage");
+        var rule = new CountermeasureRule(Str(entry, "id"), Str(entry.GetProperty("trigger"), "escape_tag"),
+            entry.GetProperty("durationRuns").GetInt32());
+        var ledger = new FarmMemoryLedger();
+        if (!ledger.TryFinalizeRun(1, observeGap ? ["tag.passage.narrow_gap"] : [], [], [rule]))
+            throw new InvalidOperationException("Cannot finalize B9 run 1");
+        var baseline = Stage.Generate(seed).Layout;
+        var context = ((T0LevelValidator)Stage.Validator).ContextFor(baseline);
+        var litter = new ValidationContext([context.Profiles.Single(profile => profile.SizeClass == "small")]);
+        var result = CountermeasureSlotBinder.ApplyForLitter(baseline, ledger,
+            [(rule, Str(target, "moduleId"), Str(target, "variationId"), Strs(target, "passageEdgeIds").ToArray(),
+                Str(entry.GetProperty("effect"), "replacementVariationId"))], Skeleton, Modules, litter, Stage.Validator.Validate);
+        return (result.Layout, result.AppliedId, ledger);
     }
 
     private static JsonElement Read(string path) => JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(path));
@@ -150,13 +178,20 @@ internal sealed class StageCatalog
             Items(v.GetProperty("graph"), "nodes").Select(n => new NodeDef(Str(n, "id"),
                 n.TryGetProperty("socketId", out JsonElement socket) && socket.ValueKind == JsonValueKind.String ? socket.GetString() : null)),
             Items(v.GetProperty("graph"), "edges").Select(e => new EdgeDef(Str(e, "id"), Str(e, "from"), Str(e, "to"),
-                Items(e, "requirements").Select(r => new RequirementDef(Str(r, "tagId"),
-                    r.TryGetProperty("params", out JsonElement p) && p.TryGetProperty("crowd_verified", out JsonElement verified) &&
-                    verified.GetBoolean())),
+                Items(e, "requirements").Select(ToRequirement),
                 e.GetProperty("clearanceMm").GetProperty("width").GetInt32(), e.GetProperty("clearanceMm").GetProperty("height").GetInt32(),
                 Strs(e, "routeIds"))),
             Items(v, "keyPoints").Select(k => new KeyPointDef(Str(k, "id"), Str(k, "nodeId"), Str(k, "type"))),
             Items(v, "guardVisibility").Select(g => new GuardVisibilityDef(Str(g, "guardId"), Strs(g, "visiblePointIds"))))));
+
+    private static RequirementDef ToRequirement(JsonElement requirement)
+    {
+        string tag = Str(requirement, "tagId");
+        if (!requirement.TryGetProperty("params", out var parameters)) return new RequirementDef(tag);
+        return new RequirementDef(tag,
+            verified: parameters.TryGetProperty("crowd_verified", out var verified) && verified.GetBoolean(),
+            latchSplint: parameters.TryGetProperty("latch_splint", out var splint) && splint.GetBoolean());
+    }
 
     private static SkeletonDef ToSkeletonDef(JsonElement s) => new(Str(s, "stageId"), Str(s, "entrySlotId"), Str(s, "exitSlotId"),
         Items(s, "slots").Select(x => new SkeletonSlotDef(Str(x, "slotId"), Strs(x, "allowedModuleIds"),

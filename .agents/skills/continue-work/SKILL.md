@@ -77,7 +77,7 @@ description: Основной цикл роя агентов «продолжи 
 **Как делается задача** (шаги 2 и 5):
 1. Назначенный воркер подготавливает или проверяет worktree и сообщает точные путь, ветку и SHA. Используй штатный механизм среды. Если среда допускает ручное создание worktree воркером: `git -C <checkout> fetch origin` → `git -C <checkout> worktree add ~/work/project-pig/worktrees/<repo>-task-<N> -b task/<N>-<slug> origin/main` (`<repo>` = `dev` или `base` по метке `repo:*`; ветка уже есть на GitHub — бери `origin/task/<N>-<slug>`).
 2. В брифе по `templates/task-brief.md` укажи issue, worktree, ветку, SHA, границы и особые условия. Исполнитель читает критерии приёмки и зону файлов из issue. Передай ему сводку операционного воркера, если она нужна для работы.
-3. Субагент прогоняет проверки по категориям диффа (`AGENTS.md` §8 п. 2): код, тулзы, тесты, Unity — `PY tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` (без fail-fast); файлы Unity — ещё `PY tools/unity_meta_check.py`; документы — `git diff --check` и `PY tools/supervisor_sync.py --dry-run --check-links`.
+3. Субагент прогоняет проверки по категориям диффа (`AGENTS.md` §8 п. 2): код, тулзы, тесты, Unity — `PY tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` (без fail-fast); файлы Unity — ещё `PY tools/unity_meta_check.py`; документы — `git diff --check` и `PY tools/supervisor_sync.py --dry-run --check-links`. Для `game/**` или `sim/**` автор отдельно запускает `PY tools/checks/unity_gate.py` на своей машине и прикладывает к PR SHA, отчёт, статус и код возврата. При смене головы повторяет прогон и обновляет доказательства.
 4. Исполнитель сразу сдаёт готовый `PR_BODY` и фактический SHA. При разрешении в брифе исполнитель пушит обычным `git push` свою назначенную ветку `task/<N>-*` и выполняет `heartbeat`. Передай готовое тело воркеру, который открывает PR (шаг 5, п. 5).
 
 **Попутные находки.** Мелкую правку, найденную по ходу, делай в текущем PR (строка «Попутно: …» в описании) или отдельным PR с `Refs`. Крупный вопрос — комментарий в открытой задаче по тому же месту (`gh issue list --repo <repo> --state open --search "<тема>"`), нет такой — новая задача со ссылкой на исходную.
@@ -96,9 +96,9 @@ description: Основной цикл роя агентов «продолжи 
 
 ## Шаг 4. Слияние
 
-`PY tools/swarm_queue.py merge-queue --handle <H>` → PR, готовые к слиянию (`AGENTS.md` §8 п. 5: без конфликтов, проверки не красные, без `human-gate`, без возврата на текущей голове, самослияние или одобрение другого участника на голове). Свои PR сливать можно, в том числе в этой же сессии. Для каждого:
+`PY tools/swarm_queue.py merge-queue --handle <H>` → кандидаты на слияние. Очередь не проверяет локальные отчёты Unity. Свои PR сливать можно, в том числе в этой же сессии. Для каждого:
 
-1. Воркер сверяет готовность и возвращает SHA головы из `gh pr view <PR> --repo <repo> --json headRefOid,mergeable,reviewDecision`.
+1. Воркер сверяет готовность по `AGENTS.md` §8 п. 5 и возвращает SHA головы из `gh pr view <PR> --repo <repo> --json headRefOid,mergeable,reviewDecision,files,body`. Для `game/**` или `sim/**` передаёт менеджеру локальный отчёт автора: без полного `pass` с кодом `0` на этом SHA не сливай, даже при зелёном CI.
 2. Менеджер принимает решение и сам выполняет слияние на этом SHA. В разработке — `gh pr merge <PR> --repo cl4uneck/pig-game-development --merge --delete-branch --match-head-commit <SHA>`. В базе — `gh pr merge <PR> --repo cl4uneck/pig-game-base --squash --delete-branch --match-head-commit <SHA>`.
 3. Отказ (голова сдвинулась, конфликт, красные проверки) — не обходи: свой PR чини (шаг 2), чужой оставь, в отчёт.
 4. После слияний: `PY tools/swarm_queue.py unblock --apply --handle <H> --session-log <LOG>`. Слитый PR с `Refs` (частичная поставка, `AGENTS.md` §8 п. 1): `unblock` ставит задаче `partial-delivery`, пишет «сдано / остаток / чего ждёт» по разделу «Остаток» PR и переводит её в `status:ready` (доработка автора) или `status:blocked` (ждёт задачу или дату; вернёт в ready сам). Раздела «Остаток» нет — задача уходит в ready с просьбой сверить критерии.

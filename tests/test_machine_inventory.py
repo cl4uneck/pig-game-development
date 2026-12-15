@@ -16,7 +16,7 @@ import merge_inventory as mi  # noqa: E402
 
 BASE = """# header
 decisions:
-  runner_machine: null
+  second_steam_machine: null
 
 machines:
 - label: "o-mac"
@@ -24,7 +24,6 @@ machines:
   ram_gb: 24
   at_or_below_reference_pc: false   # comment
   second_steam_account: null
-  runner_candidate: null
   notes: "Основная машина Oleksandr"
 """
 
@@ -33,7 +32,7 @@ def entry(label: str, ram: int) -> str:
     return (
         f'- label: "{label}"\n  owner: "O"\n  ram_gb: {ram}\n'
         "  at_or_below_reference_pc: null   # comment\n  second_steam_account: null\n"
-        '  runner_candidate: null\n  notes: ""\n'
+        '  notes: ""\n'
     )
 
 
@@ -49,7 +48,7 @@ class TestMergeInventory(unittest.TestCase):
         self.assertIn("ram_gb: 48", out)
         self.assertIn("at_or_below_reference_pc: false   # comment", out)
         self.assertIn('notes: "Основная машина Oleksandr"', out)
-        self.assertIn("decisions:\n  runner_machine: null", out)
+        self.assertIn("decisions:\n  second_steam_machine: null", out)
 
     def test_marker_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -156,8 +155,9 @@ class TestMergeInventory(unittest.TestCase):
         res = subprocess.run(
             ["bash", str(SCRIPTS / "machine-inventory.sh"), "test-box", "C"], capture_output=True, text=True, check=True
         )
-        for key in ("label:", "owner:", "collected_on:", "os:", "ram_gb:", "gpu:", "runner_candidate:"):
+        for key in ("label:", "owner:", "collected_on:", "os:", "ram_gb:", "gpu:", "second_steam_account:"):
             self.assertIn(key, res.stdout)
+        self.assertNotIn("runner_candidate:", res.stdout)
         self.assertEqual(mi.label_of(res.stdout), "test-box")
         out = mi.merge(BASE, res.stdout)
         self.assertEqual(out.count("- label:"), 2)

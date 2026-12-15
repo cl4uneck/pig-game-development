@@ -15,191 +15,373 @@
 ---
 
 <!-- STATS:START -->
-## 1. Профили контрибьюторов
+## 📊 Статистика проекта
 
-| Контрибьютор | Записей задач / завершено / уникальных `task_id` | Майлстоуны | Активное время агентов | Доля времени | Основная модель (`effort`) | Расчётная стоимость API | Профиль |
-| :--- | :---: | :--- | :---: | :---: | :--- | :---: | :--- |
-| `o-e-lytvynskyi` | 178 / 167 / 128 | M0, M2, swarm | 23h 5m | 70% | `anthropic/claude-sonnet-5-5` (`medium`) | $338.29+ (100/178) | [o-e-lytvynskyi.json](logs/contributors/o-e-lytvynskyi.json) |
-| `cl4uneck` | 74 / 72 / 72 | M0, audit, swarm | 5h 22m | 16% | `openai/gpt-6.1-terra` (`medium`) | н/д | [cl4uneck.json](logs/contributors/cl4uneck.json) |
-| `Serafym-lab` | 110 / 106 / 100 | M0, M2, swarm | 4h 43m | 14% | `openai/gpt-6.2-sol` (`high`) | $1.45+ (1/110) | [Serafym-lab.json](logs/contributors/Serafym-lab.json) |
+> Снимок `2026-12-15` · период `2026-12-09 — 2026-12-14` · сессий `79` · автосборка `tools/supervisor_sync.py`
 
-## 2. Использованные скиллы, субагенты и тулзы
+| Сессии | Задачи (уник. готово / записей) | Активное время | Слито в рое | Цикл claim → merge | API-эквивалент (оценка) |
+| --- | --- | --- | --- | --- | --- |
+| 79 | 371 / 486 · готово 91% | 33h 28m | 71 · возвраты 28% | 43m · p90 22h 18m | ~$339.74+ (101/486) |
 
-| Категория | Название | Происхождение | Использований | Контрибьюторов | Последнее использование |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| `tool` | `git` | `external` | 147 | 3 | 2026-12-13 |
-| `subagent` | `pr-reviewer` | `home` | 108 | 3 | 2026-12-12 |
-| `tool` | `gh` | `external` | 94 | 3 | 2026-12-13 |
-| `tool` | `Bash` | `external` | 82 | 1 | 2026-12-12 |
-| `subagent` | `code-reviewer` | `home` | 67 | 3 | 2026-12-12 |
-| `tool` | `Read` | `external` | 52 | 1 | 2026-12-12 |
-| `skill` | `pig-game-project` | `external` | 49 | 1 | 2026-12-13 |
-| `subagent` | `researcher` | `home` | 46 | 2 | 2026-12-12 |
-| `tool` | `Edit` | `external` | 37 | 1 | 2026-12-12 |
-| `tool` | `Write` | `external` | 37 | 1 | 2026-12-10 |
-| `tool` | `python3` | `external` | 34 | 2 | 2026-12-12 |
-| `subagent` | `build-runner` | `home` | 30 | 3 | 2026-12-13 |
-| `tool` | `unittest` | `external` | 25 | 3 | 2026-12-13 |
-| `skill` | `orchestration-audit` | `external` | 22 | 1 | 2026-12-13 |
-| `skill` | `workflow-authoring` | `external` | 22 | 1 | 2026-12-11 |
-| `tool` | `rg` | `external` | 22 | 2 | 2026-12-12 |
-| `subagent` | `tool-engineer` | `external` | 21 | 1 | 2026-12-12 |
-| `tool` | `parallel_test_runner.py` | `home` | 21 | 3 | 2026-12-14 |
-| `subagent` | `game-designer` | `home` | 17 | 3 | 2026-12-12 |
-| `tool` | `tools/merge --dry-run` | `external` | 16 | 1 | 2026-12-11 |
-| `subagent` | `tech-writer` | `external` | 15 | 1 | 2026-12-12 |
-| `subagent` | `tooling` | `external` | 14 | 2 | 2026-12-12 |
-| `tool` | `supervisor_sync.py` | `home` | 12 | 3 | 2026-12-14 |
-| `subagent` | `gameplay-programmer` | `home` | 9 | 2 | 2026-12-12 |
-| `tool` | `python` | `external` | 9 | 2 | 2026-12-13 |
-| `tool` | `parallel_test_runner` | `external` | 8 | 2 | 2026-12-13 |
-| `subagent` | `library-supervisor` | `home` | 7 | 3 | 2026-12-14 |
-| `tool` | `WebSearch` | `external` | 7 | 1 | 2026-12-12 |
-| `subagent` | `debugger` | `home` | 6 | 3 | 2026-12-11 |
-| `subagent` | `qa-tester` | `home` | 6 | 2 | 2026-12-12 |
-| `tool` | `log_session.py` | `home` | 6 | 3 | 2026-12-11 |
-| `skill` | `parallel-qa-run` | `home` | 5 | 1 | 2026-12-13 |
-| `tool` | `Python` | `external` | 5 | 1 | 2026-12-11 |
-| `tool` | `tools/supervisor_sync.py` | `home` | 5 | 1 | 2026-12-11 |
-| `skill` | `continue-work` | `home` | 4 | 2 | 2026-12-11 |
-| `skill` | `task-delegation` | `home` | 4 | 2 | 2026-12-11 |
-| `tool` | `Python 3` | `external` | 4 | 1 | 2026-12-11 |
-| `tool` | `curl` | `external` | 4 | 2 | 2026-12-12 |
-| `tool` | `swarm_claim.py` | `home` | 4 | 2 | 2026-12-14 |
-| `subagent` | `tools-engineer` | `external` | 3 | 1 | 2026-12-13 |
-| `tool` | `bash` | `external` | 3 | 2 | 2026-12-11 |
-| `tool` | `jq` | `external` | 3 | 1 | 2026-12-11 |
-| `tool` | `python3.12` | `external` | 3 | 1 | 2026-12-11 |
-| `tool` | `swarm_queue.py` | `home` | 3 | 2 | 2026-12-11 |
-| `tool` | `tools/parallel_test_runner.py` | `home` | 3 | 1 | 2026-12-10 |
-| `skill` | `machine-inventory` | `home` | 2 | 2 | 2026-12-12 |
-| `subagent` | `tools-programmer` | `external` | 2 | 1 | 2026-12-10 |
-| `tool` | `WebFetch` | `external` | 2 | 1 | 2026-12-10 |
-| `tool` | `cmp` | `external` | 2 | 1 | 2026-12-11 |
-| `tool` | `exec_command` | `external` | 2 | 1 | 2026-12-11 |
-| `tool` | `grep` | `external` | 2 | 1 | 2026-12-12 |
-| `tool` | `install-agent-guards` | `external` | 2 | 2 | 2026-12-11 |
-| `tool` | `merge.py` | `external` | 2 | 2 | 2026-12-11 |
-| `tool` | `swarm_claim` | `external` | 2 | 2 | 2026-12-13 |
-| `tool` | `swarm_seed.py` | `home` | 2 | 1 | 2026-12-10 |
-| `tool` | `t3_limits.py` | `home` | 2 | 1 | 2026-12-10 |
-| `tool` | `tools/log_session.py` | `home` | 2 | 1 | 2026-12-10 |
-| `tool` | `tools/swarm_claim.py` | `home` | 2 | 1 | 2026-12-10 |
-| `tool` | `unity` | `external` | 2 | 1 | 2026-12-11 |
-| `tool` | `unity_meta_check.py` | `home` | 2 | 2 | 2026-12-11 |
-| `skill` | `checkpoint-handoff` | `home` | 1 | 1 | 2026-12-09 |
-| `skill` | `continue-work:home` | `external` | 1 | 1 | 2026-12-11 |
-| `skill` | `library-maintenance` | `home` | 1 | 1 | 2026-12-14 |
-| `skill` | `milestone-kickoff` | `home` | 1 | 1 | 2026-12-09 |
-| `skill` | `t3-checkpoint-handoff` | `external` | 1 | 1 | 2026-12-12 |
-| `skill` | `t3-delegation` | `external` | 1 | 1 | 2026-12-12 |
-| `subagent` | `implementation` | `external` | 1 | 1 | 2026-12-12 |
-| `subagent` | `technical-writer` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `Blender` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `Python 3.12.16` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `Python 3.9.6` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `actionlint` | `external` | 1 | 1 | 2026-12-13 |
-| `tool` | `blender` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `check_all.sh` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `functions.exec` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `guard_bash` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `log_session` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `main_audit.py` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `merge_inventory` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `merge_inventory.py` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `merge_inventory:home` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `migrate_toolkit` | `external` | 1 | 1 | 2026-12-13 |
-| `tool` | `migrate_toolkit.py` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `npm` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `parallel_test_runner:home` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `pull_request_read` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `pytest` | `external` | 1 | 1 | 2026-12-12 |
-| `tool` | `quota_check` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `run_gate` | `external` | 1 | 1 | 2026-12-13 |
-| `tool` | `sips` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `stop_gate` | `external` | 1 | 1 | 2026-12-13 |
-| `tool` | `swarm_github_setup.py` | `home` | 1 | 1 | 2026-12-09 |
-| `tool` | `swarm_seed` | `external` | 1 | 1 | 2026-12-12 |
-| `tool` | `swarm_stats.py` | `home` | 1 | 1 | 2026-12-11 |
-| `tool` | `t3_limits` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `t3_thread_read` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `timer` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `timer.py` | `home` | 1 | 1 | 2026-12-09 |
-| `tool` | `tools/install-agent-guards` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `tools/merge` | `home` | 1 | 1 | 2026-12-11 |
-| `tool` | `tools/t3_limits.py` | `home` | 1 | 1 | 2026-12-10 |
-| `tool` | `tools/timer.py` | `home` | 1 | 1 | 2026-12-10 |
-| `tool` | `unity_meta_check:home` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `uv` | `external` | 1 | 1 | 2026-12-11 |
-| `tool` | `web` | `external` | 1 | 1 | 2026-12-10 |
-| `tool` | `whoami.py` | `external` | 1 | 1 | 2026-12-12 |
-| `tool` | `worktree_guard.py` | `home` | 1 | 1 | 2026-12-12 |
-| `tool` | `write_stdin` | `external` | 1 | 1 | 2026-12-11 |
+### 👥 Команда и вклад
 
-## 3. Журнал задач и запусков
+| Контрибьютор | Сессии | Задачи (уник. / готово) | Активное время | Доля | Рой (слито / ревью / возвраты) | Основная модель | Профиль |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `o-e-lytvynskyi` | 37 | 208 / 256 | 23h 22m | `███████░░░` 70% | 43 / 35 / 14 | claude-sonnet-5.5 | [JSON](logs/contributors/o-e-lytvynskyi.json) |
+| `cl4uneck` | 23 | 72 / 72 | 5h 22m | `██░░░░░░░░` 16% | 8 / 56 / 4 | gpt-6.2-sol | [JSON](logs/contributors/cl4uneck.json) |
+| `Serafym-lab` | 19 | 108 / 115 | 4h 43m | `█░░░░░░░░░` 14% | 18 / 41 / 11 | gpt-6.2-sol | [JSON](logs/contributors/Serafym-lab.json) |
 
-| Дата | Майлстоун | Задача | Статус | Контрибьютор | Модель (`effort`) | Активное время | Использовано (скиллы / роли / тулзы) | API-стоимость |
-| :--- | :---: | :--- | :---: | :--- | :--- | :---: | :--- | :---: |
-| 2026-12-14 | swarm | `SW-SYNC-LOGS-O` Проверить worktrees, доопубликовать логи o-e-lytvynskyi и пересобрать README | `done` | `o-e-lytvynskyi` | `claude-opus-5-5` (`medium`) | 0m | library-maintenance, library-supervisor, supervisor_sync.py, parallel_test_runner.py, swarm_claim.py | н/д |
-| 2026-12-13 | swarm | `ЗР-01.11` Финальное закрытие C-00 | `completed` | `Serafym-lab` | `gpt-6.2-sol` (`high`) | 0m | pig-game-project*, parallel-qa-run, orchestration-audit*, build-runner, run_gate*, stop_gate*, parallel_test_runner*, migrate_toolkit* | н/д |
-| 2026-12-13 | M2 | `M5-TRANSITION-500-VERIFY-revision` PR 755: исправления по ревью | `done` | `Serafym-lab` | `gpt-6.1-sol` (`medium`) | 0m | pig-game-project*, parallel-qa-run, build-runner, git*, gh*, unittest*, parallel_test_runner* | н/д |
-| 2026-12-13 | M2 | `M4-HERD-LEADER-LOSS-RECOUNT` Пересчёт JSONL случаев потери лидера стада | `in_review` | `Serafym-lab` | `openai/gpt-6.1-sol` (`medium`) | 0m | pig-game-project*, parallel-qa-run, build-runner, python*, git*, gh* | н/д |
-| 2026-12-13 | swarm | `AUD-REQUIRED-CHECKS` Обязательная проверка ссылок для pig-game-base | `partial` | `Serafym-lab` | `gpt-6.2-sol` (`high`) | 0m | pig-game-project*, parallel-qa-run, orchestration-audit*, tools-engineer*, git*, swarm_claim*, parallel_test_runner*, actionlint* | н/д |
-| 2026-12-13 | swarm | `ANALYTICS-01` Система проектной аналитики разработки 180 DAYS | `done` | `cl4uneck` | `antigravity/gemini-4-neon` (`high`) | 0m | — | н/д |
-| 2026-12-13 | M2 | `2.20.2-revision` PR #746: исправлены возвраты fact_lint | `done` | `Serafym-lab` | `gpt-6.1-sol` (`medium`) | 0m | build-runner | н/д |
-| 2026-12-12 | swarm | `ЗР-01` Шаг 7: M0.md, costs-and-licenses.md, сверка machines.yaml | `done` | `o-e-lytvynskyi` | `anthropic/claude-sonnet-5-5` (`medium`) | 1m | tech-writer*, Bash* | $0.39 |
-| 2026-12-12 | swarm | `ЗР-01` Внутреннее ревью шага 7 | `done` | `o-e-lytvynskyi` | `anthropic/claude-opus-5-5` (`medium`) | 7m | code-reviewer, Bash* | $1.21 |
-| 2026-12-12 | swarm | `ЗР-01` Seed остатка ЗР-01 и сверка критериев #19 | `done` | `o-e-lytvynskyi` | `anthropic/claude-sonnet-5-5` (`medium`) | 7m | researcher, Bash*, gh*, swarm_seed* | $0.45 |
-| 2026-12-12 | swarm | `revision-187` SI-07 #187: ревью 2 — merge main + 3 P1 | `done` | `o-e-lytvynskyi` | `anthropic/claude-opus-5-5` (`medium`) | 15m | tooling*, Bash*, Read* | $1.98 |
-| 2026-12-12 | swarm | `review-base-34` Ревью base#34 SW-6-S | `done` | `o-e-lytvynskyi` | `anthropic/claude-opus-5-5` (`medium`) | 1m | pr-reviewer, gh*, git*, grep* | $1.09 |
-| 2026-12-12 | swarm | `review-base-33` Ревью base#33 FU-pin-toolchain | `done` | `o-e-lytvynskyi` | `anthropic/claude-opus-5-5` (`medium`) | 1m | pr-reviewer, gh*, git*, rg*, curl* | $1.51 |
-| 2026-12-12 | swarm | `impl-256` SI-TESTS-NO-BYTECODE: проверка | `done` | `o-e-lytvynskyi` | `anthropic/claude-sonnet-5-5` (`medium`) | 1m | tooling*, Bash* | $0.15 |
-| 2026-12-12 | swarm | `ZR-05-review` Ревью PR dev#288 (ЗР-05) | `done` | `cl4uneck` | `google/gemini-4-hydrogen` (`high`) | 3m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-T3-ROUTING-revision-191` Закрыть четыре P1 по PR #191 | `completed` | `Serafym-lab` | `codex/gpt-6.2-sol` (`medium`) | 3m | pig-game-project*, orchestration-audit*, tools-engineer*, git*, gh*, python3*, pytest* | н/д |
-| 2026-12-12 | swarm | `SW-T3-ROUTING-review` Повторное ревью PR dev#191 (SW-T3-ROUTING) | `done` | `cl4uneck` | `openai/gpt-6.2-sol` (`high`) | 5m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-T3-ROUTING` Fix dev#191 P1 | `completed` | `Serafym-lab` | `openai/gpt-6.1-sol` (`medium`) | 3m | pig-game-project*, gameplay-programmer, parallel_test_runner.py, supervisor_sync.py | н/д |
-| 2026-12-12 | swarm | `SW-SYNC-review` Ревью K0 PR dev#266 (SW-SYNC) | `done` | `cl4uneck` | `openai/gpt-6.1-terra` (`medium`) | 2m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-base35` PR review base35 | `completed` | `cl4uneck` | `openai/gpt-6.2-sol` (`high`) | 0m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-33-266` PR review 33-266 | `completed` | `cl4uneck` | `openai/gpt-6.1-terra` (`medium`) | 0m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-30-22` Review amended PR descriptions 30 and 22 | `completed` | `cl4uneck` | `openai/gpt-6.3-astra` (`high`) | 1m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-280-36` Review K3 audit | `completed` | `cl4uneck` | `openai/gpt-6.3-astra` (`high`) | 0m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-254` Review amended PR descriptions 254 | `completed` | `cl4uneck` | `openai/gpt-6.3-astra` (`high`) | 2m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-253-282` PR review 253-282 | `completed` | `cl4uneck` | `openai/gpt-6.2-sol` (`high`) | 0m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REVIEW-187` PR review 187 | `completed` | `cl4uneck` | `openai/gpt-6.2-sol` (`high`) | 0m | pr-reviewer | н/д |
-| 2026-12-12 | swarm | `SW-REV-247-2` PR review 247 | `completed` | `cl4uneck` | `openai/gpt-6-luna` (`medium`) | 0m | library-supervisor | н/д |
-| 2026-12-12 | swarm | `SW-REV-247` Review fixes 247 | `completed` | `cl4uneck` | `deepseek/deepseek-v4-1-flash-1017` (`high`) | 0m | library-supervisor | н/д |
-| 2026-12-12 | swarm | `SW-REV-230` Review fixes 230 | `completed` | `cl4uneck` | `deepseek/deepseek-v4-1-flash-1017` (`high`) | 0m | library-supervisor | н/д |
-| 2026-12-12 | swarm | `SW-REV-229-1` PR review 229 | `completed` | `cl4uneck` | `openai/gpt-6.1-terra` (`medium`) | 0m | build-runner | н/д |
+Доля считается от измеренного времени всех агентов. Уникальные задачи учитываются после завершения. Слияния без профиля в таблице — 2.
 
-## 4. Рой
+### 🎯 Майлстоуны
 
-| Участник | Клеймы | Слито | Ревью | Возвраты | Перехваты | claim → слияние (медиана) | Токенов на слитую задачу | API-стоимость на слитую задачу |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `Serafym-lab` | 77 | 13 | 41 | 9 | 0 | 2h 7m | 68 603 | $0.11 |
-| `cl4uneck` | 19 | 8 | 23 | 6 | 0 | 4h 47m | 0 | $0.00 |
-| `o-e-lytvynskyi` | 70 | 13 | 34 | 8 | 0 | 12h 51m | 5 514 068 | $26.02 |
-| `serafym-lab` | 0 | 3 | 0 | 2 | 0 | — | — | — |
-| `unknown` | 0 | 0 | 1 | 12 | 0 | — | — | — |
+| Майлстоун | Сессии | Задачи (готово / всего) | Активное время | Доля | Ведущая модель |
+| --- | --- | --- | --- | --- | --- |
+| swarm | 64 | 417 / 453 | 28h 10m | `████████░░` 84% | claude-sonnet-5.5 |
+| M0 | 6 | 16 / 18 | 4h 52m | `█░░░░░░░░░` 15% | claude-opus-5.5 |
+| audit | 1 | 1 / 1 | 24m | `░░░░░░░░░░` 1% | gpt-6.3-astra |
+| M1b | 2 | 7 / 9 | н/д | н/д | gpt-6.3-astra |
+| M2 | 4 | 2 / 3 | н/д | н/д | gpt-6.1-sol |
+| feedback-proposal | 1 | 0 / 1 | н/д | н/д | gpt-6.3-astra |
+| skills-roles | 1 | 0 / 1 | н/д | н/д | gpt-6.2-sol |
 
----
+### 🐝 Поток роя и качество
 
-## Общая сводка проекта
+| Показатель | Значение | Детали |
+| --- | --- | --- |
+| События роя | 2230 | Клеймы 412 · слияния 71 · ревью 132 |
+| Возвраты | 43 | 28% открытых PR |
+| claim → PR | Медиана 9m | p90 35m · n = 51 |
+| PR → 1-е ревью | Медиана 1h 55m | p90 21h 54m · n = 36 |
+| ревью → merge | Медиана 4s | p90 54m · n = 62 |
+| claim → merge | Медиана 43m | p90 22h 18m · n = 63 |
+| needs-human | 6 | 97% слияний без эскалации |
+| Конкуренция | Перехваты 4 | Проиграно гонок 28 · очищено stale 212 · групп трений 35 |
+| Параллельные тесты | 80 из 81 задач с тестами (99%) | 2566/2568 наборов пройдено · no-fail-fast 80 из 81 |
+| Остановки сессий | 74 | done 55 · queue-empty 9 · quota 9 · needs-human-only 1 |
 
-- **Снимок на:** `2026-12-14` *(цифры ниже считаются по `logs/sessions/*.json` на эту дату)*
-- **Сессий / записей задач (попыток) / завершённых записей / уникальных `task_id` завершённых:** `56` / `362` / `345` / `283` *(завершённая запись: статус `done`, `completed` или `complete`; уникальный `task_id`: ревью и доработки с отдельным id считаются отдельно, одна задача в нескольких сессиях и у нескольких участников считается один раз; статусы записей: done 297, completed 47, in_progress 9, in_review 3, cancelled 2, partial 2, declined 1, complete 1)*
-- **Активных майлстоунов:** `4` (M0, M2, audit, swarm) *(лимиты параллельности по `tools/swarm_config.json`: майлстоуны: без предела (снят); таски на участника: без предела (снят); до 6 субагентов на сессию; открытые PR на участника: без предела (снят); см. `docs/swarm/calibration.md`)*
-- **Суммарное активное время работы агентов:** `33h 11m` *(среднее на завершённую запись: `5m` по 308 записям с измеренным временем из 345)*
-- **Суммарная расчётная стоимость по API (эквивалент, только запуски с известной стоимостью):** `$339.74` *(средняя стоимость запуска с известной стоимостью: `$3.36`; стоимость известна у `101` из `362` запусков (`28%`): точных `21`, оценочных `80`, нет данных `261`; тарифы: `tools/pricing.json`)*
-- **Самые популярные модели и `effort`:** `anthropic/claude-sonnet-5-5` (`medium`) — 85 (23%, 10h 45m); `openai/gpt-6.2-sol` (`high`) — 47 (13%, 2h 10m); `anthropic/claude-opus-5-5` (`high`) — 42 (12%, 5h 36m); `openai/gpt-6.2-sol` (`medium`) — 23 (6%, 2h 5m); `openai/gpt-6.1-terra` (`medium`) — 20 (6%, 35m)
-- **Вклад контрибьюторов (время / API-$):** `o-e-lytvynskyi`: 23h 5m / $338.29+ (100/178); `cl4uneck`: 5h 22m / н/д; `Serafym-lab`: 4h 43m / $1.45+ (1/110)
-- **Использованные ресурсы (`home` vs `external`):** скиллов `13` (`6` external), субагентов `16` (`7` external), тулзов `79` (`60` external)
-- **Параллельные тесты (без `fail-fast`):** 50/50 задач (100% параллельно), сьютов пройдено 1153/1155
-- **Рой:** событий `1008`, слито задач `37`, claim → слияние: медиана `3h 27m` / p90 `36h 32m`, проиграно гонок `2`, перехватов `0`, возвратов `37`
+### 🤖 Модели, роли и расход токенов
 
-### Расход токенов (внизу, по контрибьюторам и итого)
+#### Топ моделей *(по запускам)*
 
-- **`o-e-lytvynskyi`:** Input `69 089 711` · Cached `60 210 118` (`87%` cache hit) · Output `2 593 176` · **Total `71 682 887`** *(accuracy: `mixed (exact+est.)`)*
-- **`cl4uneck`:** Input `0` · Cached `0` (`0%` cache hit) · Output `0` · **Total `0`** *(accuracy: `estimated`)*
-- **`Serafym-lab`:** Input `885 549` · Cached `828 032` (`94%` cache hit) · Output `6 289` · **Total `891 838`** *(accuracy: `estimated`)*
-- **Итого по проекту:** Input **`69 975 260`** · Cached **`61 038 150`** (`87%` cache hit) · Output **`2 599 465`** · **Total `72 574 725`**
+| Модель | Запуски | Активное время | Доля | API-оценка |
+| --- | --- | --- | --- | --- |
+| `claude-sonnet-5.5` | 102 | 11h 51m | `████░░░░░░` 35% | ~$19.77+ (38/102) |
+| `gpt-6.2-sol` | 91 | 4h 27m | `█░░░░░░░░░` 13% | ~$1.45+ (1/91) |
+| `claude-opus-5.5` | 78 | 10h 3m | `███░░░░░░░` 30% | ~$318.49+ (61/78) |
+| `gpt-6.3-astra` | 69 | 28m | `░░░░░░░░░░` 1% | н/д |
+| `gpt-6.1-terra` | 46 | 39m | `░░░░░░░░░░` 2% | н/д |
+| `gpt-6.1-sol` | 36 | 1h 28m | `░░░░░░░░░░` 4% | н/д |
+
+#### Топ ролей субагентов *(по запускам)*
+
+| Роль | Запуски | Активное время | Доля |
+| --- | --- | --- | --- |
+| `pr-reviewer` | 114 | 6h 16m | `██░░░░░░░░` 19% |
+| `code-reviewer` | 64 | 3h 53m | `█░░░░░░░░░` 12% |
+| `tool-engineer` | 55 | 6h 42m | `██░░░░░░░░` 20% |
+| `researcher` | 54 | 3h 21m | `█░░░░░░░░░` 10% |
+| `build-runner` | 49 | 2h 58m | `█░░░░░░░░░` 9% |
+| `gameplay-programmer` | 27 | 1h 3m | `░░░░░░░░░░` 3% |
+
+#### Расход токенов
+
+| Контрибьютор | Input | Cached (hit %) | Output | Всего | API-оценка | Покрытие / точность |
+| --- | --- | --- | --- | --- | --- | --- |
+| `o-e-lytvynskyi` | 69 089 711 | 60 210 118 (95% из 63 358 397) | 2 593 176 | 71 682 887 | ~$338.29+ (100/288) | 100/288 · смешанная |
+| `cl4uneck` | н/д | н/д | н/д | н/д | н/д | н/д |
+| `Serafym-lab` | 885 549 | 828 032 (94%) | 6 289 | 891 838 | ~$1.45+ (1/122) | 1/122 · оценка |
+| **Итого** | 69 975 260 | 61 038 150 (95% из 64 243 946) | 2 599 465 | 72 574 725 | ~$339.74+ (101/486) | 101/486 · смешанная |
+
+Покрытие — запуски с данными / все запуски. Для токенов достаточно Input или Output, для hit % нужны Input и Cached. Знак `+` означает неполную оценку API.
+
+### 🖥️ Парк машин
+
+| Машина | ОС / Arch | CPU / RAM | Unity-слоты | Статус |
+| --- | --- | --- | --- | --- |
+| o-mac | macOS 27.0.1 / arm64 | Apple M4 Pro / 24 ГБ | 2 | Опись 2026-12-09 |
+| s-mac | macOS 27.0.1 / arm64 | Apple M4 Pro / 24 ГБ | 2 | Опись 2026-12-11 |
+| c-win | Windows 10 Домашняя / AMD64 | Intel Core i5-9400F / 16 ГБ | 1 | Опись 2026-12-13 |
+
+<details><summary><b>🛠️ Реестр инструментов, скиллов и ролей</b> (120)</summary>
+
+#### Скиллы
+
+| Название | Источник | Использования | Участники | Последняя дата |
+| --- | --- | --- | --- | --- |
+| `continue-work` | `home` | 81 | 2 | 2026-12-14 |
+| `pig-game-project` | `home` | 58 | 1 | 2026-12-14 |
+| `parallel-qa-run` | `home` | 36 | 2 | 2026-12-14 |
+| `orchestration-audit` | `home` | 28 | 2 | 2026-12-14 |
+| `workflow-authoring` | `home` | 22 | 1 | 2026-12-11 |
+| `library-maintenance` | `home` | 8 | 2 | 2026-12-14 |
+| `unity-safe-edit` | `home` | 7 | 1 | 2026-12-14 |
+| `task-delegation` | `home` | 4 | 2 | 2026-12-11 |
+| `localization` | `home` | 3 | 2 | 2026-12-14 |
+| `model-prop` | `home` | 3 | 1 | 2026-12-14 |
+| `t3-delegation` | `external` | 3 | 1 | 2026-12-14 |
+| `machine-inventory` | `home` | 2 | 2 | 2026-12-12 |
+| `t3-hand-in-pr` | `external` | 2 | 1 | 2026-12-14 |
+| `checkpoint-handoff` | `home` | 1 | 1 | 2026-12-09 |
+| `milestone-kickoff` | `home` | 1 | 1 | 2026-12-09 |
+| `skill-creator` | `external` | 1 | 1 | 2026-12-14 |
+| `t3-checkpoint-handoff` | `external` | 1 | 1 | 2026-12-12 |
+
+#### Субагенты
+
+| Название | Источник | Использования | Участники | Последняя дата |
+| --- | --- | --- | --- | --- |
+| `pr-reviewer` | `home` | 114 | 3 | 2026-12-14 |
+| `code-reviewer` | `home` | 67 | 3 | 2026-12-12 |
+| `researcher` | `home` | 55 | 3 | 2026-12-14 |
+| `tool-engineer` | `home` | 55 | 2 | 2026-12-14 |
+| `build-runner` | `home` | 52 | 3 | 2026-12-14 |
+| `gameplay-programmer` | `home` | 27 | 3 | 2026-12-14 |
+| `game-designer` | `home` | 25 | 3 | 2026-12-14 |
+| `qa-tester` | `home` | 22 | 3 | 2026-12-14 |
+| `library-supervisor` | `home` | 21 | 3 | 2026-12-14 |
+| `tech-writer` | `home` | 18 | 1 | 2026-12-14 |
+| `debugger` | `home` | 6 | 3 | 2026-12-11 |
+| `operational-worker` | `external` | 5 | 1 | 2026-12-14 |
+| `level-designer` | `external` | 2 | 1 | 2026-12-14 |
+| `netcode-programmer` | `home` | 2 | 2 | 2026-12-14 |
+| `recorder` | `external` | 2 | 1 | 2026-12-14 |
+| `standalone_runner` | `external` | 2 | 1 | 2026-12-14 |
+| `3d-artist` | `home` | 1 | 1 | 2026-12-14 |
+| `implementation` | `external` | 1 | 1 | 2026-12-12 |
+| `integrator` | `external` | 1 | 1 | 2026-12-14 |
+| `tech-artist` | `home` | 1 | 1 | 2026-12-14 |
+| `ui-ux-programmer` | `home` | 1 | 1 | 2026-12-14 |
+| `worker` | `external` | 1 | 1 | 2026-12-14 |
+
+#### Инструменты
+
+| Название | Источник | Использования | Участники | Последняя дата |
+| --- | --- | --- | --- | --- |
+| `git` | `external` | 181 | 3 | 2026-12-14 |
+| `gh` | `external` | 144 | 3 | 2026-12-14 |
+| `bash` | `external` | 85 | 2 | 2026-12-12 |
+| `python` | `external` | 61 | 3 | 2026-12-14 |
+| `tools/parallel_test_runner.py` | `home` | 58 | 3 | 2026-12-14 |
+| `read` | `external` | 52 | 1 | 2026-12-12 |
+| `tools/swarm_claim.py` | `home` | 48 | 2 | 2026-12-14 |
+| `tools/swarm_queue.py` | `home` | 42 | 2 | 2026-12-14 |
+| `edit` | `external` | 37 | 1 | 2026-12-12 |
+| `write` | `external` | 37 | 1 | 2026-12-10 |
+| `tools/log_session.py` | `home` | 34 | 3 | 2026-12-14 |
+| `tools/t3_limits.py` | `home` | 31 | 1 | 2026-12-14 |
+| `rg` | `external` | 27 | 2 | 2026-12-14 |
+| `tools/supervisor_sync.py` | `home` | 27 | 3 | 2026-12-14 |
+| `unittest` | `external` | 26 | 3 | 2026-12-14 |
+| `dotnet` | `external` | 19 | 2 | 2026-12-14 |
+| `tools/merge` | `home` | 19 | 3 | 2026-12-11 |
+| `tools/swarm_seed.py` | `home` | 16 | 1 | 2026-12-14 |
+| `tools/check` | `home` | 15 | 1 | 2026-12-14 |
+| `tools/unity_meta_check.py` | `home` | 15 | 2 | 2026-12-14 |
+| `tools/install-agent-guards` | `home` | 13 | 2 | 2026-12-14 |
+| `websearch` | `external` | 7 | 1 | 2026-12-12 |
+| `jq` | `external` | 6 | 2 | 2026-12-14 |
+| `merge_inventory.py` | `home` | 5 | 2 | 2026-12-14 |
+| `curl` | `external` | 4 | 2 | 2026-12-12 |
+| `tools/checks/unity_gate.py` | `home` | 4 | 1 | 2026-12-14 |
+| `blender` | `external` | 3 | 2 | 2026-12-14 |
+| `exec_command` | `external` | 3 | 1 | 2026-12-11 |
+| `ps` | `external` | 3 | 1 | 2026-12-14 |
+| `tools/timer.py` | `home` | 3 | 1 | 2026-12-11 |
+| `unity` | `external` | 3 | 2 | 2026-12-14 |
+| `cmp` | `external` | 2 | 1 | 2026-12-11 |
+| `grep` | `external` | 2 | 1 | 2026-12-12 |
+| `pull_request_read` | `external` | 2 | 2 | 2026-12-14 |
+| `pytest` | `external` | 2 | 2 | 2026-12-14 |
+| `read_issue` | `external` | 2 | 1 | 2026-12-14 |
+| `sysctl` | `external` | 2 | 1 | 2026-12-14 |
+| `tools/harness/run_gate.py` | `home` | 2 | 2 | 2026-12-14 |
+| `tools/log_trim.py` | `home` | 2 | 1 | 2026-12-14 |
+| `tools/migrate/migrate_toolkit.py` | `home` | 2 | 1 | 2026-12-13 |
+| `tools/recount/m3_fork.py` | `home` | 2 | 1 | 2026-12-14 |
+| `tools/unity_slot.py` | `home` | 2 | 1 | 2026-12-14 |
+| `unity_slots.py` | `home` | 2 | 1 | 2026-12-14 |
+| `webfetch` | `external` | 2 | 1 | 2026-12-10 |
+| `actionlint` | `external` | 1 | 1 | 2026-12-13 |
+| `apply_patch` | `external` | 1 | 1 | 2026-12-14 |
+| `check_all.sh` | `external` | 1 | 1 | 2026-12-11 |
+| `comment_on_issue` | `external` | 1 | 1 | 2026-12-14 |
+| `depth` | `external` | 1 | 1 | 2026-12-14 |
+| `df` | `external` | 1 | 1 | 2026-12-14 |
+| `guard_bash` | `external` | 1 | 1 | 2026-12-11 |
+| `lsof` | `external` | 1 | 1 | 2026-12-14 |
+| `machine-inventory` | `external` | 1 | 1 | 2026-12-14 |
+| `main_audit.py` | `external` | 1 | 1 | 2026-12-10 |
+| `memory_pressure` | `external` | 1 | 1 | 2026-12-14 |
+| `merge-queue` | `external` | 1 | 1 | 2026-12-14 |
+| `mine` | `external` | 1 | 1 | 2026-12-14 |
+| `next` | `external` | 1 | 1 | 2026-12-14 |
+| `nl` | `external` | 1 | 1 | 2026-12-14 |
+| `npm` | `external` | 1 | 1 | 2026-12-11 |
+| `quota_check` | `external` | 1 | 1 | 2026-12-11 |
+| `review-queue` | `external` | 1 | 1 | 2026-12-14 |
+| `set_issue_state` | `external` | 1 | 1 | 2026-12-14 |
+| `shasum` | `external` | 1 | 1 | 2026-12-14 |
+| `sips` | `external` | 1 | 1 | 2026-12-11 |
+| `swarm_lib.emit_event` | `external` | 1 | 1 | 2026-12-14 |
+| `system-readonly` | `external` | 1 | 1 | 2026-12-14 |
+| `t3_thread_read` | `external` | 1 | 1 | 2026-12-10 |
+| `tools/assets/checks/glb_lint.py` | `home` | 1 | 1 | 2026-12-14 |
+| `tools/assets/checks/gltf_validate.js` | `home` | 1 | 1 | 2026-12-14 |
+| `tools/content/lint_content.py` | `home` | 1 | 1 | 2026-12-14 |
+| `tools/harness/stop_gate.py` | `home` | 1 | 1 | 2026-12-13 |
+| `tools/swarm_github_setup.py` | `home` | 1 | 1 | 2026-12-09 |
+| `tools/swarm_stats.py` | `home` | 1 | 1 | 2026-12-11 |
+| `tools/t3_route.py` | `home` | 1 | 1 | 2026-12-14 |
+| `tools/worktree_guard.py` | `home` | 1 | 1 | 2026-12-12 |
+| `uv` | `external` | 1 | 1 | 2026-12-11 |
+| `vm_stat` | `external` | 1 | 1 | 2026-12-14 |
+| `web` | `external` | 1 | 1 | 2026-12-10 |
+| `whoami.py` | `home` | 1 | 1 | 2026-12-12 |
+| `write_stdin` | `external` | 1 | 1 | 2026-12-11 |
+
+</details>
+
+<details><summary><b>📋 Журнал задач и запусков · 30</b> (из 486)</summary>
+
+Внутри одной даты записи идут в обратном порядке чтения журналов. Время запуска в них не указано.
+
+| Дата | Задача | Статус | Автор | Модель (effort) | Время | Ресурсы | API-оценка |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-14 | `SW-SYNC-LOGS-S` Проверить worktrees, доопубликовать логи Serafym-lab и пере… | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | library-maintenance, library-supervisor, tools/supervisor_sync.py, tools/parallel_test_runner.py +2 | н/д |
+| 2026-12-14 | `M2-QA-SOCKET-ROTATIONS` Инварианты поворота сокетов модулей M2 | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`high`) | — | pig-game-project, parallel-qa-run, qa-tester, dotnet +4 | н/д |
+| 2026-12-14 | `A8` Недельные артефакты и независимый пересчёт #40 | ⚠️ `partial` | Serafym-lab | `gpt-6.1-sol` (`high`) | — | pig-game-project, parallel-qa-run, orchestration-audit, qa-tester +3 | н/д |
+| 2026-12-14 | `SW-ZONES-FU` Изоляция live_cache на каждую карточку в unblock --apply | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pig-game-project, parallel-qa-run, orchestration-audit, gameplay-programmer +1 | н/д |
+| 2026-12-14 | `SW-ZONES-FU` Изоляция live_cache на каждую карточку в unblock --apply | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pig-game-project, parallel-qa-run, orchestration-audit, gameplay-programmer +1 | н/д |
+| 2026-12-14 | `SW-ZONES-FU` Изоляция live_cache на каждую карточку в unblock --apply | ⚠️ `partial` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pig-game-project, parallel-qa-run, orchestration-audit, gameplay-programmer +1 | н/д |
+| 2026-12-14 | `REVIEW-893` Review PR dev#893 | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pr-reviewer | н/д |
+| 2026-12-14 | `M3-CONTENT-JOURNAL-WELDED-NOTICE` Двуязычная запись журнала о заваренном лазе перед G2 (#884) | ✅ `done` | Serafym-lab | `qoder/efficient` (`default`) | — | localization, game-designer | н/д |
+| 2026-12-14 | `C5.2` Unity PlayMode gate on s-mac | ⚠️ `partial` | Serafym-lab | `gpt-6.2-sol` (`high`) | — | pig-game-project, orchestration-audit, netcode-programmer, unity +3 | н/д |
+| 2026-12-14 | `FIX-MAIN-L1-BASE-POOL` Fix L1 base pool exclusions (#815) | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pig-game-project, gameplay-programmer, dotnet, tools/parallel_test_runner.py +1 | н/д |
+| 2026-12-14 | `B6.1` Переиспользуемый контракт IWorldQuery на GridWorldQuery | ✅ `done` | Serafym-lab | `gpt-6.2-sol` (`medium`) | — | pig-game-project, parallel-qa-run, qa-tester | н/д |
+| 2026-12-14 | `A7.1` CI npm ci: подтверждение полного выполнения #529 | ✅ `done` | Serafym-lab | `gpt-6.1-sol` (`medium`) | — | pig-game-project, build-runner, gh, git +2 | н/д |
+| 2026-12-14 | `SW-SYNC-LOGS-O` Проверить worktrees, доопубликовать логи o-e-lytvynskyi и п… | ✅ `done` | o-e-lytvynskyi | `claude-opus-5.5` (`medium`) | — | library-maintenance, library-supervisor, tools/supervisor_sync.py, tools/parallel_test_runner.py +1 | н/д |
+| 2026-12-14 | `SWARM-QUEUE-2026-12-15` Standalone queue review after merges #1139 and #1140 | ✅ `done` | o-e-lytvynskyi | `gpt-6-luna` (`low`) | 5m | library-maintenance, continue-work, library-supervisor, tools/t3_limits.py +2 | н/д |
+| 2026-12-14 | `ЗР-15.1-qa-526` Приёмка #526: обе ветки развилки | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, parallel-qa-run, qa-tester, dotnet +2 | н/д |
+| 2026-12-14 | `M3-QA-SAVE-ROUNDTRIP-HASH` QA приёмка #1033 | ⚠️ `blocked` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, parallel-qa-run, qa-tester | н/д |
+| 2026-12-14 | `M3-QA-SAVE-BROKEN-FILES` QA приёмка #1032 | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, parallel-qa-run, qa-tester | н/д |
+| 2026-12-14 | `M3-CONTENT-MODULE-VARIATIONS` Проверка eligibility #711 | ⚠️ `blocked` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, parallel-qa-run, level-designer | н/д |
+| 2026-12-14 | `library-supervisor-standalone-runner` Обновить очередь после слияния PR #1141 | ✅ `done` | o-e-lytvynskyi | `gpt-6-luna` (`low`) | 5m | continue-work, library-supervisor, tools/t3_limits.py, tools/swarm_queue.py +3 | н/д |
+| 2026-12-14 | `QA-1131-FOLLOWUP` Проверка основания follow-up сохранений | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, tool-engineer, git, gh +1 | н/д |
+| 2026-12-14 | `QA-ACCEPT-1032-1033` Интеграционная приёмка #1032 и #1033 | ⚠️ `blocked` | o-e-lytvynskyi | `gpt-6.3-astra` (`medium`) | — | continue-work, parallel-qa-run, qa-tester, tools/t3_limits.py +2 | н/д |
+| 2026-12-14 | `526` QA standalone_runner ЗР-15.1 | ⚠️ `blocked` | o-e-lytvynskyi | `gpt-6-luna` (`medium`) | — | continue-work, parallel-qa-run, qa-tester, tools/t3_limits.py +1 | н/д |
+| 2026-12-14 | `ЗР-07` Частичные замеры Unity и CI | 🔄 `in_review` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | build-runner | н/д |
+| 2026-12-14 | `swarm-event-reconcile-74-220045` Сверка и перенос исторического swarm_event | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | library-maintenance, library-supervisor, swarm_lib.emit_event, tools/log_session.py +1 | н/д |
+| 2026-12-14 | `queue-review` Проверка очереди и roadmap | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, library-maintenance, library-supervisor, tools/t3_limits.py +2 | н/д |
+| 2026-12-14 | `SW-LOG-PATH-AUDIT-74` Сверка альтернативного журнала и восстановление NO-GO #74 | ✅ `done` | o-e-lytvynskyi | `gpt-6.1-terra` (`medium`) | — | continue-work, library-maintenance, library-supervisor, tools/t3_limits.py +2 | н/д |
+| 2026-12-14 | `ЗР-07` ЗР-07: preflight локального Unity-гейта — NO-GO | ❌ `no_go` | o-e-lytvynskyi | `gpt-6-luna` (`medium`) | — | continue-work, unity-safe-edit, build-runner, tools/install-agent-guards | н/д |
+| 2026-12-14 | `CONTINUE-WORK-2026-12-14` Операционный снимок continue-work | ✅ `done` | o-e-lytvynskyi | `gpt-6-luna` (`low`) | 3m | continue-work, library-supervisor, tools/t3_limits.py, tools/install-agent-guards +9 | н/д |
+| 2026-12-14 | `M3-ART-MODULE-ALT-GREYBOX` Девять пар альтернативных серых модулей и коллизий | ✅ `done` | o-e-lytvynskyi | `gpt-6.3-astra` (`high`) | — | continue-work, model-prop, 3d-artist, tools/swarm_claim.py +7 | н/д |
+| 2026-12-14 | `74` Read-only сбор доказательств ЗР-07: Library и Actions run 4… | ✅ `done` | o-e-lytvynskyi | `gpt-6-luna` (`medium`) | — | build-runner, gh, python | н/д |
+
+</details>
+
+<details><summary><b>📊 Полная аналитика: модели, роли, статусы, эффективность роя и трения</b></summary>
+
+#### Все модели
+
+| Модель | Запуски | Активное время | Доля | API-оценка |
+| --- | --- | --- | --- | --- |
+| `claude-sonnet-5.5` | 102 | 11h 51m | `████░░░░░░` 35% | ~$19.77+ (38/102) |
+| `gpt-6.2-sol` | 91 | 4h 27m | `█░░░░░░░░░` 13% | ~$1.45+ (1/91) |
+| `claude-opus-5.5` | 78 | 10h 3m | `███░░░░░░░` 30% | ~$318.49+ (61/78) |
+| `gpt-6.3-astra` | 69 | 28m | `░░░░░░░░░░` 1% | н/д |
+| `gpt-6.1-terra` | 46 | 39m | `░░░░░░░░░░` 2% | н/д |
+| `gpt-6.1-sol` | 36 | 1h 28m | `░░░░░░░░░░` 4% | н/д |
+| `gpt-6-luna` | 21 | 33m | `░░░░░░░░░░` 2% | н/д |
+| `gpt-6.2-astra` | 10 | 23m | `░░░░░░░░░░` 1% | н/д |
+| `mistral/zai-glm-5-3-flash-vibe-free` | 7 | 15m | `░░░░░░░░░░` 1% | н/д |
+| `deepseek-v4.1-flash-free` | 6 | 15m | `░░░░░░░░░░` 1% | н/д |
+| `deepseek-v4.1-flash-1017` | 5 | 29m | `░░░░░░░░░░` 1% | н/д |
+| `gemini-4-hydrogen` | 5 | 12m | `░░░░░░░░░░` 1% | н/д |
+| `claude-fable-5.2` | 3 | 1h 57m | `█░░░░░░░░░` 6% | н/д |
+| `qoder/efficient` | 3 | 16m | `░░░░░░░░░░` 1% | н/д |
+| `claude-haiku-5.5` | 2 | 33s | `░░░░░░░░░░` <1% | ~$0.04+ (1/2) |
+| `gemini-4-neon` | 1 | н/д | н/д | н/д |
+| `openrouter/meta/muse-ember-1.1:free` | 1 | 5m | `░░░░░░░░░░` <1% | н/д |
+
+#### Все роли субагентов
+
+| Роль | Запуски | Активное время | Доля |
+| --- | --- | --- | --- |
+| `pr-reviewer` | 114 | 6h 16m | `██░░░░░░░░` 19% |
+| `code-reviewer` | 64 | 3h 53m | `█░░░░░░░░░` 12% |
+| `tool-engineer` | 55 | 6h 42m | `██░░░░░░░░` 20% |
+| `researcher` | 54 | 3h 21m | `█░░░░░░░░░` 10% |
+| `build-runner` | 49 | 2h 58m | `█░░░░░░░░░` 9% |
+| `gameplay-programmer` | 27 | 1h 3m | `░░░░░░░░░░` 3% |
+| `game-designer` | 25 | 51m | `░░░░░░░░░░` 3% |
+| `library-supervisor` | 21 | 20m | `░░░░░░░░░░` 1% |
+| `qa-tester` | 21 | 23m | `░░░░░░░░░░` 1% |
+| `tech-writer` | 18 | 1h 18m | `░░░░░░░░░░` 4% |
+| `debugger` | 5 | 30m | `░░░░░░░░░░` 2% |
+| `operational-worker` | 5 | н/д | н/д |
+| `standalone_runner` | 3 | н/д | н/д |
+| `level-designer` | 2 | н/д | н/д |
+| `netcode-programmer` | 2 | н/д | н/д |
+| `3d-artist` | 1 | н/д | н/д |
+| `implementation` | 1 | 2m | `░░░░░░░░░░` <1% |
+| `integrator` | 1 | н/д | н/д |
+| `recorder` | 1 | н/д | н/д |
+| `tech-artist` | 1 | н/д | н/д |
+| `ui-ux-programmer` | 1 | н/д | н/д |
+
+#### Статусы задач
+
+| Статус | Записи | Доля |
+| --- | --- | --- |
+| done | 443 | 91% |
+| in_review | 13 | 3% |
+| in_progress | 10 | 2% |
+| partial | 7 | 1% |
+| blocked | 7 | 1% |
+| cancelled | 2 | <1% |
+| declined | 1 | <1% |
+| skipped | 1 | <1% |
+| preflight | 1 | <1% |
+| no_go | 1 | <1% |
+
+Уникальность считаем по завершённым `task_id` без учёта регистра. Ревью и доработки с отдельным ID считаются отдельно.
+
+Среднее время на завершённую запись — `5m` (измерено 313/443).
+
+Средняя стоимость запуска с известной стоимостью — `$3.36` (101/486, точных 21, оценочных 80). Тарифы в `tools/pricing.json`.
+
+#### Эффективность роя
+
+Токены и API за сессии роя делим на число слияний участника. В скобках указано покрытие запусков.
+
+| Участник | Клеймы | Слито | Ревью | Возвраты | Перехваты | Медиана цикла | Токены / задачу | API / задачу |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `Serafym-lab` | 170 | 18 | 41 | 11 | 1 | 2h 7m | 49 547 (1/122) | ~$0.08+ (1/122) |
+| `alice` | 6 | 2 | 0 | 2 | 0 | 20h 59m | н/д | н/д |
+| `bob` | 1 | 0 | 0 | 0 | 2 | — | н/д | н/д |
+| `carol` | 1 | 0 | 0 | 0 | 1 | — | н/д | н/д |
+| `cl4uneck` | 37 | 8 | 56 | 4 | 0 | 4h 36m | н/д | н/д |
+| `o-e-lytvynskyi` | 197 | 43 | 35 | 14 | 0 | 32m | 1 667 044 (100/287) | ~$7.87+ (100/287) |
+| `unknown` | 0 | 0 | 0 | 12 | 0 | — | н/д | н/д |
+
+#### Частые трения
+
+| Тип | Где | События | Сессии | Минуты | Последний случай |
+| --- | --- | --- | --- | --- | --- |
+| rule | file_zone_conflict | 7 | 6 | 47 | #291: зона tools/swarm_queue.py блокирует #304 (prio 1) до слияния PR… |
+| tool | tools/log_session.py | 5 | 5 | 15 | init создал неотслеживаемый JSON в основном checkout main и заблокиро… |
+| skill | .agents/skills/continue-work/SKILL.md | 4 | 4 | 18 | шаг 1.8: log_session.py init из основного checkout кладёт лог в logs/… |
+| env | tools/install-agent-guards | 2 | 2 | 4 | Codex subagents running install-agent-guards --check inside old-branc… |
+| tool | tools/worktree_guard.py | 2 | 2 | 15 | Path.write_text(..., newline="\n") breaks macOS system python3 3.9.6… |
+| tool | .claude/hooks/guard.sh | 2 | 1 | 8 | хук блокирует составную команду, где git push origin task/... стоит р… |
+| tool | tools/merge | 2 | 2 | 7 | base#33: одобренный K0 не сливается из-за расхождения префикса модели… |
+| env | tools/t3_limits.py | 2 | 2 | 6 | На Windows кеш T3 Code лежит в D:\т3коде\caches, а antigravity не пиш… |
+| rule | tools/swarm_config.json | 1 | 1 | 30 | Пределы 5 PR и 3 клейма остановили взятие задач, когда ревьюить было… |
+| tool | tests/test_merge.py | 1 | 1 | 21 | tools/merge --full-gate timed out at 1200s on Windows solely on test_… |
+
+Лимиты параллельности по `tools/swarm_config.json`: майлстоуны: без предела (снят); таски на участника: без предела (снят); до 6 субагентов на сессию; открытые PR на участника: без предела (снят); см. `docs/swarm/calibration.md`
+
+</details>
 <!-- STATS:END -->

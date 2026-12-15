@@ -31,7 +31,7 @@ public enum ForkChoiceMode
 
 /// <summary>What one player did in a branch run.</summary>
 internal sealed record PlayerRun(int Slot, bool ReachedExit, long ExitTick, long BranchEntryTick, long DistanceMm,
-    long GuardExposureTicks, IReadOnlyList<string> RouteIds, int MinClearanceMm);
+    long GuardExposureTicks, IReadOnlyList<string> RouteIds, int MinClearanceMm, BranchInput? Input, long BranchDistanceMm);
 
 /// <summary>One bot run of one branch in one context (profile, player count): the botAcceptance fields of ZR-15.</summary>
 internal sealed record BranchRun(string ProfileId, string SizeClass, int Players, ulong Seed, string ContentVersion,
@@ -200,7 +200,8 @@ internal static class ForkAcceptance
         T0KeyPoint safeArea = map.FindKeyPoint(fixture.TriggerKeyPointId) ?? throw new ArgumentException("No trigger key point");
         T0KeyPoint post = map.FindKeyPoint(fixture.GuardKeyPointId) ?? throw new ArgumentException("No guard key point");
         T0KeyPoint exit = map.Exits[0];
-        var waypoints = branch.WaypointNodeIds.Select(n =>
+        string mergeNode = fixture.Edges.Single(edge => edge.Key == branch.EdgeIds[^1]).To;
+        var waypoints = branch.WaypointNodeIds.Append(mergeNode).Select(n =>
         {
             var p = fixture.Node(fixture.ForkSlotId + "." + n);
             return (fixture.ForkSlotId + "." + n, p.X, p.Z);
@@ -268,6 +269,10 @@ internal static class ForkAcceptance
         {
             ForkBot bot = bots[i];
             int slot = bot.PlayerSlot;
+            BranchInput? input = handler.AcceptedInputs.GetValueOrDefault(slot);
+            if (input?.BranchId != branchId) errors.Add(Invariant($"player {slot}: no accepted input for {branchId}"));
+            if (bot.State == ForkBot.Phase.Done && bot.BranchDistanceMm != branch.TunableLengthMm)
+                errors.Add(Invariant($"player {slot}: walked {bot.BranchDistanceMm} mm on {branchId}, expected {branch.TunableLengthMm} mm"));
             if (bot.Error != null) errors.Add(bot.Error);
             else if (bot.State != ForkBot.Phase.Done)
                 errors.Add(Invariant($"player {slot}: exit not reached in {fixture.TimeLimitTicks / SimTick.Hz} s (state {bot.State})"));
@@ -289,7 +294,8 @@ internal static class ForkAcceptance
             if (minClearance < profile.WidthMm)
                 errors.Add(Invariant($"player {slot}: walked a passage {minClearance} mm wide, body of {profile.Id} is {profile.WidthMm} mm"));
             playerRuns.Add(new PlayerRun(slot, bot.State == ForkBot.Phase.Done, bot.ExitTick, bot.BranchEntryTick,
-                world.Pigs[i].MovedMm, exposure[i], routes.ToArray(), minClearance == int.MaxValue ? 0 : minClearance));
+                world.Pigs[i].MovedMm, exposure[i], routes.ToArray(), minClearance == int.MaxValue ? 0 : minClearance,
+                input, bot.BranchDistanceMm));
         }
         if (world.UnreachableGoals > 0) errors.Add(Invariant($"{world.UnreachableGoals} MoveTo goal(s) unreachable"));
         if (world.RejectedCommands > 0) errors.Add(Invariant($"{world.RejectedCommands} command(s) rejected"));

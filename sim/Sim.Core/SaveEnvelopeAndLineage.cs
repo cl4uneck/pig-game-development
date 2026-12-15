@@ -37,7 +37,9 @@ namespace Sim.Core
         MissingMigrationStep = 6,
         MissingContentCompatibility = 7,
         RequiredReferenceDropped = 8,
-        InvariantViolation = 9
+        InvariantViolation = 9,
+        FileNotFound = 10,
+        FileError = 11
     }
 
     /// <summary>

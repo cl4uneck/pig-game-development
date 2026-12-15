@@ -147,9 +147,13 @@
             "id": "west_to_east",
             "from": "west",
             "to": "east",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
             "clearanceMm": {
-              "width": 1200,
+              "width": 400,
               "height": 1000
             },
             "routeIds": [
@@ -160,9 +164,163 @@
             "id": "east_to_west",
             "from": "east",
             "to": "west",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.dry"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "mud",
+          "nodeId": "mud",
+          "type": "hideout"
+        }
+      ],
+      "guardVisibility": []
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.mud_crossing_alt_mesh",
+      "collisionRef": "resource.mud_crossing_alt_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "mud",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_mud",
+            "from": "west",
+            "to": "mud",
+            "requirements": [
+              {
+                "tagId": "tag.passage.soft_ground"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.mud"
+            ]
+          },
+          {
+            "id": "mud_to_west",
+            "from": "mud",
+            "to": "west",
+            "requirements": [
+              {
+                "tagId": "tag.passage.soft_ground"
+              }
+            ],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.mud"
+            ]
+          },
+          {
+            "id": "mud_to_east",
+            "from": "mud",
+            "to": "east",
+            "requirements": [
+              {
+                "tagId": "tag.passage.soft_ground"
+              }
+            ],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.mud"
+            ]
+          },
+          {
+            "id": "east_to_mud",
+            "from": "east",
+            "to": "mud",
+            "requirements": [
+              {
+                "tagId": "tag.passage.soft_ground"
+              }
+            ],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.mud"
+            ]
+          },
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.dry"
+            ]
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
               "height": 1000
             },
             "routeIds": [

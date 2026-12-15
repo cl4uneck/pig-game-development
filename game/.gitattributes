@@ -1,0 +1,4 @@
+# Unity YAML that the editor writes with trailing spaces (empty "path: " in AnimationClip bindings), as the root
+# rules do for .asset/.unity/.prefab/.mat. Baked death-clip ragdolls (2.7, #128) are .anim.
+*.anim               whitespace=-trailing-space
+*.controller         whitespace=-trailing-space

@@ -8,7 +8,12 @@ import sys
 import tempfile
 import unittest
 
-from tools.recount.m3_countermeasure import recount
+from tools.recount.m3_countermeasure import MEASURE_PATH, recount
+
+
+MEASURE = json.loads(MEASURE_PATH.read_text(encoding="utf-8"))
+BASE = MEASURE["target"]["variationId"]
+WELDED = MEASURE["effect"]["replacementVariationId"]
 
 
 def slots(gap):
@@ -23,10 +28,10 @@ def desc(gap, conditions=()):
 
 def good():
     cond = {"id": "countermeasure.welded_gap_v1", "params": {"slotId": "fence_gap"}}
-    return {"descriptors": [desc("open_gap"), desc("welded_gap", [cond])],
+    return {"descriptors": [desc(BASE), desc(WELDED, [cond])],
             "memory": {"escape_tag": "tag.passage.narrow_gap", "runNumber": 2},
             "validators": {"l1": True, "l3_solo": True, "l3_coop": True},
-            "controlRun": desc("open_gap")}
+            "controlRun": desc(BASE)}
 
 
 class CountermeasureTests(unittest.TestCase):
@@ -43,7 +48,7 @@ class CountermeasureTests(unittest.TestCase):
 
     def test_descriptors_identical(self):
         def mutate(d):
-            d["descriptors"][1]["slots"] = slots("open_gap")
+            d["descriptors"][1]["slots"] = slots(BASE)
         self.fails(mutate, "do not differ")
 
     def test_other_slot_differs(self):
@@ -62,13 +67,22 @@ class CountermeasureTests(unittest.TestCase):
 
     def test_control_closed_gap(self):
         def mutate(d):
-            d["controlRun"]["slots"][0]["variationId"] = "welded_gap"
+            d["controlRun"]["slots"][0]["variationId"] = WELDED
         self.fails(mutate, "control run")
 
     def test_reserve_without_measure(self):
         def mutate(d):
             d["descriptors"][1]["conditions"] = []
         self.fails(mutate, "reserve")
+
+    def test_rotation_must_stay_fixed(self):
+        self.fails(lambda data: data["descriptors"][1]["slots"][0].update(rotation=1), "rotations")
+
+    def test_wrong_module_with_same_base_variation(self):
+        def mutate(data):
+            for layout in [*data["descriptors"], data["controlRun"]]:
+                layout["slots"][0]["moduleId"] = "module.other"
+        self.fails(mutate, "wrong module")
 
     def test_wrong_tag(self):
         self.fails(lambda d: d["memory"].update(escape_tag="tag.passage.latch"), "escape_tag")

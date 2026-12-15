@@ -257,7 +257,7 @@ BREED_ALIASES = {"large_white": "breed.large_white", "pot_bellied": "breed.pot_b
 class BreedCatalog(dict):
     def __missing__(self, key):
         if key in BREED_ALIASES:
-            return self[BREED_ALIASES[key]]
+            return {**self[BREED_ALIASES[key]], "_short_alias": True}
         raise KeyError(key)
 
 
@@ -397,6 +397,7 @@ def _traverse_route(
     alert: int,
     patrol_rolls: tuple[float, float],
     cfg: dict[str, Any],
+    legacy_full_id: bool = False,
 ) -> RouteTraversal:
     """Resolve two route obstacles, with the second planned 45 s after the first."""
     path_seconds = 90.0 if route_name != "detour" else 102.0
@@ -404,11 +405,11 @@ def _traverse_route(
     patrol_penalty = tactical_delay = 0.0
     uses = 0
     ready_at = 0.0
-    native_trait = "T1" in traits and route.breed_id == breed_id
+    native_trait = "T1" in traits and route.breed_id == breed_id and not legacy_full_id
     quick_action = native_trait and route_name in ("latch", "small_gap")
     time_penalty = 1.25 if "T2" in traits else 1.0
     noise_factor = 0.8 if "T2" in traits else 1.0
-    if "T1" in traits and breed_id == "breed.pot_bellied" and route_name == "detour":
+    if "T1" in traits and breed_id == "breed.pot_bellied" and route_name == "detour" and not legacy_full_id:
         # Ограниченный низкий профиль помогает в лазе, но мешает на высоком пороге.
         path_seconds += 3.0
     if native_trait and route_name == "latch":
@@ -566,13 +567,15 @@ def _play_days(
         raise ValueError(f"Маршрут {route} недоступен для размера {breed['size_class']}")
 
     stream = policy.name if slot == 0 else f"{policy.name}:slot:{slot}"
+    # В эталонном solo полные ID M3 не совпадали с короткими ID маршрутов.
+    legacy_full_id = players == 1 and breed["id"] in BREED_ALIASES.values() and not breed.get("_short_alias")
     rng = random.Random(_derive_seed(seed, stream, breed["id"]))
     traits = _inherited_traits(sire_trait, ancestor_trait, generation, meta_mode, rng.random())
     if generation == 1 or meta_mode == "off":
         selected_ability = None
     elif ability == "A":
         selected_ability = next(
-            (spec.native_ability for spec in ROUTES.values() if spec.breed_id == breed["id"]),
+            (spec.native_ability for spec in ROUTES.values() if spec.breed_id == breed["id"] and not legacy_full_id),
             None,
         )
     else:
@@ -745,7 +748,7 @@ def _play_days(
                 traversal = _traverse_route(
                     route_spec, route, breed["id"], traits, route_ability, cooldown,
                     countermeasures, party.free + 1, weight_kg, stamina, min_weight, ability_cost,
-                    phases["freedom"], party.alert, (patrol_rng.random(), patrol_rng.random()), cfg,
+                    phases["freedom"], party.alert, (patrol_rng.random(), patrol_rng.random()), cfg, legacy_full_id,
                 )
                 if traversal.seconds <= phases["freedom"]:
                     freedom_elapsed = traversal.seconds

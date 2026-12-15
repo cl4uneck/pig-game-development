@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Sim.Core;
 using Sim.Core.Bots;
@@ -29,11 +30,51 @@ internal static class T0Modes
         ulong Seed, int RepeatIndex, string LayoutSha256, int Attempts, bool UsedReserve, string[] Rejections,
         string Verdict, double ElapsedMs, string VariationVector, JsonElement Descriptor);
 
+    private static int B9Report(StageCatalog catalog, RunnerOptions options)
+    {
+        ulong seed = options.Seeds.Single();
+        var stage = catalog.Stage;
+        var first = stage.Generate(seed).Layout;
+        var second = catalog.SecondRun(seed, true);
+        var control = catalog.SecondRun(seed, false);
+
+        JsonNode Descriptor(LayoutDescriptor layout, string? appliedId)
+        {
+            var descriptor = JsonNode.Parse(layout.CanonicalBytes())!;
+            if (appliedId != null)
+            {
+                var slot = ((T0LevelValidator)stage.Validator).ContextFor(layout).CountermeasureSlots.Single();
+                descriptor["conditions"]!.AsArray().Add(new { id = appliedId, @params = new { slotId = slot.SlotId } });
+            }
+            return descriptor;
+        }
+
+        bool Route(int players)
+        {
+            var session = new T0Session([stage], catalog.Config.With(players: players));
+            var world = session.Load(second.Layout);
+            for (int slot = 1; slot <= players; slot++) session.Bot(slot, T0Bot.Route);
+            world.Step(options.Minutes * 60 * SimTick.Hz);
+            return world.Escaped && world.UnreachableGoals == 0;
+        }
+
+        var report = new
+        {
+            descriptors = new[] { Descriptor(first, null), Descriptor(second.Layout, second.AppliedId) },
+            memory = new { escape_tag = second.Ledger.Observations.Single().EscapeTag, runNumber = second.Ledger.NextRunOrdinal },
+            controlRun = Descriptor(control.Layout, control.AppliedId),
+            validators = new { l1 = stage.Validator.Validate(second.Layout) == null, l3_solo = Route(1), l3_coop = Route(2) },
+        };
+        Program.WriteReport(options.SummaryPath!, JsonSerializer.SerializeToElement(report));
+        return 0;
+    }
+
     public static int LevelGen(RunnerOptions options)
     {
         if (options.ReportPath is not null)
             throw new ArgumentException("--mode levelgen writes its raw report with --summary, not --report");
         StageCatalog catalog = StageCatalog.Load(options.ContentDir, options.StageId, options.Players, 0, SiblingModel.Accumulator);
+        if (options.B9) return B9Report(catalog, options);
         T0Stage stage = catalog.Stage;
         var runs = new LevelGenRun[options.Seeds.Length * options.Repeat];
 

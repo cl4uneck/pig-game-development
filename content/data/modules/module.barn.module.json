@@ -217,6 +217,176 @@
         }
       ],
       "guardVisibility": []
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.barn_alt_mesh",
+      "collisionRef": "resource.barn_alt_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "north",
+            "positionMm": [
+              2000,
+              0,
+              -2000
+            ],
+            "socketId": "north"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "hay",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          },
+          {
+            "id": "loft",
+            "positionMm": [
+              2000,
+              1000,
+              -1000
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_hay",
+            "from": "west",
+            "to": "hay",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "hay_to_west",
+            "from": "hay",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "hay_to_east",
+            "from": "hay",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "east_to_hay",
+            "from": "east",
+            "to": "hay",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "hay_to_north",
+            "from": "hay",
+            "to": "north",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "north_to_hay",
+            "from": "north",
+            "to": "hay",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": []
+          },
+          {
+            "id": "hay_to_loft",
+            "from": "hay",
+            "to": "loft",
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.loft"
+            ]
+          },
+          {
+            "id": "loft_to_hay",
+            "from": "loft",
+            "to": "hay",
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.loft"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "hay",
+          "nodeId": "hay",
+          "type": "hideout"
+        },
+        {
+          "id": "loft",
+          "nodeId": "loft",
+          "type": "hideout"
+        }
+      ],
+      "guardVisibility": []
     }
   ]
 }
