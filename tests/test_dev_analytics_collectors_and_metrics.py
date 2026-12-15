@@ -302,6 +302,41 @@ class CollectorTests(Sandbox):
         return compute_snapshot(store, self.paths, registry=registry, activation_state=state,
                                 filters=dict(milestone_id="M2", period_to=period_to))
 
+    def test_early_completion_with_forbidden_timeline_and_offline_rebuild(self):
+        created, closed, comment = (f"2026-03-0{d}T12:00:00Z" for d in (4, 5, 7))
+        issue = dict(number=42, created_at=created, milestone=dict(title="M2"))
+
+        def runner(args, body):
+            path = args[-1].split("?")[0].removeprefix(f"repos/{DEV_REPO_ID}/")
+            if path == "issues/42/timeline" and issue["updated_at"] == comment:
+                return 1, "HTTP/2.0 403 Forbidden\r\n\r\n{}", ""
+            data = [issue] if path == "issues" else []
+            return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
+
+        with AnalyticsStore(self.paths) as store:
+            for stale in (False, True):
+                for state, stamp, expected in (("closed", closed, 1), ("open", None, None),
+                                               ("closed", comment, None)):
+                    options = dict(cache_dir=self.local / f"{stale}-{state}-{expected}", ttl_sec=0, max_runs=0)
+                    issue.update(state="open", closed_at=None, updated_at=created)
+                    seed = collect_github(DEV_REPO_ID, runner=runner, **options)[0] if stale else []
+                    store.rebuild_from_sources(seed)
+                    issue.update(state=state, closed_at=stamp, updated_at=comment)
+                    rows, meta = collect_github(DEV_REPO_ID, runner=runner, **options)
+                    self.assertEqual(meta["status"], "partial")
+                    self.assertEqual(rows[0]["payload"]["timeline_status"], "cached" if stale else "unavailable")
+                    store.upsert_events(rows)
+                    for offline in (False, True):
+                        with self.subTest(stale=stale, state=state, closed_at=stamp, offline=offline):
+                            if offline:
+                                cached, _ = collect_github(DEV_REPO_ID, offline=True, **options)
+                                store.rebuild_from_sources(cached)
+                            snap = self.timeline_snapshot(store, "2026-03-05")
+                            series = snap["activation"]["series"]["tasks.completed:v1"]
+                            self.assertEqual(snap["progress"]["tasks"]["completed"], expected)
+                            self.assertEqual(series["value"], expected)
+                            self.assertEqual(series["availability"], "exact" if expected else "unavailable")
+
     def test_timeline_forbidden_preserves_filtered_history_on_disk(self):
         created, closed, reopened, comment = (f"2026-03-0{d}T12:00:00Z" for d in range(4, 8))
         issue = dict(number=42, created_at=created, state="open", updated_at=comment,

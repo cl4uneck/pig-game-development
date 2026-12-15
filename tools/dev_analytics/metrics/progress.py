@@ -254,7 +254,7 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
             isinstance(dep, dict) and not dep.get("resolved") and dep.get("due_at")
             and parse_utc(dep["due_at"]) < parse_utc(cutoff) for dep in items(t.get("dependencies"))))
     backlog = _daily(tasks, cutoff, tz_name)
-    completed = sum(statuses[s] for s in DONE)
+    completed = None if any(t.get("unknown_at_cutoff") for t in tasks) else sum(statuses[s] for s in DONE)
     attempts = [t["attempts"] for t in tasks if t["attempts"] is not None]
     attempts_without_task_record = [len(rs) for k, rs in by_task.items() if k and
                                     k not in {t["task_key"] for t in tasks}]
@@ -281,7 +281,7 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
     names = list(PAIRS) + "effort waiting elapsed main_verification lead_time cycle_time".split()
     names += [a+"_to_"+b for a, b in zip(STAGES, STAGES[1:])]
     times = {k: distribution(t["times"][k] for t in tasks) for k in names}
-    times.update(throughput=ratio(completed, len(backlog)), wip=sum(bool(t.get("started_at")) for t in open_tasks) if tasks else None)
+    times.update(throughput=ratio(completed, len(backlog)) if completed is not None else None, wip=sum(bool(t.get("started_at")) for t in open_tasks) if tasks else None)
     work = [(e.get("started_at"), e.get("finished_at")) for e in runs]
     merged = merge_intervals(work)
     times.update(active_time_sec=duration(work), parallel_sum_sec=total(seconds(a,b) for a,b in work),

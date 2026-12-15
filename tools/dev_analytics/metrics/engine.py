@@ -129,7 +129,14 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
             if row.get("source_id") != "github_issues" or row.get("task_key") not in future:
                 continue
             if not row.get("action"):
-                row.update(occurred_at=row["created_at"], status="open")
+                # REST dates the latest closure independently of timeline access.
+                if row.get("status") == "closed" and row.get("closed_at") and parse_utc(row["closed_at"]) <= cutoff:
+                    row["occurred_at"] = row["closed_at"]
+                    continue
+                incomplete_history = row.get("timeline_status") in ("cached", "unavailable")
+                row.update(occurred_at=row["created_at"], status="unknown" if incomplete_history else "open")
+                if incomplete_history:
+                    row["unknown_at_cutoff"] = True
                 row.pop("closed_at", None)
             elif row["action"] in ("closed", "reopened"):
                 row["status"] = "closed" if row["action"] == "closed" else "open"
