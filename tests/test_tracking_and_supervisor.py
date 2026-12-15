@@ -266,12 +266,15 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(rc_sync, 0)
 
         readme = (self.tmp / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| `cl4uneck` | 1 / 1 / 1 | M0 | 10m | 67% | `codex/gpt-6.1-terra` (`medium`) |", readme)
-        self.assertIn("| `teammate2` | 1 / 1 / 1 | M1 | 5m | 33% | `deepseek/deepseek-v4.1-reasoner` (`high`) |", readme)
-        self.assertIn("| `skill` | `my-personal-skill` | `external` | 1 | 1 |", readme)
-        self.assertIn("| `skill` | `task-delegation` | `home` | 2 | 2 |", readme)
-        self.assertIn("| `tool` | `custom-helper.sh` | `external` | 1 | 1 |", readme)
-        self.assertIn("### Расход токенов (внизу, по контрибьюторам и итого)", readme)
+        self.assertIn("| `cl4uneck` | 1 | 1 / 1 | 10m | `███████░░░` 67% | н/д | gpt-6.1-terra |", readme)
+        self.assertIn("| `teammate2` | 1 | 1 / 1 | 5m | `███░░░░░░░` 33% | н/д | deepseek/deepseek-v4.1-reasoner |", readme)
+        self.assertIn("| `my-personal-skill` | `external` | 1 | 1 |", readme)
+        self.assertIn("| `task-delegation` | `home` | 2 | 2 |", readme)
+        self.assertIn("| `custom-helper.sh` | `external` | 1 | 1 |", readme)
+        self.assertIn("#### Расход токенов", readme)
+        self.assertEqual(readme.count("<details>"), 3)
+        self.assertEqual(readme.count("</details>"), 3)
+        self.assertNotIn("custom-helper.sh", readme.split("<details>")[0])
 
         p1 = json.loads((self.tmp / "logs" / "contributors" / "cl4uneck.json").read_text(encoding="utf-8"))
         self.assertEqual(p1["top_effort"], "medium")
@@ -367,9 +370,11 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sync(), 0)  # no events: table with dashes, not an error
         readme = (self.tmp / "README.md").read_text(encoding="utf-8")
-        self.assertIn("## 4. Рой", readme)
+        self.assertIn("### 🐝 Поток роя и качество", readme)
         self.assertIn("*(Нет событий роя)*", readme)
-        self.assertIn("## 3. Журнал задач и запусков", readme)
+        self.assertIn("Параллельные тесты · н/д", readme)
+        self.assertNotIn("$0.00", readme)
+        self.assertIn("📋 Последние 30 задач и запусков", readme)
 
         sfile = self._init("sw_tbl", "--machine", "m1")
         def add(*args):
@@ -382,8 +387,8 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(sync(), 0)
         readme = (self.tmp / "README.md").read_text(encoding="utf-8")
-        self.assertIn("| `l` | 1 | 1 | 1 | 0 | 0 | 2h 0m | — | — |", readme)
-        self.assertIn("- **Рой:** событий `4`, слито задач `1`", readme)
+        self.assertIn("| `l` | 1 | 1 | 1 | 0 | 0 | 2h 0m | н/д | н/д |", readme)
+        self.assertIn("| События роя | 4 | Клеймы 1 · слияния 1 · ревью 1 |", readme)
         self.assertIn("<!-- STATS:START -->", readme)
         self.assertIn("<!-- STATS:END -->", readme)
 
@@ -415,6 +420,60 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         if cost is not None:
             run["estimated_api_cost_usd"] = cost
         return run
+
+    def test_dashboard_aliases_and_partial_telemetry(self):
+        contributor.ensure_profile(self.tmp, "Alice")
+        (self.tmp / "tools/example.py").touch()
+        skill = self.tmp / ".agents/skills/example"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").touch()
+        self._write_session("a", "alice", [{
+            "task_id": "A", "title": "a|b\n" + "x" * 70, "status": "Complete",
+            "skills_used": ["Example"], "subagents_used": ["Technical-Writer"],
+            "tools_used": ["Bash", "bash", "python3.12", "py -3", "Python", "tools/merge --dry-run",
+                           "example.py", "tools/example.py --check"],
+            "runs": [dict(self._run(2), tokens={"output": 100, "accuracy": "exact"}),
+                     dict(self._run(), role="Tools-Programmer", model="Claude-Sonnet-5.5")]}])
+        self._write_session("b", "ALICE", [{"status": "completed", "runs": []}])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(list(summary["profiles"]), ["Alice"])
+        self.assertEqual(summary["task_stats"]["statuses"], {"done": 2})
+        self.assertEqual(summary["roles"]["tool-engineer"]["runs"], 2)
+        self.assertEqual(summary["models"]["claude-sonnet-5.5"]["runs"], 2)
+        resources = summary["resources"]
+        for name, count in (("bash", 2), ("python", 3), ("tools/merge", 1), ("tools/example.py", 2)):
+            self.assertEqual(resources["tool", name]["uses"], count)
+        for key in (("skill", "example"), ("subagent", "tech-writer"), ("tool", "tools/example.py")):
+            self.assertEqual(resources[key]["origin"], "home")
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("н/д | н/д | 100 | 100 | ~$2.00+ (1/2) | 1/2 · exact", text)
+        self.assertIn("a&#124;b ", text)
+        self.assertNotIn("x" * 60, text)
+        self.assertNotIn("$0.00", text)
+
+    def test_unknown_actor_is_only_in_swarm_details(self):
+        self._write_session("session", "alice", [])
+        path = self.tmp / "logs/sessions/session.json"
+        data = json.loads(path.read_text())
+        data["swarm_events"] = [{"at": "2026-12-12T12:00:00Z", "type": "review", "actor": "unknown"}]
+        path.write_text(json.dumps(data))
+        text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        visible, details = text.split("<details>", 1)
+        self.assertNotIn("`unknown`", visible)
+        self.assertIn("| `unknown` | 0 | 0 | 1 |", details)
+
+    def test_inventory_is_optional_and_honors_slot_override(self):
+        inventory = self.tmp / "docs/team/machines.yaml"
+        inventory.parent.mkdir(parents=True, exist_ok=True)
+        inventory.write_text('machines:\n  - label: "test"\n    ram_gb: 24\n    unity_editor_slots: 4 # override\n')
+        def dashboard():
+            return supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        self.assertIn("| test | н/д / н/д | н/д / 24 ГБ | 4 | н/д |", dashboard())
+        inventory.write_text("machines:\n- label: a\n  broken: [")
+        self.assertNotIn("Парк машин", dashboard())
+        inventory.unlink()
+        self.assertNotIn("Парк машин", dashboard())
+        self.assertNotIn("$0.00", dashboard())
 
     def test_stats_cancelled_not_completed_and_unique_by_task_id(self) -> None:
         self._write_session("a", "alice", [
@@ -448,7 +507,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(cs["full_cost_tasks"], 2)
         text = supervisor_sync.render_stats_markdown(summary)
         self.assertIn("`$3.00`", text)  # (2+4)/2, а не 6/3
-        self.assertIn("`2` из `3` запусков", text)
+        self.assertIn("~$6.00+ (2/3)", text)
         self.assertIn("н/д", text)  # у задачи без стоимости в журнале не $0.00
         self.assertIn(summary["snapshot_date"], text)
 
@@ -464,10 +523,10 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         carol_row = next(l for l in text.splitlines() if l.startswith("| `carol`"))
         self.assertIn("| н/д |", carol_row)
         self.assertNotIn("$0.00", carol_row)
-        self.assertIn("`carol`: 2m / н/д", text)
-        dave_row = next(l for l in text.splitlines() if l.startswith("| `dave`"))
+        self.assertIn("| `carol` | н/д | н/д | н/д | н/д | н/д | н/д |", text)
+        dave_row = next(l for l in text.splitlines() if l.startswith("| `dave` | н/д"))
         self.assertIn("$1.50+ (1/2)", dave_row)
-        self.assertIn("/ $1.50+ (1/2)", text)
+        self.assertIn("~$1.50+ (1/2)", text)
 
     def test_stats_average_cost_per_known_cost_run(self) -> None:
         # P1 (#307): среднее считается по запускам с известной стоимостью, а не по записям
@@ -478,9 +537,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         ])
         summary, _ = supervisor_sync.aggregate(self.tmp)
         text = supervisor_sync.render_stats_markdown(summary)
-        self.assertIn("средняя стоимость запуска с известной стоимостью: `$7.00`", text)  # (2+4+16+6)/4
+        self.assertIn("Средняя стоимость запуска с известной стоимостью — `$7.00`", text)  # (2+4+16+6)/4
         self.assertNotIn("`$6.00`", text)
-        self.assertIn("`4` из `5` запусков", text)
+        self.assertIn("~$28.00+ (4/5)", text)
 
     def test_stats_average_time_counts_only_measured(self) -> None:
         self._write_session("a", "alice", [
@@ -491,9 +550,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         summary, _ = supervisor_sync.aggregate(self.tmp)
         self.assertEqual(summary["task_stats"]["completed_timed"], 1)
         text = supervisor_sync.render_stats_markdown(summary)
-        self.assertIn("`10m` по 1 записям с измеренным временем из 2", text)
-        self.assertIn("уникальных `task_id`", text)
-        self.assertIn("отдельным id считаются отдельно", text)
+        self.assertIn("`10m` (измерено 1/2)", text)
+        self.assertIn("завершённым `task_id`", text)
+        self.assertIn("отдельным ID считаются отдельно", text)
 
     def test_stats_journal_shows_status(self) -> None:
         self._write_session("a", "alice", [
@@ -502,7 +561,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         summary, _ = supervisor_sync.aggregate(self.tmp)
         text = supervisor_sync.render_stats_markdown(summary)
         self.assertIn("| Статус |", text)
-        self.assertIn("| `cancelled` |", text)
+        self.assertIn("| ❌ `cancelled` |", text)
 
     def test_stats_limits_text_follows_config(self) -> None:
         both_null = supervisor_sync.limits_text({"milestones_global": None, "tasks_per_contributor": None})
