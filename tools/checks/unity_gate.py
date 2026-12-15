@@ -166,7 +166,7 @@ def quote_arg(value: str, *, windows: bool | None = None) -> str:
     `--args` reaches the editor as its own command line, so it is split with the Windows C runtime
     rules on Windows and with POSIX shell rules elsewhere. `shlex.quote` is always POSIX: on Windows
     it wraps a path in single quotes (`-logFile 'C:\\...'`), the editor passes them on literally and
-    no report log is written. A path without spaces stays bare on both platforms."""
+    no report log is written. POSIX shells also need quoting to preserve backslashes."""
     if windows is None:
         windows = os.name == "nt"
     return subprocess.list2cmdline([value]) if windows else shlex.quote(value)

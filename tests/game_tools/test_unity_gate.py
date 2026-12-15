@@ -203,11 +203,19 @@ class NunitTest(unittest.TestCase):
 class ArgumentQuotingTest(unittest.TestCase):
     """`unity open --args` is split by the editor: POSIX rules on POSIX, Windows rules on Windows."""
 
-    def test_path_without_spaces_stays_bare(self):
-        for value in ("/tmp/run/Reports/runs/sha/unity/Editor.log",
-                      r"C:\Users\user\AppData\Local\Temp\run\Reports\runs\sha\unity\Editor.log"):
-            with self.subTest(value=value):
-                self.assertEqual(unity_gate.quote_arg(value), value)
+    def test_simple_native_paths_stay_bare(self):
+        posix_path = "/tmp/run/Reports/runs/sha/unity/Editor.log"
+        windows_path = r"C:\Users\user\AppData\Local\Temp\run\Reports\runs\sha\unity\Editor.log"
+        self.assertEqual(unity_gate.quote_arg(posix_path, windows=False), posix_path)
+        self.assertEqual(unity_gate.quote_arg(windows_path, windows=True), windows_path)
+
+    def test_default_parser_preserves_backslashes(self):
+        value = r"C:\run\Editor.log"
+        quoted = unity_gate.quote_arg(value)
+        if os.name == "nt":
+            self.assertEqual(quoted, value)
+        else:
+            self.assertEqual(shlex.split(quoted), [value])
 
     def test_windows_path_with_spaces_is_double_quoted(self):
         value = r"C:\Users\user\My Games\run\Editor.log"
