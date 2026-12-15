@@ -199,9 +199,10 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
             Assert.Contains("route.main", profile.MandatoryRoutes);
         });
 
-        // R7: the measure must not take the only route exclusive to one size class.
-        var large = report.Profiles.Single(p => p.SizeClass == "large");
-        var small = report.Profiles.Single(p => p.SizeClass == "small");
+        // R7: the measure must not take the only route exclusive to one size class. ProfileRoutes carries the profile
+        // id only, so the two size classes are addressed by the ids of the real content profiles.
+        var large = report.Profiles.Single(p => p.ProfileId == LargeBreed);
+        var small = report.Profiles.Single(p => p.ProfileId == SmallBreed);
         Assert.Contains("route.latch", large.MandatoryRoutes);
         Assert.Contains("route.gap", small.MandatoryRoutes);
         var largeOnly = large.MandatoryRoutes.Except(large.OptionalRoutes).ToArray();
@@ -255,7 +256,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
             entry["durationRuns"]!.GetValue<int>());
         var ledger = new FarmMemoryLedger();
         Assert.True(ledger.TryFinalizeRun(1, [Latch], [], [rule]));
-        var litter = new ValidationContext([fixture.Profiles.Single(profile => profile.SizeClass == "large")]);
+        var litter = new ValidationContext([fixture.Profiles.Single(profile => profile.Id == LargeBreed)]);
         var host = new T0LevelValidator(new LevelValidatorL1(ValidatorL1Tests.ToSkeleton(fixture.Skeleton, false),
             fixture.Modules.Values.Select(ValidatorL1Tests.ToModule), fixture.Rules(),
             LatchEdges.Select(edge => (Measure, edge))), fixture.Ctx(), [Measure]);
@@ -273,7 +274,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         Assert.NotNull(result.Snapshot.Active);
     }
 
-    private const string PenGateSlot = "pen_gate";
+    private const string PenGateSlot = "pen_gate", LargeBreed = "breed.large_white", SmallBreed = "breed.pot_bellied";
     private static int MinRoutes = 2;
 
     private static (ValidationReport Report, LayoutDescriptor Layout, ValidationReport Base) ValidateSubstituted(JsonNode module)
@@ -286,7 +287,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
             fixture.Rules(), LatchEdges.Select(edge => (Measure, edge)));
         var host = new T0LevelValidator(validator, fixture.Ctx(), [Measure]);
 
-        var penGate = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "moduleId") == ModuleId);
+        var penGate = fixture.Reserve["slots"]!.AsArray().Single(s => Str(s!, "moduleId") == ModuleId)!;
         penGate["variationId"] = BaseVariationId;
         var baseline = fixture.Layout();
         var baseReport = validator.Validate(baseline, host.ContextFor(baseline));
