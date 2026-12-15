@@ -355,7 +355,7 @@
             "to": "east",
             "requirements": [],
             "clearanceMm": {
-              "width": 800,
+              "width": 1200,
               "height": 1000
             },
             "routeIds": [
@@ -368,7 +368,7 @@
             "to": "west",
             "requirements": [],
             "clearanceMm": {
-              "width": 800,
+              "width": 1200,
               "height": 1000
             },
             "routeIds": [

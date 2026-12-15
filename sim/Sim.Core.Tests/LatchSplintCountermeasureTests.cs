@@ -70,8 +70,9 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
 
         // Edge-preserving (dev#1101): the declared passage edges are graph edges of the base variation, and they are
         // exactly the base edges that require the trigger tag, so the measure cannot drift away from its cause.
-        var declared = Strs(target, "passageEdgeIds").ToArray();
-        Assert.Equal(LatchEdges, declared);
+        var declared = Strs(target, "passageEdgeIds").Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(LatchEdges.Order(StringComparer.Ordinal), declared);
+        Assert.Equal(2, declared.Distinct().Count());
         var module = Read(ModulePath);
         Assert.Equal(LatchEdges, Edges(module, BaseVariationId)
             .Where(edge => Tags(edge!).Contains(Latch)).Select(edge => Str(edge!, "id"))
@@ -148,7 +149,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         }
 
         // Both directions of the latch still lead to the east side over route.latch, so the route never vanishes.
-        Assert.Equal(LatchEdges, splintEdges.Where(e => Strs(e!, "routeIds").Contains("route.latch"))
+        Assert.Equal(LatchEdges.Order(StringComparer.Ordinal), splintEdges.Where(e => Strs(e!, "routeIds").Contains("route.latch"))
             .Select(e => Str(e!, "id")).OrderBy(id => id, StringComparer.Ordinal).ToArray());
         Assert.All(LatchEdges, id => Assert.Equal(Str(Edge(module, BaseVariationId, id), "to"), Str(Edge(module, SplintVariationId, id), "to")));
 
@@ -211,14 +212,22 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         Assert.Contains("route.gap", smallOnly.Except(largeOnly));
     }
 
-    [Theory]
-    [InlineData(1200, "countermeasure.requirement_weaker")]
-    [InlineData(799, "countermeasure.requirement_weaker")]
-    public void WiderOrNarrowerSplintThanDeclaredIsReported(int width, string code)
+    [Fact]
+    public void WidenedSplintIsReportedAsWeaker()
+    {
+        // CheckPreservedEdges flags a replacement only when it widens the passage or relaxes a requirement;
+        // narrowing is stricter and is allowed.
+        var module = Read(ModulePath);
+        Edge(module, SplintVariationId, LatchEdges[0])["clearanceMm"]!["width"] = 1200;
+        Assert.Contains(ValidateSubstituted(module).Report.Issues, issue => issue.Code == "countermeasure.requirement_weaker");
+    }
+
+    [Fact]
+    public void DroppedLatchRequirementIsReportedAsWeaker()
     {
         var module = Read(ModulePath);
-        Edge(module, SplintVariationId, LatchEdges[0])["clearanceMm"]!["width"] = width;
-        Assert.Contains(ValidateSubstituted(module).Report.Issues, issue => issue.Code == code);
+        Edge(module, SplintVariationId, LatchEdges[0])["requirements"] = new JsonArray();
+        Assert.Contains(ValidateSubstituted(module).Report.Issues, issue => issue.Code == "countermeasure.requirement_weaker");
     }
 
     [Fact]
