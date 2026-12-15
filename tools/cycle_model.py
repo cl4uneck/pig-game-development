@@ -302,6 +302,76 @@ def death_score(stage: int, mult: float, cfg: dict[str, Any] = DEFAULT_CONFIG) -
     )
 
 
+# Q1 (design/m4-economy-progression-invariants.md §13–14): коэффициенты в сотых.
+GENERATION_MULT_CENTI_TABLE: dict[int, int] = {0: 100, 1: 102, 2: 104, 3: 106, 4: 110}
+TRAIT_BONUS_CENTI: dict[str, int] = {"neutral": 0, "T1": 10, "T2": 10, "T3": 5}
+TRAIT_MULT_MAX_CENTI = 120
+Q1_SCALE = 10**10
+Q1_ROUNDING_HALF = 5_000_000_000
+
+
+def generation_mult_centi(best_escape_stage: int) -> int:
+    """Множитель поколения по рекорду побега §14 (в сотых).
+
+    Рекорд вне таблицы отклоняем, не экстраполируем.
+    """
+    if best_escape_stage not in GENERATION_MULT_CENTI_TABLE:
+        raise ValueError("best_escape_stage должен быть в диапазоне 0..4")
+    return GENERATION_MULT_CENTI_TABLE[best_escape_stage]
+
+
+def trait_mult_centi(traits: tuple[str, ...] | list[str], meta_mode: str) -> int:
+    """Множитель черт по действующим пакетам §13.3–13.4 (в сотых).
+
+    Повтор одного ID считается один раз; сумма надбавок с пределом 120.
+    Режим `off` подавляет пакеты и их надбавки: нейтральный 100.
+    """
+    if meta_mode == "off":
+        return 100
+    total = 0
+    for trait in dict.fromkeys(traits):
+        if trait not in TRAIT_BONUS_CENTI:
+            raise ValueError(f"Неизвестный пакет черт: {trait}")
+        total += TRAIT_BONUS_CENTI[trait]
+    return min(TRAIT_MULT_MAX_CENTI, 100 + total)
+
+
+def q1_score(
+    stage: int,
+    outcome: str,
+    breed_mult_centi: int,
+    generation_mult_centi: int,
+    trait_mult_centi: int,
+    *,
+    cfg: dict[str, Any] = DEFAULT_CONFIG,
+) -> int:
+    """Единое целочисленное округление очков §13.5–13.7.
+
+    Числитель N = (сумма слагаемых) × пять коэффициентов в сотых точно;
+    `score = (N + 5 000 000 000) div 10^10` — одно округление до ближайшего
+    целого, половины от нуля. Для Death/Slaughter оба бонуса равны нулю,
+    коэффициент исхода — `death_score_factor_centi`.
+    """
+    if stage not in STAGES:
+        raise ValueError(f"Стадия должна быть в диапазоне 1..4, получена: {stage}")
+    if outcome == "escape":
+        base = int(cfg["base_escape_score"]) + int(cfg["stage_clear_bonus"]) * (stage - 1)
+        if stage == STAGES[-1]:
+            base += int(cfg["full_path_bonus"])
+        outcome_centi = 100
+    elif outcome in ("death", "slaughter"):
+        base = int(cfg["base_escape_score"])
+        outcome_centi = round(float(cfg["death_score_factor"]) * 100)
+    else:
+        raise ValueError(f"Неизвестный исход: {outcome}")
+    stage_centi = round(float(cfg["stage_mult"][stage - 1]) * 100)
+    numerator = (
+        base * stage_centi * outcome_centi
+        * int(breed_mult_centi) * int(generation_mult_centi) * int(trait_mult_centi)
+    )
+    return (numerator + Q1_ROUNDING_HALF) // Q1_SCALE
+
+
 def _weight_tier(weight_kg: float, ref_weight_kg: float, cfg: dict[str, Any]) -> str:
     ratio = weight_kg / max(ref_weight_kg, 0.1)
     lo, hi = cfg["weight_ratio_boundaries"]
@@ -507,6 +577,8 @@ def simulate_run(
     ability: str | None = "A",
     route: str = "common",
     farm_memory: tuple[str, ...] = (),
+    q1_mode: bool = False,
+    best_escape_stage: int = 0,
     cfg: dict[str, Any] = DEFAULT_CONFIG,
 ) -> RunResult:
     """Прогнать партию одной породы и политики с общей тревогой и помётом.
@@ -517,13 +589,20 @@ def simulate_run(
     Черты и способность передаются из уже открытого каталога. Одинаковые
     сид, политика и порода используют общие броски при смене поколения,
     режима и памяти. Повтор маршрута в памяти ставит вторую контрмеру.
+
+    Q1-режим (`q1_mode=True`) выводит множители поколения и черт из
+    `best_escape_stage` и набора черт (§13–14) вместо фиксированных 1.0
+    конфига и считает очки единым целочисленным округлением. Рекорд
+    учитывается во всех трёх режимах; `off` подавляет только черты.
+    По умолчанию (M3) оба множителя берутся из конфига, как раньше.
     """
     if type(players) is not int or players not in range(1, 5) or litter_size < players:
         raise ValueError("Нужно 1–4 игрока и litter_size >= players")
     party = _Party(litter_size - players)
     active = [
         _play_days(seed, policy, breed, party, slot, players, generation, meta_mode,
-                   sire_trait, ancestor_trait, ability, route, farm_memory, cfg)
+                   sire_trait, ancestor_trait, ability, route, farm_memory,
+                   q1_mode, best_escape_stage, cfg)
         for slot in range(players)
     ]
     # Один ход на игрока за день. При одновременных потерях приоритет по слоту.
@@ -550,10 +629,14 @@ def simulate_run(
 def _play_days(
     seed: int, policy: PolicySpec, breed: dict[str, Any], party: _Party, slot: int,
     players: int, generation: int, meta_mode: str, sire_trait: str, ancestor_trait: str,
-    ability: str | None, route: str, farm_memory: tuple[str, ...], cfg: dict[str, Any],
+    ability: str | None, route: str, farm_memory: tuple[str, ...],
+    q1_mode: bool, best_escape_stage: int, cfg: dict[str, Any],
 ) -> Generator[None, None, RunResult]:
     if meta_mode not in ("off", "reduced", "full"):
         raise ValueError(f"Неизвестный режим мета-прогрессии: {meta_mode}")
+    if q1_mode:
+        # Рекорд вне таблицы отклоняем до расчёта (§14, пределы R12).
+        generation_mult_centi(best_escape_stage)
     if generation not in range(1, 11):
         raise ValueError("generation должен быть в диапазоне 1..10")
     if sire_trait not in TRAITS or ancestor_trait not in TRAITS:
@@ -590,6 +673,11 @@ def _play_days(
             cooldown *= 1.25
     countermeasures = farm_memory.count(route)
     score_mult = float(breed["score_mult"]) * float(cfg["generation_mult"]) * float(cfg["trait_mult"])
+    if q1_mode:
+        # Q1: множители выводятся из черт и рекорда, а не из конфига.
+        breed_mult_centi = round(float(breed["score_mult"]) * 100)
+        q1_generation_centi = generation_mult_centi(best_escape_stage)
+        q1_trait_centi = trait_mult_centi(traits, meta_mode)
 
     weight_scale = float(breed["weight_scale"])
     slaughter_limit = float(cfg["slaughter_weight_kg"]) * weight_scale
@@ -629,9 +717,17 @@ def _play_days(
     def finish(outcome: str, cause: str | None = None) -> RunResult:
         score = 0.0
         if outcome == "escape":
-            score = escape_score(stage, score_mult, cfg)
+            if q1_mode:
+                score = float(q1_score(stage, "escape", breed_mult_centi,
+                                       q1_generation_centi, q1_trait_centi, cfg=cfg))
+            else:
+                score = escape_score(stage, score_mult, cfg)
         elif outcome in ("death", "slaughter"):
-            score = death_score(stage, score_mult, cfg)
+            if q1_mode:
+                score = float(q1_score(stage, outcome, breed_mult_centi,
+                                       q1_generation_centi, q1_trait_centi, cfg=cfg))
+            else:
+                score = death_score(stage, score_mult, cfg)
         return RunResult(
             seed=seed,
             policy=policy.name,
@@ -914,6 +1010,8 @@ def run_benchmark(
     ability: str | None = "A",
     route: str = "common",
     farm_memory: tuple[str, ...] = (),
+    q1_mode: bool = False,
+    best_escape_stage: int = 0,
     include_runs: bool = False,
     breeds_path: Path | None = DEFAULT_BREEDS_PATH,
 ) -> dict[str, Any]:
@@ -955,6 +1053,8 @@ def run_benchmark(
                     ability=ability,
                     route=route,
                     farm_memory=farm_memory,
+                    q1_mode=q1_mode,
+                    best_escape_stage=best_escape_stage,
                 )
                 for idx in range(seeds_count)
             ]
@@ -991,6 +1091,8 @@ def run_benchmark(
             "ability": ability,
             "route": route,
             "farm_memory": list(farm_memory),
+            "q1_mode": q1_mode,
+            "best_escape_stage": best_escape_stage,
             "no_sleep_observation_s": DEFAULT_CONFIG["no_sleep_observation_s"],
             "max_farm_days": MAX_FARM_DAYS,
         },
@@ -1057,6 +1159,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--players", type=int, default=1, help="число игроков одного помёта (1–4)")
     parser.add_argument("--litter-size", type=int, default=1, help="размер помёта / число сиблингов (Р9)")
+    parser.add_argument(
+        "--q1-mode", action="store_true",
+        help="Q1-режим §13–14: множители поколения и черт из рекорда и черт, целочисленное округление очков",
+    )
+    parser.add_argument(
+        "--best-escape-stage", type=int, default=0, choices=sorted(GENERATION_MULT_CENTI_TABLE),
+        help="рекорд побега предыдущих помётов породы 0–4 (§14, только с --q1-mode)",
+    )
     parser.add_argument("--include-runs", action="store_true", help="включить сырые исходы всех сидов в JSON")
     parser.add_argument("--json-out", type=Path, help="записать JSON-отчёт в файл")
     parser.add_argument("--format", choices=("json", "summary"), default="json", help="формат вывода на stdout")
@@ -1086,6 +1196,8 @@ def main(argv: list[str] | None = None) -> int:
             ability=None if args.ability == "none" else args.ability,
             route=args.route,
             farm_memory=tuple(args.farm_memory),
+            q1_mode=args.q1_mode,
+            best_escape_stage=args.best_escape_stage,
             include_runs=args.include_runs,
         )
     except ValueError as exc:
