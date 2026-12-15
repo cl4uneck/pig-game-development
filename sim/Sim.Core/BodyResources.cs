@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Sim.Core
 {
@@ -34,6 +35,7 @@ namespace Sim.Core
         public int AbilityCooldownTicks { get; }
         /// <summary>Base stamina regeneration per second (value not fixed by the spec, set by caller).</summary>
         public double StaminaRegenPerSecond { get; }
+        public bool StrictPaidAbility { get; }
 
         public double Weight { get; private set; }
         public double Stamina { get; private set; }
@@ -42,6 +44,10 @@ namespace Sim.Core
 
         public bool IsActing => ActionTicksRemaining > 0;
 
+        private readonly HashSet<string> _processedFeedEventIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _processedRecoveryEventIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<int> _fedCalendarDays = new HashSet<int>();
+
         public BodyResources(
             double initialWeightKg,
             double staminaRegenPerSecond,
@@ -49,14 +55,23 @@ namespace Sim.Core
             double feedWeightGainKg = DefaultFeedWeightGainKg,
             double abilityWeightCostKg = DefaultAbilityWeightCostKg,
             double abilityStaminaCost = DefaultAbilityStaminaCost,
-            double abilityCooldownSeconds = DefaultAbilityCooldownSeconds)
+            double abilityCooldownSeconds = DefaultAbilityCooldownSeconds,
+            bool strictPaidAbility = false)
         {
             RequireNonNegative(initialWeightKg, nameof(initialWeightKg));
             RequireNonNegative(staminaRegenPerSecond, nameof(staminaRegenPerSecond));
             RequireNonNegative(staminaMax, nameof(staminaMax));
             RequireNonNegative(feedWeightGainKg, nameof(feedWeightGainKg));
-            RequireNonNegative(abilityWeightCostKg, nameof(abilityWeightCostKg));
-            RequireNonNegative(abilityStaminaCost, nameof(abilityStaminaCost));
+            if (strictPaidAbility)
+            {
+                RequirePositive(abilityWeightCostKg, nameof(abilityWeightCostKg));
+                RequirePositive(abilityStaminaCost, nameof(abilityStaminaCost));
+            }
+            else
+            {
+                RequireNonNegative(abilityWeightCostKg, nameof(abilityWeightCostKg));
+                RequireNonNegative(abilityStaminaCost, nameof(abilityStaminaCost));
+            }
             RequireNonNegative(abilityCooldownSeconds, nameof(abilityCooldownSeconds));
 
             Weight = initialWeightKg;
@@ -67,10 +82,70 @@ namespace Sim.Core
             AbilityWeightCostKg = abilityWeightCostKg;
             AbilityStaminaCost = abilityStaminaCost;
             AbilityCooldownTicks = checked((int)Math.Round(abilityCooldownSeconds * SimTick.Hz));
+            StrictPaidAbility = strictPaidAbility;
         }
+
+        /// <summary>
+        /// Creates a <see cref="BodyResources"/> instance enforcing strictly positive paid-ability
+        /// weight and stamina costs (R1).
+        /// </summary>
+        public static BodyResources CreateWithPaidAbility(
+            double initialWeightKg,
+            double staminaRegenPerSecond,
+            double staminaMax = DefaultStaminaMax,
+            double feedWeightGainKg = DefaultFeedWeightGainKg,
+            double abilityWeightCostKg = DefaultAbilityWeightCostKg,
+            double abilityStaminaCost = DefaultAbilityStaminaCost,
+            double abilityCooldownSeconds = DefaultAbilityCooldownSeconds)
+            => new BodyResources(
+                initialWeightKg,
+                staminaRegenPerSecond,
+                staminaMax,
+                feedWeightGainKg,
+                abilityWeightCostKg,
+                abilityStaminaCost,
+                abilityCooldownSeconds,
+                strictPaidAbility: true);
 
         /// <summary>Feeding adds <see cref="FeedWeightGainKg"/> to weight.</summary>
         public void Feed() => Weight += FeedWeightGainKg;
+
+        /// <summary>
+        /// Idempotent feeding event (R3): deduplicates by <paramref name="eventId"/> and allows at most
+        /// one feeding per <paramref name="calendarDay"/>. Returns <see langword="false"/> without
+        /// changing state on duplicate delivery or same-day repeat.
+        /// </summary>
+        public bool TryFeed(string eventId, int calendarDay)
+        {
+            RequireEventId(eventId, nameof(eventId));
+            if (calendarDay < 0)
+                throw new ArgumentOutOfRangeException(nameof(calendarDay), calendarDay, "Calendar day must be non-negative.");
+
+            if (_processedFeedEventIds.Contains(eventId) || _fedCalendarDays.Contains(calendarDay))
+                return false;
+
+            _processedFeedEventIds.Add(eventId);
+            _fedCalendarDays.Add(calendarDay);
+            Weight += FeedWeightGainKg;
+            return true;
+        }
+
+        /// <summary>
+        /// Idempotent stamina recovery event (R3): deduplicates by <paramref name="eventId"/> and clamps
+        /// stamina to <see cref="StaminaMax"/>. Returns <see langword="false"/> without changing state
+        /// on duplicate delivery.
+        /// </summary>
+        public bool TryRecoverStamina(string eventId, double amount)
+        {
+            RequireEventId(eventId, nameof(eventId));
+            RequireNonNegative(amount, nameof(amount));
+
+            if (!_processedRecoveryEventIds.Add(eventId))
+                return false;
+
+            Stamina = Math.Min(StaminaMax, Stamina + amount);
+            return true;
+        }
 
         /// <summary>
         /// Uses the ability: spends weight and stamina (stamina cost scaled by <paramref name="costMultiplier"/>),
@@ -78,7 +153,10 @@ namespace Sim.Core
         /// </summary>
         public BodyActionResult TryUseAbility(double costMultiplier, int actionTicks)
         {
-            RequireNonNegative(costMultiplier, nameof(costMultiplier));
+            if (StrictPaidAbility)
+                RequirePositive(costMultiplier, nameof(costMultiplier));
+            else
+                RequireNonNegative(costMultiplier, nameof(costMultiplier));
             if (actionTicks < 0) throw new ArgumentOutOfRangeException(nameof(actionTicks));
 
             if (IsActing) return BodyActionResult.Busy;
@@ -136,6 +214,9 @@ namespace Sim.Core
             h = Fold(h, (ulong)BitConverter.DoubleToInt64Bits(Stamina));
             h = Fold(h, (ulong)ActionTicksRemaining);
             h = Fold(h, (ulong)CooldownTicksRemaining);
+            h = Fold(h, (ulong)_processedFeedEventIds.Count);
+            h = Fold(h, (ulong)_processedRecoveryEventIds.Count);
+            h = Fold(h, (ulong)_fedCalendarDays.Count);
             return h;
         }
 
@@ -150,6 +231,18 @@ namespace Sim.Core
         {
             if (double.IsNaN(v) || double.IsInfinity(v) || v < 0.0)
                 throw new ArgumentOutOfRangeException(name, v, "Value must be finite and non-negative.");
+        }
+
+        private static void RequirePositive(double v, string name)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v) || v <= 0.0)
+                throw new ArgumentOutOfRangeException(name, v, "Paid ability cost must be finite and strictly positive.");
+        }
+
+        private static void RequireEventId(string eventId, string name)
+        {
+            if (string.IsNullOrWhiteSpace(eventId))
+                throw new ArgumentException("Event id must be non-empty.", name);
         }
     }
 }
