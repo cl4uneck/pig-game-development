@@ -23,7 +23,7 @@ import os
 import re
 from pathlib import Path
 
-HUMAN_FIELDS = ("at_or_below_reference_pc", "second_steam_account", "runner_candidate", "notes")
+HUMAN_FIELDS = ("at_or_below_reference_pc", "second_steam_account", "notes")
 EMPTY_VALUES = (None, "", "null", "~", '""', "''")
 
 # Значение поля: строка в двойных или одинарных кавычках (внутри может быть #) или голое значение до комментария.

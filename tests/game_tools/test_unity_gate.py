@@ -638,7 +638,16 @@ class EditorLogTest(GateCase):
 
 
 class CheckIntegrationTest(unittest.TestCase):
-    def test_registered_and_blocked_until_enabled(self):
+    def test_workflows_do_not_request_self_hosted_runners(self):
+        workflows = ROOT / ".github" / "workflows"
+        for workflow in workflows.iterdir():
+            if workflow.suffix.lower() in {".yml", ".yaml"}:
+                with self.subTest(workflow=workflow.name):
+                    source = workflow.read_text(encoding="utf-8").lower()
+                    self.assertNotIn("self-hosted", source)
+                    self.assertNotIn("unity_gate_runner", source)
+
+    def test_registered_but_blocked_in_ci_or_without_local_opt_in(self):
         self.assertIn("unity-gate", check_runner.CHECKS)
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -646,7 +655,7 @@ class CheckIntegrationTest(unittest.TestCase):
                 with self.subTest(ci=ci), mock.patch.dict(os.environ, env):
                     findings = unity_gate.run(repo, ci)
                     self.assertEqual([f["severity"] for f in findings], ["blocked"])
-                    self.assertIn("#37", findings[0]["message"])
+                    self.assertIn("python3 tools/checks/unity_gate.py", findings[0]["message"])
             with mock.patch.dict(os.environ, {"PIG_UNITY_GATE": ""}):
                 result = check_runner.run_check("unity-gate", repo, False, repo)
             self.assertEqual((result["status"], result["ok"]), ("blocked", True))
