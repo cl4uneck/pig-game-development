@@ -40,7 +40,8 @@ namespace Sim.Core
             EventId.Equals(other.EventId) && StableGuestProfileId == other.StableGuestProfileId;
 
         public override bool Equals(object? obj) => obj is FinalEventDelivery d && Equals(d);
-        public override int GetHashCode() => EventId.GetHashCode() * 31 + StableGuestProfileId.GetHashCode();
+        public override int GetHashCode() =>
+            (int)StableHash.Fnv1a64(EventId.ToCanonicalBytes(), StableHash.Fnv1a64(StableGuestProfileId));
     }
 
     /// <summary>The host owner profile slice that a final event changes. Copyable so a commit works on a copy.</summary>
