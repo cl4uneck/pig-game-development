@@ -12,7 +12,9 @@
 | [#36](https://github.com/cl4uneck/pig-game-development/issues/36) · A6b.1 | [#770](https://github.com/cl4uneck/pig-game-development/pull/770) · `ba295f2` | [Гейт](../../tools/checks/unity_gate.py): строгая компиляция, тесты, сборка и отчёты |
 | [#37](https://github.com/cl4uneck/pig-game-development/issues/37) · A6b.2 | [#1021](https://github.com/cl4uneck/pig-game-development/pull/1021) · `2e3fec3` | [Workflow](../../.github/workflows/checks.yml) и [§8 правил](../../AGENTS.md) |
 
-В `checks.yml` шаг `checks / unity-gate` запускает тот же скрипт на `[self-hosted, unity]` без `continue-on-error`, выгружает `Reports/runs/*/unity/`. Запуск зависит от `UNITY_GATE_RUNNER=true`, PR из этого репозитория и изменения входов гейта. Изменение только документации не запускает Unity. Конфигурация сверена по файлам; запуск на CI-раннере этими измерениями не проверялся. `skipped` не означает `pass`.
+На проверенном коммите [конфигурацию A6b.2](https://github.com/cl4uneck/pig-game-development/blob/627d3d9f20293bb5aa8045bfc8ec3187a2c184b1/.github/workflows/checks.yml) сверяли по файлам, запуск Unity в CI не проверяли.
+
+**Приёмка с 15.12.2026 (CI-LOCAL, [§8 правил](../../AGENTS.md)).** Для `game/**` или `sim/**` автор запускает полный гейт локально на своей машине. В PR сверяем текущий SHA, приложенный `gate.json`, все четыре шага, `pass` и код `0`. Зелёный CI, `skipped` или `blocked` не заменяют этот результат. Для визуальной проверки автор отдельно делает снимки на своём GPU. Условия обоих отрицательных контролей и проверки чистоты ниже сохраняются.
 
 ## 2. Два отказа и контрольный прогон
 
