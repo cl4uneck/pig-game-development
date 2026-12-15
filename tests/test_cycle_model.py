@@ -368,8 +368,8 @@ class Q1ScoringTests(unittest.TestCase):
         cfg = dict(cycle_model.DEFAULT_CONFIG, escape_success_prob=[1.0] * 4)
         pol = cycle_model.POLICIES["P1_early_stage1"]
 
-        # reduced + T3: trait 105; рекорд 3: gen 106 -> 140 × 1,06 × 1,05 = 155,82 -> 156.
-        run = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", sire_trait="T3",
+        # reduced + T3 (G3): trait 105; рекорд 3: gen 106 -> 140 × 1,06 × 1,05 = 155,82 -> 156.
+        run = cycle_model.simulate_run(0, pol, breed, generation=3, meta_mode="reduced", sire_trait="T3",
                                        q1_mode=True, best_escape_stage=3, cfg=cfg)
         self.assertEqual(run.outcome, "escape")
         self.assertEqual(run.traits, ("T3",))
@@ -396,12 +396,12 @@ class Q1ScoringTests(unittest.TestCase):
         run = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", sire_trait="T3",
                                        best_escape_stage=3, cfg=cfg)
         self.assertEqual(run.score, 140.0)
-        # Хэш M3 не меняется: Q1-режим с нейтральными входами (рекорд 0, G1)
-        # даёт те же множители 1.0 и тот же result_hash.
+        # Без q1_mode рекорд игнорируется: M3 сохраняет фиксированные 1.0 из
+        # конфига и прежний result_hash (пиннед-хэши M3 проверяют тесты выше).
         opts = dict(seeds_count=10, policy_names=["P1_early_stage1"], breed_ids=["breed.landrace"])
         self.assertEqual(
             cycle_model.run_benchmark(**opts)["result_hash"],
-            cycle_model.run_benchmark(q1_mode=True, best_escape_stage=0, **opts)["result_hash"],
+            cycle_model.run_benchmark(best_escape_stage=4, **opts)["result_hash"],
         )
 
 
