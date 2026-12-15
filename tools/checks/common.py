@@ -182,3 +182,21 @@ def find_dotnet() -> str | None:
         if candidate.is_file():
             return str(candidate)
     return None
+
+
+def has_dotnet_sdk(dotnet: str | None = None) -> bool:
+    """True when `dotnet` has at least one SDK installed, not just the host.
+
+    A runtime-only install answers `dotnet --list-sdks` with nothing, and every SDK command the
+    checks run (`dotnet msbuild`, `dotnet restore`, `dotnet test`) fails with "No .NET SDKs were
+    found". `find_dotnet` keeps its meaning ("the host is here"); callers that need the SDK ask
+    this instead of guessing from the binary alone."""
+    executable = dotnet or find_dotnet()
+    if not executable:
+        return False
+    try:
+        proc = subprocess.run([executable, "--list-sdks"], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and bool(proc.stdout.strip())

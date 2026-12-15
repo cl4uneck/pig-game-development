@@ -26,10 +26,10 @@ sys.path.insert(0, str(TOOLS))
 
 import check as check_runner  # noqa: E402
 from checks import (  # noqa: E402
-    case_collisions, dotnet_test, lfs_pointers, lfs_usage, no_secrets, provenance,
+    case_collisions, common, dotnet_test, lfs_pointers, lfs_usage, no_secrets, provenance,
     sim_boundary, unity_meta_pairs, versions_manifest,
 )
-from checks.common import find_dotnet, machine_label, parse_lfs_pointer, sha256_bytes  # noqa: E402
+from checks.common import has_dotnet_sdk, machine_label, parse_lfs_pointer, sha256_bytes  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 _saved_env: dict = {}
@@ -199,7 +199,39 @@ class SimBoundaryTest(TempRepo):
         self.assertIn("TargetFramework must be netstandard2.1", self.messages())
 
 
-@unittest.skipIf(find_dotnet() is None, "dotnet SDK not installed")
+class DotnetSdkTest(unittest.TestCase):
+    """The skip guard of the msbuild test asks for an SDK, not merely for the `dotnet` host:
+
+    a runtime-only install has dotnet.exe but `dotnet msbuild` answers "No .NET SDKs were found",
+    which turned a green test red on Windows."""
+
+    def sdk(self, *, found: str | None = "dotnet", listing=None, failure: Exception | None = None) -> bool:
+        # Only `run` is patched: replacing the whole `subprocess` module would also replace the
+        # exceptions `has_dotnet_sdk` catches, and the guard would stop guarding.
+        fake = mock.Mock(side_effect=failure, return_value=listing)
+        with mock.patch.object(common, "find_dotnet", return_value=found), \
+                mock.patch.object(common.subprocess, "run", fake):
+            return has_dotnet_sdk()
+
+    def test_runtime_only_host_has_no_sdk(self):
+        self.assertFalse(self.sdk(listing=subprocess.CompletedProcess(
+            ["dotnet", "--list-sdks"], 0, stdout="\n", stderr="")))
+
+    def test_listed_sdk_is_an_installed_sdk(self):
+        self.assertTrue(self.sdk(listing=subprocess.CompletedProcess(
+            ["dotnet", "--list-sdks"], 0, stdout="10.0.100 [C:\\Program Files\\dotnet\\sdk]\n", stderr="")))
+
+    def test_no_dotnet_host_has_no_sdk(self):
+        self.assertFalse(self.sdk(found=None))
+
+    def test_a_failing_host_is_not_an_sdk(self):
+        self.assertFalse(self.sdk(listing=subprocess.CompletedProcess(
+            ["dotnet", "--list-sdks"], 1, stdout="", stderr="boom")))
+        self.assertFalse(self.sdk(failure=OSError("cannot execute")))
+        self.assertFalse(self.sdk(failure=subprocess.TimeoutExpired(["dotnet"], 60)))
+
+
+@unittest.skipIf(not has_dotnet_sdk(), "dotnet SDK not installed")
 class EvaluatedProjectTest(TempRepo):
     """The dotnet msbuild rule sees what MSBuild sees, e.g. a package added through a nested Import."""
 
