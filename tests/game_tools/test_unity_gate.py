@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -199,6 +200,45 @@ class NunitTest(unittest.TestCase):
             self.assertEqual(unity_gate.summarize_nunit(path)["failed_tests"], [])
 
 
+class ArgumentQuotingTest(unittest.TestCase):
+    """`unity open --args` is split by the editor: POSIX rules on POSIX, Windows rules on Windows."""
+
+    def test_path_without_spaces_stays_bare(self):
+        for value in ("/tmp/run/Reports/runs/sha/unity/Editor.log",
+                      r"C:\Users\user\AppData\Local\Temp\run\Reports\runs\sha\unity\Editor.log"):
+            with self.subTest(value=value):
+                self.assertEqual(unity_gate.quote_arg(value), value)
+
+    def test_windows_path_with_spaces_is_double_quoted(self):
+        value = r"C:\Users\user\My Games\run\Editor.log"
+        quoted = unity_gate.quote_arg(value, windows=True)
+        self.assertEqual(quoted, f'"{value}"')
+        self.assertNotIn("'", quoted)  # single quotes reach the editor literally: no log, no report
+
+    def test_posix_path_with_spaces_is_shell_quoted(self):
+        value = "/tmp/with space/Editor.log"
+        self.assertEqual(unity_gate.quote_arg(value, windows=False), shlex.quote(value))
+
+
+class PathLockTest(unittest.TestCase):
+    """Holder metadata must sit outside the locked byte: Windows refuses to read a locked byte."""
+
+    def test_holder_metadata_is_written_after_the_locked_byte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = unity_gate.PathLock(Path(tmp) / "project", Path(tmp) / "locks")
+            self.assertTrue(lock.try_lock())
+            try:
+                with lock.file.open("rb") as handle:  # a read from byte 0 hits the locked byte on Windows
+                    handle.seek(unity_gate.HOLDER_OFFSET)
+                    raw = handle.read()
+                holder = json.loads(raw.decode("utf-8"))
+                self.assertEqual(holder["pid"], os.getpid())
+                self.assertEqual(holder["path"], unity_gate.canonical(Path(tmp) / "project"))
+                self.assertEqual(json.loads(lock.holder()), holder)
+            finally:
+                lock.release()
+
+
 class GateFlowTest(GateCase):
     def test_green_runs_every_step_in_order_with_one_editor(self):
         record = self.gate().run()
@@ -214,7 +254,10 @@ class GateFlowTest(GateCase):
         open_call = next(c for c in self.unity.calls if c[1] == "open")
         self.assertIn("--batchmode", open_call)
         self.assertNotIn("--accept-upgrades", open_call)
-        self.assertIn(f"-logFile {self.report_dir / 'Editor.log'}", open_call)
+        log_arg = open_call[open_call.index("--args") + 1]
+        self.assertEqual(log_arg, f"-logFile {unity_gate.quote_arg(str(self.report_dir / 'Editor.log'))}")
+        if os.name == "nt":  # shlex.quote would send 'C:\...' to the editor and Unity would write no log
+            self.assertNotIn("'", log_arg)
         close_call = next(c for c in self.unity.calls if c[1] == "close")
         self.assertIn("--if-saved", close_call)
         self.assertNotIn("--force", close_call)
@@ -437,7 +480,9 @@ class ProjectLockTest(GateCase):
         self.assertEqual(second_unity.calls, [])  # no preflight, no open, no close of the first editor
         self.assertFalse(other_report.exists())
         self.assertEqual(self.gate_json()["status"], "pass")  # the first run's report is not overwritten
-        self.assertEqual(self.gate_json()["locks"], [os.path.realpath(self.project), os.path.realpath(self.report_dir)])
+        self.assertEqual(self.gate_json()["locks"],
+                         [os.path.normcase(os.path.realpath(self.project)),
+                          os.path.normcase(os.path.realpath(self.report_dir))])
         # Locks are released with gate.json written: the next run goes through.
         self.unity = FakeUnity(self.project)
         self.assertEqual(self.gate(steps=("editmode",)).run()["status"], "pass")
