@@ -30,3 +30,17 @@ unity close /Users/<user>/work/project-pig/worktrees/<worktree>/game --if-saved 
 Перед работой `unity preflight --format json`: `.data.auth.success`, `.data.license.success`, `.data.license.data.active` должны быть `true`. Если редактор пишет «You are not signed in» при скачивании пакетов (`sessionState: stale`), повторный вход делает человек.
 
 Проверки после правок: `python3 tools/unity_meta_check.py game/Assets` и `tools/check` (проверка `unity-meta-pairs`).
+
+## Привет-PR на новой машине (1.10)
+
+В свежем клоне из корня репозитория проверьте тестовую палитру из 1.2 до открытия Unity.
+
+```sh
+git lfs pull --include=assets/source/palette/palette-16.png
+git lfs ls-files -l | grep 'assets/source/palette/palette-16.png$'
+shasum -a 256 assets/source/palette/palette-16.png
+```
+
+Вторая команда должна показать `*` между SHA-256 и путём. Если видите `-`, на диске остался указатель. Проверьте настройку Git LFS в клоне и повторите загрузку. Хеш файла должен совпасть с OID из второй команды и с записью в [реестре происхождения](../assets/provenance.jsonl).
+
+Затем выполните команды открытия, строгой перекомпиляции и закрытия из раздела выше. Приложите к PR SHA клона, оба хеша, вывод Unity и результат `git status --short`.
