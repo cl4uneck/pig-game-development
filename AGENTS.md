@@ -123,9 +123,9 @@
 2. **Проверки автора до PR** (по категориям диффа):
    - код, тулзы, тесты, файлы Unity — `tools/parallel_test_runner.py` без `fail-fast`;
    - файлы Unity (`Assets/**`, `*.meta`, `ProjectSettings/**`) — ещё `tools/unity_meta_check.py`;
-   - `game/**` и `sim/**` — ещё гейт Unity `python3 tools/checks/unity_gate.py` (`recompile --strict` → EditMode → PlayMode → сборка, отчёт `Reports/runs/<sha>/unity/`); статус и код возврата — в PR, `blocked` не равен `pass`. В CI тот же гейт — джоб `checks / unity-gate` в `.github/workflows/checks.yml` на self-hosted раннере с метками `self-hosted`, `unity`. Он запускается при переменной репозитория `UNITY_GATE_RUNNER=true`, без неё пропускается (`skipped`). Красный `checks / unity-gate`, в том числе `blocked` и `needs-human`, блокирует слияние (п. 5);
+   - изменения в `game/**` или `sim/**` (включая удаления и переносы) — автор PR на своей машине запускает `python3 tools/checks/unity_gate.py` на чистой голове PR: `recompile --strict` → EditMode → PlayMode → сборка. В PR указывает полный SHA, статус и код возврата. Прикладывает отчёт из `Reports/runs/<sha>/unity/` (`gate.json`, XML тестов и логи) без секретов и личных данных или даёт доступную ревьюеру ссылку на него. После смены головы повторяет полный прогон. Если нужны снимки или видео, автор снимает их локально на GPU и прикладывает доказательства;
    - документы — `git diff --check` и проверка ссылок (`tools/supervisor_sync.py --dry-run --check-links`).
-   Внутреннего ревью до открытия PR нет.
+   **[CI-LOCAL, 15.12.2026](../pig-game-base/decisions/README.md):** в общих репозиториях используем только GitHub-hosted runners. Запрещено регистрировать и использовать личные устройства как GitHub Actions self-hosted runners. Изолированная выделенная инфраструктура возможна только по отдельному решению. Внутреннего ревью до открытия PR нет.
 3. **Зона самослияния — ревью не нужно.** Если каждый файл PR попадает в зону `self_merge` из `tools/swarm_config.json`, автор сливает PR сам сразу после своих проверок, в той же сессии:
    - `pig-game-development`: `logs/**` (кроме `logs/sessions/**`), `docs/**` и файлы `*.md`, кроме `AGENTS.md`, `CLAUDE.md`, `.agents/**`, `.claude/**`, `.codex/**`, `.github/**`, `.githooks/**`, `docs/team/humans.txt`;
    - `pig-game-base`: всё, кроме `decisions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.codex/**`, `.github/**`, `.githooks/**`, `tools/**`, `docs/team/humans.txt`.
@@ -142,6 +142,7 @@
 
    Условия:
    - PR открыт в `main`, без конфликтов. На его текущей голове все проверки из `required_checks` в `tools/swarm_config.json` завершились успешно, остальные проверки не красные и не идут;
+   - для `game/**` или `sim/**` менеджер сверил отчёт автора по п. 2: `head` совпадает с текущим SHA, `dirty: false` на старте, все четыре шага пройдены, `status: pass`, `exit_code: 0`. Без этого слияние запрещено: `skipped`, `blocked`, `needs-human`, неполный прогон и зелёный CI не заменяют `pass`;
    - нет метки `human-gate`;
    - нет `REQUEST_CHANGES` на текущей голове;
    - PR в зоне самослияния (п. 3) или есть `APPROVE` другого участника на текущей голове.

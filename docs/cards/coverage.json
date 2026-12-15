@@ -52,7 +52,7 @@
    "id": "Б6",
    "source": "readiness-review §3",
    "owner": "C",
-   "what": "Раннер с GPU для снимков",
+   "what": "Локальные снимки на GPU автора PR",
    "cards": [
     "C-05"
    ]
@@ -268,7 +268,7 @@
    "id": "1.11+",
    "source": "readiness-review §4",
    "owner": "C",
-   "what": "Манифест, dod, Stop-хуки, GPU-раннер",
+   "what": "Манифест, dod, Stop-хуки, локальные GPU-проверки",
    "cards": [
     "PROD-C1",
     "C-05"
@@ -997,7 +997,7 @@
    "id": "§9-cards",
    "source": "readiness-review §9",
    "owner": "S, O, C",
-   "what": "Осталось построить: арт и анимация, ADR-007 для O, GPU-раннер, замер на Deck",
+   "what": "Осталось построить: арт и анимация, ADR-007 для O, локальные GPU-проверки, замер на Deck",
    "cards": [
     "ART-S1",
     "ART-S2",
@@ -1227,7 +1227,7 @@
    "id": "6a-qa",
    "source": "readiness-review §6а",
    "owner": "C, S",
-   "what": "QA, боты, производительность: GPU-раннер, Deck, калибровка ботов",
+   "what": "QA, боты, производительность: локальные GPU-проверки, Deck, калибровка ботов",
    "cards": [
     "C-05",
     "C-06",

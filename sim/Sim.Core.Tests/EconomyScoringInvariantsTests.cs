@@ -6,7 +6,7 @@ namespace Sim.Core.Tests;
 
 /// <summary>
 /// M4 economy invariants E11 (R12-R14): scoring formula, one tag per final event, no bonus from
-/// inactive traits. Rounding policy and upper bounds of M4 multipliers (Q1) are deliberately not checked.
+/// inactive traits.
 /// </summary>
 public class EconomyScoringInvariantsTests
 {
@@ -136,15 +136,106 @@ public class EconomyScoringInvariantsTests
         Assert.NotEqual(wrongProduct.RawScore, replaced.RawScore);
     }
 
-    [Fact(Skip = "No API: the sim has no score multiplier on traits, no off/reduced/full mode and no trait replacement hook in RunScoringCalculator; " +
-                 "TraitDefinition (BreedLoadoutEvaluator) carries no scoreMult. Blocked until M4 trait_mult derivation (Q1) exists.")]
-    public void E11_Off_Mode_DoesNotAddMultiplierForInactiveBadTrait_FromLoadout() { }
+    private static ResolvedLoadout Resolve(MetaProgressionMode mode, TraitDefinition? boar,
+        TraitDefinition? ancestor = null, int generation = 2)
+    {
+        // Pick a roll that would inherit the ancestor in full mode.
+        for (ulong seed = 0; seed < 100; seed++)
+        {
+            if (RngStreams.Create(seed, "E11").NextFloat01() < BreedLoadoutEvaluator.AncestorTraitChance)
+                return BreedLoadoutEvaluator.ResolveLoadout("white", generation, mode, boar,
+                    ancestor == null ? null : new[] { ancestor }, null, RngStreams.Create(seed, "E11"));
+        }
+        throw new InvalidOperationException("No inheritance roll found.");
+    }
 
-    [Fact(Skip = "No API: removing/replacing a trait on a live loadout and re-deriving trait_mult from the loadout is not in Sim.Core (Q1).")]
-    public void E11_RemovedTraitFromLoadout_GivesNoBonus() { }
+    [Fact]
+    public void E11_Off_Mode_DoesNotAddMultiplierForInactiveBadTrait_FromLoadout()
+    {
+        var bad = new TraitDefinition("T1", noiseMultiplier: 2f, bonusCenti: 10);
+        var off = Resolve(MetaProgressionMode.Off, bad);
+        var tag = _calc.CaptureScore("event", "v1", RunOutcome.Death, 3, off, 120);
+        Assert.Empty(tag.Traits);
+        Assert.Equal(100, tag.TraitMultCenti);
+        Assert.Equal(117.18, tag.Replay().RawScore);
+        Assert.Equal(117, tag.Score);
+    }
 
-    [Fact(Skip = "No API: breakdown snapshot is not persisted/replayed from a stored formula version and input snapshot; the catalog-changed-later case cannot be expressed.")]
-    public void E11_TagReproducedFromStoredInputsAfterCatalogChange() { }
+    [Fact]
+    public void E11_RemovedTraitFromLoadout_GivesNoBonus()
+    {
+        var old = new TraitDefinition("T1", "speed", bonusCenti: 10);
+        var replacement = new TraitDefinition("T2", "speed", bonusCenti: 7);
+        var full = MetaProgressionMode.Full;
+        Assert.Equal(110, Resolve(full, old).TraitMultCenti);
+        var replaced = Resolve(full, old, replacement);
+        Assert.Equal("T2", Assert.Single(replaced.ActiveTraits).Id);
+        Assert.Equal(107, replaced.TraitMultCenti);
+        var removed = Resolve(full, null);
+        Assert.Equal(100, removed.TraitMultCenti);
+        Assert.Equal(140, _calc.CaptureScore("next", "v1", RunOutcome.Escape, 1, removed).Score);
+    }
+
+    [Fact]
+    public void E11_TagReproducedFromStoredInputsAfterCatalogChange()
+    {
+        var catalog = new[] { new TraitDefinition("T1", bonusCenti: 10) };
+        var loadout = new ResolvedLoadout("white", 2, MetaProgressionMode.Full, catalog, null, null);
+        var tag = _calc.CaptureScore("escape", "v1", RunOutcome.Escape, 2, loadout);
+        var original = tag.Replay();
+        catalog[0] = new TraitDefinition("T1", bonusCenti: 5);
+        Assert.NotEqual(tag.Score, _calc.CaptureScore("later", "v2", RunOutcome.Escape, 2, loadout).Score);
+        Assert.Equal(10, tag.Traits["T1"]);
+        Assert.Equal(226.875, original.RawScore);
+        Assert.Equal(227, tag.Score);
+        Assert.Equal(tag.Score, original.RoundedScore);
+        Assert.Equal(original, tag.Replay());
+    }
+
+    [Fact]
+    public void E11_DistinctActivePackagesOnly_AreAddedAndCapped()
+    {
+        var first = new TraitDefinition("T1", bonusCenti: 10);
+        var second = new TraitDefinition("T3", bonusCenti: 5);
+        var full = Resolve(MetaProgressionMode.Full, first, second);
+        var tag = _calc.CaptureScore("full", "v1", RunOutcome.Escape, 4, full, 120);
+        Assert.Equal(115, tag.TraitMultCenti);
+        Assert.Equal(869.4, tag.Replay().RawScore);
+        Assert.Equal(869, tag.Score);
+        Assert.Equal(105, Resolve(MetaProgressionMode.Reduced, second, first).TraitMultCenti);
+        Assert.Equal(100, Resolve(MetaProgressionMode.Full, first, second, 1).TraitMultCenti);
+        var duplicate = new ResolvedLoadout("white", 2, MetaProgressionMode.Full,
+            new[] { first, first }, null, first);
+        Assert.Equal(110, duplicate.TraitMultCenti);
+        var huge = new TraitDefinition("huge", bonusCenti: int.MaxValue);
+        Assert.Equal(120, Resolve(MetaProgressionMode.Full, first, huge).TraitMultCenti);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new TraitDefinition("bad", bonusCenti: -1));
+    }
+
+    [Fact]
+    public void E11_SnapshotRejectsFractionalCentiAndSubunitMultipliers()
+    {
+        var loadout = Resolve(MetaProgressionMode.Full, null);
+        var invalid = new RunScoringCalculator(new ScoringConfig(deathScoreFactor: 0.455));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            invalid.CaptureScore("event", "v1", RunOutcome.Death, 1, loadout));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _calc.CaptureScore("event", "v1", RunOutcome.Death, 1, loadout, 99));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _calc.CaptureScore("event", "v1", RunOutcome.Death, 1, loadout, 100, 99));
+    }
+
+    [Theory]
+    [InlineData(294.49, 294)]
+    [InlineData(294.50, 295)]
+    [InlineData(294.51, 295)]
+    public void E11_OnlyFinalScoreIsRounded(double points, int expected)
+    {
+        var calc = new RunScoringCalculator(new ScoringConfig(baseEscapeScore: points));
+        var tag = calc.CaptureScore("event", "v1", RunOutcome.Escape, 1, Resolve(MetaProgressionMode.Full, null));
+        Assert.Equal(expected, tag.Score);
+        Assert.Equal(calc.CalculateScore(RunOutcome.Escape, 1), tag.Replay());
+    }
 
     // ---- R13/R14: returned attempt makes no tag; replay of the final event does not score twice ----
 
