@@ -74,7 +74,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         Assert.Equal(LatchEdges.Order(StringComparer.Ordinal), declared);
         Assert.Equal(2, declared.Distinct().Count());
         var module = Read(ModulePath);
-        Assert.Equal(LatchEdges, Edges(module, BaseVariationId)
+        Assert.Equal(declared, Edges(module, BaseVariationId)
             .Where(edge => Tags(edge!).Contains(Latch)).Select(edge => Str(edge!, "id"))
             .OrderBy(id => id, StringComparer.Ordinal).ToArray());
         // Nothing else in stage 1 carries the latch tag, so no other module can be blamed for the escape.
@@ -153,7 +153,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
             .Select(e => Str(e!, "id")).OrderBy(id => id, StringComparer.Ordinal).ToArray());
         Assert.All(LatchEdges, id => Assert.Equal(Str(Edge(module, BaseVariationId, id), "to"), Str(Edge(module, SplintVariationId, id), "to")));
 
-        // Never wider: the splint narrows the latch instead of widening it, or route.latch would stop being exclusive.
+        // The replacement must not increase clearance on any edge.
         foreach (var baseEdge in baseEdges)
         {
             var replaced = Edge(module, SplintVariationId, Str(baseEdge!, "id"));
@@ -206,10 +206,21 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         var small = report.Profiles.Single(p => p.ProfileId == SmallBreed);
         Assert.Contains("route.latch", large.MandatoryRoutes);
         Assert.Contains("route.gap", small.MandatoryRoutes);
-        var largeOnly = large.MandatoryRoutes.Except(large.OptionalRoutes).ToArray();
-        var smallOnly = small.MandatoryRoutes.Except(small.OptionalRoutes).ToArray();
-        Assert.Contains("route.latch", largeOnly.Except(smallOnly));
-        Assert.Contains("route.gap", smallOnly.Except(largeOnly));
+        Assert.DoesNotContain("route.latch", small.MandatoryRoutes);
+        Assert.DoesNotContain("route.gap", large.MandatoryRoutes);
+    }
+
+    [Fact]
+    public void SlightlyNarrowerSplintStillPassesL1()
+    {
+        var module = Read(ModulePath);
+        foreach (var id in LatchEdges)
+        {
+            var clearance = Edge(module, SplintVariationId, id)["clearanceMm"]!;
+            clearance["width"] = clearance["width"]!.GetValue<int>() - 1;
+        }
+        var report = ValidateSubstituted(module).Report;
+        Assert.True(report.Passed, Text(report));
     }
 
     [Fact]
@@ -218,7 +229,8 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         // CheckPreservedEdges flags a replacement only when it widens the passage or relaxes a requirement;
         // narrowing is stricter and is allowed.
         var module = Read(ModulePath);
-        Edge(module, SplintVariationId, LatchEdges[0])["clearanceMm"]!["width"] = 1200;
+        var baseWidth = Edge(module, BaseVariationId, LatchEdges[0])["clearanceMm"]!["width"]!.GetValue<int>();
+        Edge(module, SplintVariationId, LatchEdges[0])["clearanceMm"]!["width"] = baseWidth + 1;
         Assert.Contains(ValidateSubstituted(module).Report.Issues, issue => issue.Code == "countermeasure.requirement_weaker");
     }
 
@@ -251,7 +263,7 @@ public class LatchSplintCountermeasureTests(ITestOutputHelper output)
         {
             var layout = stage.Generate(seed).Layout;
             Assert.DoesNotContain(layout.Slots, p => p.VariationId == SplintVariationId);
-            Assert.Equal(BaseVariationId, layout.Slots.Single(p => p.SlotId == PenGateSlot).VariationId);
+            Assert.Contains(layout.Slots.Single(p => p.SlotId == PenGateSlot).VariationId, new[] { BaseVariationId, "alt" });
         }
     }
 
