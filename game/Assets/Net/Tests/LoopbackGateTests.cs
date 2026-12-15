@@ -9,6 +9,9 @@ using System.Text;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using Sim.Core;
+using Sim.Core.Snapshot;
+using Unity.Collections;
+using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -24,6 +27,11 @@ namespace Pig.Net.Tests
         private LoopbackPeer _guest;
         private readonly List<string> _errors = new();
 
+        [TestCase("--connect", "127.0.0.1")]
+        [TestCase("--connect", "127.0.0.1:0")]
+        [TestCase("--connect", "127.0.0.1:65536")]
+        [TestCase("--connect", "127.0.0.1:abc")]
+        [TestCase("--connect", "192.0.2.1:7901")]
         [TestCase("--port", "-1")]
         [TestCase("--port", "65536")]
         [TestCase("--port", "")]
@@ -34,6 +42,18 @@ namespace Pig.Net.Tests
         {
             var args = flag == "--lobby-key" ? new[] { flag, value } : new[] { "--lobby-key", "test", flag, value };
             Assert.Throws<ArgumentException>(() => new LoopbackTestApi(args));
+        }
+
+        [UnityTest]
+        public IEnumerator ClientStartsFromConnectWithoutPort()
+        {
+            var args = new[] { "--role", "client", "--connect", "127.0.0.1:7901", "--lobby-key", "fixture" };
+            Assert.That(new LoopbackTestApi(args).Port, Is.EqualTo(7901));
+            _host = LoopbackTestApi.StartFromArguments("--role", "host", "--port", "0", "--lobby-key", "fixture");
+            args[3] = $"127.0.0.1:{_host.Port}";
+            _guest = LoopbackTestApi.StartFromArguments(args);
+            yield return Until(() => _guest.ControllerPeerId != 0 && _guest.LatestSnapshot != null);
+            Assert.That(_guest.ControllerPeerId, Is.EqualTo(_host.ControllerPeerId));
         }
 
         [UnityTest]
@@ -66,6 +86,56 @@ namespace Pig.Net.Tests
             Assert.That(_guest.LatestSnapshot.Pigs.Count, Is.EqualTo(2));
         }
 
+        [UnityTest] public IEnumerator OwnerLosesFinalSnapshot() => LoseFinalSnapshot(MovementMode.Owner);
+        [UnityTest] public IEnumerator PredictionLosesFinalSnapshot() => LoseFinalSnapshot(MovementMode.Prediction);
+
+        private IEnumerator LoseFinalSnapshot(MovementMode mode)
+        {
+            var api = new LoopbackTestApi("--lobby-key", "fixture");
+            _host = api.StartHost(mode);
+            _guest = api.StartClient(_host.Port, mode);
+            yield return Until(() => _guest.ControllerPeerId != 0 && _guest.LatestSnapshot != null);
+
+            // Send a controlled pair ahead of the regular host ticks through the real NGO handler.
+            long first = _guest.LatestSnapshot.Tick + 20;
+            bool Move(long tick) => _guest.TrySendInput(new SimCommand(tick, LoopbackPeer.GuestPigId,
+                (uint)tick, LoopbackPeer.MoveInputKind, 1));
+            Assert.That(Move(first), Is.True);
+            var target = _guest.LocalPosition;
+            Assert.That(Move(first + 1), Is.True);
+            var before = _guest.LocalPosition;
+            var samples = new List<(long Tick, float Meters, Vector3 Position)>();
+            var gaps = new List<float>();
+            _guest.OwnerDivergence += (_, meters) => gaps.Add(meters);
+            _guest.Reconciled += (tick, meters) =>
+            {
+                if (tick >= first) samples.Add((tick, meters, _guest.LocalPosition));
+            };
+
+            void Send(long tick, Vector3 position)
+            {
+                var pig = new PigSnapshot(LoopbackPeer.GuestPigId, position, Vector3.Zero, _guest.ControllerPeerId);
+                var snapshot = new SimSnapshot(tick, new[] { _guest.LatestSnapshot.Pigs[0], pig });
+                var payload = SimSnapshotSerializer.Serialize(snapshot);
+                using var writer = new FastBufferWriter(payload.Length, Allocator.Temp);
+                writer.WriteBytesSafe(payload);
+                _host.Manager.CustomMessagingManager.SendNamedMessage("Pig.T1.KSnapshot", _guest.ControllerPeerId, writer);
+            }
+
+            Send(first, mode == MovementMode.Owner ? target - Vector3.UnitX : target);
+            // Skip first + 1. Only the following snapshot can close the last command.
+            Send(first + 2, before + Vector3.UnitX);
+            Send(first + 3, before + Vector3.UnitX);
+            yield return Until(() => _guest.LatestSnapshot.Tick >= first + 3);
+            Assert.That(gaps, Is.EqualTo(mode == MovementMode.Owner ? new[] { 1f } : Array.Empty<float>()).Within(0.00001));
+            Assert.That(samples.Select(s => s.Tick), Is.EqualTo(new[] { first, first + 2 }));
+            Assert.That(samples[0].Position, Is.EqualTo(before));
+            Assert.That(samples[0].Meters, Is.Zero);
+            Assert.That(samples[1].Meters, Is.EqualTo(Vector3.Distance(before, samples[1].Position)).Within(0.00001));
+            Assert.That(samples[1].Meters, Is.EqualTo(1f).Within(0.00001));
+            Assert.That(samples.Count(s => s.Meters > 0.3f), Is.EqualTo(1));
+        }
+
         [UnityTest, Timeout(120000)] public IEnumerator PredictionP2() => Measure(MovementMode.Prediction);
         [UnityTest, Timeout(120000)] public IEnumerator OwnerP2() => Measure(MovementMode.Owner);
 
@@ -93,15 +163,18 @@ namespace Pig.Net.Tests
             var corrections = new List<float>();
             var inputLog = new List<object>();
             var correctionLog = new List<object>();
+            var ownerDivergenceLog = new List<object>();
             long first = 0, last = 0;
             var received = new HashSet<long>();
             _guest.SnapshotReceived += tick =>
             {
                 if (first > 0 && tick >= first && tick < first + Commands) received.Add(tick);
             };
+            _guest.OwnerDivergence += (tick, meters) => ownerDivergenceLog.Add(new { tick, meters });
             _guest.Reconciled += (tick, meters) =>
             {
-                if (tick < first || first == 0 || tick >= first + Commands) return;
+                // Reconciled stops once the pending queue drains, even if this is past the input window.
+                if (first == 0 || tick < first) return;
                 last = tick;
                 corrections.Add(meters);
                 correctionLog.Add(new { tick, meters });
@@ -159,6 +232,8 @@ namespace Pig.Net.Tests
             long disconnect = clock.ElapsedMilliseconds - disconnectStart;
             Assert.That(errors.Count, Is.GreaterThan(Commands / 2));
             Assert.That(corrections.Count, Is.GreaterThan(Commands / 2));
+            Assert.That(last, Is.GreaterThanOrEqualTo(first + Commands - 1));
+            Assert.That(ownerDivergenceLog.Count > 0, Is.EqualTo(mode == MovementMode.Owner));
             float divergence = Percentile(errors, 95);
             float correction = Percentile(corrections, 95);
             int jerks = corrections.Count(value => value > 0.3f);
@@ -179,7 +254,7 @@ namespace Pig.Net.Tests
             File.WriteAllText(path + ".json", report);
             File.WriteAllText(path + "-ticks.json", JsonConvert.SerializeObject(new
             {
-                first, last, jump, correction, jerks, inputLog, correctionLog
+                first, last, jump, correction, jerks, inputLog, correctionLog, ownerDivergenceLog
             }));
             Debug.Log($"C5.3 {mode} {JsonConvert.SerializeObject(metrics)} jump={jump} correction95={correction} jerks={jerks}");
             Assert.That(_errors, Is.Empty);

@@ -24,6 +24,7 @@ namespace Pig.Net
         public long LocalTick { get; private set; }
         public event Action<long> SnapshotReceived;
         public event Action<long, float> Reconciled;
+        public event Action<long, float> OwnerDivergence;
         // The two-pig fixture carries no private sections or events. Keep headroom for growth within one UDP datagram.
         private const int MaxSnapshotBytes = 1024;
 
@@ -201,7 +202,7 @@ namespace Pig.Net
             var before = LocalPosition;
             bool hadInput = _pending.Count > 0;
             if (_owner && _ownerHistory.TryGetValue(snapshot.Tick, out var desired))
-                Reconciled?.Invoke(snapshot.Tick, Vector3.Distance(desired, authoritative));
+                OwnerDivergence?.Invoke(snapshot.Tick, Vector3.Distance(desired, authoritative));
 
             // A snapshot supersedes every command through its tick, including lost inputs.
             // Replay later inputs only on the local pig, leaving the K-snapshot unchanged.
@@ -219,8 +220,9 @@ namespace Pig.Net
             else
             {
                 Replay();
-                if (hadInput) Reconciled?.Invoke(snapshot.Tick, Vector3.Distance(before, LocalPosition));
             }
+            // A later snapshot can retire the final command if its own snapshot was lost.
+            if (hadInput) Reconciled?.Invoke(snapshot.Tick, Vector3.Distance(before, LocalPosition));
         }
 
         private void Replay() => LocalPosition =

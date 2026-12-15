@@ -13,7 +13,7 @@ namespace Pig.Net
     public sealed class LoopbackPeer : IDisposable
     {
         private const string SlotMessage = "Pig.T1.ControllerPeerId";
-        private const string Address = "127.0.0.1";
+        internal const string Address = "127.0.0.1";
         private readonly UnityTransport _transport;
 
         public NetworkManager Manager { get; }
@@ -32,10 +32,17 @@ namespace Pig.Net
             add => _replication.SnapshotReceived += value;
             remove => _replication.SnapshotReceived -= value;
         }
+        /// <summary>Distance the local pig actually moved while applying a snapshot with outstanding input.</summary>
         public event Action<long, float> Reconciled
         {
             add => _replication.Reconciled += value;
             remove => _replication.Reconciled -= value;
+        }
+        /// <summary>Difference between the owner's historical target and the host position at the same tick.</summary>
+        public event Action<long, float> OwnerDivergence
+        {
+            add => _replication.OwnerDivergence += value;
+            remove => _replication.OwnerDivergence -= value;
         }
         public bool TryGetRemotePosition(out long tick, out Vector3 position) =>
             _replication.TryGetRemotePosition(out tick, out position);

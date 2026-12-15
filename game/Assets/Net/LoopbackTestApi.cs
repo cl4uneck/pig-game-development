@@ -29,6 +29,17 @@ namespace Pig.Net
 
             if (!ushort.TryParse(Value("--port", "0"), NumberStyles.None, CultureInfo.InvariantCulture, out var port))
                 throw new ArgumentException("Invalid --port");
+            var connect = Value("--connect", null);
+            if (connect != null)
+            {
+                const string prefix = LoopbackPeer.Address + ":";
+                if (!connect.StartsWith(prefix, StringComparison.Ordinal) ||
+                    !ushort.TryParse(connect.Substring(prefix.Length), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out var remotePort) || remotePort == 0)
+                    throw new ArgumentException("Expected --connect 127.0.0.1:<port>");
+                if (port != 0 && port != remotePort) throw new ArgumentException("Conflicting --connect and --port");
+                port = remotePort;
+            }
             Port = port;
             var name = Value("--netprofile", "P0");
             if (!Enum.TryParse<LoopbackProfile>(name, out var profile) || !Enum.IsDefined(typeof(LoopbackProfile), profile)
@@ -49,21 +60,27 @@ namespace Pig.Net
         public LoopbackPeer StartClient(ushort boundPort, MovementMode mode = MovementMode.Prediction) =>
             LoopbackPeer.StartClient(_admission, boundPort, Profile, mode);
 
+        public static LoopbackPeer StartFromArguments(params string[] args)
+        {
+            int role = Array.IndexOf(args, "--role");
+            if (role < 0 || Array.IndexOf(args, "--lobby-key") < 0) return null;
+            var api = new LoopbackTestApi(args);
+            return (role + 1 < args.Length ? args[role + 1] : null) switch
+            {
+                "host" when Array.IndexOf(args, "--connect") >= 0 => throw new ArgumentException("--connect requires client role"),
+                "host" => api.StartHost(),
+                "client" when api.Port == 0 => throw new ArgumentException("Missing client endpoint"),
+                "client" => api.StartClient(api.Port),
+                _ => throw new ArgumentException("Invalid --role")
+            };
+        }
+
 #if !UNITY_EDITOR
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void StartFromCommandLine()
         {
-            var args = Environment.GetCommandLineArgs();
-            int role = Array.IndexOf(args, "--role");
-            if (role < 0 || Array.IndexOf(args, "--lobby-key") < 0) return;
-            var api = new LoopbackTestApi(args);
-            var peer = (role + 1 < args.Length ? args[role + 1] : null) switch
-            {
-                "host" => api.StartHost(),
-                "client" => api.StartClient(api.Port),
-                _ => throw new ArgumentException("Invalid --role")
-            };
-            Application.quitting += peer.Dispose;
+            var peer = StartFromArguments(Environment.GetCommandLineArgs());
+            if (peer != null) Application.quitting += peer.Dispose;
         }
 #endif
     }
