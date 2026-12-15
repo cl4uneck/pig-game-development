@@ -102,6 +102,38 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.assertEqual(ET.parse(self.dest / "editmode.junit.xml").getroot().get("failures"), "1")
         self.assertIn(b"status fail exit 1", (self.dest / "Editor.log").read_bytes())
 
+    def test_one_argument_per_line_masks_entire_value(self):
+        log = self.source / "Editor.log"
+        log.write_bytes(b"-password\nsynthetic SuffixMarker\n-batchmode\n--TOKEN\r\nfake value\r\n")
+        self.cli("prepare")
+        self.assertEqual((self.dest / log.name).read_bytes(), b"-password\n***\n-batchmode\n--TOKEN\r\n***\r\n")
+        self.cli("check")
+
+    def test_xml_only_home_names_are_removed_across_files(self):
+        (self.source / "editmode.xml").write_text(
+            '<test-run dir="D:\\Users\\Fake Pilot"><output>/Users/Fake&#70;ox</output>'
+            '<output><![CDATA[/home/FakeCub]]></output>/Users/FakeTail</test-run>', encoding="utf-8")
+        (self.source / "build.log").write_bytes(b"Channel-LIC-FaKeFoX-35 | FAKE PILOT | FakeCub | faketail")
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), b"Channel-LIC-***-35 | *** | *** | ***")
+        self.assertNotIn(b"fake", (self.dest / "editmode.xml").read_bytes().lower())
+        self.cli("check")
+
+    def test_json_absolute_paths_with_spaces_are_single_values(self):
+        path = r"D:\Team Work\PrivateClient\game"
+        gate = dict(GATE, project=path, argv=["test", "-projectPath", path, "--out=" + path, "--strict"])
+        (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        self.cli("prepare")
+        copy = json.loads((self.dest / "gate.json").read_bytes())
+        self.assertEqual(copy["project"], "***")
+        self.assertEqual(copy["argv"], ["test", "-projectPath", "***", "--out=***", "--strict"])
+        self.cli("check")
+
+    def test_xml_identity_conflicting_with_gate_fact_fails_before_write(self):
+        (self.source / "editmode.xml").write_bytes(b"<test-run><output>/Users/fail</output></test-run>")
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
+
     def test_check_rejects_each_leak_and_any_changed_fact_without_echoing(self):
         self.cli("prepare")
         log = self.dest / "build.log"
@@ -126,7 +158,8 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.cli("check", 1)
 
     def test_invalid_input_fails_before_writing(self):
-        for name, bad in [("gate.json", b'{"private":fake}'), ("editmode.xml", b"<private>"),
+        malformed = json.dumps(dict(GATE, argv=["-password", {"fake": "private"}])).encode()
+        for name, bad in [("gate.json", malformed), ("gate.json", b'{"private":fake}'), ("editmode.xml", b"<private>"),
                           ("build.log", b"\xff"), ("Editor.log", b"gh" + b"p_" + b"x" * 35)]:
             with self.subTest(name=name):
                 path = self.source / name

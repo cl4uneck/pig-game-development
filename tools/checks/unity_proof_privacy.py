@@ -35,6 +35,8 @@ KEY = (r"(?:(?:access|refresh|auth|id|bearer)?[-_]?token|hub[-_]?session[-_]?id|
 FIELD = re.compile(KEY, re.I)
 FLAG = re.compile(r"--?" + KEY, re.I)
 ASSIGNED = re.compile(r"(--?" + KEY + r"[:=]).*", re.I | re.S)
+# Unity logs one argument per line. Spaces on the value line belong to the argument.
+LINE_SECRET = re.compile(rf"^([ \t]*--?{KEY}[ \t]*\r?\n)[^\r\n]+", re.I | re.M)
 SECRET = re.compile(
     rf"""(?ix)(--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+ | \bAuthorization:\s*Basic\s+)"""
     r"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
@@ -47,14 +49,31 @@ class Unsafe(ValueError):
     """Only fixed, non-sensitive diagnostics may reach the terminal."""
 
 
+def parse_xml(raw: str) -> ET.Element:
+    if "<!DOCTYPE" in raw:
+        raise Unsafe("Unexpected XML declaration.")
+    return ET.fromstring(raw)
+
+
+def identity_sources(name: str, text: str):
+    if name.endswith(".xml"):
+        root = parse_xml(text)
+        yield from root.itertext()
+        for node in root.iter():
+            yield from node.attrib.values()
+    elif name == "gate.json":
+        yield json.dumps(json.loads(text), ensure_ascii=False)
+    else:
+        yield text
+
+
 def identities(files: dict[str, str], extra: list[str]) -> re.Pattern:
     host = socket.gethostname()
     names = {getpass.getuser(), Path.home().name, host, host.split(".")[0], *extra}
     # Learn account names across the entire bundle before cleaning even the first file.
     for name, text in files.items():
-        if name == "gate.json":
-            text = json.dumps(json.loads(text), ensure_ascii=False)
-        names.update(account.strip() for account in HOME.findall(text))
+        for part in identity_sources(name, text):
+            names.update(account.strip() for account in HOME.findall(part))
     names.discard("")
     return re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
                       + r")(?![^\W_])", re.I)
@@ -64,7 +83,8 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
     def clean(text: str, key: str = "") -> str:
         if FIELD.fullmatch(key):
             return MASK
-        value = SECRET.sub(lambda m: m[1] + MASK, text)
+        value = LINE_SECRET.sub(lambda m: m[1] + MASK, text)
+        value = SECRET.sub(lambda m: m[1] + MASK, value)
         value = EMAIL.sub(MASK, value)
         value = identity.sub(MASK, value)
         value = QUOTED_PATH.sub(MASK, value)
@@ -74,6 +94,14 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
             raise Unsafe("A privacy rule conflicts with a gate result.")
         return value
 
+    def json_string(text: str, key: str = "") -> str:
+        # JSON already delimits a path, including spaces in any component.
+        if PATH.match(text):
+            if key in FACTS:
+                raise Unsafe("A privacy rule conflicts with a gate result.")
+            return MASK
+        return clean(text, key)
+
     def visit(value, key=""):
         if FIELD.fullmatch(key):
             return MASK
@@ -82,6 +110,8 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
         if isinstance(value, list):
             if key != "argv":
                 return [visit(item) for item in value]
+            if not all(isinstance(item, str) for item in value):
+                raise Unsafe("Malformed command arguments.")
             result = []
             for i, item in enumerate(value):
                 if i and FLAG.fullmatch(value[i - 1]):
@@ -89,9 +119,13 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
                 elif match := ASSIGNED.fullmatch(item):
                     result.append(match[1] + MASK)
                 else:
-                    result.append(clean(item))
+                    option, sep, arg = item.partition("=")
+                    if sep and option.startswith("-") and PATH.match(arg):
+                        result.append(clean(option) + "=" + MASK)
+                    else:
+                        result.append(json_string(item))
             return result
-        return clean(value, key) if isinstance(value, str) else value
+        return json_string(value, key) if isinstance(value, str) else value
 
     if name == "gate.json":
         gate = json.loads(raw)
@@ -99,9 +133,7 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
             raise Unsafe("Missing gate results.")
         return json.dumps(visit(gate), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
     if name.endswith(".xml"):
-        if "<!DOCTYPE" in raw:
-            raise Unsafe("Unexpected XML declaration.")
-        root = ET.fromstring(raw)
+        root = parse_xml(raw)
         for node in root.iter():
             prop = node.get("name", "") if node.tag == "property" else ""
             for key, value in node.items():
