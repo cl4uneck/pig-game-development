@@ -12,8 +12,8 @@ namespace Pig.Net
         private const string InputMessage = "Pig.T1.TickInput";
         private const string SnapshotMessage = "Pig.T1.KSnapshot";
         private const int InputSize = sizeof(long) + sizeof(uint) + 4 * sizeof(int);
-        // The two-pig fixture carries no private sections or events. Its full snapshot fits in one datagram.
-        private const int MaxSnapshotBytes = 128;
+        // The two-pig fixture carries no private sections or events. Keep headroom for growth within one UDP datagram.
+        private const int MaxSnapshotBytes = 1024;
 
         private readonly LoopbackPeer _peer;
         private readonly NetworkTickSystem _ticks;
@@ -39,7 +39,7 @@ namespace Pig.Net
             }
         }
 
-        public void SetGuestController(ulong peerId) => _source.SetGuestController(peerId);
+        public void SetGuestController(ulong peerId) => _source?.SetGuestController(peerId);
 
         public void ResetReplica() => LatestSnapshot = null;
 
@@ -91,7 +91,12 @@ namespace Pig.Net
         private void ReceiveSnapshot(ulong sender, FastBufferReader reader)
         {
             int size = reader.Length - reader.Position;
-            if (sender != NetworkManager.ServerClientId || size <= 0 || size > MaxSnapshotBytes) return;
+            if (sender != NetworkManager.ServerClientId || size <= 0) return;
+            if (size > MaxSnapshotBytes)
+            {
+                UnityEngine.Debug.LogWarning($"C5.2 dropped oversized K-snapshot ({size} bytes > {MaxSnapshotBytes})");
+                return;
+            }
 
             var payload = new byte[size];
             reader.ReadBytesSafe(ref payload, size);
@@ -100,8 +105,9 @@ namespace Pig.Net
             {
                 snapshot = SimSnapshotSerializer.Deserialize(payload);
             }
-            catch (FormatException)
+            catch (FormatException ex)
             {
+                UnityEngine.Debug.LogWarning($"C5.2 dropped malformed K-snapshot: {ex.Message}");
                 return;
             }
             // Full snapshots are independent, so a late datagram can simply be dropped.
