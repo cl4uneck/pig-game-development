@@ -1,5 +1,6 @@
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -17,6 +18,7 @@ namespace Pig.Game.Telemetry
         private const string Mode = "direct";
         private const string Method = "ip";
         private const string Loopback = "127.0.0.1:";
+        private readonly Dictionary<string, string> _labels = new Dictionary<string, string>();
         private string _directory;
         private Guid _key;
         private ushort _port;
@@ -91,20 +93,39 @@ namespace Pig.Game.Telemetry
             return args[index + 1];
         }
 
+        private void Awake()
+        {
+            // This internal T1 table uses plain fields only. Keep QA labels out of the release UI.
+            int column = Application.systemLanguage == SystemLanguage.Russian ? 2 : 1;
+            using var rows = new StringReader(Resources.Load<TextAsset>("t1_journal").text);
+            rows.ReadLine();
+            while (rows.ReadLine() is string row)
+            {
+                if (string.IsNullOrWhiteSpace(row)) continue;
+                var cells = row.Split(',');
+                if (cells.Length != 9 || row.Contains('"')) throw new FormatException("Invalid T1 label row.");
+                _labels.Add(cells[0], cells[column]);
+            }
+        }
+
         private void OnGUI()
         {
             GUILayout.BeginArea(new Rect(12, 12, 320, 110), GUI.skin.box);
             if (Peer == null)
             {
-                _record = GUILayout.Toggle(_record, "Разрешаю локальную запись журнала");
-                if (GUILayout.Button(_host ? "Создать сессию" : "Подключиться"))
+                var record = _labels["t1_journal.action.record"];
+                var enter = _labels[_host ? "t1_journal.action.host" : "t1_journal.action.connect"];
+                _record = GUILayout.Toggle(_record, record);
+                if (GUILayout.Button(enter))
                     Enter(_record);
             }
             else
             {
-                GUILayout.Label(_host ? $"Порт хоста {Peer.Port}" :
-                    _started ? "Сетевая игра" : "Ожидание первого снимка");
-                if (Recording && GUILayout.Button("Остановить запись")) StopRecording();
+                var state = _host ? _labels["t1_journal.status.port"].Replace("{port}", Peer.Port.ToString()) :
+                    _labels[_started ? "t1_journal.status.playing" : "t1_journal.status.waiting"];
+                var stop = _labels["t1_journal.action.stop"];
+                GUILayout.Label(state);
+                if (Recording && GUILayout.Button(stop)) StopRecording();
             }
             GUILayout.EndArea();
         }

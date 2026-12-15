@@ -23,8 +23,10 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 В Editor и Development Build работает локальная проба #60 с двумя процессами на одной машине. Ведущий заранее назначает общий псевдоним сессии и отдельный случайный GUID для допуска. В примерах замените `<GUID>` одним и тем же значением, `<порт>` — числом с экрана хоста.
 
-1. Запустите хост с `--test-session qa-01 --role host --lobby-key <GUID> --port 0`. Нажмите «Создать сессию».
-2. Запустите клиент с `--test-session qa-01 --role client --tester-slot tester-01 --lobby-key <GUID> --connect 127.0.0.1:<порт>`. Нажмите «Подключиться».
+1. Запустите хост с `--test-session qa-01 --role host --lobby-key <GUID> --port 0`. Нажмите «Создать сессию T1».
+2. Запустите клиент с `--test-session qa-01 --role client --tester-slot tester-01 --lobby-key <GUID> --connect 127.0.0.1:<порт>`. Нажмите «Подключиться к T1».
+
+Надписи внутренней пробы берутся из [таблицы T1](../../game/Assets/Telemetry/Resources/t1_journal.csv) по языку системы (русский или английский). Она использует только простые поля без запятых, кавычек и переносов внутри значений.
 
 На обеих сторонах перед нажатием можно разрешить локальную запись. По умолчанию она выключена. «Остановить запись» закрывает файл, соединение сохраняется. Файл лежит в `Application.persistentDataPath/SessionJournals/<testSessionId>-<testerSlot>.jsonl`. Новые попытки дописываются в конец. Перед передачей нужен очищенный экспорт по правилам [обработки данных](../../docs/legal/data-handling.md). Аргументы запуска и Player.log передавать нельзя.
 

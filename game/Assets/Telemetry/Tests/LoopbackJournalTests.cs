@@ -110,6 +110,21 @@ namespace Pig.Game.Telemetry.Tests
             using var exclusive = File.Open(JournalPath("tester-02"), FileMode.Open, FileAccess.Read, FileShare.None);
         }
 
+        [UnityTest]
+        public IEnumerator UnwritableJournalDoesNotBlockTheConnection()
+        {
+            var host = Host();
+            host.Enter(false);
+            Directory.CreateDirectory(_root);
+            File.WriteAllText(Path.Combine(_root, "SessionJournals"), "");
+            var guest = Client(host.Peer.Port);
+            LogAssert.Expect(LogType.Warning, "T1: local session journal unavailable.");
+            guest.Enter(true);
+            yield return Until(() => guest.Peer.LatestSnapshot != null);
+            Assert.That(guest.Recording, Is.False);
+            Assert.That(File.Exists(JournalPath("tester-02")), Is.False);
+        }
+
         [Test]
         public void UnassignedOrInvalidLaunchDoesNotCreateFiles()
         {
