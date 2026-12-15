@@ -50,7 +50,8 @@ namespace Sim.Core
         {
             unchecked
             {
-                return (BreedId.GetHashCode(StringComparison.Ordinal) * 397) ^ BestStage;
+                int hash = (int)StableHash.Fnv1a64(BreedId);
+                return (hash * 397) ^ BestStage;
             }
         }
 
