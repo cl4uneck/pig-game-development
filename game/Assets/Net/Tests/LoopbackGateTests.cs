@@ -1,0 +1,259 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json;
+using NUnit.Framework;
+using Sim.Core;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Clock = System.Diagnostics.Stopwatch;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Pig.Net.Tests
+{
+    public sealed class LoopbackGateTests
+    {
+        private const int Commands = 60 * SimTick.Hz;
+        private LoopbackPeer _host;
+        private LoopbackPeer _guest;
+        private readonly List<string> _errors = new();
+
+        [TestCase("--port", "-1")]
+        [TestCase("--port", "65536")]
+        [TestCase("--port", "")]
+        [TestCase("--lobby-key", " ")]
+        [TestCase("--netprofile", "4")]
+        [TestCase("--netprofile", "P4")]
+        public void RejectInvalidArguments(string flag, string value)
+        {
+            var args = flag == "--lobby-key" ? new[] { flag, value } : new[] { "--lobby-key", "test", flag, value };
+            Assert.Throws<ArgumentException>(() => new LoopbackTestApi(args));
+        }
+
+        [UnityTest]
+        public IEnumerator WrongKeyCannotClaimExplicitPort()
+        {
+            var api = new LoopbackTestApi("--port", "0", "--lobby-key", "fixture");
+            _host = api.StartHost();
+            ushort port = _host.Port;
+            _host.Dispose();
+            yield return Until(() => _host.Manager == null);
+            var retry = new LoopbackTestApi("--port", port.ToString(), "--lobby-key", "fixture");
+            _host = retry.StartHost();
+            Assert.That(_host.Port, Is.EqualTo(port));
+            _guest = new LoopbackTestApi("--lobby-key", "other").StartClient(port);
+            yield return Until(() => !_guest.Manager.IsListening);
+            Assert.That(_host.ControllerPeerId, Is.Zero);
+        }
+
+        [UnityTest] public IEnumerator P1Connects() => Connect("P1");
+        [UnityTest] public IEnumerator P3Connects() => Connect("P3");
+
+        private IEnumerator Connect(string profile)
+        {
+            var api = new LoopbackTestApi("--netprofile", profile, "--lobby-key", Guid.NewGuid().ToString());
+            var previous = UnityTransport.s_DriverConstructor;
+            _host = api.StartHost();
+            _guest = api.StartClient(_host.Port);
+            Assert.That(UnityTransport.s_DriverConstructor, Is.SameAs(previous));
+            yield return Until(() => _guest.ControllerPeerId != 0 && _guest.LatestSnapshot != null);
+            Assert.That(_guest.LatestSnapshot.Pigs.Count, Is.EqualTo(2));
+        }
+
+        [UnityTest, Timeout(120000)] public IEnumerator PredictionP2() => Measure(MovementMode.Prediction);
+        [UnityTest, Timeout(120000)] public IEnumerator OwnerP2() => Measure(MovementMode.Owner);
+
+        private IEnumerator Measure(MovementMode mode)
+        {
+            _errors.Clear();
+            Application.logMessageReceived += RecordError;
+            var key = Guid.NewGuid().ToString();
+            var api = new LoopbackTestApi("--port", "0", "--lobby-key", key, "--netprofile", "P2");
+            var clock = Clock.StartNew();
+            _host = api.StartHost(mode);
+            ushort bound = _host.Port;
+            _guest = api.StartClient(bound, mode);
+            var hostPositions = new Dictionary<long, Vector3>();
+            void Capture() => hostPositions[_host.LatestSnapshot.Tick] = _host.LatestSnapshot.Pigs[0].Position;
+            _host.Manager.NetworkTickSystem.Tick += Capture;
+            yield return Until(() => _guest.ControllerPeerId != 0 && _guest.TryGetRemotePosition(out _, out _));
+            double connect = clock.Elapsed.TotalMilliseconds;
+            Assert.That(_guest.LatestSnapshot.Pigs.Count, Is.EqualTo(2));
+
+            var transport = _host.Manager.GetComponent<UnityTransport>();
+            var start = transport.GetNetworkDriver().GetStatistics();
+            var intervals = new List<long>();
+            var errors = new List<float>();
+            var corrections = new List<float>();
+            var inputLog = new List<object>();
+            var correctionLog = new List<object>();
+            long first = 0, last = 0;
+            var received = new HashSet<long>();
+            _guest.SnapshotReceived += tick =>
+            {
+                if (first > 0 && tick >= first && tick < first + Commands) received.Add(tick);
+            };
+            _guest.Reconciled += (tick, meters) =>
+            {
+                if (tick < first || first == 0 || tick >= first + Commands) return;
+                last = tick;
+                corrections.Add(meters);
+                correctionLog.Add(new { tick, meters });
+            };
+
+            // Run from the client's own network clock. The lead covers the round trip from
+            // the latest received snapshot, without reading a future tick from the host.
+            long previous = Clock.GetTimestamp();
+            long started = previous;
+            void Input()
+            {
+                if (intervals.Count >= Commands) return;
+                if (first == 0) first = _guest.LatestSnapshot.Tick + 15;
+                long tick = first + intervals.Count;
+                int direction = intervals.Count / SimTick.Hz % 2 == 0 ? 1 : -1;
+                float before = _guest.LocalPosition.X;
+                bool sent = _guest.TrySendInput(new SimCommand(tick, LoopbackPeer.GuestPigId, (uint)tick,
+                    LoopbackPeer.MoveInputKind, direction));
+                float dx = _guest.LocalPosition.X - before;
+                if (!sent || _guest.LocalTick != tick || Math.Abs(dx - direction * SimTick.SecondsPerTick) > 0.00001)
+                    _errors.Add($"input tick {tick}");
+                inputLog.Add(new { tick, localTick = _guest.LocalTick, dx });
+                long now = Clock.GetTimestamp();
+                intervals.Add(now - previous);
+                previous = now;
+            }
+            _guest.Manager.NetworkTickSystem.Tick += Input;
+            long displayed = 0;
+            Vector3 prior = default;
+            float jump = 0;
+            while (intervals.Count < Commands || _guest.LatestSnapshot.Tick < first + Commands)
+            {
+                Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(100));
+                if (_guest.TryGetRemotePosition(out long tick, out var position) && tick > displayed)
+                {
+                    errors.Add(Vector3.Distance(position, hostPositions[tick]));
+                    if (displayed != 0) jump = Math.Max(jump, Vector3.Distance(position, prior));
+                    prior = position;
+                    displayed = tick;
+                }
+                yield return null;
+            }
+            _guest.Manager.NetworkTickSystem.Tick -= Input;
+            _host.Manager.NetworkTickSystem.Tick -= Capture;
+            long elapsed = Clock.GetTimestamp() - started;
+            var end = transport.GetNetworkDriver().GetStatistics();
+            double seconds = (double)elapsed / Clock.Frequency;
+            double outgoing = (end.TxTotalBytes - start.TxTotalBytes) / seconds;
+            double incoming = (end.RxTotalBytes - start.RxTotalBytes) / seconds;
+            ulong rtt = transport.GetCurrentRtt(_host.ControllerPeerId);
+            var confirmed = _guest.LatestSnapshot.GetConfirmedInputTick(LoopbackPeer.GuestPigId);
+            long disconnectStart = clock.ElapsedMilliseconds;
+            _guest.Manager.Shutdown();
+            yield return Until(() => _host.ControllerPeerId == 0 && !_guest.Manager.IsListening);
+            long disconnect = clock.ElapsedMilliseconds - disconnectStart;
+            Assert.That(errors.Count, Is.GreaterThan(Commands / 2));
+            Assert.That(corrections.Count, Is.GreaterThan(Commands / 2));
+            float divergence = Percentile(errors, 95);
+            float correction = Percentile(corrections, 95);
+            int jerks = corrections.Count(value => value > 0.3f);
+            // One unreliable snapshot per tick. Count late arrivals as delivered, even if
+            // the replica has already discarded them for display.
+            double loss = 1.0 - (double)received.Count / Commands;
+            var metrics = new
+            {
+                rtt_ms = rtt, packet_loss_ratio = loss, bytes_in_per_sec = incoming, bytes_out_per_sec = outgoing,
+                divergence_p95_m = divergence, divergence_max_m = errors.Max(), relay = false, join_method = "ip",
+                connect_attempts = 1, connect_outcome = "ok", connect_ms = connect, disconnect_ms = disconnect
+            };
+            var dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Reports/C5.3"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"P2-{mode}");
+            var report = Report(api, bound, mode, metrics, intervals, previous - started);
+            Assert.That(report, Does.Not.Contain(key));
+            File.WriteAllText(path + ".json", report);
+            File.WriteAllText(path + "-ticks.json", JsonConvert.SerializeObject(new
+            {
+                first, last, jump, correction, jerks, inputLog, correctionLog
+            }));
+            Debug.Log($"C5.3 {mode} {JsonConvert.SerializeObject(metrics)} jump={jump} correction95={correction} jerks={jerks}");
+            Assert.That(_errors, Is.Empty);
+            Assert.That(confirmed ?? -1, Is.GreaterThan(first + Commands - 15));
+            Assert.That(rtt, Is.Positive);
+            Assert.That(loss, Is.InRange(0.01, 0.10));
+            Assert.That(divergence, Is.LessThanOrEqualTo(0.3f));
+            Assert.That(errors.Max(), Is.LessThanOrEqualTo(1f));
+            Assert.That(jump, Is.LessThanOrEqualTo(0.5f));
+            Assert.That(correction, Is.LessThanOrEqualTo(0.1f));
+            Assert.That(jerks, Is.LessThanOrEqualTo(1));
+            Assert.That(incoming, Is.Positive);
+            Assert.That(outgoing, Is.GreaterThan(0).And.LessThanOrEqualTo(32000));
+        }
+
+        private static T Percentile<T>(List<T> values, int percent) =>
+            values.OrderBy(x => x).ElementAt((values.Count * percent + 99) / 100 - 1);
+
+        private string Report(LoopbackTestApi api, ushort bound, MovementMode mode, object metrics,
+            List<long> intervals, long elapsed)
+        {
+            double rate = intervals.Count * (double)Clock.Frequency / elapsed;
+            var performance = new
+            {
+                p50_ms = 1000.0 * Percentile(intervals, 50) / Clock.Frequency,
+                p95_ms = 1000.0 * Percentile(intervals, 95) / Clock.Frequency,
+                ticks_per_sec = rate, realtime_factor = rate / SimTick.Hz
+            };
+            using var sha = SHA256.Create();
+            var fixture = sha.ComputeHash(Encoding.UTF8.GetBytes("C5.3:2 pigs:3m/s:alternating x every 30 ticks:v1"));
+            var run = new
+            {
+                seed = 61, repeat_index = 1, ticks = intervals.Count, outcome = _errors.Count == 0 ? "completed" : "error",
+                route = new[] { "P2", mode.ToString() }, state_hashes = Array.Empty<object>(), errors = _errors,
+                tick_clock_ticks = intervals, elapsed_clock_ticks = elapsed, performance
+            };
+            return JsonConvert.SerializeObject(new
+            {
+                schema_version = 1,
+                run = new
+                {
+                    mode = "game", contentVersion = BitConverter.ToString(fixture).Replace("-", "").ToLowerInvariant(),
+                    gameVersion = Application.version, seeds = new[] { 61 }, jobs = 1, repeat = 1,
+                    tick_hz = SimTick.Hz, pig_count = 2, clock_frequency_hz = Clock.Frequency,
+                    runs = new[] { run }, performance
+                },
+                network = new { port = api.Port, bound_port = bound, lobby_key = api.LobbyHash, metrics }
+            });
+        }
+
+        private void RecordError(string message, string stack, LogType type)
+        {
+            if (type is LogType.Exception or LogType.Error or LogType.Assert) _errors.Add(type.ToString());
+        }
+
+        private static IEnumerator Until(Func<bool> done)
+        {
+            double deadline = Time.realtimeSinceStartupAsDouble + 15;
+            while (!done())
+            {
+                Assert.That(Time.realtimeSinceStartupAsDouble, Is.LessThan(deadline), "Loopback timeout");
+                yield return null;
+            }
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Application.logMessageReceived -= RecordError;
+            _guest?.Dispose();
+            _host?.Dispose();
+            yield return Until(() => _guest?.Manager == null && _host?.Manager == null);
+            _guest = _host = null;
+        }
+    }
+}
+#endif
