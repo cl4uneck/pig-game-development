@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -73,7 +74,29 @@ def check_licenses(packages: list[dict], records: dict) -> tuple[list[str], list
     return errors, sections
 
 
-def write_notices(output: Path, asset_notices: Path, sections: list[str], *, asset_required: bool) -> None:
+def font_license(output_dir: Path) -> str:
+    """Include the registered terms only when the registered font is shipped."""
+    records = [json.loads(line) for line in (REPO / "assets/provenance.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    font_path = "assets/fonts/ofl/SourceSans3-Regular.ttf"
+    license_path = "assets/fonts/ofl/OFL.txt"
+    font = next((record for record in records if record.get("path") == font_path), None)
+    if font is None:
+        raise ValueError(f"{font_path}: missing font provenance record")
+    candidates = [path for path in output_dir.rglob(Path(font_path).name) if path.is_file()]
+    if not candidates:
+        return ""
+    if any(hashlib.sha256(path.read_bytes()).hexdigest() != font.get("sha256") for path in candidates):
+        raise ValueError(f"{font_path}: shipped font differs from the registered file")
+    license_record = next((record for record in records if record.get("path") == license_path), None)
+    if not license_record or font.get("terms_snapshot_sha256") != license_record.get("sha256"):
+        raise ValueError(f"{license_path}: missing or inconsistent license provenance record")
+    content = (REPO / license_path).read_bytes()
+    if not content.strip() or hashlib.sha256(content).hexdigest() != license_record["sha256"]:
+        raise ValueError(f"{license_path}: missing or modified registered license text")
+    return content.decode("utf-8").rstrip("\n")
+
+
+def write_notices(output: Path, asset_notices: Path, sections: list[str], *, asset_required: bool, font_terms: str = "") -> None:
     if asset_notices.resolve() == output.resolve():
         raise ValueError(f"{output}: asset notices and build output must use different paths")
 
@@ -85,6 +108,8 @@ def write_notices(output: Path, asset_notices: Path, sections: list[str], *, ass
         assets = ""
     document = [assets or "# Third-party notices", "## Unity package notices"]
     document.extend(sections or ["No Unity packages."])
+    if font_terms:
+        document.extend(["## Source Sans 3 license", font_terms])
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -126,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         if not errors:
             write_notices(
                 args.output_dir / NOTICES, args.asset_notices or REPO / NOTICES, sections,
-                asset_required=args.asset_notices is not None,
+                asset_required=args.asset_notices is not None, font_terms=font_license(args.output_dir),
             )
     except (OSError, ValueError) as exc:
         errors.append(str(exc))
