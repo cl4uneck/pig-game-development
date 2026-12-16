@@ -251,15 +251,29 @@ def log_diagnostics(log: Path) -> list[str]:
     return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
-def redact_log(log: Path) -> None:
-    """Replace Hub access tokens and session ids in an Editor log the gate keeps in its report."""
+def redact_log(log: Path) -> bool:
+    """Redact Hub credentials and return whether the log was readable and nonempty."""
     try:
         text = log.read_text(encoding="utf-8", errors="surrogateescape")
     except OSError:
-        return
+        return False
     clean = SECRET_ARG_RE.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
     if clean != text:
         log.write_text(clean, encoding="utf-8", errors="surrogateescape")
+    return bool(text)
+
+
+def valid_player(output: Path) -> bool:
+    def nonempty_file(path: Path) -> bool:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+    if output.suffix != ".app":
+        return nonempty_file(output)
+    # The executable name follows the Unity product name, which can differ from the bundle name.
+    contents = output / "Contents"
+    binaries = contents / "MacOS"
+    return (all(not path.is_symlink() and path.is_dir() for path in (output, contents, binaries))
+            and any(nonempty_file(path) for path in binaries.iterdir()))
 
 
 def log_mentions_project(log: Path, project: Path) -> bool:
@@ -461,10 +475,13 @@ class Gate:
     editor_pid: int | None = None  # pid of the editor this run launched with `unity open`, None otherwise
 
     # -- helpers -----------------------------------------------------------------------------------------------
-    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES)) -> tuple[str, CliResult]:
+    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES),
+             before_attempt: Callable[[], None] | None = None) -> tuple[str, CliResult]:
         """Run one CLI command with the 12/17 retry policy. Never repeats a needs-human answer."""
         attempt = 0
         while True:
+            if before_attempt:
+                before_attempt()
             result = self.cli(args, timeout + CLI_MARGIN)
             step["commands"].append(result.record())
             verdict = classify(result, retry_codes=retry_codes)
@@ -660,18 +677,38 @@ class Gate:
             step.setdefault("messages", []).append(f"{mode}: no tests in the project yet")
 
     def step_build(self, step: dict) -> None:
-        name = BUILD_TARGETS.get(self.build_target, "Game")
-        output = self.report_dir / "build" / self.build_target / name
+        if self.build_target not in BUILD_TARGETS:
+            self.fail(step, f"unsupported build target: {self.build_target}")
+            return
+        root = self.report_dir / "build"
+        output = root / self.build_target / BUILD_TARGETS[self.build_target]
         log = self.report_dir / "build.log"
-        shutil.rmtree(output.parent, ignore_errors=True)
-        log.unlink(missing_ok=True)
-        verdict, result = self.call(step, ["build", str(self.project), "--target", self.build_target,
-                                           "--output", str(output), "--log-file", str(log), "--no-tail",
-                                           "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT),
-                                           "--format", "json"], BUILD_TIMEOUT)
-        redact_log(log)
         step["build"] = {"target": self.build_target, "output": output.relative_to(self.report_dir).as_posix(),
                          "log": log.name}
+
+        def prepare_build() -> None:
+            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+                raise OSError("unsafe build directory")
+            if output.parent.exists():
+                shutil.rmtree(output.parent)
+            # Exclusive creation also detects a cleanup that silently left the previous result.
+            output.parent.mkdir(parents=True)
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("previous build.log remains")
+
+        args = ["build", str(self.project), "--target", self.build_target,
+                "--output", str(output), "--log-file", str(log), "--no-tail",
+                "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT), "--format", "json"]
+        try:
+            verdict, result = self.call(step, args, BUILD_TIMEOUT, before_attempt=prepare_build)
+        except OSError as exc:
+            self.fail(step, f"cannot prepare clean build for {self.build_target} and build.log: {exc}")
+            return
+        try:
+            log_ok = not log.is_symlink() and log.is_file() and redact_log(log)
+        except OSError:
+            log_ok = False
         if verdict == "needs-human":
             self.needs_human(step, result)
             return
@@ -679,8 +716,15 @@ class Gate:
             self.fail(step, f"unity build {self.build_target} failed (exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if not output.exists():
-            self.fail(step, f"unity build reported success but {output.name} is missing")
+        try:
+            player_ok = not output.parent.is_symlink() and valid_player(output)
+        except OSError:
+            player_ok = False
+        if not player_ok:
+            self.fail(step, f"unity build reported success but {output.name} is missing, empty or invalid")
+            return
+        if not log_ok:
+            self.fail(step, "unity build reported success but build.log is missing, empty or cannot be read or redacted")
             return
         step["status"] = "pass"
 

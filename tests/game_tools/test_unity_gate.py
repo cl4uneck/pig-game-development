@@ -65,6 +65,7 @@ class FakeUnity:
         # What the editor writes into the -logFile given after `--` (None: Unity writes no log).
         self.test_log: str | None = (f"COMMAND LINE ARGUMENTS:\n-batchmode\n-runTests\n-projectPath\n{project}\n"
                                      "-accessToken\nSECRET-TOKEN-123\n-hubSessionId\nSESSION-456\n")
+        self.on_build: Callable[[Path, Path], None] | None = None
         self.next_pid = 5001
         self.on_open: Callable[[], None] | None = None
 
@@ -112,8 +113,14 @@ class FakeUnity:
         if sub == "build":
             output = Path(args[args.index("--output") + 1])
             output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text("binary", encoding="utf-8")
-            Path(args[args.index("--log-file") + 1]).write_text("build log", encoding="utf-8")
+            log = Path(args[args.index("--log-file") + 1])
+            if self.on_build:
+                self.on_build(output, log)
+            else:
+                player = output / "Contents/MacOS/Game" if output.suffix == ".app" else output
+                player.parent.mkdir(parents=True, exist_ok=True)
+                player.write_bytes(b"binary")
+                log.write_text("build log", encoding="utf-8")
             return CliResult(argv, 0, envelope(data={"output": str(output)}))
         return CliResult(argv, 0, envelope())
 
@@ -394,6 +401,96 @@ class GateFlowTest(GateCase):
         record = self.gate(steps=("recompile",)).run()
         self.assertEqual(record["status"], "fail")
         self.assertEqual(self.unity.subcommands().count("recompile"), unity_gate.RETRY_MAX + 1)
+
+    def test_build_cleanup_must_remove_previous_target_before_cli(self):
+        old = self.report_dir / "build/StandaloneWindows64/Game.exe"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old")
+        for error in (PermissionError("busy"), None):
+            with self.subTest(error=error), mock.patch.object(unity_gate.shutil, "rmtree", side_effect=error):
+                record = self.gate(steps=("build",)).run()
+                self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+                self.assertIn("StandaloneWindows64", record["steps"][0]["messages"][0])
+                self.assertNotIn("build", self.unity.subcommands())
+
+    def test_build_requires_fresh_player_of_target_type(self):
+        for target, name in unity_gate.BUILD_TARGETS.items():
+            for kind in ("missing", "empty", "directory", "wrong_bundle"):
+                if kind == "wrong_bundle" and target != "StandaloneOSX":
+                    continue
+
+                def build(output, log):
+                    log.write_bytes(b"log")
+                    if kind == "empty":
+                        player = output / "Contents/MacOS/Game" if output.suffix == ".app" else output
+                        player.parent.mkdir(parents=True, exist_ok=True)
+                        player.touch()
+                    elif kind == "directory":
+                        output.mkdir()
+                    elif kind == "wrong_bundle":
+                        output.write_bytes(b"binary")
+
+                with self.subTest(target=target, kind=kind):
+                    if kind == "missing":
+                        old = self.report_dir / "build" / target / name
+                        old.parent.mkdir(parents=True)
+                        old.write_bytes(b"old")
+                    self.unity.on_build = build
+                    gate = self.gate(steps=("build",))
+                    gate.build_target = target
+                    record = gate.run()
+                    self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+
+    def test_build_fresh_players_preserve_other_targets(self):
+        for target in unity_gate.BUILD_TARGETS:
+            with self.subTest(target=target):
+                gate = self.gate(steps=("build",))
+                gate.build_target = target
+                record = gate.run()
+                self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
+        for target, name in unity_gate.BUILD_TARGETS.items():
+            self.assertTrue((self.report_dir / "build" / target / name).exists())
+
+    def test_build_requires_own_readable_log(self):
+        log = self.report_dir / "build.log"
+        self.report_dir.mkdir(parents=True)
+        log.write_bytes(b"previous run")
+        self.unity.on_build = lambda output, log: output.write_bytes(b"binary")
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertIn("build.log", record["steps"][-1]["messages"][0])
+        self.unity.on_build = None
+        read_text = Path.read_text
+
+        def read_except_log(path, *args, **kwargs):
+            if path == log:
+                raise PermissionError("busy")
+            return read_text(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", read_except_log):
+            record = self.gate(steps=("build",)).run()
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+
+    def test_build_retry_cannot_reuse_failed_attempt(self):
+        def retry(args, timeout):
+            result = self.unity(args, timeout)
+            if args[0] == "build" and self.unity.subcommands().count("build") == 1:
+                self.unity.answer("build", (0, envelope()))
+                return CliResult(result.argv, 12, envelope(False))
+            return result
+
+        record = self.gate(steps=("build",), cli=retry).run()
+        self.assertEqual(self.unity.subcommands().count("build"), 2)
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+
+    def test_build_redacts_log(self):
+        def build(output, log):
+            output.write_bytes(b"binary")
+            log.write_text("-accessToken SECRET-TOKEN-123", encoding="utf-8")
+
+        self.unity.on_build = build
+        self.assertEqual(self.gate(steps=("build",)).run()["status"], "pass")
+        self.assertNotIn("SECRET-TOKEN-123", (self.report_dir / "build.log").read_text(encoding="utf-8"))
 
     def test_build_failure_is_red(self):
         self.unity.answer("build", (6, envelope(False, {}, ("BUILD_FAILED", "error CS0103"))))
