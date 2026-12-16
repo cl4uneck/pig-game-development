@@ -55,22 +55,83 @@ LICENSE_VALUE = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
 LICENSING = re.compile(
     rf"""({LICENSE_LABEL}["']?(?:[ \t]*[:=][ \t]*|[ \t]+(?!{WORD})))(?=\S){LICENSE_VALUE}""")
 LICENSE_EOL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?[ \t]*\r?\Z""")
+LICENSE_EOL_LINE = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?[ \t]*(?=\r?\n)""")
 LICENSE_TAIL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?([^\r\n]*)""")
 TRUNCATED = re.compile(r"(.*?)(?:\.{2,}|…)")
-OPAQUE = re.compile(r"(?=[^\d]*\d)(?=.*[A-Za-z])[\w+/=-]{8,}")
+OPAQUE = re.compile(r"(?=[^\d]*\d)(?=.*[A-Za-z])[\w+/=-]{6,}")
+ISO_DATE = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])")
+HYPHEN_GROUPED = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
+PASCAL_WORD = re.compile(r"(?:[A-Z][a-z]{2,})+")
+NEXT_LINE_VALUE = re.compile(rf"""([ \t]*)({LICENSE_VALUE})([^\r\n]*)""")
+LINE_SPLIT = re.compile(r"[^\n]*\n|[^\n]+")
+
+
+def _is_explicit_token(token: str) -> bool:
+    """True if a single unquoted token looks like a licensing value or truncated prefix."""
+    if not token or token[0] in "[-<" or token.endswith(":"):
+        return False
+    core = token.strip("\"'()[]{}<>,;:!?")
+    if not core or core == MASK:
+        return False
+    if MASK in core and core.rstrip(".") != MASK:
+        return True
+    stripped = core.rstrip(".")
+    if truncated := TRUNCATED.fullmatch(core):
+        return bool(re.fullmatch(r"[\w+/=-]{3,}", truncated[1]) and not re.fullmatch(WORD, truncated[1]))
+    if HYPHEN_GROUPED.fullmatch(stripped) and len(stripped) >= 6:
+        if ISO_DATE.fullmatch(stripped):
+            return False
+        if not any(c.isdigit() for c in stripped) and not stripped.isupper() and stripped.count("-") == 1:
+            return False
+        return True
+    if re.fullmatch(r"\d{6,}", stripped) or OPAQUE.fullmatch(stripped) or re.fullmatch(r"[A-Z]{8,}", stripped):
+        return True
+    return bool(
+        re.fullmatch(r"[A-Za-z0-9_+/=-]{8,}", stripped)
+        and not re.fullmatch(WORD, stripped)
+        and not PASCAL_WORD.fullmatch(stripped)
+    )
+
+
+def _is_next_line_value(token: str) -> bool:
+    """True if the first token on a continuation line is an explicit licensing value."""
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+        inner = token[1:-1].strip()
+        return bool(inner and inner != MASK and any(_is_explicit_token(part) for part in inner.split()))
+    return _is_explicit_token(token)
+
+
+def mask_next_line_licensing(text: str) -> str:
+    """Mask an explicit licensing value on the line right after an empty-tail licensing phrase."""
+    if not LICENSE_EOL_LINE.search(text):
+        return text
+    lines = LINE_SPLIT.findall(text)
+    for i in range(len(lines) - 1):
+        if not LICENSE_EOL.search(lines[i].rstrip("\r\n")):
+            continue
+        ending = "\r\n" if lines[i + 1].endswith("\r\n") else "\n" if lines[i + 1].endswith("\n") else ""
+        body = lines[i + 1][:-len(ending)] if ending else lines[i + 1]
+        if match := NEXT_LINE_VALUE.fullmatch(body):
+            indent, token, rest = match[1], match[2], match[3]
+            if _is_next_line_value(token):
+                lines[i + 1] = f"{indent}{MASK}{rest}{ending}"
+    return "".join(lines)
+
+
+def _has_residual_token(segment: str) -> bool:
+    return any(_is_explicit_token(token) for token in segment.split()[:3])
 
 
 def licensing_residual(text: str) -> bool:
-    """A value-like token left near a licensing phrase: truncated prefix or opaque run with a digit."""
-    for match in LICENSE_TAIL.finditer(text):
-        for token in match[1].split()[:3]:
-            core = token.strip("\"'()[]{}<>,;:!?")
-            if core == MASK:
-                continue
-            if truncated := TRUNCATED.fullmatch(core):
-                if re.fullmatch(r"[\w+/=-]{3,}", truncated[1]) and not re.fullmatch(WORD, truncated[1]):
+    """A value-like token left near a licensing phrase: truncated prefix or explicit/opaque value."""
+    lines = LINE_SPLIT.findall(text)
+    for i, line in enumerate(lines):
+        for match in LICENSE_TAIL.finditer(line.rstrip("\r\n")):
+            tail = match[1]
+            if not tail.strip():
+                if i + 1 < len(lines) and _has_residual_token(lines[i + 1].rstrip("\r\n")):
                     return True
-            elif OPAQUE.fullmatch(core.rstrip(".")):
+            elif _has_residual_token(tail):
                 return True
     return False
 
@@ -89,6 +150,18 @@ def parse_xml(raw: str) -> ET.Element:
     return ET.fromstring(raw)
 
 
+def _json_strings(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from _json_strings(v)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
 def identity_sources(name: str, text: str):
     if name.endswith(".xml"):
         root = parse_xml(text)
@@ -96,7 +169,7 @@ def identity_sources(name: str, text: str):
         for node in root.iter():
             yield from node.attrib.values()
     elif name == "gate.json":
-        yield json.dumps(json.loads(text), ensure_ascii=False)
+        yield from _json_strings(json.loads(text))
     else:
         yield text
 
@@ -129,6 +202,7 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
         if FIELD.fullmatch(key):
             return MASK
         value = LICENSING.sub(lambda m: m[1] + MASK, text)
+        value = mask_next_line_licensing(value)
         value = LINE_SECRET.sub(lambda m: m[1] + MASK, value)
         value = SECRET.sub(secret_mask, value)
         value = QUOTED_PATH.sub(MASK, value)
@@ -209,7 +283,7 @@ def process(source: Path, dest: Path, extra: list[str], *, prepare: bool) -> int
     for name, raw in files.items():
         clean = clean_file(name, raw, identity)
         # Parse the serialized copy again. Also block secrets outside known Unity fields.
-        parts = identity_sources(name, clean) if name.endswith(".xml") else (clean,)
+        parts = tuple(identity_sources(name, clean)) if name.endswith(".xml") or name == "gate.json" else (clean,)
         if (clean_file(name, clean, identity) != clean
                 or any(identity.search(part) for part in parts)
                 or EMAIL.search(clean)
