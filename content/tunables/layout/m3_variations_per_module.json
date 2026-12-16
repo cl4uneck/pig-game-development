@@ -1,0 +1,8 @@
+{
+  "key": "layout.m3_variations_per_module",
+  "unit": "variations",
+  "value": 2,
+  "min": 1,
+  "max": 4,
+  "source": "killtest-spec section 6 and R2, ZR-09 / ADR-004; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}

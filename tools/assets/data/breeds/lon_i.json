@@ -1,0 +1,47 @@
+{
+ "id": "breed.lon_i",
+ "name_ru": "Вьетнамская вислобрюхая (Lợn Ỉ)",
+ "source": "concepts/live-weight/research/03_six_breeds_dossier_and_art_brief.md §6",
+ "note": "Small black pig, very short legs, deep sagging belly, sway back, small erect ears, short upturned snout; withers about 0.35-0.36 m (FAO DAD-IS via the dossier).",
+ "adult": {
+  "weight_kg": 50,
+  "length_m": 0.95
+ },
+ "piglet": {
+  "weight_kg": 6
+ },
+ "body": {
+  "height_ratio": 0.4,
+  "leg_ratio": 0.2,
+  "width_ratio": 0.448,
+  "belly_sag": 0.9,
+  "back_sway": 0.7,
+  "rump_round": 0.9
+ },
+ "head": {
+  "head_ratio": 0.27,
+  "snout_ratio": 0.32,
+  "snout_up": 0.55,
+  "dish": 0.5,
+  "jowl": 0.6
+ },
+ "ears": {
+  "type": "erect",
+  "size": 0.28
+ },
+ "tail": {
+  "curl": 0.3
+ },
+ "colors": {
+  "skin": "pig_black",
+  "snout": "steel_dark",
+  "hoof": "steel_dark",
+  "eye": "pig_black",
+  "ear_inner": "pig_black",
+  "legs_lower": null,
+  "snout_band": null,
+  "tail_tip": null,
+  "belly": null,
+  "eye_ring": "white_plastic"
+ }
+}

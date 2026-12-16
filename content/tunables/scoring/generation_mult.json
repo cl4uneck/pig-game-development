@@ -1,0 +1,8 @@
+{
+  "key": "scoring.generation_mult",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 1.0,
+  "max": 1.0,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); M3 constant 1.0 by team decision, the full tree belongs to M4 (R11, ZR-12), so min = max = 1.0 as the kill-test spec section 6 requires"
+}

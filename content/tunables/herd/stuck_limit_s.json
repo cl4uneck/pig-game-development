@@ -1,0 +1,8 @@
+{
+  "key": "herd.stuck_limit_s",
+  "unit": "s",
+  "value": 10.0,
+  "min": 1.0,
+  "max": 60.0,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs). Acceptance criterion 2.3: no pig stuck longer than this."
+}

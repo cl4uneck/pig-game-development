@@ -1,0 +1,8 @@
+{
+  "key": "scoring.breed_mult.breed_mangalica",
+  "unit": "multiplier",
+  "value": 1.2,
+  "min": 1.0,
+  "max": 2.0,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); equals scoreMult of breed.mangalica in content/data/breeds.json (the two M3 breeds of ZR-12); min and max are a hypothesis tuning range set by the agent, not a team decision"
+}
