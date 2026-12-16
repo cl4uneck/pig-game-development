@@ -35,6 +35,9 @@ jobs:
     name: checks / python
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +50,29 @@ jobs:
 
       - name: Python tests (full gate)
         run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
+
+      - name: Localization against the PR base
+        id: localization
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 tools/loc/import_strings.py --baseline-ref "$BASE_SHA" \
+            --out "$RUNNER_TEMP/projection.json" --report "$RUNNER_TEMP/loc_report.json"
+          claims=$(jq -er '.summary.codes.legal_approval_claimed // 0' "$RUNNER_TEMP/loc_report.json")
+          echo "claims=$claims" >> "$GITHUB_OUTPUT"
+
+      # A CSV claim needs a human approval on this head. Use the base's verifier and roster.
+      - name: Verify legal approval by O
+        if: ${{ !cancelled() && steps.localization.outcome == 'success' && steps.localization.outputs.claims != '0' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show "$BASE_SHA:tools/harness/accept_check.py" > "$RUNNER_TEMP/accept_check.py"
+          git show "$BASE_SHA:tools/harness/people.json" > "$RUNNER_TEMP/people.json"
+          python3 -I "$RUNNER_TEMP/accept_check.py" --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --require-role O
 
       # provenance is also part of main-checks (tools/check --ci); without it here a PR with an
       # asset that has no record in assets/provenance.jsonl is green and turns main red after merge
