@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "event.schema.json",
+  "title": "Event v2 (ADR-003 §3 {id, trigger, conditions, weight, effects, cutsceneId} + narrative fields)",
+  "description": "One schema for every event: random events of the simulation, scripted beats, forks and endings. Merged on 2026-12-09 (wf3 fix-tools-b) from the toolkit-gates sample and narrative-event.v1 (blocker B14). Data holds string keys only. Game repo: content/schemas/event.schema.json. Files: content/events/<id>.event.json (design-data gate, lint_content.py) and content/narrative/<id>.event.json (text-loc gate, lint_event.py). Both tools validate against this file. Extra keywords for lint_content.py: x-ref (id of another kind), x-loc (string key that must exist in content/loc).",
+  "type": "object",
+  "required": ["id", "stage", "kind", "trigger", "conditions", "weight", "players", "effects", "cutsceneId", "textKeys", "lore", "humorSource"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "id": {"type": "string", "pattern": "^(prologue|stage[1-4])\\.[a-z0-9_]+$", "description": "<stage>.<name>; the prefix must equal stage"},
+    "stage": {"enum": ["prologue", "stage1", "stage2", "stage3", "stage4"]},
+    "kind": {"enum": ["random", "scripted", "fork", "ending"]},
+    "trigger": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["time_of_day", "system_state", "player_action", "stage_enter", "run_end"]},
+        "when": {"type": "string", "pattern": "^[a-z0-9_]+$"}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "time_of_day"}}},
+         "then": {"required": ["when"], "properties": {"when": {"enum": ["day_start", "feeding", "inspection", "free_window", "cleaning", "night"]}}},
+         "description": "day order proposed in R6"}
+      ]
+    },
+    "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}},
+    "weight": {"type": "number", "minimum": 0, "maximum": 100},
+    "cooldownDays": {"type": "integer", "minimum": 0, "maximum": 180, "description": "days inside one run before the event may fire again"},
+    "cooldownRuns": {"type": "integer", "minimum": 0, "description": "runs before a random event may appear again (no event in every run)"},
+    "maxPerRun": {"type": "integer", "minimum": 1},
+    "players": {
+      "type": "object",
+      "required": ["min", "max"],
+      "additionalProperties": false,
+      "properties": {"min": {"type": "integer", "minimum": 1, "maximum": 4}, "max": {"type": "integer", "minimum": 1, "maximum": 4}}
+    },
+    "effects": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/effect"}},
+    "cutsceneId": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^cutscene\\.[a-z0-9_.]+$", "x-ref": "cutscene"}],
+                   "description": "CutsceneSpec played by the shared SequencePlayer (ADR-003 §3), or null"},
+    "cutscene": {"$ref": "#/$defs/cutscene"},
+    "textKeys": {"type": "array", "minItems": 1, "uniqueItems": true,
+                 "items": {"type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+){2,}$", "x-loc": true},
+                 "description": "every player-facing string as a key of content/loc/<table>.csv; never text"},
+    "lore": {
+      "type": "object",
+      "required": ["seed", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "seed": {"enum": [null, "umbilical_entanglement", "ventilation_silence", "hidden_trolley", "empty_pen", "sick_pen_care", "gondola_cycle", "maintenance_air", "tail_tension", "sorting_gap", "estate_gate", "river_and_garden"],
+                 "description": "one of the 11 environmental_event_seeds of the lore bible, or null"},
+        "evidence": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["S", "E", "D"]},
+                     "description": "bible labels; U never reaches the player"},
+        "sourceIds": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      },
+      "if": {"properties": {"evidence": {"contains": {"enum": ["S", "E"]}}}},
+      "then": {"required": ["sourceIds"], "properties": {"sourceIds": {"minItems": 1}}}
+    },
+    "humorSource": {"type": "string", "pattern": "\\S", "description": "which systems collide (R2); blank means there is no joke"},
+    "notes": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"stage": {"const": "prologue"}}}, "then": {"properties": {"id": {"pattern": "^prologue\\."}}}},
+    {"if": {"properties": {"stage": {"const": "stage1"}}}, "then": {"properties": {"id": {"pattern": "^stage1\\."}}}},
+    {"if": {"properties": {"stage": {"const": "stage2"}}}, "then": {"properties": {"id": {"pattern": "^stage2\\."}}}},
+    {"if": {"properties": {"stage": {"const": "stage3"}}}, "then": {"properties": {"id": {"pattern": "^stage3\\."}}}},
+    {"if": {"properties": {"stage": {"const": "stage4"}}}, "then": {"properties": {"id": {"pattern": "^stage4\\."}}}},
+    {"if": {"properties": {"kind": {"const": "random"}}, "required": ["kind"]},
+     "then": {"required": ["cooldownRuns"], "properties": {"weight": {"exclusiveMinimum": 0}, "cooldownRuns": {"minimum": 1}}},
+     "description": "a random event needs weight > 0 and cooldownRuns >= 1"},
+    {"if": {"properties": {"cutscene": {"type": "object"}}, "required": ["cutscene"]},
+     "then": {"properties": {"cutsceneId": {"type": "string"}}},
+     "description": "presentation hints need the CutsceneSpec they describe"}
+  ],
+  "$defs": {
+    "condition": {
+      "type": "object",
+      "required": ["var", "op", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "var": {"type": "string", "pattern": "^(run|player|farm|herd)\\.[a-z0-9_]+$"},
+        "op": {"enum": ["<", "<=", "==", "!=", ">=", ">"]},
+        "value": true
+      },
+      "allOf": [
+        {"if": {"properties": {"var": {"const": "run.day"}}}, "then": {"properties": {"value": {"type": "integer", "minimum": 1, "maximum": 180}}}},
+        {"if": {"properties": {"var": {"const": "run.players"}}}, "then": {"properties": {"value": {"type": "integer", "minimum": 1, "maximum": 4}}}},
+        {"if": {"properties": {"var": {"const": "farm.alert_level"}}}, "then": {"properties": {"value": {"type": "number", "minimum": 0, "maximum": 1}}}},
+        {"if": {"properties": {"var": {"const": "player.weight_kg"}}}, "then": {"properties": {"value": {"type": "number", "minimum": 0, "maximum": 350}}}},
+        {"if": {"properties": {"var": {"const": "player.trait"}}},
+         "then": {"properties": {"op": {"enum": ["==", "!="]}, "value": {"type": "string", "x-ref": "trait"}}}}
+      ]
+    },
+    "effect": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["alarm_delta", "weight_delta_kg", "spawn_worker", "lock_passage", "unlock_passage", "grant_trait", "show_caption",
+                          "tether_piglet", "fork_choice", "ambience_off", "herd_move_to"]},
+        "value": true,
+        "target": {"type": "string", "pattern": "^[a-z0-9_.]+$", "description": "level object or zone id"},
+        "textKey": {"type": "string", "x-loc": true}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "alarm_delta"}}}, "then": {"required": ["value"], "properties": {"value": {"type": "number", "minimum": -1, "maximum": 1}}}},
+        {"if": {"properties": {"type": {"const": "weight_delta_kg"}}}, "then": {"required": ["value"], "properties": {"value": {"type": "number", "minimum": -20, "maximum": 20}}}},
+        {"if": {"properties": {"type": {"const": "spawn_worker"}}}, "then": {"required": ["value"], "properties": {"value": {"type": "integer", "minimum": 1, "maximum": 3}}}},
+        {"if": {"properties": {"type": {"enum": ["lock_passage", "unlock_passage"]}}}, "then": {"required": ["value"], "properties": {"value": {"type": "string", "x-ref": "tag.passage"}}}},
+        {"if": {"properties": {"type": {"const": "grant_trait"}}}, "then": {"required": ["value"], "properties": {"value": {"type": "string", "x-ref": "trait"}}}},
+        {"if": {"properties": {"type": {"const": "show_caption"}}}, "then": {"required": ["textKey"]}},
+        {"if": {"properties": {"type": {"enum": ["tether_piglet", "fork_choice", "herd_move_to"]}}}, "then": {"required": ["target"]}},
+        {"if": {"properties": {"type": {"const": "ambience_off"}}}, "then": {"required": ["target", "value"], "properties": {"value": {"type": "number", "minimum": 1, "maximum": 600, "description": "seconds"}}}}
+      ]
+    },
+    "cutscene": {
+      "type": "object",
+      "required": ["format", "durationS", "skippable", "coopVisibility"],
+      "additionalProperties": false,
+      "description": "presentation hints for the CutsceneSpec (candidate formats of NR-05)",
+      "properties": {
+        "format": {"enum": ["fp_no_takeover", "third_person_cut", "freeze_caption"]},
+        "durationS": {"type": "number"},
+        "skippable": {"type": "boolean"},
+        "coopVisibility": {"enum": ["all", "local_only", "trigger_player_fullscreen_others_inworld"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"format": {"const": "fp_no_takeover"}}}, "then": {"properties": {"durationS": {"minimum": 3, "maximum": 6}}}},
+        {"if": {"properties": {"format": {"const": "third_person_cut"}}}, "then": {"properties": {"durationS": {"minimum": 4, "maximum": 8}, "skippable": {"const": true}}}},
+        {"if": {"properties": {"format": {"const": "freeze_caption"}}}, "then": {"properties": {"durationS": {"minimum": 2, "maximum": 4}}}}
+      ]
+    }
+  }
+}

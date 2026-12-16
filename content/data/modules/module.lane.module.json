@@ -1,0 +1,77 @@
+{
+  "$schema": "../../schemas/module.schema.json",
+  "schemaVersion": 1,
+  "id": "module.lane",
+  "slotType": "transit",
+  "footprint": {"minMm": [0, 0, -2000], "maxMm": [4000, 2000, 2000]},
+  "sockets": [
+    {"id": "west", "type": "lane", "positionMm": [0, 0, 0], "direction": "west"},
+    {"id": "east", "type": "lane", "positionMm": [4000, 0, 0], "direction": "east"}
+  ],
+  "variations": [
+    {
+      "variationId": "greybox",
+      "allowedRotations": [0],
+      "geometryRef": "resource.lane_mesh",
+      "collisionRef": "resource.lane_collision",
+      "graph": {
+        "nodes": [
+          {"id": "east", "positionMm": [4000, 0, 0], "socketId": "east"},
+          {"id": "west", "positionMm": [0, 0, 0], "socketId": "west"}
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [{"id": "watch", "nodeId": "east", "type": "guard_post"}],
+      "guardVisibility": [{"guardId": "watch", "visiblePointIds": ["watch"]}]
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [0],
+      "geometryRef": "resource.lane_alt_mesh",
+      "collisionRef": "resource.lane_alt_collision",
+      "graph": {
+        "nodes": [
+          {"id": "east", "positionMm": [4000, 0, 0], "socketId": "east"},
+          {"id": "west", "positionMm": [0, 0, 0], "socketId": "west"}
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [{"id": "watch", "nodeId": "east", "type": "guard_post"}],
+      "guardVisibility": [{"guardId": "watch", "visiblePointIds": ["watch"]}]
+    }
+  ]
+}

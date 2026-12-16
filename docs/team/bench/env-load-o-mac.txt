@@ -1,0 +1,71 @@
+[series.ndjson] sha256=6aacc638ee7445c625a4a5096302462ff755eee1ce4cb9a9962db7157cd27218
+sampler.stdout: 0 bytes
+sampler.stderr: 0 bytes
+
+[marks.txt] sha256=9d5b9db2da35f8f7411269190ea73a9134b9655a1f978d1a96f193edde9605d8
+2026-12-14T22:23:18+0200 baseline_start
+2026-12-14T22:23:22+0200 open_slots_start
+2026-12-14T22:23:47+0200 lanes_start deadline=22:39:47
+2026-12-14T22:24:52+0200 slots_ready unity_work_start
+
+[lane-blender.log] sha256=ff513c74aee07db97df06bbfb097922100365eda1907334764a731fd59cedf43
+blender iter=1 start=22:23:47 end=22:23:51 dur=4s rc=0
+blender iter=42 start=22:25:04 end=22:25:06 dur=2s rc=0
+blender iter=64 start=22:25:25 end=22:25:26 dur=1s rc=0
+blender iter=84 start=22:25:43 end=22:25:44 dur=1s rc=0
+blender iter=107 start=22:26:02 end=22:26:03 dur=1s rc=0
+blender iter=129 start=22:26:21 end=22:26:22 dur=1s rc=0
+blender iter=151 start=22:26:40 end=22:26:41 dur=1s rc=0
+blender iter=172 start=22:26:59 end=22:27:00 dur=1s rc=0
+blender iter=193 start=22:27:19 end=22:27:21 dur=2s rc=0
+blender iter=213 start=22:27:39 end=22:27:40 dur=1s rc=0
+blender iter=234 start=22:27:57 end=22:27:58 dur=1s rc=0
+blender iter=236 start=22:27:59 end=22:28:00 dur=1s rc=137
+blender iter=237 start=22:28:00 end=22:28:01 dur=1s rc=0
+blender iter=1173 start=22:39:46 end=22:39:47 dur=1s rc=0
+blender done iters=1173
+lane-blender.log.iter236.out: 0 bytes
+
+[lane-blender.log.iter1.out]
+PG_GEN_OK pig breed=breed.yorkshire stage=adult weight=110 L=1.550 verts=426
+Blender 5.2.5 LTS (hash 5f2fd03c4701 built 2026-11-24 01:31:25)
+
+[lane-dotnet.log] sha256=b2eabf1982c43f87101eb8523a3dc6be55d475a72f76fdcd7f6c1a8a468bee2f
+dotnet iter=1 start=22:23:47 end=22:24:32 dur=45s rc=0
+dotnet iter=2 start=22:24:32 end=22:25:16 dur=44s rc=0
+dotnet iter=3 start=22:25:16 end=22:25:37 dur=21s rc=0
+dotnet iter=4 start=22:25:37 end=22:25:56 dur=19s rc=0
+dotnet iter=5 start=22:25:56 end=22:26:14 dur=18s rc=0
+dotnet iter=6 start=22:26:14 end=22:26:35 dur=21s rc=0
+dotnet iter=7 start=22:26:35 end=22:26:55 dur=20s rc=0
+dotnet iter=8 start=22:26:55 end=22:27:18 dur=23s rc=0
+dotnet iter=9 start=22:27:18 end=22:27:41 dur=23s rc=0
+dotnet iter=10 start=22:27:41 end=22:28:00 dur=19s rc=137
+dotnet iter=11 start=22:28:00 end=22:28:18 dur=18s rc=0
+dotnet iter=53 start=22:39:34 end=22:39:50 dur=16s rc=0
+dotnet done iters=53
+lane-dotnet.log.iter10.out: 4102 bytes
+
+[lane-dotnet.log.iter1.out]
+Passed!  - Failed:     0, Passed:  1394, Skipped:    16, Total:  1410, Duration: 29 s - Sim.Core.Tests.dll (net10.0)
+
+[lane-gate.log] sha256=b8129af0bab7de59131eae0f6db55fbc11a4ac51a1229e2d545bc3769b0f620b
+gate iter=1 start=22:23:47 end=22:25:20 dur=93s rc=0
+gate iter=2 start=22:25:20 end=22:26:13 dur=53s rc=0
+gate iter=3 start=22:26:13 end=22:27:07 dur=54s rc=0
+gate iter=4 start=22:27:07 end=22:28:00 dur=53s rc=137
+gate iter=5 start=22:28:00 end=22:28:45 dur=45s rc=0
+gate iter=21 start=22:39:44 end=22:40:24 dur=40s rc=0
+gate done iters=21
+lane-gate.log.iter4.out: 0 bytes
+
+[lane-gate.log.iter1.out]
+  "workers": 4,
+  "suites_total": 48,
+  "suites_passed": 48,
+
+[slot1: AssetImportWorker0.log]
+Unity Editor version:    6000.3.30f1 (2fdaaa454674)
+
+[slot2: AssetImportWorker0.log]
+Unity Editor version:    6000.3.30f1 (2fdaaa454674)

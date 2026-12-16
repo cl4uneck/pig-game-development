@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "session_id": "2026-12-09_o-e-lytvynskyi_M0_72af0b",
+  "date": "2026-12-09",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M0",
+  "branch": "feat/machine-inventory-skill",
+  "worktree": true,
+  "base_sha": "6d7977c1b1eb8909faf29f54f09d46e16fe6e452",
+  "orchestrator_model": "claude-opus-5-5",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "M0-0.7",
+      "title": "Скилл machine-inventory: опись машин один раз и автоматически (РА-13)",
+      "summary": "Скилл, скрипты описи macOS/Linux/Windows, merge_inventory.py (--check/--mark), правило запуска в AGENTS.md и milestone-kickoff, исключение §8.2, 25 тестов",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 5400,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "workflow-authoring",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 5,
+        "suites_passed": 5,
+        "fail_fast_disabled": true
+      }
+    }
+  ]
+}

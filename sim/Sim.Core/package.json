@@ -1,0 +1,10 @@
+{
+  "name": "com.pig.sim",
+  "version": "0.1.0",
+  "displayName": "Pig Sim.Core",
+  "description": "Engine-free game rules (ADR-003). Unity imports this folder as a local package (decision P3); the .NET build keeps its output in sim/.artifacts.",
+  "unity": "6000.3",
+  "author": {
+    "name": "180 DAYS team"
+  }
+}

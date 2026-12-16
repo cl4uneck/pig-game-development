@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skeleton.schema.json",
+  "title": "Stage skeleton v1 (ADR-004): slot graph with typed socket connections",
+  "type": "object",
+  "required": ["schemaVersion", "skeletonId", "stageId", "entrySlotId", "exitSlotId", "slots", "connections"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "$comment": {"type": "string"},
+    "schemaVersion": {"const": 1},
+    "skeletonId": {"type": "string", "pattern": "^skeleton(?:\\.[a-z0-9_]+)+$(?![\\s\\S])"},
+    "stageId": {"type": "string", "pattern": "^stage(?:\\.[a-z0-9_]+)+$(?![\\s\\S])"},
+    "entrySlotId": {"$ref": "#/$defs/id"},
+    "exitSlotId": {"$ref": "#/$defs/id"},
+    "slots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["slotId", "allowedModuleIds", "originMm", "rotation"],
+        "additionalProperties": false,
+        "properties": {
+          "slotId": {"$ref": "#/$defs/id"},
+          "allowedModuleIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^module(?:\\.[a-z0-9_]+)+$(?![\\s\\S])"}
+          },
+          "originMm": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "integer"}},
+          "rotation": {"type": "integer", "minimum": 0, "maximum": 3}
+        }
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "from", "to", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "from": {"$ref": "#/$defs/endpoint"},
+          "to": {"$ref": "#/$defs/endpoint"},
+          "type": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$(?![\\s\\S])"},
+    "endpoint": {
+      "type": "object",
+      "required": ["slotId", "socketId"],
+      "additionalProperties": false,
+      "properties": {
+        "slotId": {"$ref": "#/$defs/id"},
+        "socketId": {"$ref": "#/$defs/id"}
+      }
+    }
+  }
+}

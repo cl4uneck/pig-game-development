@@ -1,0 +1,10 @@
+{
+  "id": "module.stage1.broken_corridor",
+  "nameKey": "modules.stage1.feeder_corridor.name",
+  "stage": 1,
+  "footprint": {"w": 2, "d": 2, "cell_m": 2.0},
+  "sockets": [{"id": "west", "side": "W", "cell": 0, "kind": "corridor"}, {"id": "east", "side": "E", "cell": 1, "kind": "door"}],
+  "passages": [{"from": "west", "to": "north", "requiredTags": ["tag.passage.latch"], "noise": 0.4}],
+  "keypoints": [{"id": "trough", "kind": "feeder", "cell": [5, 0]}],
+  "kit": [{"prop": "prop.tractor", "cell": [0, 0], "rotY": 45}]
+}

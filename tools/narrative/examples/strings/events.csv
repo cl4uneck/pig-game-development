@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+events.ventilation_silence.caption,Титр стоп-кадра: вентиляторы встали,caption,40,The fans stopped. Everyone noticed.,Вентиляторы встали. Заметили все.,,,,,,,ai_translated,ai_draft,draft,seed ventilation_silence,

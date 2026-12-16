@@ -1,0 +1,93 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_cl4uneck_swarm_b16d3e",
+  "date": "2026-12-15",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "task/readme-stats-redesign",
+  "worktree": true,
+  "base_sha": "506a09e2f2778b1bfc81c9b44c3d49472a00e1c2",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "README-STATS",
+      "title": "Redesign README project statistics dashboard",
+      "summary": "PR #1157",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "README-STATS-REVIEW",
+      "title": "Review README project statistics dashboard",
+      "summary": "Optional review for PR #1157",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "antigravity/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

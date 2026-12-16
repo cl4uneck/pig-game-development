@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Engine-free game rules (ADR-003). Unity 6.3 compatible: netstandard2.1, C# 9, no packages. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>Sim.Core</RootNamespace>
+    <AssemblyName>Sim.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

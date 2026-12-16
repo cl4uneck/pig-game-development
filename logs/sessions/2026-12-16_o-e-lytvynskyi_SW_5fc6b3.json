@@ -1,0 +1,154 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_SW_5fc6b3",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T15:36:02.276506+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "SW",
+  "branch": "task/1332-legal-direct",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T15:41:56.697375+00:00",
+      "task_id": "2.20.13",
+      "title": "Разрешение конфликта PR #1403 с проверкой input-токенов из main",
+      "summary": "В task/1332-legal-direct объединены 34d424d3793d2201eb0b509c8c0b0caac816fa8a и 2532d3d3823da637f455498f19665a105dbde1d5. Результат fd53267ad6fe785dc090f32f2ba4dae64165c7a7 отправлен, PR открыт без конфликтов, клейм #1332 снят в in-review. 4/4 целевых набора, 10/10 redgreen, импорт и шаг CI прошли. Первый full-gate 88/89 из-за активного журнала в test_no_env_is_silent. Два синтетических события claim и unblock Z1 отделены от рабочего лога. Повтор с изолированным DEV_ANALYTICS_LOCAL_DIR 89/89.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_5fc6b3:0:0",
+          "at": "2026-12-16T15:41:56.697375+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "localization",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "import_strings.py",
+          "origin": "external"
+        },
+        {
+          "name": "redgreen.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 89,
+        "suites_passed": 89,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-16T15:36:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1332,
+      "pr": null,
+      "task_id": "2.20.13",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1332-legal-direct",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T15:36:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1332,
+      "pr": null,
+      "task_id": "2.20.13",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T15:41:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1332,
+      "pr": null,
+      "task_id": "2.20.13",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T15:41:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1332,
+      "pr": null,
+      "task_id": "2.20.13",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T15:41:56.779387+00:00"
+}
