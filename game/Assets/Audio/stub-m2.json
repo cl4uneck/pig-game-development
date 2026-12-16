@@ -53,7 +53,7 @@
       "provenance": "game/Assets/Audio/signal.wav",
       "gameplay_critical": true,
       "caption": {
-        "key": "a11y.sub.sfx.vote.result",
+        "key": "a11y.sub.sfx.vote.result.res",
         "priority": "high",
         "dedupe_window_ms": 0,
         "max_hold_ms": 2500,

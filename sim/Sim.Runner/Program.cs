@@ -56,6 +56,7 @@ internal static class Program
             case RunnerMode.Siblings: return T0Modes.Siblings(options);
             case RunnerMode.Api: return TestApiHost.Run(options, Console.In, Console.Out);
             case RunnerMode.Fork: return ForkMode.Run(options);
+            case RunnerMode.Corpus: return CorpusMode.Run(options);
         }
 
         int ticksPerRun = options.Bench ? 30 * SimTick.Hz : SimTick.Hz;
