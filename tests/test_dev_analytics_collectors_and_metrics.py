@@ -294,13 +294,51 @@ class CollectorTests(Sandbox):
                 for series in (tasks["backlog"], result["milestones"]["M2"]["burnup"]):
                     self.assertEqual([d["completed"] for d in series], [0, 1, 0, 0])
 
-    def timeline_snapshot(self, store, period_to="2026-03-07"):
+    def timeline_snapshot(self, store, period_to="2026-03-07", *, period_from=None,
+                          activated_at="2026-03-01T00:00:00Z"):
         registry = build_default_registry()
         state = initial_activation_state(registry)
         for metric in state["metrics"].values():
-            metric["activated_at"] = "2026-03-01T00:00:00Z"
+            metric["activated_at"] = activated_at
         return compute_snapshot(store, self.paths, registry=registry, activation_state=state,
-                                filters=dict(milestone_id="M2", period_to=period_to))
+                                filters=dict(milestone_id="M2", period_from=period_from, period_to=period_to))
+
+    def test_cached_closure_with_lower_bound_and_forbidden_timeline(self):
+        created, closed, reopened, comment = (f"2026-03-0{d}T12:00:00Z" for d in range(4, 8))
+        issue = dict(number=42, created_at=created, state="closed", closed_at=closed,
+                     updated_at=closed, milestone=dict(title="M2"))
+        timeline = [dict(id=101, event="closed", created_at=closed)]
+        forbidden = False
+
+        def runner(args, body):
+            path = args[-1].split("?")[0].removeprefix(f"repos/{DEV_REPO_ID}/")
+            if forbidden and path == "issues/42/timeline":
+                return 1, "HTTP/2.0 403 Forbidden\r\n\r\n{}", ""
+            data = {"issues": [issue], "issues/42/timeline": timeline}.get(path, [])
+            return 0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps(data), ""
+
+        options = dict(cache_dir=self.local, max_runs=0, ttl_sec=0)
+        with AnalyticsStore(self.paths) as store:
+            store.upsert_events(collect_github(DEV_REPO_ID, runner=runner, **options)[0])
+            issue.update(state="open", closed_at=None, updated_at=comment)
+            timeline.append(dict(id=102, event="reopened", created_at=reopened))
+            for forbidden in (True, False):
+                rows, meta = collect_github(DEV_REPO_ID, runner=runner, **options)
+                self.assertEqual(meta["status"], "partial" if forbidden else "available")
+                store.upsert_events(rows)
+                for offline in (False, True):
+                    if offline:
+                        cached, _ = collect_github(DEV_REPO_ID, offline=True, **options)
+                        store.rebuild_from_sources(cached)
+                    for bound in (dict(period_from="2026-03-05"), dict(activated_at="2026-03-05T00:00:00Z")):
+                        with self.subTest(forbidden=forbidden, offline=offline, bound=bound):
+                            snap = self.timeline_snapshot(store, "2026-03-06", **bound)
+                            expected = None if forbidden else 0
+                            self.assertEqual(snap["progress"]["tasks"]["completed"], expected)
+                            self.assertEqual(snap["progress"]["milestones"]["M2"]["completed"], expected)
+                            for key in ("tasks.completed:v1", "milestone.completed:v1"):
+                                self.assertEqual(snap["activation"]["series"][key]["availability"],
+                                                 "unavailable" if forbidden else "exact")
 
     def test_early_completion_with_forbidden_timeline_and_offline_rebuild(self):
         created, closed, comment = (f"2026-03-0{d}T12:00:00Z" for d in (4, 5, 7))

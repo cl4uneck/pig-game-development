@@ -140,6 +140,12 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
                 row.pop("closed_at", None)
             elif row["action"] in ("closed", "reopened"):
                 row["status"] = "closed" if row["action"] == "closed" else "open"
+        # Period and activation filters can drop the creation row while
+        # retaining a cached transition. Uncertainty belongs to the whole issue.
+        for row in rows:
+            if row.get("source_id") == "github_issues" and row.get("action"):
+                if issues.get(row.get("task_key"), {}).get("unknown_at_cutoff"):
+                    row["unknown_at_cutoff"] = True
         rows.sort(key=lambda row: parse_utc(row["occurred_at"]))
     rows = [e for e in rows if _matches(e, filters, lower, cutoff)]
     incomplete = sorted({e["task_key"] for e in rows if e.get("timeline_status") in ("cached", "unavailable")})
