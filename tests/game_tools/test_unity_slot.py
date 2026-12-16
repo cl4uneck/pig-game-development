@@ -369,7 +369,12 @@ class UnitySlotTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX permissions")
     def test_state_modes_survive_restrictive_umask_and_replacement(self):
-        self.state = self.root / "new-state"
+        # On macOS, /tmp has group wheel (gid 0); a non-member's mkdir inherits gid 0
+        # and chmod(0o2770) silently strips setgid unless the parent uses the user's group.
+        isolated = self.root / "user-group"
+        isolated.mkdir()
+        os.chown(isolated, -1, os.getgid())
+        self.state = isolated / "new-state"
         previous = os.umask(0o077)
         try:
             token = self.acquire()["token"]
