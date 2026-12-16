@@ -78,6 +78,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
                                 self.fail('Other suite did not reach its private temp directory')
                             time.sleep(0.01)
                         self.assertTrue(sys.flags.dont_write_bytecode)
+                        self.assertEqual(sys.flags.utf8_mode, {sys.flags.utf8_mode})
                         self.assertEqual(runner_fixture.VALUE, 1)
                         self.assertNotEqual(__name__, {failing!r}, 'intentional suite failure')
             """)

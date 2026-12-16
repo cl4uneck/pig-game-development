@@ -163,6 +163,9 @@ def cache_dir(arg: str | None) -> Path:
     override = os.environ.get("PIG_T3_CACHE_DIR")
     if override:
         return Path(override).expanduser()
+    data_dir = os.environ.get("PIG_T3_DATA_DIR") or os.environ.get("T3_USERDATA")
+    if data_dir:
+        return Path(data_dir).expanduser() / "caches"
     home = os.environ.get("T3_HOME")
     if home:
         return Path(home).expanduser() / "caches"
