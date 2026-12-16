@@ -218,15 +218,39 @@ def needs_human_reason(result: CliResult) -> str:
 def summarize_nunit(path: Path) -> dict:
     """Totals and failed tests from a Unity NUnit 3 results file."""
     root = ET.parse(path).getroot()
-    totals = {key: int(root.get(key, "0") or 0) for key in ("total", "passed", "failed", "skipped", "inconclusive")}
+    if root.tag != "test-run":
+        raise ValueError(f"expected NUnit test-run, got {root.tag}")
+    if not root.get("result", "").strip():
+        raise ValueError("missing test-run result")
+
+    observed = dict.fromkeys(("passed", "failed", "skipped", "inconclusive"), 0)
+    totals = {}
+    for key in ("total", *observed):
+        value = root.get(key, "")
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(f"expected non-negative integer for {key}, got {value!r}")
+        totals[key] = int(value)
+    if totals["total"] != sum(totals[key] for key in observed):
+        raise ValueError("total does not match passed + failed + skipped + inconclusive")
+
     failed = []
     for case in root.iter("test-case"):
-        if case.get("result") == "Failed":
+        # Unity may append a label, e.g. Skipped(Ignored) or Failed(Error).
+        outcome = case.get("result", "").partition("(")[0].lower()
+        if outcome not in observed:
+            raise ValueError(f"invalid test-case result: {case.get('result')!r}")
+        observed[outcome] += 1
+        if outcome == "failed":
             message = ""
             node = case.find("failure/message")
             if node is not None and node.text:
                 message = node.text.strip()[:MESSAGE_LIMIT]
             failed.append({"name": case.get("fullname") or case.get("name") or "?", "message": message})
+    if len(failed) > totals["failed"]:
+        raise ValueError(f"failed={totals['failed']} omits failed test-case {failed[totals['failed']]['name']}")
+    for key, count in observed.items():
+        if count != totals[key]:
+            raise ValueError(f"{key}={totals[key]} disagrees with test-case count {count}")
     return {"result": root.get("result"), **totals, "failed_tests": failed}
 
 
@@ -646,9 +670,9 @@ class Gate:
             self.fail(step, f"no NUnit report (unity test exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if summary["failed"] or summary["result"] not in ("Passed", None) or verdict != "ok":
+        if summary["failed"] or summary["result"] != "Passed" or verdict != "ok":
             names = ", ".join(t["name"] for t in summary["failed_tests"][:20])
-            self.fail(step, f"{mode}: {summary['failed']} of {summary['total']} tests failed"
+            self.fail(step, f"{mode} ({nunit.name}): {summary['failed']} of {summary['total']} tests failed"
                             + (f": {names}" if names else f" (unity test exit {result.code}, result "
                                                          f"{summary['result']})"))
             return

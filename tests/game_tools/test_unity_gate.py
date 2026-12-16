@@ -325,6 +325,43 @@ class GateFlowTest(GateCase):
         self.assertNotIn("recompile", self.unity.subcommands())
         self.assertIn("close", self.unity.subcommands())
 
+    def test_invalid_nunit_fails_both_modes_even_when_cli_succeeds(self):
+        invalid = [
+            ("<other/>", "test-run"),
+            (NUNIT_PASSED.replace('result="Passed"', '', 1), "result"),
+            (NUNIT_PASSED.replace('passed="2"', 'passed="3"').replace('failed="0"', 'failed="-1"'), "failed"),
+            (NUNIT_PASSED.replace('total="2"', 'total="1"'), "total"),
+            (NUNIT_PASSED.replace('skipped="0"', 'skipped="oops"'), "skipped"),
+            (NUNIT_PASSED.replace('fullname="Pig.Ok.A" result="Passed"', 'fullname="Pig.Ok.A" result="Failed"'),
+             "Pig.Ok.A"),
+            (NUNIT_PASSED.replace('passed="2"', 'passed="1"').replace('skipped="0"', 'skipped="1"'), "test-case"),
+        ]
+        for field in ('total="2"', 'passed="2"', 'failed="0"', 'skipped="0"', 'inconclusive="0"'):
+            invalid.append((NUNIT_PASSED.replace(field, ""), field.split("=")[0]))
+        for xml, reason in invalid:
+            with self.subTest(reason=reason, xml=xml):
+                self.unity.nunit = dict.fromkeys(("EditMode", "PlayMode"), xml)
+                self.gate(steps=("editmode", "playmode")).run()
+                report = self.gate_json()
+                self.assertEqual((report["status"], report["exit_code"]), ("fail", 1))
+                self.assertEqual([step["status"] for step in report["steps"]], ["fail", "fail"])
+                for mode, step in zip(("editmode", "playmode"), report["steps"]):
+                    self.assertIn(mode + ".xml", step["messages"][0])
+                    self.assertIn(reason, step["messages"][0])
+
+    def test_nunit_skipped_and_empty_selection_pass(self):
+        self.unity.nunit["EditMode"] = (NUNIT_PASSED.replace('passed="2"', 'passed="1"')
+                                        .replace('skipped="0"', 'skipped="1"')
+                                        .replace('fullname="Pig.Ok.B" result="Passed"',
+                                                 'fullname="Pig.Ok.B" result="Skipped(Ignored)"'))
+        self.unity.nunit["PlayMode"] = (
+            '<test-run result="Passed" total="0" passed="0" failed="0" skipped="0" inconclusive="0"/>')
+        self.gate(steps=("editmode", "playmode")).run()
+        report = self.gate_json()
+        self.assertEqual((report["status"], report["exit_code"]), ("pass", 0))
+        self.assertEqual(report["steps"][0]["tests"]["skipped"], 1)
+        self.assertIn("no tests", report["steps"][1]["messages"][0])
+
     def test_red_failing_editmode_test_keeps_running_other_suites(self):
         self.unity.nunit["EditMode"] = NUNIT_FAILED
         self.unity.test_codes["EditMode"] = 8
