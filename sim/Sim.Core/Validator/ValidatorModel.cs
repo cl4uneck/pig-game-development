@@ -253,8 +253,13 @@ namespace Sim.Core.Validator
         public string ModuleId { get; }
         public string BaseVariationId { get; }
         public string ReplacementVariationId { get; }
-        public CountermeasureVariant(string moduleId, string baseVariationId, string replacementVariationId) =>
-            (ModuleId, BaseVariationId, ReplacementVariationId) = (moduleId, baseVariationId, replacementVariationId);
+        public string? Id { get; }
+        public string? StageId { get; }
+
+        public CountermeasureVariant(string moduleId, string baseVariationId, string replacementVariationId,
+            string? id = null, string? stageId = null) =>
+            (ModuleId, BaseVariationId, ReplacementVariationId, Id, StageId) =
+            (moduleId, baseVariationId, replacementVariationId, id, stageId);
     }
 
     /// <summary>A layout slot where an active countermeasure substituted <see cref="BaseVariationId"/>.</summary>
