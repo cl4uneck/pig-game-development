@@ -9,6 +9,7 @@ using System.Text;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using Sim.Core;
+using Sim.Core.LevelGen;
 using Sim.Core.Snapshot;
 using Unity.Collections;
 using Unity.Netcode;
@@ -42,6 +43,35 @@ namespace Pig.Net.Tests
         {
             var args = flag == "--lobby-key" ? new[] { flag, value } : new[] { "--lobby-key", "test", flag, value };
             Assert.Throws<ArgumentException>(() => new LoopbackTestApi(args));
+        }
+
+        [UnityTest]
+        public IEnumerator HostPlacementsReachGuest()
+        {
+            yield return Connect("P0");
+            var reserve = Enumerable.Range(0, 20)
+                .Select(i => new SlotPlacement($"lane_{i:D2}", "module.lane", "greybox", i % 4)).ToArray();
+            var candidates = reserve.Concat(reserve.Select(s =>
+                new SlotPlacement(s.SlotId, s.ModuleId, "alternate", s.Rotation)));
+            var generator = new LayoutGenerator("stage.test", new string('a', 64), candidates, reserve);
+            var received = new Queue<LayoutDescriptor>();
+            using var channel = new LayoutChannel(_guest.Manager, received.Enqueue);
+            using var sha = SHA256.Create();
+            var placements = new HashSet<string>();
+            for (ulong seed = 1; seed <= 20; seed++)
+            {
+                var layout = generator.Generate(seed, new string('b', 64), _ => null,
+                    seed % 2 == 0 ? 1 : (int?)null).Layout;
+                placements.Add(string.Join(",", layout.Slots.Select(s => s.VariationId)));
+                LayoutChannel.Send(_host.Manager, _guest.ControllerPeerId, layout);
+                yield return Until(() => received.Count != 0);
+                var guest = received.Dequeue();
+                string expected = BitConverter.ToString(sha.ComputeHash(layout.CanonicalBytes()));
+                string actual = BitConverter.ToString(sha.ComputeHash(guest.CanonicalBytes()));
+                TestContext.WriteLine($"seed={seed} host={expected} guest={actual}");
+                Assert.AreEqual(expected, actual, $"seed={seed}");
+            }
+            Assert.Greater(placements.Count, 1);
         }
 
         [UnityTest]
