@@ -4,7 +4,7 @@
 For acquire, hold the returned token until release. By default the lease lives
 as long as the calling process (the parent of this script). Pass --pid $PID
 when invoking through the Windows py launcher, or use run for a foreground job.
-Use --project-path to associate the reservation with an Editor in that project.
+Use --project-path to wait until no reservation or Editor holds that project.
 All slot events are JSON. For run, events go to stderr and the child keeps stdout.
 
 For separate service accounts on POSIX, provision the state directory with
@@ -336,10 +336,16 @@ class SlotPool:
                     at_head = queue[0]["token"] == token
                     observed = {}
                     if at_head and not blocked:
-                        observed = occupancy(state, running_editors(self.status_override))
+                        editors = running_editors(self.status_override)
+                        observed = occupancy(state, editors)
                         occupied = observed["occupied"]
                         fits = occupied < state["slots"] and (not request["exclusive"] or occupied == 0)
-                        if fits:
+                        # A PID-matched Editor can supply a path missing from its lease.
+                        project = request["project_path"]
+                        project_busy = project is not None and any(
+                            row["project_path"] == project for row in active + editors
+                        )
+                        if fits and not project_busy:
                             lease = dict(queue.pop(0))
                             del lease["requester_pid"]
                             if run_resources is not None:
