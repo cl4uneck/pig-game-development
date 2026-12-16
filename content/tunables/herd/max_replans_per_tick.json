@@ -1,0 +1,8 @@
+{
+  "key": "herd.max_replans_per_tick",
+  "unit": "count/tick",
+  "value": 4,
+  "min": 1,
+  "max": 64,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs). ADR-003 section 2: replans are spread over ticks."
+}

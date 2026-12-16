@@ -1,0 +1,770 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T10:31:31.966391+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "SW",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T10:33:54.454653+00:00",
+      "task_id": "SW-QUEUE-1",
+      "title": "Подготовка и снимок очереди",
+      "summary": "Создан лог; guards ok; квоты unknown; Unity 2 слота; reap и unblock без изменений; снимок, check и очереди получены.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:0:0",
+          "at": "2026-12-16T10:33:54.454653+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T10:40:46.693510+00:00",
+      "task_id": "ЗР-07",
+      "title": "Стоимость Actions в п. 10 parallel-plan.md",
+      "summary": "Сверены тарифы и замеры, открыт pig-game-base#182",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:1:0",
+          "at": "2026-12-16T10:40:46.693510+00:00",
+          "role": "researcher",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T10:43:25.140441+00:00",
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "title": "SW-1241. Пути с пробелами в логах и XML Unity",
+      "summary": "Возврат PR #1242, 5e6b7de. Регрессия в трёх форматах, 12 тестов и 48 синтетических комплектов, полный прогон 58/58. Опубликован ответ ревьюеру.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:2:0",
+          "at": "2026-12-16T10:43:25.140441+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T10:47:23.950838+00:00",
+      "task_id": "C6",
+      "title": "Ревью PR #1245 по #63",
+      "summary": "000767290d6cefb2dda0c63142021be848f6eb3f. CI 3/3, check_pair в памяти 6/6. REQUEST_CHANGES по приёмке на main и повтору при изменении контрактов. Отчёт Unity недоступен для сверки. Без запуска Unity и публикации.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:3:0",
+          "at": "2026-12-16T10:47:23.950838+00:00",
+          "role": "pr-reviewer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T10:47:28.325009+00:00",
+      "task_id": "2.17",
+      "title": "Устранить конфликт репликации T1 в PR #1236",
+      "summary": "Ветка task/124-journal-integration обновлена до 9e2d616. Разделены учёт пакетов и старт журнала. Расширена регрессия при переподключении. Проверки .meta, EditMode 74/74, PlayMode 29/29 и Windows build прошли, доказательства опубликованы, #124 возвращена на ревью. Остаток ждёт #142.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:4:0",
+          "at": "2026-12-16T10:47:28.325009+00:00",
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 62,
+        "suites_passed": 62,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T10:49:14.227296+00:00",
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "title": "Постановка задачи о двойном счёте AssetImportWorker",
+      "summary": "Воспроизведён двойной счёт; подготовлена задача очереди.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:5:0",
+          "at": "2026-12-16T10:49:14.227296+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity_slots.py",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T10:52:54.362698+00:00",
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "title": "Не учитывать AssetImportWorker как редактор Unity",
+      "summary": "",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:6:0",
+          "at": "2026-12-16T10:52:54.362698+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T10:54:27.415447+00:00",
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "title": "Не учитывать AssetImportWorker как редактор Unity",
+      "summary": "",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:7:0",
+          "at": "2026-12-16T10:54:27.415447+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 62,
+        "suites_passed": 62,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T11:00:21.516220+00:00",
+      "task_id": "SW-FINISH",
+      "title": "Итоги трёх проходов",
+      "summary": "Задача #74: PR pig-game-base#182 слит. Доработаны #1241 / PR #1242 и #124 / PR #1236. PR #1245 возвращён по ревью. Создана задача #1246 и открыт PR #1247; переданы на ревью. Очередь check ok.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_3e0038:8:0",
+          "at": "2026-12-16T11:00:21.516220+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-16T10:36:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1241-unity-proof-privacy",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T10:38:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/124-journal-integration",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T10:39:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/74-actions-cost-plan",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T10:40:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T10:40:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T10:43:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-16T10:43:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "partial-delivery",
+        "to": null
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T10:43:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T10:46:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T10:47:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T10:49:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1246,
+      "pr": null,
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SW-UNITY-IMPORT-WORKER-COUNT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T10:49:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T10:50:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T10:50:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-16T10:50:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 74,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T10:52:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1246,
+      "pr": null,
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1246-unity-import-worker-count",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T10:52:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1246,
+      "pr": null,
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T10:54:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1246,
+      "pr": null,
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T10:55:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1246,
+      "pr": null,
+      "task_id": "SW-UNITY-IMPORT-WORKER-COUNT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T11:00:25.618053+00:00"
+}

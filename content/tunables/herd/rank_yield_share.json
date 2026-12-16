@@ -1,0 +1,8 @@
+{
+  "key": "herd.rank_yield_share",
+  "unit": "ratio",
+  "value": 0.5,
+  "min": 0.0,
+  "max": 1.0,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs). Share of a contact push moved from the higher rank to the lower (ADR-003 yield priority)."
+}

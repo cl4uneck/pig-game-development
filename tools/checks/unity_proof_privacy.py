@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Prepare or verify a local, shareable copy of unity_gate.py evidence. Never uploads."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import re
+import socket
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from checks.no_secrets import PATTERNS
+
+# Only the text artifacts written by unity_gate.py. In particular, never walk build/.
+REQUIRED = {"gate.json", "Editor.log", "build.log", "editmode-Editor.log", "playmode-Editor.log",
+            "editmode.xml", "playmode.xml"}
+OPTIONAL = {"editmode.junit.xml", "playmode.junit.xml"}
+MASK = "***"
+HOME = re.compile(r"""(?i)[\\/]+(?:users|home)[\\/]+([^\\/"'\r\n]+)""")
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+QUOTED_PATH = re.compile(r"""(["'])(?:[A-Za-z]:[\\/]|\\\\|/|~/|file:/)[^"'\r\n]*\1""", re.I)
+# Unquoted paths have no reliable end delimiter in log messages. Keep the next line intact.
+UNQUOTED_PATH = (
+    r"""(?:file:/+ | [a-z]:[\\/] | \\\\ | /(?:Users|home|private|var|tmp|Volumes|Applications|Library)/ """
+    # Allow a leading space in a directory, but keep separators like "passed / failed".
+    r"""| (?m:^[ \t]*/) | (?<![\w./\\])(?:~/|/(?=\S|[^/\r\n]*/\S))) [^\r\n]*"""
+)
+PATH = re.compile(UNQUOTED_PATH, re.I | re.X)
+LOCAL_IP = re.compile(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+\b")
+KEY = (r"(?:(?:access|refresh|auth|id|bearer)?[-_]?token|hub[-_]?session[-_]?id|"
+       r"(?:unity[-_]?)?(?:password|serial|license)|passwd|user(?:name)?|email|api[-_]?key|secret|client[-_]?secret|"
+       r"(?:machine|device|session|correlation|user|organization)[ _-]?id|licensingIpc|channel|"
+       r"machine[-_]?name|hostname|user[-_]?domain)")
+FIELD = re.compile(KEY, re.I)
+FLAG = re.compile(r"--?" + KEY, re.I)
+ASSIGNED = re.compile(r"(--?" + KEY + r"[:=]).*", re.I | re.S)
+# Unity logs one argument per line. Spaces on the value line belong to the argument.
+LINE_SECRET = re.compile(rf"^([ \t]*--?{KEY}[ \t]*\r?\n)[^\r\n]+", re.I | re.M)
+SECRET = re.compile(
+    rf"""(?ix)(--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+ | \bAuthorization:\s*Basic\s+)"""
+    rf"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|{UNQUOTED_PATH}|\S+)"""
+)
+FACTS = {"head", "status", "exit_code", "error_code", "result", "total", "passed", "failed",
+         "skipped", "inconclusive", "tests", "errors", "failures", "testcasecount", "asserts"}
+
+
+class Unsafe(ValueError):
+    """Only fixed, non-sensitive diagnostics may reach the terminal."""
+
+
+def parse_xml(raw: str) -> ET.Element:
+    if "<!DOCTYPE" in raw:
+        raise Unsafe("Unexpected XML declaration.")
+    return ET.fromstring(raw)
+
+
+def identity_sources(name: str, text: str):
+    if name.endswith(".xml"):
+        root = parse_xml(text)
+        yield from root.itertext()
+        for node in root.iter():
+            yield from node.attrib.values()
+    elif name == "gate.json":
+        yield json.dumps(json.loads(text), ensure_ascii=False)
+    else:
+        yield text
+
+
+def identities(files: dict[str, str], extra: list[str]) -> re.Pattern:
+    host = socket.gethostname()
+    names = {getpass.getuser(), Path.home().name, host, host.split(".")[0], *extra}
+    # Learn account names across the entire bundle before cleaning even the first file.
+    for name, text in files.items():
+        for part in identity_sources(name, text):
+            names.update(account.strip() for account in HOME.findall(part))
+    names.discard("")
+    return re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+                      + r")(?![^\W_])", re.I)
+
+
+def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
+    def clean(text: str, key: str = "") -> str:
+        if FIELD.fullmatch(key):
+            return MASK
+        value = LINE_SECRET.sub(lambda m: m[1] + MASK, text)
+        value = SECRET.sub(lambda m: m[1] + MASK, value)
+        value = QUOTED_PATH.sub(MASK, value)
+        value = PATH.sub(MASK, value)
+        value = EMAIL.sub(MASK, value)
+        value = identity.sub(MASK, value)
+        value = LOCAL_IP.sub(MASK, value)
+        if key in FACTS and text != value:
+            raise Unsafe("A privacy rule conflicts with a gate result.")
+        return value
+
+    def clean_value(text: str, key: str = "") -> str:
+        # JSON strings and XML attributes delimit the entire value, even across line breaks.
+        if PATH.match(text.lstrip()):
+            if key in FACTS:
+                raise Unsafe("A privacy rule conflicts with a gate result.")
+            return MASK
+        return clean(text, key)
+
+    def visit(value, key=""):
+        if FIELD.fullmatch(key):
+            return MASK
+        if isinstance(value, dict):
+            return {k: visit(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            if key != "argv":
+                return [visit(item) for item in value]
+            if not all(isinstance(item, str) for item in value):
+                raise Unsafe("Malformed command arguments.")
+            result = []
+            for i, item in enumerate(value):
+                if i and FLAG.fullmatch(value[i - 1]):
+                    result.append(MASK)
+                elif match := ASSIGNED.fullmatch(item):
+                    result.append(match[1] + MASK)
+                else:
+                    option, sep, arg = item.partition("=")
+                    if sep and option.startswith("-") and PATH.match(arg):
+                        result.append(clean(option) + "=" + MASK)
+                    else:
+                        result.append(clean_value(item))
+            return result
+        return clean_value(value, key) if isinstance(value, str) else value
+
+    if name == "gate.json":
+        gate = json.loads(raw)
+        if not isinstance(gate, dict) or not {"head", "status", "exit_code", "steps"} <= gate.keys():
+            raise Unsafe("Missing gate results.")
+        return json.dumps(visit(gate), ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if name.endswith(".xml"):
+        root = parse_xml(raw)
+        for node in root.iter():
+            prop = node.get("name", "") if node.tag == "property" else ""
+            for key, value in node.items():
+                node.set(key, clean_value(value, prop if key == "value" else key))
+            if node.text:
+                node.text = clean(node.text, node.tag)
+            if node.tail:
+                node.tail = clean(node.tail)
+        return ET.tostring(root, encoding="unicode") + "\n"
+    return clean(raw)
+
+
+def read_file(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise Unsafe("Missing or unsafe report file.")
+    return path.read_bytes()
+
+
+def process(source: Path, dest: Path, extra: list[str], *, prepare: bool) -> int:
+    target = dest.resolve()
+    if dest.is_symlink() or any(source.samefile(p) for p in (target, *target.parents) if p.exists()):
+        raise Unsafe("Use a separate directory outside the source.")
+    names = REQUIRED | (OPTIONAL & {p.name for p in source.iterdir()})
+    files = {name: read_file(source / name).decode("utf-8-sig") for name in names}
+    identity = identities(files, extra)
+    expected = {}
+    for name, raw in files.items():
+        clean = clean_file(name, raw, identity)
+        # Parse the serialized copy again. Also block secrets outside known Unity fields.
+        parts = identity_sources(name, clean) if name.endswith(".xml") else (clean,)
+        if (clean_file(name, clean, identity) != clean
+                or any(identity.search(part) for part in parts)
+                or EMAIL.search(clean)
+                or any(pattern.search(clean) for _, pattern in PATTERNS)):
+            raise Unsafe(f"Residual sensitive data in {name}.")
+        expected[name] = clean.encode("utf-8")
+    if prepare:
+        dest.mkdir(mode=0o700)
+        for name, data in expected.items():
+            with (dest / name).open("xb") as out:
+                out.write(data)
+    if {p.name for p in dest.iterdir()} != names:
+        raise Unsafe("Unexpected or missing files in copy.")
+    for name, data in expected.items():
+        if read_file(dest / name) != data:
+            raise Unsafe(f"Copy differs from sanitized source in {name}.")
+    return len(names)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("prepare", "check"))
+    parser.add_argument("source", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("--name", action="append", default=[], help="additional local name (repeatable)")
+    args = parser.parse_args(argv)
+    try:
+        count = process(args.source, args.dest, args.name, prepare=args.action == "prepare")
+    except Unsafe as exc:
+        print(f"Privacy check failed. {exc}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, TypeError, KeyError, ET.ParseError, RuntimeError):
+        # Paths, parse errors and malformed values can themselves contain private data.
+        print("Privacy check failed. Check report format, paths and permissions.", file=sys.stderr)
+        return 1
+    print(f"Privacy check OK ({count} files). Review manually before sharing.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
