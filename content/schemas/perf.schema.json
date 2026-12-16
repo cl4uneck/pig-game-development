@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://180-days.invalid/content/schemas/perf.schema.json",
+  "title": "perf.json v1",
+  "description": "ADR-011 / roadmap 2.16: сырые длительности кадров хоста (мс) трёх повторов и условия замера. tools/perf/compare.py пересчитывает p95 из сырых кадров. Метод перцентиля и окно прогрева записаны полями, а не зашиты (допущения docs/qa/m2-perf-p95-fixture.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scenario", "seed", "device", "resolution", "percentile", "window", "runs"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "scenario": { "type": "string", "minLength": 1 },
+    "seed": { "type": "integer" },
+    "device": { "type": "string", "minLength": 1, "description": "Машина: CPU/GPU/RAM/ОС одной строкой или ссылкой на манифест." },
+    "resolution": {
+      "type": "object", "additionalProperties": false, "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "percentile": {
+      "type": "object", "additionalProperties": false, "required": ["method", "q_percent"],
+      "properties": {
+        "method": { "const": "nearest_rank", "description": "k = ceil(q*n/100), ранги с 1, без интерполяции." },
+        "q_percent": { "type": "integer", "const": 95 }
+      }
+    },
+    "window": {
+      "type": "object", "additionalProperties": false, "required": ["start_s", "end_s"],
+      "description": "Окно измерения в секундах от старта сценария (t=0 — сумма длительностей кадров с нуля). В расчёт идут кадры, целиком лежащие внутри окна: start >= start_s и end <= end_s. end_s = null: без верхней границы.",
+      "properties": {
+        "start_s": { "type": "number", "minimum": 0 },
+        "end_s": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "runs": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["build_sha", "frames_ms"],
+        "properties": {
+          "build_sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+          "frames_ms": {
+            "type": "array", "minItems": 1,
+            "description": "Длительности кадров хоста подряд, мс, от t=0 (включая прогрев).",
+            "items": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "summary": {
+            "type": "object", "additionalProperties": false, "required": ["p95_ms"],
+            "description": "Необязательная сводка PerfProbe; compare.py сверяет её с пересчётом.",
+            "properties": { "p95_ms": { "type": "number", "exclusiveMinimum": 0 } }
+          }
+        }
+      }
+    }
+  }
+}

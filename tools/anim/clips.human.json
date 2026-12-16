@@ -1,0 +1,34 @@
+{
+  "schema": "clips.v1",
+  "rig": "human.worker.blocky",
+  "fps": 30,
+  "note": "Draft greybox worker clips (same generator as the pig). Flat-footed stance (no heel-toe roll), so the hips sit 5 cm low in the walk; good enough for an M3 greybox, not for art acceptance.",
+  "clips": [
+    {
+      "id": "idle", "frames": 60, "loop": true, "speed_mps": 0.0, "requiredBy": "M3",
+      "gait": {"duty": 1.0, "phases": {"L": 0, "R": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": -0.01, "amp_m": 0.004, "freq": 1, "phase": 0.0},
+      "osc": [
+        {"bone": "chest", "axis": "X", "amp_deg": 1.5, "freq": 1, "phase": 0.0},
+        {"bone": "head", "axis": "Z", "amp_deg": 15.0, "freq": 1, "phase": 0.0},
+        {"bone": "upper_arm.L", "axis": "X", "amp_deg": 3.0, "freq": 1, "phase": 0.1},
+        {"bone": "upper_arm.R", "axis": "X", "amp_deg": 3.0, "freq": 1, "phase": 0.6}
+      ]
+    },
+    {
+      "id": "walk", "frames": 30, "loop": true, "speed_mps": 0.90, "requiredBy": "M3",
+      "gait": {"duty": 0.60, "phases": {"L": 0.0, "R": 0.5}, "lift_m": 0.08, "toe_pitch_deg": 15},
+      "root_z": {"offset_m": -0.05, "amp_m": 0.012, "freq": 2, "phase": 0.0},
+      "osc": [
+        {"bone": "hips", "axis": "Z", "amp_deg": 5.0, "freq": 1, "phase": 0.25},
+        {"bone": "chest", "axis": "Z", "amp_deg": -6.0, "freq": 1, "phase": 0.25},
+        {"bone": "hips", "axis": "Y", "amp_deg": 3.0, "freq": 1, "phase": 0.0},
+        {"bone": "upper_arm.L", "axis": "X", "amp_deg": 22.0, "freq": 1, "phase": 0.25},
+        {"bone": "upper_arm.R", "axis": "X", "amp_deg": 22.0, "freq": 1, "phase": 0.75},
+        {"bone": "forearm.L", "axis": "X", "amp_deg": 10.0, "freq": 1, "phase": 0.25},
+        {"bone": "forearm.R", "axis": "X", "amp_deg": 10.0, "freq": 1, "phase": 0.75},
+        {"bone": "head", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.1}
+      ]
+    }
+  ]
+}

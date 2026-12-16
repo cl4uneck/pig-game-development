@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.phases_seconds.freedom",
+  "unit": "seconds",
+  "value": 240,
+  "min": 30,
+  "max": 600,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); day phases run feeding to inspection to freedom to cleaning; the four sum to 510 s when sleep becomes available (R13, R14); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

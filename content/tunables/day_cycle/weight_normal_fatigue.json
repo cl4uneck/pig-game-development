@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.weight.normal.fatigue",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 0.5,
+  "max": 1.5,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); weight class normal fatigue multiplier; weight, food and fatigue multipliers are independent and multiply (R12); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

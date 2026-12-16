@@ -1,0 +1,10 @@
+{
+  "schema": "clips.v1",
+  "rig": "pig.grower.fitted.landrace.piglet",
+  "fps": 30,
+  "note": "D2 greybox, только поза до cut. Запекание физики Unity остаётся в #128.",
+  "clips": [{
+    "id": "ragdoll.crush_v1", "frames": 24, "loop": false, "speed_mps": 0, "requiredBy": "M2",
+    "gait": {"duty": 1, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0, "toe_pitch_deg": 0}
+  }]
+}

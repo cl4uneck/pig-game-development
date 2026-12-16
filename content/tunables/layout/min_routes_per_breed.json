@@ -1,0 +1,8 @@
+{
+  "key": "layout.min_routes_per_breed",
+  "unit": "routes",
+  "value": 2,
+  "min": 1,
+  "max": 3,
+  "source": "killtest-spec section 6 and R3, ADR-004, ZR-17 row 1; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}
