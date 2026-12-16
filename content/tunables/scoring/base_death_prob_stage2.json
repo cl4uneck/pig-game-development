@@ -1,0 +1,8 @@
+{
+  "key": "scoring.base_death_prob.stage2",
+  "unit": "probability",
+  "value": 0.11,
+  "min": 0.0,
+  "max": 0.5,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); baseline death chance of the stage, independent of escape attempts; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

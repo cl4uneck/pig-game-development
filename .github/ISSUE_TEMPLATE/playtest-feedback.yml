@@ -1,0 +1,72 @@
+name: "Фидбек плейтеста"
+description: "Расскажите, как прошла игра: что делали, что случилось, что понравилось. Опыт разработки не нужен."
+title: "Плейтест: коротко, что случилось"
+labels:
+  - "type:playtest-feedback"
+  - "status:blocked"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что поиграли! Пишите простыми словами, как умеете. Если что-то не знаете, оставьте поле пустым.
+  - type: input
+    id: build
+    attributes:
+      label: "Какая сборка или коммит"
+      description: "Название сборки или короткий код версии, если он есть в игре или в сообщении, где вы её получили."
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: "На каком компьютере играли"
+      description: "Например: Windows, MacBook, 16 ГБ памяти, видеокарта такая-то."
+    validations:
+      required: true
+  - type: input
+    id: players
+    attributes:
+      label: "Сколько было игроков"
+      description: "Например: 2."
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: "Что вы делали"
+      description: "Опишите по шагам: что нажимали, куда шли, что пробовали."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Что вы ожидали"
+      description: "Что, по-вашему, должно было произойти."
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: "Что произошло на самом деле"
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: "Насколько это мешает играть"
+      options:
+        - "Не мешает, просто заметил"
+        - "Немного мешает"
+        - "Сильно мешает"
+        - "Игру нельзя продолжать"
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: "Видео или скриншоты"
+      description: "Перетащите файлы сюда или вставьте ссылки."
+  - type: textarea
+    id: liked
+    attributes:
+      label: "Что понравилось"

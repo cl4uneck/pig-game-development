@@ -1,0 +1,122 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_o-e-lytvynskyi_swarm_8e06c2",
+  "date": "2026-12-11",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-opus-5-5",
+  "orchestrator_effort": "low",
+  "tasks": [
+    {
+      "task_id": "SW-FEWER-TASKS-review",
+      "title": "code-reviewer: SKILL.md + AGENTS.md",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 40,
+          "tokens": {
+            "input": 58648,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.175944
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-11T23:09:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/250-fewer-spawned-tasks",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T23:11:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T23:12:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": null,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T23:12:22Z",
+      "repo": null,
+      "issue": 250,
+      "pr": 253,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T23:12:22Z",
+      "repo": null,
+      "issue": 250,
+      "pr": 254,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 42.0,
+      "end_left_pct": 41.0
+    }
+  }
+}

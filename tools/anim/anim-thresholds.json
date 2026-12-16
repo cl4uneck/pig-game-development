@@ -1,0 +1,19 @@
+{
+  "schema": "anim-thresholds.v1",
+  "note": "Draft thresholds for anim_check.py. Sources: roadmap 2.6 (slide < 2 cm, penetration < 1 cm, loops closed, rig <= 35 bones, mesh <= 5k tris); the rest are toolkit-anim proposals. leg_cross_gap_ratio_min (toolkit-fix 2026-12-09): the sideways gap of a left/right foot pair must stay >= 50% of its rest gap.",
+  "slide_cm_max": 2.0,
+  "penetration_cm_max": 1.0,
+  "hover_cm_max": 1.0,
+  "loop_rot_deg_max": 1.0,
+  "loop_root_cm_max": 0.5,
+  "root_lateral_cm_max": 1.0,
+  "speed_error_pct_max": 5.0,
+  "idle_root_travel_cm_max": 1.0,
+  "nonroot_translation_cm_max": 0.1,
+  "bones_min": 25,
+  "bones_max": 35,
+  "tris_max": 5000,
+  "max_influences": 4,
+  "unweighted_verts_max": 0,
+  "leg_cross_gap_ratio_min": 0.5
+}

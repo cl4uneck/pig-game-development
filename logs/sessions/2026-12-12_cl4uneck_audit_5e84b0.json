@@ -1,0 +1,113 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_audit_5e84b0",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "audit",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "0bf121f912ea393655a8f987dc85f68b3bb4fc75",
+  "orchestrator_model": "openai/gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "AUDIT-2026-12-12",
+      "title": "Аудит двух репозиториев и правил оркестрации",
+      "summary": "Локальный отчёт AUDIT.md. Время по таймеру с перерывом при восстановлении. Результаты повторных тестов в приложениях.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "openai/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 1489,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "t3-delegation",
+          "origin": "external"
+        },
+        {
+          "name": "machine-inventory",
+          "origin": "external"
+        },
+        {
+          "name": "t3-checkpoint-handoff",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 29,
+        "suites_passed": 28,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "friction",
+      "at": "2026-12-12T02:01:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "kind": "tool",
+        "where": "tools/merge.py",
+        "what": "K0-log расходится с main-audit, см. #269"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T02:01:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "kind": "env",
+        "where": "tools/check.py",
+        "what": "Нет SDK в PATH, локально проверено с временным SDK 10.0.405"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T02:01:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "kind": "rule",
+        "where": "continue-work",
+        "what": "Опись #80 ждёт освобождения зоны #19 и #77"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}
