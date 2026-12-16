@@ -38,7 +38,8 @@ from checks.common import machine_label  # noqa: E402
 from unity_slots import parse_machines, total_slots  # noqa: E402
 
 POLL_INTERVAL = 0.25
-STATUS_TIMEOUT = 5
+# Windows CLI cold starts can take more than 20 seconds.
+STATUS_TIMEOUT = 45
 SHARED_DIRECTORY_MODE = 0o2770
 SHARED_FILE_MODE = 0o660
 STATUS_STATES = {

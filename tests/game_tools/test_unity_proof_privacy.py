@@ -119,6 +119,18 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.assertNotIn(b"fake", (self.dest / "editmode.xml").read_bytes().lower())
         self.cli("check")
 
+    def test_xml_user_attribute_name_is_not_an_identity_leak(self):
+        with mock.patch.object(privacy.Path, "home", return_value=Path("C:/Users/user")):
+            (self.source / "playmode.xml").write_text('<environment user="***"/>', encoding="utf-8")
+            self.cli("prepare")
+            self.cli("check")
+            copy = self.dest / "playmode.xml"
+            for leaked in ('<environment user="user"/>', '<environment note="user"/>',
+                           '<environment>user</environment>'):
+                with self.subTest(leaked=leaked):
+                    copy.write_text(leaked, encoding="utf-8")
+                    self.cli("check", 1)
+
     def test_same_spaced_path_is_hidden_across_the_entire_bundle(self):
         path = r"D:\Team Work\PrivateClient\game"
         gate = dict(GATE, project=path, argv=["test", "-projectPath", path, "--out=" + path, "--strict"])
