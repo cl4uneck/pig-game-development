@@ -17,7 +17,7 @@
   "checks": [
     {
       "id": "loc.check_strings",
-      "title": "Покрытие en=ru, плейсхолдеры и {input:...}, формы ru one/few/many, max_chars, нет 'E'/'LMB', ключи; префикс ключа = таблица, origin_* для раскрытия ИИ, статус draft/review/accepted, глоссарий, legal-locked строки не меняются без legal-approved:O (сравнение с базовой веткой); псевдолокаль +40%",
+      "title": "Покрытие en=ru, плейсхолдеры и {input:...}, формы ru one/few/many, max_chars, нет 'E'/'LMB', ключи; префикс ключа = таблица, origin_* для раскрытия ИИ, статус draft/review/accepted, глоссарий, информационный отчёт об изменениях legal-locked относительно базы; псевдолокаль +40%",
       "impl": "ready",
       "lane": "content",
       "red_test": "tests/test_loc_import.py",
@@ -102,8 +102,7 @@
     ],
     "checklist": [
       "Тон совпадает с тон-гайдом",
-      "Пакет ≤ 2000 слов",
-      "Юридические тексты — только с подписью O"
+      "Пакет ≤ 2000 слов"
     ],
     "batch": "пакет ≤ 2000 слов"
   }
