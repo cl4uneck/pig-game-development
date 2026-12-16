@@ -121,6 +121,29 @@ class InputTokenGateTest(unittest.TestCase):
         self.assertEqual(1, self.importer()[0])
         self.assertFalse(self.out.exists())
 
+    def test_input_named_parameter_survives_projection(self):
+        self.write(row("ui.hint.submit", "{inputCount}", "{inputCount}"))
+        code, report = self.check()
+        self.assertEqual(0, code, report)
+        self.assertEqual([], self.by_code(report, "bad_input_token"))
+        code, report = self.importer()
+        self.assertEqual(0, code, report)
+        record = next(record for record in json.loads(self.out.read_text(encoding="utf-8"))["records"]
+                      if record["key"] == "ui.hint.submit")
+        self.assertEqual("{inputCount}", record["en"])
+        self.assertEqual("{inputCount}", record["ru"])
+
+    def test_leading_space_and_extra_opening_brace_stop_projection(self):
+        for token in ("{ input:ui_submit}", "{{input:ui_submit}"):
+            with self.subTest(token=token):
+                self.write(row("ui.hint.submit", token, token))
+                for command in (self.check, self.importer):
+                    code, report = command()
+                    self.assertEqual(1, code, report)
+                    self.assertEqual(["en", "ru"], [finding["column"] for finding in
+                                                    self.by_code(report, "bad_input_token")])
+                self.assertFalse(self.out.exists())
+
     def test_missing_actions_file_is_an_error_not_a_silent_skip(self):
         self.write(row("ui.hint.submit", "{input:ui_launch}", "{input:ui_launch}"))
         missing = self.loc / "missing-actions.json"

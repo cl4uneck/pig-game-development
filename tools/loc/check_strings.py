@@ -66,7 +66,7 @@ STATUS = {"draft", "review", "accepted"}
 KEY_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+){2,}$")
 PH_RE = re.compile(r"\{[^{}]+\}")
 INPUT_RE = re.compile(r"^\{input:([^{}]*)\}$")
-INPUT_PREFIX_RE = re.compile(r"^\{input", re.IGNORECASE)
+INPUT_PREFIX_RE = re.compile(r"^\{\s*input(?=[:_\s}]|$)", re.IGNORECASE)
 BRACE_SCAN_RE = re.compile(r"\{[^{}]*\}|[{}]")
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # Literal key or button names a player would see. Must be {input:<action>} tokens instead.
@@ -104,8 +104,11 @@ def broken_input_tokens(text):
                 yield frag, "unclosed input token"
         elif token == "}":
             yield token, "stray '}'"
-        elif INPUT_PREFIX_RE.match(token) and not INPUT_RE.match(token):
-            yield token, "bad input token syntax"
+        elif INPUT_PREFIX_RE.match(token):
+            if m.start() > 0 and s[m.start() - 1] == "{":
+                yield "{" + token, "extra opening brace before input token"
+            elif not INPUT_RE.match(token):
+                yield token, "bad input token syntax"
 
 
 def visible_len(text, ph_len):
