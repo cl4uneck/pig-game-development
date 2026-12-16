@@ -155,12 +155,45 @@ def exercise(report, repo):
     fresh = read_manifest()
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
-    exercise_run_inputs(report, repo, definition)
 
 
-def exercise_run_inputs(report, repo, definition):
+def exercise_acceptance(report, repo):
+    people = repo / "people.json"
+    recorded = repo / "recorded.json"
+    write_json(people, {"humans": [{"login": "fixture-reviewer", "role": "O", "confirmed": True}]})
+    pr = {"user": {"login": "fixture-author"}, "head": {"sha": "current"}}
+    review = {"user": {"login": "fixture-reviewer"}, "commit_id": "previous",
+              "state": "APPROVED", "submitted_at": "2026-12-12T12:00:00Z"}
+    args = ("accept_check.py", "--people", people, "--from-file", recorded, "--require-role", "O")
+    write_json(recorded, {"pr": pr, "reviews": [review]})
+    expect(report, "red_stale_approval", invoke(*args, cwd=repo), 1, "status", "fail")
+    write_json(recorded, {"pr": pr, "reviews": [{**review, "commit_id": "current"}]})
+    expect(report, "green_current_approval", invoke(*args, cwd=repo), 0, "status", "pass")
+
+
+def exercise_run_inputs(report, repo):
+    """Reject a run whose HEAD, tree or DoD changes while its checks are running."""
+    # A separate repository: other scenarios may extend the tail of exercise() independently.
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
+                        "-c", "core.hooksPath=no-hooks", "-c", "commit.gpgsign=false", *args],
+                       cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    repo.mkdir()
+    git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
+    (repo / "fixture.txt").write_text("fixture\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "--quiet", "-m", "Fixture")
+    git("checkout", "--quiet", "-b", "ветка")  # main stays the comparison point for Stop.
+    present = {"id": "fixture.present", "title": "Fixture exists", "impl": "ready", "lane": "any",
+               "builtin": {"kind": "files_exist", "paths": ["fixture.txt"]}, "red_test": "missing fixture"}
+    definition = {"type": "tooling", "version": 1, "title": "Harness fixture", "dod_owner": "C",
+                  "applies_to": ["fixture.txt"], "checks": [present], "attachments": [],
+                  "human_acceptance": {"who": ["none"], "checklist": []}}
     # Keep both DoDs outside Git so their hashes are tested independently of the tree.
-    dod_dir = repo.parent / "external-dod"
+    dod_dir = repo.parent / (repo.name + "-dod")
     dod_dir.mkdir()
     primary, extra = dod_dir / "tooling.yaml", dod_dir / "design-data.yaml"
     stub = """
@@ -209,20 +242,6 @@ else:
             raise ValueError(f"{action}: unexpected change of HEAD or tree")
 
 
-def exercise_acceptance(report, repo):
-    people = repo / "people.json"
-    recorded = repo / "recorded.json"
-    write_json(people, {"humans": [{"login": "fixture-reviewer", "role": "O", "confirmed": True}]})
-    pr = {"user": {"login": "fixture-author"}, "head": {"sha": "current"}}
-    review = {"user": {"login": "fixture-reviewer"}, "commit_id": "previous",
-              "state": "APPROVED", "submitted_at": "2026-12-12T12:00:00Z"}
-    args = ("accept_check.py", "--people", people, "--from-file", recorded, "--require-role", "O")
-    write_json(recorded, {"pr": pr, "reviews": [review]})
-    expect(report, "red_stale_approval", invoke(*args, cwd=repo), 1, "status", "fail")
-    write_json(recorded, {"pr": pr, "reviews": [{**review, "commit_id": "current"}]})
-    expect(report, "green_current_approval", invoke(*args, cwd=repo), 0, "status", "pass")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="also save the raw subprocess results as JSON")
@@ -241,6 +260,7 @@ def main():
             repo = Path(directory) / "Кириллица"
             repo.mkdir()
             exercise(report, repo)
+            exercise_run_inputs(report, Path(directory) / "run-inputs")
             exercise_acceptance(report, repo)
         report["ok"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
