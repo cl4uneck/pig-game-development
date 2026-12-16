@@ -259,6 +259,86 @@ def exercise_acceptance(report, repo):
     expect(report, "green_current_approval", invoke(*args, cwd=repo), 0, "status", "pass")
 
 
+def exercise_code_scope(report, repo):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def commit(message):
+        git("-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
+            "-c", "core.hooksPath=" + str(repo / "no-hooks"), "-c", "commit.gpgsign=false",
+            "commit", "--quiet", "-m", message)
+
+    git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    (repo / ".gitignore").write_text(".evidence/\nReports/\n", encoding="utf-8")
+    git("add", ".gitignore")
+    commit("Initial")
+
+    assets = repo / "game/Assets"
+    evidence = repo / ".evidence/code-fixture"
+
+    def meta(path, guid):
+        path.with_name(path.name + ".meta").write_text(f"guid: {guid:032x}\n", encoding="utf-8")
+
+    def check(name, *, base="HEAD", outside=(), error=""):
+        # Only inspect these checks. Planned Unity steps and playtest attachments are independent.
+        result = invoke("run_gate.py", "--type", "code", "--task", "code-fixture", "--base", base,
+                        "--only", "unity.meta_pairs", cwd=repo)
+        report["runs"][name] = result
+        if result["exit"] not in (1, 3):
+            raise ValueError(f"{name}: unexpected gate result {result}")
+        manifest = gl.load_json(evidence / "manifest.json")
+        checks = {c["id"]: c for c in manifest["checks"]}
+        if not {"gate.scope", "unity.meta_pairs"} <= checks.keys():
+            raise ValueError(f"{name}: missing scope or meta check")
+        scope, pairs = checks["gate.scope"], checks["unity.meta_pairs"]
+        result.update(repo=manifest["repo"], scope=scope, pairs=pairs)
+        expected = sorted("game/Assets/" + path for path in outside)
+        if scope["exit"] != int(bool(outside)) or scope["detail"]["outside"] != expected:
+            raise ValueError(f"{name}: unexpected scope {scope}")
+        if pairs.get("exit") != int(bool(error)):
+            raise ValueError(f"{name}: unexpected meta check {pairs}")
+        result["meta_output"] = (evidence / pairs["log"]).read_text(encoding="utf-8")
+        if error and error not in result["meta_output"]:
+            raise ValueError(f"{name}: missing diagnostic {error}")
+
+    code = assets / "Code/Runtime"
+    code.mkdir(parents=True)
+    (assets / "Root.cs").write_text("class Root {}\n", encoding="utf-8")
+    meta(assets / "Root.cs", 5)
+    meta(code.parent, 1)
+    meta(code, 2)
+    (code / "New.cs").write_text("class New {}\n", encoding="utf-8")
+    write_json(code / "New.asmdef", {"name": "New"})
+    meta(code / "New.asmdef", 3)
+    check("code_missing_meta", error="asset without .meta")
+    meta(code / "New.cs", 3)
+    check("code_duplicate_guid", error="duplicate Unity GUID")
+    meta(code / "New.cs", 4)
+    check("code_added")
+    git("add", "game")
+    commit("Add code and metadata")
+    git("mv", "game/Assets/Code", "game/Assets/Moved")
+    git("mv", "game/Assets/Code.meta", "game/Assets/Moved.meta")
+    commit("Move code and metadata")
+    check("code_moved", base="HEAD^")
+    git("rm", "-r", "game/Assets/Moved", "game/Assets/Moved.meta")
+    commit("Delete code and metadata")
+    check("code_deleted", base="HEAD^")
+
+    meta(assets / "Orphan.cs", 6)
+    check("code_orphan", outside=["Orphan.cs.meta"], error=".meta without its asset")
+    (assets / "Orphan.cs.meta").unlink()
+    (assets / "Root.cs").write_text("class Root { int value; }\n", encoding="utf-8")
+    (assets / "Art").mkdir()
+    meta(assets / "Art", 7)
+    for guid, path in enumerate(("Art/Room.unity", "Art/Pig.prefab"), 8):
+        (assets / path).touch()
+        meta(assets / path, guid)
+    check("code_unrelated_assets", outside=["Art.meta", "Art/Room.unity", "Art/Room.unity.meta",
+                                            "Art/Pig.prefab", "Art/Pig.prefab.meta"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="also save the raw subprocess results as JSON")
@@ -281,6 +361,9 @@ def main():
             comparison = Path(directory) / "comparison"
             comparison.mkdir()
             exercise_comparison(report, comparison)
+            code_scope = Path(directory) / "code-scope"
+            code_scope.mkdir()
+            exercise_code_scope(report, code_scope)
         report["ok"] = True
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         report["error"] = str(exc)
