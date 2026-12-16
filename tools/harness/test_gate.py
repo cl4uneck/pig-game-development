@@ -161,6 +161,40 @@ def exercise(report, repo):
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
 
+    # Start a new scenario on the rebuilt HEAD. Losing the comparison point
+    # must block even this fresh green manifest.
+    git("branch", "main")
+    expect(report, "green_before_base_loss", invoke(*verify, cwd=repo), 0, "code", "green")
+    git("branch", "-d", "main")
+    expect(report, "green_without_base_verify", invoke(*verify, cwd=repo), 1, "code", "unknown_base")
+    expect(report, "green_without_base_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+
+    modal = {"id": "unity.modal", "title": "Modal dialog", "impl": "ready", "lane": "unity-batch",
+             "cmd": ["{python}", "-c", "raise SystemExit(18)"], "on_error_code": {"18": "needs_human"},
+             "red_test": "editor blocked"}
+    write_json(dod, {**definition, "checks": [modal]})
+    git("add", "dod")
+    commit("Simulate a blocked editor")
+    git("branch", "main")
+    expect(report, "modal_run", invoke(*run, cwd=repo), 4, "overall", "needs_human")
+    blocked = read_manifest()
+    expect(report, "modal_before_base_loss", invoke(*verify, cwd=repo), 1, "code", "needs_human", "unity.modal")
+    git("branch", "-d", "main")
+    expect(report, "modal_without_base_verify", invoke(*verify, cwd=repo), 1, "code", "needs_human", "unity.modal")
+    for vendor in ("codex", "claude"):
+        stop = invoke("stop_gate.py", "--task", "fixture", "--vendor", vendor, cwd=repo)
+        expect(report, "modal_without_base_" + vendor, stop, 0, "continue", False)
+        result = json.loads(stop["stdout"])
+        state = gl.load_json(evidence / sg.STATE_FILE)
+        if ("decision" in result or "[needs_human]" not in result["stopReason"]
+                or not state["needs_human"] or state["last_code"] != "needs_human" or state["consecutive_blocks"]):
+            raise ValueError(f"{vendor}: lost the modal dialog or requested a retry")
+
+    for name, invalid in (("foreign", {**blocked, "task": "other"}), ("invalid", {"overall": "needs_human"})):
+        write_json(manifest, invalid)
+        expect(report, name + "_modal_verify", invoke(*verify, cwd=repo), 1, "code", "bad_manifest")
+        expect(report, name + "_modal_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+
 
 def exercise_comparison(report, repo):
     """Compare both Stop interfaces on the same clean task branch without a manifest."""

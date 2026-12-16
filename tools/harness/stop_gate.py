@@ -63,10 +63,15 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
     exp = gl.expected_type(repo)
+    base_error = None
     try:
-        has_changes = bool(gl.changed_files(repo, _base(repo), require_base=True))
+        changed = gl.changed_files(repo, _base(repo), require_base=True)
     except gl.ComparisonBaseError as exc:
-        return False, "unknown_base", str(exc)
+        # An unavailable comparison can never prove completion. Still honor a
+        # modal dialog for this task before asking the agent to do more work.
+        changed = None
+        base_error = str(exc)
+    has_changes = bool(changed)
     if check_issue_label and has_changes:
         labels, err = gl.issue_label_types(repo, task)
         if labels is None:
@@ -81,6 +86,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     if require_task_json and not exp and has_changes:
         return False, "no_task_json", ("Нет .task.json с типом задачи. Укажи тип в метаданных задачи или метке issue.")
     if not os.path.isfile(mpath):
+        if base_error is not None:
+            return False, "unknown_base", base_error
         if not has_changes:
             return True, "no_changes", "task worktree has no changes"
         return False, "no_manifest", ("Нет манифеста доказательств %s. Запусти: python3 tools/harness/run_gate.py "
@@ -102,6 +109,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         return False, "needs_human", ("Unity CLI вернул код, который требует человека (%s; 18 = модальное окно в редакторе). "
                                       "Команду не повторяй. Человек закрывает окно, потом агент запускает run_gate.py снова."
                                       % ", ".join(m.get("needs_human", [])))
+    if base_error is not None:
+        return False, "unknown_base", base_error
     if m["overall"] == "red":
         failed = [c for c in m["checks"] if c.get("status") == "fail"]
         lines = ["- %s: exit %s, лог .evidence/%s/%s%s" % (c["id"], c.get("exit"), task, c.get("log", "?"),
