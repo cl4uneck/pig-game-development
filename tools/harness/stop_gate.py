@@ -52,6 +52,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the worktree: it would count
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gatelib as gl  # noqa: E402
 import gate_contract as contract  # noqa: E402
+from run_gate import collect_inputs  # noqa: E402
 
 VERSION = "0.5.0"
 STATE_FILE = "stop_gate_state.json"
@@ -62,7 +63,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
     exp = gl.expected_type(repo)
-    has_changes = bool(gl.changed_files(repo, _base(repo)))
+    changed = gl.changed_files(repo, _base(repo))
+    has_changes = bool(changed)
     if check_issue_label and has_changes:
         labels, err = gl.issue_label_types(repo, task)
         if labels is None:
@@ -125,14 +127,27 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         definitions.append(definition)
     checks = {c["id"]: c for c in m["checks"]}
     declared = {c["id"]: c for d in definitions for c in d["checks"]}
-    if set(checks) != {"gate.scope", *declared} or checks["gate.scope"]["status"] != "pass":
-        return False, "bad_manifest", "Список проверок или результат gate.scope не соответствует DoD."
+    if set(checks) != {"gate.scope", *declared}:
+        return False, "bad_manifest", "Список проверок не соответствует DoD."
+    # Include deletions even if the runner used a different base or the recorded list was shortened.
+    input_paths = set(changed).union(m["repo"]["changed_files"])
     for cid, spec in declared.items():
         check = checks[cid]
         if (check["required"] != spec.get("required", True) or check["impl"] != spec["impl"]
                 or (check["status"] == "planned") != (spec["impl"] == "planned")
                 or (check["status"] == "pass" and check.get("evidence", []) != spec.get("evidence", []))):
             return False, "bad_manifest", "Проверка %s не соответствует DoD." % cid
+        if check["status"] == "pass":
+            ok_exits = [0] if "builtin" in spec else spec.get("ok_exits", [0])
+            if check["exit"] not in ok_exits:
+                return False, "bad_manifest", f"{cid}: exit {check['exit']} не входит в {ok_exits}."
+        if check["required"] and check["status"] == "skipped":
+            inputs = spec.get("inputs")
+            if "builtin" in spec or not inputs or inputs.get("if_empty", "skip") != "skip":
+                return False, "bad_manifest", f"{cid}: DoD не разрешает пропуск проверки."
+            matched, _ = collect_inputs(repo, inputs, input_paths)
+            if matched:
+                return False, "bad_manifest", f"{cid}: проверка пропущена при наличии подходящих входов."
     required = {a["path"] for d in definitions for a in d.get("attachments", []) if a.get("required", True)}
     if required - {a["path"] for a in m["attachments"] if a["required"] and a["present"]}:
         return False, "bad_manifest", "В манифесте отсутствуют обязательные вложения из DoD."

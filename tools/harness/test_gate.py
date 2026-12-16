@@ -144,6 +144,55 @@ def exercise(report, repo):
     expect(report, "red_removed_evidence", invoke(*verify, cwd=repo), 1, "code", "evidence_changed", "proof.txt")
     proof.write_text("test proof\n", encoding="utf-8")
     expect(report, "green_restored_manifest", invoke(*verify, cwd=repo), 0, "code", "green")
+
+    # Keep all result mutations on the same clean HEAD, including a committed deletion.
+    command = {"title": "Check inputs", "impl": "ready", "lane": "any",
+               "cmd": ["{python}", "-c", "pass"], "red_test": "unexpected exit"}
+    result_checks = [
+        {**definition["checks"][0], "ok_exits": [0, 1]},
+        {**command, "id": "fixture.empty", "inputs": {"globs": ["missing.txt"], "if_empty": "skip"}},
+        {**command, "id": "fixture.always", "inputs": {"globs": ["missing.txt"], "if_empty": "run"},
+         "cmd": ["{python}", "-c", "raise SystemExit(7)"], "ok_exits": [7]},
+        {**command, "id": "fixture.deleted", "inputs": {"globs": ["deleted.txt"], "if_empty": "skip"}},
+        {**command, "id": "fixture.existing", "inputs": {"globs": ["fixture.txt"], "changed_only": False}},
+    ]
+    result_dod = repo / "result-dod/tooling.yaml"
+    result_dod.parent.mkdir()
+    write_json(result_dod, {**definition, "checks": result_checks, "applies_to": ["deleted.txt"]})
+    (repo / "deleted.txt").write_text("input", encoding="utf-8")
+    git("add", "result-dod", "deleted.txt")
+    commit("Add input checks")
+    git("branch", "main")
+    git("rm", "deleted.txt")
+    commit("Delete matching input")
+    expect(report, "green_results", invoke("run_gate.py", "--type", "tooling", "--task", "fixture",
+           "--dod-dir", result_dod.parent, "--base", "main", cwd=repo), 0, "overall", "green")
+    clean = read_manifest()
+    report["results_repo"] = clean["repo"]
+    checks = {c["id"]: c for c in clean["checks"]}
+    if (clean["repo"]["dirty"] or checks["fixture.empty"]["status"] != "skipped"
+            or checks["fixture.always"]["exit"] != 7 or checks["fixture.deleted"]["status"] != "pass"):
+        raise ValueError("expected a clean run with a valid skip, exit 7 and a checked deletion")
+
+    for cid, field, value in [
+        ("fixture.present", "status", "skipped"),
+        ("fixture.present", "exit", 1),
+        ("gate.scope", "exit", 1),
+        ("fixture.always", "exit", 0),
+        ("fixture.always", "status", "skipped"),
+        ("fixture.deleted", "exit", 1),
+        ("fixture.deleted", "status", "skipped"),
+        ("fixture.existing", "status", "skipped"),
+    ]:
+        name = f"red_{cid}_{field}"
+        modified = [{**c, field: value} if c["id"] == cid else c for c in clean["checks"]]
+        write_json(manifest, {**clean, "checks": modified})
+        expect(report, name + "_verify", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", cid)
+        expect(report, name + "_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+    write_json(manifest, clean)
+    expect(report, "green_results_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+    expect(report, "green_results_hook", invoke(*hook, cwd=repo), 0, "decision", None)
+
     git("-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
         "-c", "core.hooksPath=" + str(repo / "no-hooks"), "-c", "commit.gpgsign=false",
         "commit", "--quiet", "--allow-empty", "-m", "New HEAD, same tree")
