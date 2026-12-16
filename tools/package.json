@@ -1,0 +1,10 @@
+{
+  "name": "pig-game-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Node tools of the game repo (tools/). gltf-validator: Khronos glTF validator for the asset-3d and animation gates (tools/assets/checks/gltf_validate.js). Install: npm ci in tools/.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "gltf-validator": "2.0.0-dev.3.10"
+  }
+}

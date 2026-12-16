@@ -1,0 +1,1014 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_swarm_7a3506",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "logs/2026-12-12_cl4uneck_swarm_7a3506",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "google/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-FIX-MAIN-AUDIT-K0-LOG-review",
+      "title": "Повторное ревью K3 dev#280 и base#36",
+      "summary": "RETURN FOR REVISION: воспроизведена регрессия APPROVED->CHANGES_REQUESTED в approval_problem",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-astra",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-ORCH-PURE-MANAGER-rebase",
+      "title": "Разрешение конфликта PR #252 с main",
+      "summary": "Merge origin/main в task/247-orch-pure-manager-k1 (b70f1f02), проверки зелёные, запушено",
+      "status": "done",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-SUBAGENT-k3-counter",
+      "title": "Разрешение конфликта и правка COUNTER в PR #214",
+      "summary": "Merge origin/main + дословный COUNTER и P2 в AGENTS.md (bc205993), запушено",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 120,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-SUBAGENT-k1-counter",
+      "title": "Правки COUNTER и P2 в PR #215",
+      "summary": "Merge origin/main + дословные COUNTER #1/#2 и P2 в continue-work/proposal/subagents (1c47850b), запушено",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-CLAIM-SESSION-review",
+      "title": "Ревью PR dev#315 (AUD-CLAIM-SESSION)",
+      "summary": "RETURN FOR REVISION: воспроизведены 2 P1 сценария в tools/swarm_claim.py",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 240,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-RECORD-review",
+      "title": "Ревью K0 PR base#40 (AUD-RECORD)",
+      "summary": "RECOMMEND MERGE",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SYNC-review",
+      "title": "Ревью K0 PR dev#266 (SW-SYNC)",
+      "summary": "RECOMMEND MERGE",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-T3-ROUTING-review",
+      "title": "Повторное ревью PR dev#191 (SW-T3-ROUTING)",
+      "summary": "RETURN FOR REVISION: конфликт task-delegation/SKILL.md и незакрытый P1 по задержке до старта Packet",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 300,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-6-SETUP-HUMAN-CHECKLIST-review",
+      "title": "Ревью K0 PR base#37",
+      "summary": "RETURN FOR REVISION: 2 P1 в чек-листе (путь install-agent-guards в base и ложное подтверждение Codex trust через pre-push)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "FU-TOOLCHAIN-1-1-review",
+      "title": "Ревью K0 PR base#39",
+      "summary": "RECOMMEND MERGE (1 P2 по примеру команды save_project)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "FU-ZR12-P2-review",
+      "title": "Ревью PR base#38 (FU-ZR12-P2)",
+      "summary": "RETURN FOR REVISION: P1 противоречие Р16 и ADR-004 в design/breed-progression/README.md",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 150,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-STATS-TRUTH-review",
+      "title": "Ревью PR dev#316 (AUD-STATS-TRUTH)",
+      "summary": "RETURN FOR REVISION: P1 усреднение по full_n вместо known_runs в supervisor_sync.py",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 420,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-PR-REVIEW-P2-review",
+      "title": "Ревью PR dev#287 (SI-PR-REVIEW-P2)",
+      "summary": "RECOMMEND MERGE (P2 по классу в описании и формулировкам п.2/пп.3-5)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 65,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-ORCH-PROVIDER-LAST-p2-review",
+      "title": "Ревью PR dev#293 (P2 по #233)",
+      "summary": "RECOMMEND MERGE",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-04-review",
+      "title": "Проверка proposal PR base#35 (SI-04)",
+      "summary": "COUNTER раунда 1 от cl4uneck уже открыт на текущей голове d76d73b5; дубликат не публиковался, ждёт правки автора",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 220,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-GUARD-SYSPATH-review",
+      "title": "Ревью PR dev#289 (SI-GUARD-SYSPATH)",
+      "summary": "RETURN FOR REVISION: P1 нужен интеграционный тест через вход хука, а не только unit is_trusted_tool()",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 210,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ZR-05-review",
+      "title": "Ревью PR dev#288 (ЗР-05)",
+      "summary": "RECOMMEND MERGE (google/gemini-4-hydrogen high, 3 P2)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "google/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-07-RECHECK-review",
+      "title": "Ревью PR dev#292 (SI-07-RECHECK)",
+      "summary": "RECOMMEND MERGE (google/gemini-4-hydrogen high, 72/72 тестов, 0 замечаний)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "google/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PARALLEL-TESTS-IMPL-review",
+      "title": "Ревью PR dev#296 (SW-PARALLEL-TESTS-IMPL)",
+      "summary": "RECOMMEND MERGE (google/gemini-4-hydrogen high, 12/12 + 4/4 тестов, P2 нет отчёта code-reviewer)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "google/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PR-REVIEW-IMPL-k3-rebase",
+      "title": "Разрешение конфликта и проверки K3 PR #248",
+      "summary": "Merge origin/main (ee266180), 173/173 test_merge OK, 4 файла K3+companions, запушено",
+      "status": "done",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 1712,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "return",
+      "at": "2026-12-12T15:54:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 280,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "abf3ced8c065ddf7a73f8a9ab9dd625c364ebca3"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T15:54:14Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 36,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "2d53e79a814e27a7e1fd8ade5b5b4929df6c188b"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T15:58:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 315,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "7502d42562fcbb37211c824f53e83c8addcb7dfd"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:00:14Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 40,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "e0f2afade82250b96fd99f4fc3cc9a350fcbca13"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:00:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 266,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "e3cb37b77f99c49e41693c0720c2bd6450a79405"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T16:01:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 191,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "62a9cd180496a2421bc08109172713b3c33b9e3e"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T16:02:14Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 37,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "f23a64c2d1ab0db39d4ba36d58707a2c379e6331"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:02:40Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 39,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "c053bd0c57bb90d5a86759a822c91562fd134784"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T16:03:35Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 38,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "1e7e84f9a648257097cbf369a8878f7276e84723"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T16:04:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 316,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "c5dce779031e8f79b7d5d7d62109c29397569469"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:06:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 287,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "1154415813e55ffdbdc85ba7d4283fe2822ff6f7"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:07:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 293,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "f9de914cc18f2bfd63b88a3edcf444e432c6f7b5"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T16:08:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 289,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "02d9a5c8664c07a26c2c2a0dbdeafde6b8a4cb69"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T16:09:12Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "tool",
+        "where": "tests/test_merge.py",
+        "what": "tools/merge --full-gate timed out at 1200s on Windows solely on test_merge (28/29 suites passed)",
+        "cost_min": 21,
+        "fix": "Split/shard test_merge.py or reduce temp git repo overhead on Windows"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T16:09:23Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "tool",
+        "where": "tests/test_merge.py",
+        "issue": 302,
+        "link": true
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T16:09:23Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "env",
+        "where": "tools/install-agent-guards",
+        "what": "Codex subagents running install-agent-guards --check inside old-branch worktrees fail on .codex-t3-workspace/hooks.json check",
+        "cost_min": 3,
+        "fix": "Run guard check once from main checkout in orchestrator and note executor mode in task brief"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:11:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 288,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "da0f69a8ac06712903cc609ec9e1b3d5f5edc0c5"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:14:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 292,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "b2351cec759f6cc6119972f5e859c4c66a2c65e5"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T16:15:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 296,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "c9e30684ceccc2896508a0d3d7c191e46379a200"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T16:30:26Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 299,
+      "pr": 40,
+      "task_id": "AUD-RECORD",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K0",
+        "sha": "e0f2afade82250b96fd99f4fc3cc9a350fcbca13"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 54.0,
+      "end_left_pct": 43.1
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "id": "stage1.inspection_dogs",
+  "stage": "stage1",
+  "kind": "random",
+  "trigger": {
+    "type": "time_of_day",
+    "when": "inspection"
+  },
+  "conditions": [
+    {
+      "var": "run.players",
+      "op": ">=",
+      "value": 6
+    },
+    {
+      "var": "player.trait",
+      "op": "==",
+      "value": "trait.lazy"
+    }
+  ],
+  "weight": 0,
+  "cooldownRuns": 1,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "grant_trait",
+      "value": "trait.ghost"
+    },
+    {
+      "type": "show_caption"
+    }
+  ],
+  "cutsceneId": null,
+  "textKeys": [
+    "events.inspection_dogs.title"
+  ],
+  "lore": {
+    "seed": null,
+    "evidence": [
+      "D"
+    ]
+  },
+  "humorSource": "Dogs inspect the inspectors."
+}

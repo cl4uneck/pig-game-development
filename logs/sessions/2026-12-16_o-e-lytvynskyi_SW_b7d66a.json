@@ -1,0 +1,235 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T13:13:18.949669+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "SW",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "49e70d858002a1dab9603dd71e97473aac4e3fa1",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T13:13:26.287978+00:00",
+      "task_id": "SW-AUDIT-INIT",
+      "title": "SW audit: стартовые проверки",
+      "summary": "Проверены guards, inventory, профиль, лимиты Codex и состояние аналитики.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a:0:0",
+          "at": "2026-12-16T13:13:26.287978+00:00",
+          "role": "library-supervisor",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "library-maintenance",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:15:43.263337+00:00",
+      "task_id": "SW-AUDIT-SESSION-METRICS",
+      "title": "Агрегация session logs v2 по суточным интервалам",
+      "summary": "Подсчитаны завершения, события и медианы claim→release по origin/main 2354703; ограничения отсутствующих finished_at переданы в отчёте.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a:1:0",
+          "at": "2026-12-16T13:15:43.263337+00:00",
+          "role": "library-supervisor",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "library-maintenance",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:17:36.321799+00:00",
+      "task_id": "SW-AUDIT-QUEUE-CHECK",
+      "title": "Контрольный пересчёт среза и зависимостей",
+      "summary": "Проверены срез очереди, зависимости и актуальность пяти issues на GitHub.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a:2:0",
+          "at": "2026-12-16T13:17:36.321799+00:00",
+          "role": "library-supervisor",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:17:36.446982+00:00",
+      "task_id": "SW-AUDIT-QUEUE-GRAPH",
+      "title": "Срез и граф GitHub очереди",
+      "summary": "Подготовлены срез GitHub очереди и граф зависимостей.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a:3:0",
+          "at": "2026-12-16T13:17:36.446982+00:00",
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:17:36.580378+00:00",
+      "task_id": "SW-AUDIT-HISTORY",
+      "title": "Агрегация истории задач и PR",
+      "summary": "Выполнена агрегация истории задач и PR.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_b7d66a:4:0",
+          "at": "2026-12-16T13:17:36.580378+00:00",
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T13:17:40.954861+00:00"
+}

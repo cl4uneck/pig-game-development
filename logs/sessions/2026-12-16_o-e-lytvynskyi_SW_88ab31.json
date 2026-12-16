@@ -1,0 +1,2357 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T13:27:32.498690+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "SW",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T13:28:53.678835+00:00",
+      "task_id": "SW-QUEUE-FIX",
+      "title": "Исправление метаданных очереди #1296 и #118",
+      "summary": "1296: зависимость #1306 перенесена в depends_on, status:blocked; 118: отражён merged PR #1308 и остаток, status:ready с partial-delivery.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:0:0",
+          "at": "2026-12-16T13:28:53.678835+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:31:49.228983+00:00",
+      "task_id": "SW-SLICE",
+      "title": "QA seed по сценариям M2–M6",
+      "summary": "Проверены сценарии, имеющиеся тесты и снимок очереди; подтверждённых новых задач не выделено, пустой seed валиден.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:1:0",
+          "at": "2026-12-16T13:31:49.228983+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:33:08.950503+00:00",
+      "task_id": "SW-QUEUE-50-SLICE",
+      "title": "Нарезка задач порога очереди 50",
+      "summary": "Созданы #1317 и #1318, validate и plan успешны, SW-SLICE освобождён; #1317 claimed, #1318 blocked до завершения #1317, claim отклонён штатной проверкой.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:2:0",
+          "at": "2026-12-16T13:33:08.950503+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:35:08.949956+00:00",
+      "task_id": "SW-SLICE",
+      "title": "План независимых замеров 2.10",
+      "summary": "Подготовлены две карточки для s-mac и c-win, сверены #118, PR #1308, дубли и клейм; validate с актуальными ID очереди пройден; apply не выполнялся.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:3:0",
+          "at": "2026-12-16T13:35:08.949956+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:37:01.492279+00:00",
+      "task_id": "SW-QUEUE-50-DOC",
+      "title": "Синхронизировать решение о запасе очереди 50",
+      "summary": "Claim недоступен: status:blocked, зависимость SW-QUEUE-50 не закрыта; dry-run отказал.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:4:0",
+          "at": "2026-12-16T13:37:01.492279+00:00",
+          "role": "tech-writer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:40:40.702050+00:00",
+      "task_id": "SW-QUEUE-50-DOC",
+      "title": "Синхронизировать решение о запасе очереди 50",
+      "summary": "ADR-017, реестр и документация; PR base#184",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:5:0",
+          "at": "2026-12-16T13:40:40.702050+00:00",
+          "role": "tech-writer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:41:12.404964+00:00",
+      "task_id": "SW-SLICE",
+      "title": "SW-SLICE #17. Прикладные карточки конвейера, локализации и журнала",
+      "summary": "Seed pig-queue50-tools.json на base 7f9ed21 и development 90ecccd. Проверены GitHub и снимок, воспроизведены расхождения линта GLB, ключа vote.result, токена ввода и JSONL/PII. validate и plan прошли, 15 новых ready без блокеров. Без apply.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:6:0",
+          "at": "2026-12-16T13:41:12.404964+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:41:47.810224+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Нарезка очереди: совместимость сохранений и замеры среды",
+      "summary": "Созданы #1319, #1320, #1321; #118 ожидает 2.10.2 и 2.10.3 с partial-delivery; #17 освобождена.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:7:0",
+          "at": "2026-12-16T13:41:47.810224+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:43:01.776339+00:00",
+      "task_id": "SW-QUEUE-50",
+      "title": "Запас очереди 50 и защита зависимостей и частичных поставок",
+      "summary": "PR #1322, be8ab7eed7dee648afa323952e90a13d7380e522. Воспроизведены #1296 и #118, проверены 49/50, full-gate 87/87, ссылки и diff --check.",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:8:0",
+          "at": "2026-12-16T13:43:01.776339+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 87,
+        "suites_passed": 87,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T13:43:17.976936+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Подготовка 26 карточек игровой симуляции для #17",
+      "summary": "Пакет /tmp/pig-queue50-core.json по §8 и правилам 2.12. Сверены main base 7f9ed21, development 90ecccd, вопросы и PR. 57 закрытых зависимостей, 26 ready по validate и plan, без apply.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:9:0",
+          "at": "2026-12-16T13:43:17.976936+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:46:18.990884+00:00",
+      "task_id": "SW-SLICE-17-tools",
+      "title": "Публикация проверенных задач tool-engineer",
+      "summary": "Проверен и опубликован пакет issues 1323–1337; обновлений существующих задач нет.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:10:0",
+          "at": "2026-12-16T13:46:18.990884+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:46:20.920267+00:00",
+      "task_id": "SW-SLICE",
+      "title": "SW-SLICE #17. Ранние задачи сети и сверки журналов M3",
+      "summary": "Подготовлено 7 карточек в /tmp/pig-queue50-net.json. Проверены открытые и закрытые задачи, PR и соседние seed. На 90ecccd и 863fde4 в отдельной копии Sim.Core воспроизведены зависание при повторном возврате, допуск пятого участника и пропуск PigDied. validate и plan без ошибок, 7 ready, без apply.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:11:0",
+          "at": "2026-12-16T13:46:20.920267+00:00",
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:50:11.308433+00:00",
+      "task_id": "SW-SLICE",
+      "title": "SW-SLICE #17. Раскладки, Test API, боты и пересчёт отчётов",
+      "summary": "Для /tmp/pig-queue50-bots.json проверено 7 регрессий на 863fde4 в изолированной копии. Воспроизведены ошибка пересчёта B9 с alt, отказ load для условия B9, неверный хэш контекста и неполный хэш T0, пропуск цели после stop, потеря отчёта при отказе резерва и потеря замеров при пересчёте стада. Сверены issues, история PR и соседние seed. validate и plan успешны, 7 ready, без apply.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:12:0",
+          "at": "2026-12-16T13:50:11.308433+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:50:34.568548+00:00",
+      "task_id": "queue-check-115",
+      "title": "Проверка целостности очереди и клейма #115",
+      "summary": "Свежий snapshot: check без проблем; #115 claimed и свежий замок владельца; #118 blocked по открытым зависимостям; в 62 открытых swarm:task отсутствуют ошибки deps/depends_on.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:13:0",
+          "at": "2026-12-16T13:50:34.568548+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:51:58.340426+00:00",
+      "task_id": "SW-SLICE-17-ci",
+      "title": "Проверить реальные отказы локального Unity gate, харнесса и CI для SW-SLICE",
+      "summary": "Подготовлен /tmp/pig-queue50-ci.json. Проверены 15 задач по main 863fde4 и базе 7f9ed21 на FakeUnity, временных Git-репозиториях и тестовых входах. validate --online и plan успешны, 15 новых, без обновлений. Без apply, клеймов и реального редактора.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:14:0",
+          "at": "2026-12-16T13:51:58.340426+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:52:18.648294+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Подготовка исправлений очереди до 50",
+      "summary": "Подготовлены 14 карточек; проверка замка и актуального состояния очереди.",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:15:0",
+          "at": "2026-12-16T13:52:18.648294+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T13:55:51.696057+00:00",
+      "task_id": "SW-SLICE-17-core",
+      "title": "Проверка и публикация пакета игрового ядра под SW-SLICE #17",
+      "summary": "Из 26 кандидатов исключено 11. При 17 доступных созданы только #1338–#1352, 15 ready. SW-SLICE освобождён в ready. В контрольном снимке доступно 28, до 50 осталось 22. Проверены маркеры, критерии и события всех 15 задач. Внешнее замечание check по #1318, без изменений других задач.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:16:0",
+          "at": "2026-12-16T13:55:51.696057+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T14:18:29.888005+00:00",
+      "task_id": "SW-SLICE-17-queue50",
+      "title": "Пополнение SW-SLICE #17 до порога 50 и проверка резерва",
+      "summary": "dev cc58a73 в e98fc93, base 4f30dcd, #1317/#1318 completed. Post-merge unblock без изменений. validate --online и plan для 29 задач, 10 sim с unity-editor по §8. Под двумя свободными клеймами созданы 22 (#1354–#1375) и 1 (#1378), 0 обновлений. После HTTP 403 при чтении получен новый снимок перед повтором. Оба клейма освобождены. На 14:17:39 UTC доступны 51/50, также разблокирована #1296. Проверены маркеры и события 23 задач. check сообщает чужой claim_without_label #1324. Резерв 6 в Reports/queue/2026-12-16-ready-reserve.json вне Git.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:17:0",
+          "at": "2026-12-16T14:18:29.888005+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T14:20:49.732925+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Подготовка seed M0–M2",
+      "summary": "Подготовка seed для нарезки очереди.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:18:0",
+          "at": "2026-12-16T14:20:49.732925+00:00",
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T14:20:49.859897+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Подготовка seed M3–M6",
+      "summary": "Подготовка seed для нарезки очереди.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:19:0",
+          "at": "2026-12-16T14:20:49.859897+00:00",
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T14:22:09.407237+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Финальный контроль очереди и журнала",
+      "summary": "Снимок UTC 14:21: 50/50 доступно, 56 созданных карточек, резерв 6; check: чужой claim_without_label #1324, метка ready, клейм cl4uneck, PR не найден. Аналитика pending_merge.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_88ab31:20:0",
+          "at": "2026-12-16T14:22:09.407237+00:00",
+          "role": "library-supervisor",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "library-maintenance",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "dev_analytics",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:30:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:32:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1317,
+      "pr": null,
+      "task_id": "SW-QUEUE-50",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "SW-QUEUE-50",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:32:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1318,
+      "pr": null,
+      "task_id": "SW-QUEUE-50-DOC",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "SW-QUEUE-50-DOC",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:32:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 2,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 1,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:32:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:32:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1317,
+      "pr": null,
+      "task_id": "SW-QUEUE-50",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1317-queue-50",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:36:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1317,
+      "pr": null,
+      "task_id": "SW-QUEUE-50",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:37:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:38:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1318,
+      "pr": null,
+      "task_id": "SW-QUEUE-50-DOC",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1318-queue-50-doc",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:39:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1319,
+      "pr": null,
+      "task_id": "M4-SCHEMA-SAVE-MEMORY-DISK-COMPAT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SCHEMA-SAVE-MEMORY-DISK-COMPAT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:39:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:40:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1318,
+      "pr": null,
+      "task_id": "SW-QUEUE-50-DOC",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:40:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1318,
+      "pr": null,
+      "task_id": "SW-QUEUE-50-DOC",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:40:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1320,
+      "pr": null,
+      "task_id": "2.10.2",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "2.10.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:40:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1321,
+      "pr": null,
+      "task_id": "2.10.3",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "2.10.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:40:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 2,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 2,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:41:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:42:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1317,
+      "pr": null,
+      "task_id": "SW-QUEUE-50",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:43:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1317,
+      "pr": null,
+      "task_id": "SW-QUEUE-50",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:44:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1323,
+      "pr": null,
+      "task_id": "A7.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A7.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1324,
+      "pr": null,
+      "task_id": "A7.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A7.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1325,
+      "pr": null,
+      "task_id": "A7.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A7.4",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1326,
+      "pr": null,
+      "task_id": "1.13+.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.13+.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1327,
+      "pr": null,
+      "task_id": "1.13+.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.13+.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1328,
+      "pr": null,
+      "task_id": "1.13/1.18+.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.13/1.18+.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1329,
+      "pr": null,
+      "task_id": "1.13/1.18+.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.13/1.18+.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1330,
+      "pr": null,
+      "task_id": "2.20.11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.20.11",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1331,
+      "pr": null,
+      "task_id": "2.20.12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.20.12",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1332,
+      "pr": null,
+      "task_id": "2.20.13",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.20.13",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1333,
+      "pr": null,
+      "task_id": "2.20.14",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.20.14",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1334,
+      "pr": null,
+      "task_id": "2.18.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.18.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1335,
+      "pr": null,
+      "task_id": "2.17.14",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.17.14",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1336,
+      "pr": null,
+      "task_id": "2.17.15",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.17.15",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1337,
+      "pr": null,
+      "task_id": "2.17.16",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "2.17.16",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:45:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 15,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 15,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:46:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:50:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1338,
+      "pr": null,
+      "task_id": "M3-SIM-L1-ROUTE-LIMITS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-L1-ROUTE-LIMITS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1339,
+      "pr": null,
+      "task_id": "M3-SIM-DAY-TICK",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-DAY-TICK",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1340,
+      "pr": null,
+      "task_id": "M3-SIM-FATIGUE-RESOURCES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-FATIGUE-RESOURCES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1341,
+      "pr": null,
+      "task_id": "M3-SIM-FARM-FEEDING",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-FARM-FEEDING",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1342,
+      "pr": null,
+      "task_id": "M3-SIM-ABILITY-RESOURCES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-ABILITY-RESOURCES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1343,
+      "pr": null,
+      "task_id": "M3-SIM-HIGH-THRESHOLD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-HIGH-THRESHOLD",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-MOUTH-OWNERSHIP",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1345,
+      "pr": null,
+      "task_id": "M3-SIM-VOTE-RUN-ACTIONS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-VOTE-RUN-ACTIONS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:52:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1346,
+      "pr": null,
+      "task_id": "M3-SIM-ESCAPE-CROSSING",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-ESCAPE-CROSSING",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1347,
+      "pr": null,
+      "task_id": "M3-SIM-ESCAPE-SCORE-TAGS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-ESCAPE-SCORE-TAGS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1348,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-END",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-LITTER-END",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1349,
+      "pr": null,
+      "task_id": "M3-SIM-PASSAGE-OBSERVATIONS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-PASSAGE-OBSERVATIONS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1350,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-RESUME",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-LITTER-RESUME",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1351,
+      "pr": null,
+      "task_id": "M3-SIM-ESCAPE-RESUME",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-ESCAPE-RESUME",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1352,
+      "pr": null,
+      "task_id": "M3-SIM-STAGE-NOISE-RESUME",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-STAGE-NOISE-RESUME",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T13:53:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 15,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 15,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:53:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T14:00:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1354,
+      "pr": null,
+      "task_id": "M2-2.3-HERD-RECOUNT.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M2-2.3-HERD-RECOUNT.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1355,
+      "pr": null,
+      "task_id": "B4.4.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B4.4.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1356,
+      "pr": null,
+      "task_id": "B4.4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B4.4.4",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1357,
+      "pr": null,
+      "task_id": "B4.4.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B4.4.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B4.4.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1359,
+      "pr": null,
+      "task_id": "M3-GUEST-REJOIN-CASES.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-GUEST-REJOIN-CASES.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1360,
+      "pr": null,
+      "task_id": "M3-GUEST-REJOIN-CASES.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-GUEST-REJOIN-CASES.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1361,
+      "pr": null,
+      "task_id": "M2-SIM-SAFE-JOIN-GATE.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M2-SIM-SAFE-JOIN-GATE.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1362,
+      "pr": null,
+      "task_id": "B2b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B2b.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1363,
+      "pr": null,
+      "task_id": "B2b.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B2b.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1364,
+      "pr": null,
+      "task_id": "M3-B9-COUNTERMEASURE-RECOUNT.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-B9-COUNTERMEASURE-RECOUNT.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1365,
+      "pr": null,
+      "task_id": "B4.2.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "B4.2.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1366,
+      "pr": null,
+      "task_id": "M3-8-R33-RECOUNT.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-8-R33-RECOUNT.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1367,
+      "pr": null,
+      "task_id": "M3-5-FIRST-JOIN-RECOUNT.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-5-FIRST-JOIN-RECOUNT.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:03:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1368,
+      "pr": null,
+      "task_id": "A6b.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6b.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1369,
+      "pr": null,
+      "task_id": "A6b.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6b.4",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1370,
+      "pr": null,
+      "task_id": "A6b.5",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6b.5",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1371,
+      "pr": null,
+      "task_id": "A6b.6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6b.6",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1372,
+      "pr": null,
+      "task_id": "A6b.7",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6b.7",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1373,
+      "pr": null,
+      "task_id": "A6a.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "A6a.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1374,
+      "pr": null,
+      "task_id": "1.11+.1.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.11+.1.1",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1375,
+      "pr": null,
+      "task_id": "1.11+.1.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.11+.1.2",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:04:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 22,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 22,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T14:04:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T14:07:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:08:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 0,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 0,
+        "blocked": 0,
+        "human": 0,
+        "errors": 1
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:16:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1378,
+      "pr": null,
+      "task_id": "1.11+.1.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "1.11+.1.3",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T14:16:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T14:16:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T14:22:14.595850+00:00"
+}

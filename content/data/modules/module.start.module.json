@@ -1,0 +1,80 @@
+{
+  "$schema": "../../schemas/module.schema.json",
+  "schemaVersion": 1,
+  "id": "module.start",
+  "slotType": "entry",
+  "footprint": {"minMm": [0, 0, -2000], "maxMm": [4000, 2000, 2000]},
+  "sockets": [{"id": "east", "type": "lane", "positionMm": [4000, 0, 0], "direction": "east"}],
+  "variations": [
+    {
+      "variationId": "greybox",
+      "allowedRotations": [0],
+      "geometryRef": "resource.start_mesh",
+      "collisionRef": "resource.start_collision",
+      "graph": {
+        "nodes": [
+          {"id": "east", "positionMm": [4000, 0, 0], "socketId": "east"},
+          {"id": "spawn", "positionMm": [1000, 0, 0]}
+        ],
+        "edges": [
+          {
+            "id": "spawn_to_east",
+            "from": "spawn",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          },
+          {
+            "id": "east_to_spawn",
+            "from": "east",
+            "to": "spawn",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [
+        {"id": "spawn", "nodeId": "spawn", "type": "spawn"},
+        {"id": "watch", "nodeId": "east", "type": "guard_post"}
+      ],
+      "guardVisibility": [{"guardId": "watch", "visiblePointIds": ["spawn", "watch"]}]
+    },
+    {
+      "variationId": "alt",
+      "allowedRotations": [0],
+      "geometryRef": "resource.start_alt_mesh",
+      "collisionRef": "resource.start_alt_collision",
+      "graph": {
+        "nodes": [
+          {"id": "east", "positionMm": [4000, 0, 0], "socketId": "east"},
+          {"id": "spawn", "positionMm": [1000, 0, 0]}
+        ],
+        "edges": [
+          {
+            "id": "spawn_to_east",
+            "from": "spawn",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          },
+          {
+            "id": "east_to_spawn",
+            "from": "east",
+            "to": "spawn",
+            "requirements": [],
+            "clearanceMm": {"width": 1200, "height": 1000},
+            "routeIds": []
+          }
+        ]
+      },
+      "keyPoints": [
+        {"id": "spawn", "nodeId": "spawn", "type": "spawn"},
+        {"id": "watch", "nodeId": "east", "type": "guard_post"}
+      ],
+      "guardVisibility": [{"guardId": "watch", "visiblePointIds": ["spawn", "watch"]}]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_Serafym-lab_M4_121473",
+  "date": "2026-12-16",
+  "contributor": "Serafym-lab",
+  "milestone": "M4",
+  "branch": "task/1296-sim-runner-corpus-mode",
+  "worktree": true,
+  "base_sha": "7f2de0982256994cdcc948c5b0400466b514b491",
+  "orchestrator_model": "dfmodel",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "s-mac",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T14:39:10.785468+00:00"
+}

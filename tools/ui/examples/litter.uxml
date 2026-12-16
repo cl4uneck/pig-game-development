@@ -1,0 +1,5 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="litter.uss" />
+    <ui:Label class="breed-label" text="breed.landrace.name" />
+    <ui:Button name="select-breed" class="breed-label selected" text="breed.mangalica.name" />
+</ui:UXML>
