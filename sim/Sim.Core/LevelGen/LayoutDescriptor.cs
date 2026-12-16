@@ -46,6 +46,20 @@ namespace Sim.Core.LevelGen
             RainIntensity = rain;
         }
 
+        // A guest consumes the host's ordered placements without running the generator.
+        public static LayoutDescriptor FromPlacements(ulong seed, string stage, string version, string context,
+            SlotPlacement[] slots, int? rain)
+        {
+            SlotPlacement.Require(stage, @"stage(\.[a-z0-9_]+)+");
+            SlotPlacement.Require(version, "[0-9a-f]{64}");
+            SlotPlacement.Require(context, "[0-9a-f]{64}");
+            if (slots.Length == 0) throw new ArgumentException("Missing slots");
+            for (int i = 1; i < slots.Length; ++i)
+                if (string.CompareOrdinal(slots[i - 1].SlotId, slots[i].SlotId) >= 0)
+                    throw new ArgumentException("Expected unique slots in canonical order");
+            return new LayoutDescriptor(seed, stage, version, context, slots, rain);
+        }
+
         public byte[] CanonicalBytes()
         {
             var json = new StringBuilder("{\"conditions\":[");
