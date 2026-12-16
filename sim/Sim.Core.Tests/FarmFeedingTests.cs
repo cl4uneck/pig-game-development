@@ -484,4 +484,173 @@ public class FarmFeedingTests
         Assert.Throws<ArgumentOutOfRangeException>(() => feeding.TryApplyFarmFeeding(day1, "farm-ev", float.NaN));
         Assert.Throws<ArgumentOutOfRangeException>(() => feeding.TryApplyFarmFeeding(day1, "farm-ev", float.PositiveInfinity));
     }
+
+    [Fact]
+    public void ControlledFeedThenDisconnectBeforeFarmFeeding_ExcludesAlreadyFedPig_PreservesOtherNpcGrowth_AndGrowsNextDay()
+    {
+        DayPhaseClock clock = CanonicalClock();
+        RunFlowSnapshot day1 = StartDayOne();
+        var relay = CreateLitter(runSeed: 42UL, siblingCount: 3, initialWeightKg: 1.5f);
+        var feeding = new FarmFeeding(relay);
+
+        TakeControl(relay, peerId: 100UL, pigId: 1, tick: 0);
+        var body1 = MakeBody(1.5, feedGainKg: 1.0);
+
+        // Day 1: Peer 100 feeds Pig 1 (1.5 -> 2.5 kg), then disconnects before farm feeding.
+        Assert.True(feeding.TryFeedControlledPig(day1, 100UL, 1, body1, "ctrl-d1-p1").Accepted);
+        Assert.True(feeding.HasControlledPigFedOnDay(1, 1));
+        Assert.True(relay.DisconnectPlayer(100UL));
+        Assert.Equal(0UL, relay.GetSibling(1)!.ControllerPeerId);
+
+        // Day 1 farm feeding must skip Pig 1 while still growing remaining free NPCs (Pig 2 & Pig 3).
+        FarmFeedingResult day1Farm = feeding.TryApplyFarmFeeding(day1, "farm-d1", 1.0f);
+        Assert.True(day1Farm.Accepted);
+        Assert.Equal(2.5f, relay.GetSibling(1)!.WeightKg, 5);
+        Assert.Empty(relay.GetSibling(1)!.Skills);
+        Assert.Equal(2.2f, relay.GetSibling(2)!.WeightKg, 5);
+        Assert.Single(relay.GetSibling(2)!.Skills);
+        Assert.Equal(2.2f, relay.GetSibling(3)!.WeightKg, 5);
+        Assert.Single(relay.GetSibling(3)!.Skills);
+
+        // Peer 100 reconnects on Day 1: BodyResources and Relay stay synchronized at 2.5 kg.
+        JoinResult rejoin = relay.JoinPlayer(100UL, 10);
+        Assert.Equal(JoinOutcome.ReconnectedToPrevious, rejoin.Outcome);
+        Assert.Equal(1, rejoin.AssignedPigId);
+        Assert.Equal(2.5, body1.Weight, 12);
+        Assert.Equal((float)body1.Weight, relay.GetSibling(1)!.WeightKg, 5);
+
+        // Day 2: if Pig 1 is disconnected as an NPC before Day 2 farm feeding, it grows normally on Day 2.
+        RunFlowSnapshot day2 = AdvanceToNextMorning(clock, day1, 0);
+        Assert.True(relay.DisconnectPlayer(100UL));
+        Assert.True(feeding.TryApplyFarmFeeding(day2, "farm-d2", 1.0f).Accepted);
+        Assert.Equal(3.2f, relay.GetSibling(1)!.WeightKg, 5);
+        Assert.Equal(2, relay.GetSibling(1)!.Skills.Count);
+        Assert.Equal(2.9f, relay.GetSibling(2)!.WeightKg, 5);
+        Assert.Equal(2.9f, relay.GetSibling(3)!.WeightKg, 5);
+    }
+
+    [Fact]
+    public void FarmFeedingThenJoinSameDay_RejectsControlledFeedForNpcFedOffscreen_WithoutMutatingOrBlockingOtherPigsOrNextDay()
+    {
+        DayPhaseClock clock = CanonicalClock();
+        RunFlowSnapshot day1 = StartDayOne();
+        var relay = CreateLitter(runSeed: 42UL, siblingCount: 3, initialWeightKg: 1.5f);
+        var feeding = new FarmFeeding(relay);
+
+        // Peer 100 controls Pig 1 (not yet fed); Pig 2 and Pig 3 are free NPCs.
+        TakeControl(relay, peerId: 100UL, pigId: 1, tick: 0);
+        var body1 = MakeBody(1.5, feedGainKg: 1.0);
+
+        // Day 1 farm feeding runs -> Pig 2 & Pig 3 get +0.7 kg (1.5 -> 2.2) and 1 skill; Pig 1 does not.
+        FarmFeedingResult day1Farm = feeding.TryApplyFarmFeeding(day1, "farm-d1", 1.0f);
+        Assert.True(day1Farm.Accepted);
+        Assert.Equal(1.5f, relay.GetSibling(1)!.WeightKg, 5);
+        Assert.Equal(2.2f, relay.GetSibling(2)!.WeightKg, 5);
+        Assert.Single(relay.GetSibling(2)!.Skills);
+
+        // Peer 200 joins on Day 1 and selects Pig 2.
+        TakeControl(relay, peerId: 200UL, pigId: 2, tick: 5);
+        var body2 = MakeBody(relay.GetSibling(2)!.WeightKg, feedGainKg: 1.0);
+        ulong body2HashBefore = body2.ComputeStateHash();
+        ulong feedingHashBefore = feeding.ComputeStateHash();
+
+        // Peer 200 cannot feed Pig 2 again on Day 1; rejection causes zero mutation and does not consume eventId.
+        FarmFeedingResult blockedSameDay = feeding.TryFeedControlledPig(day1, 200UL, 2, body2, "ctrl-p2-reuse-check");
+        Assert.False(blockedSameDay.Accepted);
+        Assert.Equal(FarmFeedingRejection.AlreadyFedToday, blockedSameDay.Rejection);
+        Assert.Equal(0.0, blockedSameDay.AppliedGainKg);
+        Assert.Equal(2.2, body2.Weight, 5);
+        Assert.Equal(2.2f, relay.GetSibling(2)!.WeightKg, 5);
+        Assert.Equal(body2HashBefore, body2.ComputeStateHash());
+        Assert.Equal(feedingHashBefore, feeding.ComputeStateHash());
+
+        // Peer 100's Pig 1 was controlled during farm feeding (never fed on Day 1) -> can still eat on Day 1.
+        FarmFeedingResult pig1Day1 = feeding.TryFeedControlledPig(day1, 100UL, 1, body1, "ctrl-d1-p1");
+        Assert.True(pig1Day1.Accepted);
+        Assert.Equal(2.5, body1.Weight, 12);
+        Assert.Equal(2.5f, relay.GetSibling(1)!.WeightKg, 5);
+
+        // Day 2: Pig 2 can be fed normally (and rejected Day 1 eventId was not consumed).
+        RunFlowSnapshot day2 = AdvanceToNextMorning(clock, day1, 0);
+        FarmFeedingResult pig2Day2 = feeding.TryFeedControlledPig(day2, 200UL, 2, body2, "ctrl-p2-reuse-check");
+        Assert.True(pig2Day2.Accepted);
+        Assert.Equal(3.2, body2.Weight, 5);
+        Assert.Equal(3.2f, relay.GetSibling(2)!.WeightKg, 5);
+    }
+
+    [Fact]
+    public void SameDayFeedingExclusion_IsDeterministicAcrossRuns_AndAllowsFilteredRelayGrowthDirectly()
+    {
+        (ulong feedingHash, float[] weights, int[] skillCounts) RunScenario(ulong seed)
+        {
+            var relay = CreateLitter(seed, siblingCount: 4, initialWeightKg: 1.5f);
+            var feeding = new FarmFeeding(relay);
+            RunFlowSnapshot day1 = StartDayOne();
+
+            TakeControl(relay, 100UL, 1, tick: 0);
+            var body1 = MakeBody(1.5);
+            Assert.True(feeding.TryFeedControlledPig(day1, 100UL, 1, body1, "d1-p1").Accepted);
+            Assert.True(relay.DisconnectPlayer(100UL));
+
+            Assert.True(feeding.TryApplyFarmFeeding(day1, "d1-farm", 1.0f).Accepted);
+
+            TakeControl(relay, 200UL, 2, tick: 10);
+            var body2 = MakeBody(relay.GetSibling(2)!.WeightKg);
+            Assert.Equal(FarmFeedingRejection.AlreadyFedToday,
+                feeding.TryFeedControlledPig(day1, 200UL, 2, body2, "d1-p2").Rejection);
+
+            return (
+                feeding.ComputeStateHash(),
+                relay.Siblings.Select(s => s.WeightKg).ToArray(),
+                relay.Siblings.Select(s => s.Skills.Count).ToArray());
+        }
+
+        var a = RunScenario(777UL);
+        var b = RunScenario(777UL);
+        Assert.Equal(a.feedingHash, b.feedingHash);
+        Assert.Equal(a.weights, b.weights);
+        Assert.Equal(a.skillCounts, b.skillCounts);
+        Assert.Equal(new[] { 2.5f, 2.2f, 2.2f, 2.2f }, a.weights);
+        Assert.Equal(new[] { 0, 1, 1, 1 }, a.skillCounts);
+
+        // Direct LitterRelayState compatibility: unfiltered vs filtered ApplyOffscreenGrowthFromPlayerGain.
+        var direct = CreateLitter(777UL, siblingCount: 3, initialWeightKg: 1.5f);
+        direct.ApplyOffscreenGrowthFromPlayerGain(1.0f, pigId => pigId != 1);
+        Assert.Equal(1.5f, direct.GetSibling(1)!.WeightKg, 5);
+        Assert.Equal(2.2f, direct.GetSibling(2)!.WeightKg, 5);
+        Assert.Equal(2.2f, direct.GetSibling(3)!.WeightKg, 5);
+        Assert.Throws<ArgumentOutOfRangeException>(() => direct.ApplyOffscreenGrowthFromPlayerGain(-1f, _ => true));
+    }
+
+    [Fact]
+    public void DisconnectBeforeFarmFeeding_ThenReconnectSameDay_RejectsSecondFeed_WithoutChangingHasControlledFlag()
+    {
+        RunFlowSnapshot day1 = StartDayOne();
+        var relay = CreateLitter(runSeed: 55UL, siblingCount: 2, initialWeightKg: 1.5f);
+        var feeding = new FarmFeeding(relay);
+
+        TakeControl(relay, peerId: 100UL, pigId: 1, tick: 0);
+        // Peer 100 disconnects BEFORE feeding Pig 1; Pig 1 grows offscreen during farm feeding.
+        Assert.True(relay.DisconnectPlayer(100UL));
+        Assert.True(feeding.TryApplyFarmFeeding(day1, "farm-d1", 1.0f).Accepted);
+
+        Assert.False(feeding.HasControlledPigFedOnDay(1, 1));
+        Assert.True(feeding.HasOffscreenPigFedOnDay(1, 1));
+        Assert.True(feeding.HasPigFedOnDay(1, 1));
+        Assert.Equal(2.2f, relay.GetSibling(1)!.WeightKg, 5);
+
+        // Peer 100 reconnects on the same day and tries controlled feeding -> rejected as AlreadyFedToday.
+        JoinResult rejoin = relay.JoinPlayer(100UL, 10);
+        Assert.Equal(JoinOutcome.ReconnectedToPrevious, rejoin.Outcome);
+        Assert.Equal(1, rejoin.AssignedPigId);
+        var body1 = MakeBody(relay.GetSibling(1)!.WeightKg);
+        ulong hashBefore = body1.ComputeStateHash();
+
+        FarmFeedingResult retry = feeding.TryFeedControlledPig(day1, 100UL, 1, body1, "ctrl-after-offscreen");
+        Assert.False(retry.Accepted);
+        Assert.Equal(FarmFeedingRejection.AlreadyFedToday, retry.Rejection);
+        Assert.Equal(2.2, body1.Weight, 5);
+        Assert.Equal(2.2f, relay.GetSibling(1)!.WeightKg, 5);
+        Assert.Equal(hashBefore, body1.ComputeStateHash());
+    }
 }

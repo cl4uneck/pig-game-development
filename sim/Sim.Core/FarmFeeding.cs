@@ -51,6 +51,7 @@ namespace Sim.Core
         private readonly HashSet<int> _farmFedDays = new HashSet<int>();
         private readonly Dictionary<int, HashSet<string>> _controlledEventsByPig = new Dictionary<int, HashSet<string>>();
         private readonly Dictionary<int, HashSet<int>> _controlledDaysByPig = new Dictionary<int, HashSet<int>>();
+        private readonly Dictionary<int, HashSet<int>> _offscreenFedDaysByPig = new Dictionary<int, HashSet<int>>();
 
         public LitterRelayState Relay => _relay;
 
@@ -63,6 +64,12 @@ namespace Sim.Core
 
         public bool HasControlledPigFedOnDay(int pigId, int calendarDay) =>
             _controlledDaysByPig.TryGetValue(pigId, out HashSet<int>? days) && days.Contains(calendarDay);
+
+        public bool HasOffscreenPigFedOnDay(int pigId, int calendarDay) =>
+            _offscreenFedDaysByPig.TryGetValue(pigId, out HashSet<int>? days) && days.Contains(calendarDay);
+
+        public bool HasPigFedOnDay(int pigId, int calendarDay) =>
+            HasControlledPigFedOnDay(pigId, calendarDay) || HasOffscreenPigFedOnDay(pigId, calendarDay);
 
         /// <summary>
         /// Applies a confirmed feeding event for a player-controlled pig during the host's active
@@ -110,8 +117,7 @@ namespace Sim.Core
                 return Rejected(FarmFeedingRejection.DuplicateEvent, snapshot.Day);
             }
 
-            if (_controlledDaysByPig.TryGetValue(pigId, out HashSet<int>? fedDays) &&
-                fedDays.Contains(snapshot.Day))
+            if (HasPigFedOnDay(pigId, snapshot.Day))
             {
                 return Rejected(FarmFeedingRejection.AlreadyFedToday, snapshot.Day);
             }
@@ -131,12 +137,7 @@ namespace Sim.Core
             }
             seenEvents.Add(eventId);
 
-            if (fedDays == null)
-            {
-                fedDays = new HashSet<int>();
-                _controlledDaysByPig.Add(pigId, fedDays);
-            }
-            fedDays.Add(snapshot.Day);
+            RecordDayForPig(_controlledDaysByPig, pigId, snapshot.Day);
 
             return new FarmFeedingResult(FarmFeedingRejection.None, snapshot.Day, body.FeedWeightGainKg);
         }
@@ -175,9 +176,26 @@ namespace Sim.Core
                 return Rejected(FarmFeedingRejection.AlreadyFedToday, snapshot.Day);
             }
 
+            var eligibleNpcIds = new List<int>();
+            IReadOnlyList<SiblingState> siblings = _relay.Siblings;
+            for (int i = 0; i < siblings.Count; i++)
+            {
+                SiblingState sibling = siblings[i];
+                if (sibling.IsAlive && sibling.ControllerPeerId == 0 && !HasPigFedOnDay(sibling.Id, snapshot.Day))
+                {
+                    eligibleNpcIds.Add(sibling.Id);
+                }
+            }
+
+            var eligibleSet = new HashSet<int>(eligibleNpcIds);
+            _relay.ApplyOffscreenGrowthFromPlayerGain(referencePlayerGainKg, eligibleSet.Contains);
+
             _processedFarmEventIds.Add(eventId);
             _farmFedDays.Add(snapshot.Day);
-            _relay.ApplyOffscreenGrowthFromPlayerGain(referencePlayerGainKg);
+            for (int i = 0; i < eligibleNpcIds.Count; i++)
+            {
+                RecordDayForPig(_offscreenFedDaysByPig, eligibleNpcIds[i], snapshot.Day);
+            }
 
             return new FarmFeedingResult(
                 FarmFeedingRejection.None,
@@ -238,6 +256,23 @@ namespace Sim.Core
                 }
             }
 
+            var offscreenPigIds = new List<int>(_offscreenFedDaysByPig.Keys);
+            offscreenPigIds.Sort();
+            h = FoldInt32(h, offscreenPigIds.Count);
+            for (int i = 0; i < offscreenPigIds.Count; i++)
+            {
+                int pigId = offscreenPigIds[i];
+                h = FoldInt32(h, pigId);
+
+                var days = new List<int>(_offscreenFedDaysByPig[pigId]);
+                days.Sort();
+                h = FoldInt32(h, days.Count);
+                for (int j = 0; j < days.Count; j++)
+                {
+                    h = FoldInt32(h, days[j]);
+                }
+            }
+
             IReadOnlyList<SiblingState> siblings = _relay.Siblings;
             h = FoldInt32(h, siblings.Count);
             for (int i = 0; i < siblings.Count; i++)
@@ -256,6 +291,16 @@ namespace Sim.Core
             }
 
             return h;
+        }
+
+        private static void RecordDayForPig(Dictionary<int, HashSet<int>> map, int pigId, int calendarDay)
+        {
+            if (!map.TryGetValue(pigId, out HashSet<int>? days))
+            {
+                days = new HashSet<int>();
+                map.Add(pigId, days);
+            }
+            days.Add(calendarDay);
         }
 
         private static bool IsFeedingActive(RunFlowSnapshot snapshot) =>
