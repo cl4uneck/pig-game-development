@@ -1,0 +1,212 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_o-e-lytvynskyi_swarm_a516da",
+  "date": "2026-12-15",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-QUEUE-1",
+      "title": "Операционный снимок очереди",
+      "summary": "reap и unblock без изменений; snapshot: 749 issues, 17 PR, 0 claims; check без нарушений; 4 кандидата merge требуют Unity gate; next 2 кандидата; depth 4 ready, нужна нарезка",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE",
+      "title": "Служебный захват нарезки очереди",
+      "summary": "Захвачен issue 17 для проверки графа; seed не опубликован, клейм сохранён.",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-FINISH",
+      "title": "Завершение одного прохода очереди",
+      "summary": "Профиль и guards проверены в начале; CI и авторские Unity gate проверены: PR 1171, 1186, 1188, 1190 ожидают успешного gate; fix-main PR 1234 ожидает чужого ревью. Граф сверён: новых обоснованных ID нет. Один проход, новых задач нет, только служебный клейм 17 освобождён. Финальный snapshot: 749 issues, 17 PR, 0 claims, check без ошибок, новых issues, PR и изменений reviews нет; review-queue пуста, кандидаты 113 и 118 недоступны на o-mac. Все операционные воркеры gpt-6.1-terra low/medium. Лимит unknown: no_usage_limits.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-15T21:29:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T21:32:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

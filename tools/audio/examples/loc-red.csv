@@ -1,0 +1,5 @@
+key,context,en,ru,ru_few,ru_many
+a11y.sub.sfx.worker.alarm,Synthetic coverage fixture,[Alarm 2],[Тревога! Вас заметили],,
+a11y.sub.sfx.worker.near,Synthetic coverage fixture,[Worker approaching],[Работник приближается],,
+a11y.sub.sfx.vote.open,Synthetic coverage fixture,[Vote started],[Голосование началось],,
+a11y.sub.sfx.vote.result.res,Synthetic coverage fixture,[Vote resolved],[Голосование завершено],,

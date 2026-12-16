@@ -1,0 +1,298 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_o-e-lytvynskyi_M0_248537",
+  "date": "2026-12-11",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M0",
+  "branch": "task/203-h-si-12-merge-audit",
+  "worktree": true,
+  "base_sha": "9e52019",
+  "orchestrator_model": "anthropic/claude-opus-5.5",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "H-SI-12",
+      "title": "Оркестрация H-SI-12: брифы, приёмка, PR dev#207 и base#19",
+      "summary": "Сессия обслуживания по карточке #203; клейм отказан (needs-human, задачу держит человек)",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 1422,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "debugger",
+          "origin": "home"
+        },
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "install-agent-guards",
+          "origin": "external"
+        },
+        {
+          "name": "merge_inventory",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "timer",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 27,
+        "suites_passed": 27,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "H-SI-12-A",
+      "title": "tools/merge.py: supersedes (N2) и способ слияния + тесты",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "debugger",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 526,
+          "tokens": {
+            "input": 86345,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.259035
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "debugger",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "H-SI-12-B",
+      "title": "main_audit.py: слияние человеком и merge-коммиты PR + тесты",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "debugger",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 346,
+          "tokens": {
+            "input": 80767,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.242301
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "debugger",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "H-SI-12-R",
+      "title": "Внутреннее ревью H-SI-12 (APPROVED, P2 исправлены)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 331,
+          "tokens": {
+            "input": 127343,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.910145
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T15:11:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": 207,
+      "task_id": "H-SI-12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T15:11:10Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 203,
+      "pr": 19,
+      "task_id": "H-SI-12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-11T15:11:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": 207,
+      "task_id": "H-SI-12",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T15:11:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": null,
+      "task_id": "H-SI-12",
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "doc",
+        "where": "pig-game-base production/swarm/retro-2026-12-11.md, N2 «Как применять»",
+        "what": "Ретро требует git apply из-за deny Edit(/tools/merge*), но в main 9e52019 такого deny нет: хук в режиме обслуживания пропускает Edit",
+        "cost_min": 3,
+        "fix": "Поправить абзац в записи ретро (SI-11, ветка task/202-retro-swarm-strictness)"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T15:11:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": null,
+      "task_id": "H-SI-12",
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/swarm_claim.py claim",
+        "what": "claim отказывает в задаче needs-human даже в сессии, запущенной самим человеком; машинного следа взятия задачи нет",
+        "cost_min": 2,
+        "fix": "Разрешить claim type:human для сессии адресата (for:<L>) или писать событие в issue"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-11T15:11:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 203,
+      "pr": null,
+      "task_id": "H-SI-12",
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "tool",
+        "where": "tools/timer.py",
+        "what": "Состояние таймера привязано к cwd: start в основном checkout, stop в worktree даёт not_running",
+        "cost_min": 1,
+        "fix": "Хранить состояние в общем месте (git common dir) или печатать путь состояния"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 62.0,
+      "end_left_pct": 62.0
+    }
+  }
+}
