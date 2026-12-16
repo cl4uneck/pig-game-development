@@ -13,7 +13,10 @@
   и бота L3 на альтернативе в соло и в коопе;
 * controlRun: дескриптор контрольного повтора забега 2 без тега (тот же
   формат);
-* catalog (необязательно): список известных variationId.
+* catalog (необязательно): список известных variationId. Без него допустимые
+  вариации берутся из content/data/modules: для размещения с moduleId из этих
+  данных проверяется пара moduleId и variationId, для остальных - любая
+  известная вариация.
 
 Засчитывается, только если выполнены все условия: дескрипторы различаются
 заменой базовой вариации на сваренную из каталога ровно в целевом слоте (slotId из условия
@@ -34,7 +37,9 @@ import sys
 
 
 MEASURE_ID = "countermeasure.welded_gap_v1"
-MEASURE_PATH = Path(__file__).resolve().parents[2] / "content" / "data" / "countermeasures" / f"{MEASURE_ID}.json"
+ROOT = Path(__file__).resolve().parents[2]
+MEASURE_PATH = ROOT / "content" / "data" / "countermeasures" / f"{MEASURE_ID}.json"
+MODULES_DIR = ROOT / "content" / "data" / "modules"
 TAG_RE = re.compile(r"^tag\.passage\.[a-z0-9_]+$")
 IDENTITY = ("runSeed", "contentVersion", "stageId")
 
@@ -64,7 +69,18 @@ def mapping(value, where):
     return value
 
 
-def descriptor(value, where, catalog):
+def load_modules():
+    """moduleId -> множество variationId из content/data/modules/*.module.json."""
+    modules = {}
+    for path in sorted(MODULES_DIR.glob("*.module.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        modules[data["id"]] = frozenset(item["variationId"] for item in data["variations"])
+    if not modules:
+        raise ValueError(f"no module data in {MODULES_DIR}")
+    return modules
+
+
+def descriptor(value, where, catalog, modules=None):
     value = mapping(value, where)
     result = {}
     for key in IDENTITY:
@@ -84,7 +100,12 @@ def descriptor(value, where, catalog):
         variation = text(slot.get("variationId"), f"{where}.slots[{index}].variationId")
         if slot_id in result["slots"]:
             raise ValueError(f"{where}.slots[{index}]: duplicate slotId {slot_id!r}")
-        if variation not in catalog:
+        module = slot.get("moduleId")
+        if modules is not None and isinstance(module, str) and module in modules:
+            if variation not in modules[module]:
+                raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r} "
+                                 f"for moduleId {module!r}")
+        elif variation not in catalog:
             raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r}")
         result["slots"][slot_id] = variation
         result["placements"][slot_id] = (slot.get("moduleId"), slot.get("rotation"))
@@ -109,7 +130,12 @@ def recount(data):
     replacement = measure["effect"]["replacementVariationId"]
     required_tag = measure["trigger"]["escape_tag"]
     catalog = {base, replacement, "plain_fence", "gate_latch"}
-    if "catalog" in data:
+    modules = None
+    if "catalog" not in data:
+        modules = load_modules()
+        for variations in modules.values():
+            catalog = catalog | variations
+    else:
         raw = data["catalog"]
         if not isinstance(raw, list) or not raw:
             raise ValueError("catalog: expected a non-empty array")
@@ -117,9 +143,9 @@ def recount(data):
     pair = data.get("descriptors")
     if not isinstance(pair, list) or len(pair) != 2:
         raise ValueError("descriptors: expected exactly two descriptors")
-    run1 = descriptor(pair[0], "descriptors[0]", catalog)
-    run2 = descriptor(pair[1], "descriptors[1]", catalog)
-    control = descriptor(data.get("controlRun"), "controlRun", catalog)
+    run1 = descriptor(pair[0], "descriptors[0]", catalog, modules)
+    run2 = descriptor(pair[1], "descriptors[1]", catalog, modules)
+    control = descriptor(data.get("controlRun"), "controlRun", catalog, modules)
     memory = mapping(data.get("memory"), "memory")
     if not TAG_RE.match(text(memory.get("escape_tag"), "memory.escape_tag")):
         raise ValueError("memory.escape_tag: expected tag.passage.<name>")

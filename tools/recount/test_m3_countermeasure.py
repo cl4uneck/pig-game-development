@@ -34,7 +34,71 @@ def good():
             "controlRun": desc(BASE)}
 
 
+def placed(gap, conditions=()):
+    """Полное размещение: moduleId и variationId из действующих данных модулей."""
+    layout = desc(gap, conditions)
+    layout["slots"] = [{"slotId": "fence_gap", "moduleId": "module.fence_gap", "rotation": 0,
+                        "variationId": gap},
+                       {"slotId": "barn", "moduleId": "module.barn", "rotation": 0,
+                        "variationId": "alt"}]
+    return layout
+
+
+def good_placed():
+    cond = {"id": "countermeasure.welded_gap_v1", "params": {"slotId": "fence_gap"}}
+    return {"descriptors": [placed(BASE), placed(WELDED, [cond])],
+            "memory": {"escape_tag": "tag.passage.narrow_gap", "runNumber": 2},
+            "validators": {"l1": True, "l3_solo": True, "l3_coop": True},
+            "controlRun": placed(BASE)}
+
+
 class CountermeasureTests(unittest.TestCase):
+    def test_placed_alt_without_catalog_passes(self):
+        self.assertEqual(recount(good_placed())["status"], "PASS")
+
+    def test_placed_alt_on_fence_gap_rejected(self):
+        for index in ("descriptors", "controlRun"):
+            data = good_placed()
+            target = data[index][0] if index == "descriptors" else data[index]
+            target["slots"][0]["variationId"] = "alt"
+            with self.subTest(index), self.assertRaisesRegex(ValueError, "alt.*module.fence_gap"):
+                recount(data)
+
+    def test_placed_unknown_variation_rejected(self):
+        data = good_placed()
+        data["descriptors"][0]["slots"][1]["variationId"] = "nope"
+        with self.assertRaisesRegex(ValueError, "unknown variationId 'nope'"):
+            recount(data)
+
+    def test_placed_reserve_without_measure_fails(self):
+        data = good_placed()
+        data["descriptors"][1]["conditions"] = []
+        result = recount(data)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(any("reserve" in r for r in result["reasons"]), result["reasons"])
+
+    def test_explicit_catalog_keeps_flat_check(self):
+        data = good_placed()
+        data["catalog"] = [BASE, WELDED, "alt"]
+        self.assertEqual(recount(data)["status"], "PASS")
+        data["catalog"] = [BASE, WELDED]
+        with self.assertRaises(ValueError):
+            recount(data)
+
+    def test_cli_placed(self):
+        script = Path(__file__).with_name("m3_countermeasure.py")
+        reserve = good_placed()
+        reserve["descriptors"][1]["conditions"] = []
+        bad = good_placed()
+        bad["descriptors"][0]["slots"][0]["variationId"] = "alt"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for data, code in ((good_placed(), 0), (reserve, 1), (bad, 2)):
+                path.write_text(json.dumps(data), encoding="utf-8")
+                run = subprocess.run([sys.executable, "-B", str(script), str(path)],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+
     def test_reference_passes(self):
         result = recount(good())
         self.assertEqual((result["status"], result["differingSlots"]), ("PASS", ["fence_gap"]))
