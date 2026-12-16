@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../game/Assets/Telemetry/SessionJournal.cs" Link="SessionJournal.cs" />
+    <Compile Include="../../../game/Assets/Telemetry/SessionJournal.Gameplay.cs" Link="SessionJournal.Gameplay.cs" />
   </ItemGroup>
 </Project>
