@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +85,51 @@ class GitBaselineTest(unittest.TestCase):
     def test_claim_still_requires_human_approval(self):
         row = LOCKED.replace("Example", "Changed").replace("legal-locked", "legal-locked legal-approved:O")
         self.check_update(row, [("warning", "legal_approval_claimed")])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"),
+                         "requires the GitHub runner shell and jq")
+    def test_pr_step_uses_base_tools_and_blocks_claim_on_rerun(self):
+        workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
+        step = workflow.split("      - name: Localization against the PR base\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", step)
+        script = textwrap.dedent(step.split("run: |\n", 1)[1])
+        tools = self.repo / "tools/loc"
+        tools.mkdir(parents=True)
+        for name in ("check_strings.py", "import_strings.py"):
+            shutil.copyfile(IMPORT.with_name(name), tools / name)
+        self.git("add", "tools")
+        base = self.commit("trusted importer")
+        # A PR cannot make the comparison pass by replacing the importer or its report.
+        (tools / "import_strings.py").write_text(
+            "import sys, pathlib\n"
+            """pathlib.Path(sys.argv[sys.argv.index('--report')+1]).write_text('{"status":"pass","findings":[]}')""",
+            encoding="utf-8")
+        self.git("add", "tools")
+        self.commit("replace importer in PR")
+
+        def run_step(ref=base):
+            return subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                env=dict(self.env, RUNNER_TEMP=str(self.repo), BASE_SHA=ref),
+                cwd=self.repo, capture_output=True, encoding="utf-8",
+            )
+
+        unchanged = run_step()
+        self.assertEqual(unchanged.returncode, 0, unchanged.stdout + unchanged.stderr)
+        self.assertNotEqual(run_step("0" * 40).returncode, 0)
+        self.assertNotEqual(run_step("").returncode, 0)
+        self.table.write_text(HEADER + LOCKED.replace("Example", "Changed").strip() + " legal-approved:O\n",
+                              encoding="utf-8")
+        self.commit("claim approval")
+        for _ in range(2):
+            denied = run_step()
+            self.assertEqual(denied.returncode, 1, denied.stdout + denied.stderr)
+            self.assertIn("::error::", denied.stdout)
+            self.assertIn("legal_approval_claimed", denied.stdout)
+        self.table.write_text(HEADER + LOCKED, encoding="utf-8")
+        self.commit("restore protected row")
+        restored = run_step()
+        self.assertEqual(restored.returncode, 0, restored.stdout + restored.stderr)
 
     def check_unavailable(self, ref, detail):
         findings = self.check_import(1, ref)

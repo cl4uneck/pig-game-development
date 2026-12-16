@@ -35,9 +35,6 @@ jobs:
     name: checks / python
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,31 +45,31 @@ jobs:
         with:
           python-version: "3.x"
 
-      - name: Python tests (full gate)
-        run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
-
+      # Run the base's reader before any PR code. A normal review can be
+      # submitted by an agent using O's account (ADR-007, ADR-017).
       - name: Localization against the PR base
-        id: localization
-        if: ${{ !cancelled() }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
         run: |
-          python3 tools/loc/import_strings.py --baseline-ref "$BASE_SHA" \
-            --out "$RUNNER_TEMP/projection.json" --report "$RUNNER_TEMP/loc_report.json"
-          claims=$(jq -er '.summary.codes.legal_approval_claimed // 0' "$RUNNER_TEMP/loc_report.json")
-          echo "claims=$claims" >> "$GITHUB_OUTPUT"
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || -L content || -L content/loc ]]; then
+            echo "::error::Invalid PR base SHA or redirected localization directory."
+            exit 1
+          fi
+          gate=$(mktemp -d "$RUNNER_TEMP/loc.XXXXXXXX")
+          for tool in import_strings.py check_strings.py; do
+            git show "$BASE_SHA:tools/loc/$tool" > "$gate/$tool"
+          done
+          python3 -Es "$gate/import_strings.py" --baseline-ref "$BASE_SHA" \
+            --out "$gate/projection.json" --report "$gate/report.json"
+          if ! jq -e '.status == "pass" and (.findings | type == "array" and all(.code != "legal_approval_claimed"))' "$gate/report.json" >/dev/null; then
+            echo "::error::Invalid localization report or unverified legal_approval_claimed. O must sign off on legal changes (PROD-L2). CI cannot verify that signature yet."
+            exit 1
+          fi
 
-      # A CSV claim needs a human approval on this head. Use the base's verifier and roster.
-      - name: Verify legal approval by O
-        if: ${{ !cancelled() && steps.localization.outcome == 'success' && steps.localization.outputs.claims != '0' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git show "$BASE_SHA:tools/harness/accept_check.py" > "$RUNNER_TEMP/accept_check.py"
-          git show "$BASE_SHA:tools/harness/people.json" > "$RUNNER_TEMP/people.json"
-          python3 -I "$RUNNER_TEMP/accept_check.py" --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --require-role O
+      - name: Python tests (full gate)
+        if: ${{ !cancelled() }}
+        run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
 
       # provenance is also part of main-checks (tools/check --ci); without it here a PR with an
       # asset that has no record in assets/provenance.jsonl is green and turns main red after merge

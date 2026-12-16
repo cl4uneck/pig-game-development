@@ -16,11 +16,10 @@ Key: <table>.<area>.<name>, table = the CSV file name (ui.csv -> ui.*).
 origin_en/origin_ru: human, ai_draft, ai_translated, ai_edited_by_human (AI disclosure, NR-09).
 status: draft, review, accepted (one enum for every tool and card).
 Glossary: CSV term,ru,en,forbidden_ru,forbidden_en,notes; forbidden variants split by '|'.
-Legal-locked: a row whose notes (now or in the baseline) contain 'legal-locked' may not change its text, lose
-the mark or disappear unless notes has 'legal-approved:O'. The baseline is the same tables at --baseline-ref
-(git) or in --baseline DIR. 'legal-approved:O' is a claim an agent can type: every use is listed as the
-warning legal_approval_claimed, and the PR then needs acceptance by O (tools/harness/accept_check.py
---require-role O).
+Legal-locked: a protected baseline row cannot disappear. A change to protected text or removal of
+the mark requires 'legal-approved:O' in notes. This only raises legal_approval_claimed instead of an
+import error. CI blocks the claim until O's personal sign-off can be verified (PROD-L2).
+Compare against --baseline-ref (git) or --baseline DIR.
 A row is a plural row when any *_one/_few/_many/_other column is filled; then en_one, en_other, ru_one, ru_few,
 ru_many are required (CLDR: ru one/few/many/other, en one/other) and the base en/ru may be empty.
 
