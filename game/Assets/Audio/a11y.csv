@@ -1,5 +1,0 @@
-key,context,slot,max_chars,en,ru,origin_en,origin_ru,status,source_ref,notes
-a11y.sub.sfx.worker.alarm,Worker alarm and shout,caption,32,[Alarm! Someone spotted you],[Тревога! Вас заметили],ai_draft,ai_translated,draft,ZR-20.7; dev#829,M2 stub; merge into content/loc/a11y.csv with PR #846
-a11y.sub.sfx.worker.near,Directional worker approach,caption,32,[Worker approaching],[Работник приближается],ai_draft,ai_translated,draft,ZR-20.7; dev#829,M2 stub; merge into content/loc/a11y.csv with PR #846
-a11y.sub.sfx.vote.open,Vote opened,caption,32,[Vote started],[Голосование началось],ai_draft,ai_translated,draft,ZR-20.7; dev#829,M2 stub; merge into content/loc/a11y.csv with PR #846
-a11y.sub.sfx.vote.result,Vote resolved; failure uses cross icon,caption,32,[Vote passed],[Голосование прошло],ai_draft,ai_translated,draft,ZR-20.7; dev#829,M2 stub; merge into content/loc/a11y.csv with PR #846

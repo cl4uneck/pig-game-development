@@ -23,6 +23,12 @@ import json
 import math
 import os
 import re
+from decimal import DecimalException
+from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.telemetry import session_json
 
 DEFAULT_SCHEMA = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "content", "schemas", "session-event.schema.json"))
 DROP_KEYS = ("diagnostics", "sessionId", "codeHash")
@@ -53,6 +59,11 @@ def is_type(value, kind):
     raise ValueError("unsupported type %r" % kind)
 
 
+def strict_pattern(pattern):
+    # Python's $ also matches before a final LF; schema identifiers require the end.
+    return pattern[:-1] + r"\Z" if pattern.endswith("$") and not pattern.endswith(r"\$") else pattern
+
+
 def check(schema, value, path, root, out):
     """Минимальный интерпретатор поднабора JSON Schema 2020-12; в out кладёт (path, code, message)."""
     unknown = {k for k in schema if k not in KEYWORDS and not k.startswith("x-")}
@@ -72,7 +83,7 @@ def check(schema, value, path, root, out):
         code = "unknown_event" if path == ("event",) else "invalid_value"
         out.append((path, code, "значение вне закрытого перечня"))
     if isinstance(value, str):
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not re.search(strict_pattern(schema["pattern"]), value):
             out.append((path, "invalid_value", "значение не соответствует формату"))
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             out.append((path, "invalid_value", "значение длиннее предела %d" % schema["maxLength"]))
@@ -168,13 +179,17 @@ def validate_lines(lines, schema, raw=False):
             errors.append({"line": no, "pointer": pointer(path, known), "code": code, "message": msg})
 
         try:
-            obj = json.loads(line)
-        except ValueError:
+            obj = session_json.loads(line)
+        except (ValueError, RecursionError, DecimalException):
             add((), "parse_error", "строка не является JSON")
             continue
-        if raw:
-            obj = project_raw(obj)
         found = []
+        if raw and isinstance(obj, dict):
+            for key in DROP_KEYS:
+                if key in obj:
+                    internal = session_json.INTERNAL_FIELDS[key]
+                    check(internal, obj[key], (key,), internal, found)
+            obj = project_raw(obj)
         check(schema, obj, (), schema, found)
         for path, code, msg in found:
             add(path, code, msg)

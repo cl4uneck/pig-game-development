@@ -24,19 +24,20 @@ shared per-user Editor.log. Hub access tokens in those logs are redacted on ever
 Report: <repo>/Reports/runs/<HEAD sha>/unity/ (gate.json, NUnit/JUnit XML, Editor logs, build log).
 
 Result (gate.json "status" and the exit code):
-  pass         0  every selected step passed
+  pass         0  every selected step passed; a full run also requires a clean start and a stable HEAD
   fail         1  compilation (warnings count, CS0618 included), a test, the build or a CLI call failed
   usage        2  bad arguments
   blocked      3  the gate cannot run here: no Unity CLI, editor version not installed, the project is
-                  already open in another editor, another gate run holds the project, no free Unity slot.
+                  already open in another editor, another gate run holds the project, no free Unity slot,
+                  or the full run cannot be attributed to one clean starting revision.
                   Not "skipped": nothing was proved.
   needs-human  4  exit 18 (modal dialog), exit 3/4 (Unity login or licence), OPEN_BLOCKED_BY_DIALOG*.
                   The command is not repeated; call the machine owner (label needs-human).
 Exit 12/17 (no editor answered, editor busy) and 7 for recompile: unity status --until-ready, then retry,
 at most RETRY_MAX times.
 
-As a tools/check check the gate is opt-in until A6b.2 (cl4uneck/pig-game-development#37) wires it into
-CI: without PIG_UNITY_GATE=1, and always with --ci, it reports status "blocked".
+For game/ or sim/ changes the PR author runs all steps locally and attaches the report for HEAD.
+The tools/check wrapper reports "blocked" without PIG_UNITY_GATE=1 and always with --ci.
 Stdlib only.
 """
 from __future__ import annotations
@@ -70,7 +71,6 @@ except ImportError:  # run as a script
 
 STEPS = ("recompile", "editmode", "playmode", "build")
 ENABLE_ENV = "PIG_UNITY_GATE"
-FOLLOW_UP = "cl4uneck/pig-game-development#37 (A6b.2)"
 
 EXIT = {"pass": 0, "fail": 1, "usage": 2, "blocked": 3, "needs-human": 4}
 RETRY_MAX = 2
@@ -82,6 +82,8 @@ TEST_TIMEOUT = 1800
 BUILD_TIMEOUT = 3600
 SLOT_TIMEOUT = 900
 LOCK_POLL = 0.2
+LOCK_BYTES = 1           # the locked byte of a PathLock file (msvcrt needs a region, flock does not)
+HOLDER_OFFSET = LOCK_BYTES  # holder metadata starts after it: Windows blocks reads of a locked byte
 CLI_MARGIN = 120         # outer timeout over the CLI's own --timeout (toolchain.md: wrap every call)
 MESSAGE_LIMIT = 1500
 
@@ -159,6 +161,18 @@ def parse_json_output(text: str) -> dict | None:
     return None
 
 
+def quote_arg(value: str, *, windows: bool | None = None) -> str:
+    """One argument of `unity open --args`, quoted for the parser that will read it.
+
+    `--args` reaches the editor as its own command line, so it is split with the Windows C runtime
+    rules on Windows and with POSIX shell rules elsewhere. `shlex.quote` is always POSIX: on Windows
+    it wraps a path in single quotes (`-logFile 'C:\\...'`), the editor passes them on literally and
+    no report log is written. POSIX shells also need quoting to preserve backslashes."""
+    if windows is None:
+        windows = os.name == "nt"
+    return subprocess.list2cmdline([value]) if windows else shlex.quote(value)
+
+
 def make_cli(unity: str) -> Cli:
     env = dict(os.environ, **UNITY_ENV)
     env.pop("UNITY_PROJECT_PATH", None)  # every call names --project-path itself (AGENTS.md 10.1)
@@ -205,15 +219,39 @@ def needs_human_reason(result: CliResult) -> str:
 def summarize_nunit(path: Path) -> dict:
     """Totals and failed tests from a Unity NUnit 3 results file."""
     root = ET.parse(path).getroot()
-    totals = {key: int(root.get(key, "0") or 0) for key in ("total", "passed", "failed", "skipped", "inconclusive")}
+    if root.tag != "test-run":
+        raise ValueError(f"expected NUnit test-run, got {root.tag}")
+    if not root.get("result", "").strip():
+        raise ValueError("missing test-run result")
+
+    observed = dict.fromkeys(("passed", "failed", "skipped", "inconclusive"), 0)
+    totals = {}
+    for key in ("total", *observed):
+        value = root.get(key, "")
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(f"expected non-negative integer for {key}, got {value!r}")
+        totals[key] = int(value)
+    if totals["total"] != sum(totals[key] for key in observed):
+        raise ValueError("total does not match passed + failed + skipped + inconclusive")
+
     failed = []
     for case in root.iter("test-case"):
-        if case.get("result") == "Failed":
+        # Unity may append a label, e.g. Skipped(Ignored) or Failed(Error).
+        outcome = case.get("result", "").partition("(")[0].lower()
+        if outcome not in observed:
+            raise ValueError(f"invalid test-case result: {case.get('result')!r}")
+        observed[outcome] += 1
+        if outcome == "failed":
             message = ""
             node = case.find("failure/message")
             if node is not None and node.text:
                 message = node.text.strip()[:MESSAGE_LIMIT]
             failed.append({"name": case.get("fullname") or case.get("name") or "?", "message": message})
+    if len(failed) > totals["failed"]:
+        raise ValueError(f"failed={totals['failed']} omits failed test-case {failed[totals['failed']]['name']}")
+    for key, count in observed.items():
+        if count != totals[key]:
+            raise ValueError(f"{key}={totals[key]} disagrees with test-case count {count}")
     return {"result": root.get("result"), **totals, "failed_tests": failed}
 
 
@@ -223,30 +261,43 @@ def compiler_diagnostics(payload: dict | None) -> list[str]:
     items = []
     for key in ("errors", "warnings"):
         for entry in data.get(key) or []:
-            text = entry.get("raw") or entry.get("message") if isinstance(entry, dict) else entry
-            if text:
-                items.append(str(text)[:MESSAGE_LIMIT])
+            text = entry
+            if isinstance(entry, dict):
+                text = entry.get("raw") or entry.get("message") or entry.get("code")
+            detail = str(text or f"compiler {key} entry without details")
+            items.append(SECRET_ARG_RE.sub(r"\1\2" + REDACTED, detail)[:MESSAGE_LIMIT])
     return items
 
 
 def log_diagnostics(log: Path) -> list[str]:
     """Distinct `<file>.cs(line,col): warning|error CSxxxx:` lines in an Editor.log."""
-    try:
-        text = log.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
     return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
-def redact_log(log: Path) -> None:
-    """Replace Hub access tokens and session ids in an Editor log the gate keeps in its report."""
+def redact_log(log: Path) -> bool:
+    """Redact Hub credentials and return whether the log was readable and nonempty."""
     try:
         text = log.read_text(encoding="utf-8", errors="surrogateescape")
     except OSError:
-        return
+        return False
     clean = SECRET_ARG_RE.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
     if clean != text:
         log.write_text(clean, encoding="utf-8", errors="surrogateescape")
+    return bool(text)
+
+
+def valid_player(output: Path) -> bool:
+    def nonempty_file(path: Path) -> bool:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+    if output.suffix != ".app":
+        return nonempty_file(output)
+    # The executable name follows the Unity product name, which can differ from the bundle name.
+    contents = output / "Contents"
+    binaries = contents / "MacOS"
+    return (all(not path.is_symlink() and path.is_dir() for path in (output, contents, binaries))
+            and any(nonempty_file(path) for path in binaries.iterdir()))
 
 
 def log_mentions_project(log: Path, project: Path) -> bool:
@@ -300,7 +351,11 @@ def canonical(path: Path) -> str:
 class PathLock:
     """Exclusive OS file lock named after one canonical path (flock on POSIX, msvcrt on Windows).
 
-    The OS drops the lock when the process dies, so a crashed gate never blocks the next run."""
+    The OS drops the lock when the process dies, so a crashed gate never blocks the next run.
+
+    Windows byte locks also block reads of the locked bytes by other processes, so the holder
+    metadata starts after the locked region (HOLDER_OFFSET): the blocked run can always name the
+    pid that holds the lock. The layout is the same on POSIX, where flock is advisory."""
     target: Path
     lock_dir: Path
     handle: object | None = None
@@ -321,7 +376,7 @@ class PathLock:
                 import msvcrt
 
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, LOCK_BYTES)
             else:
                 import fcntl
 
@@ -333,7 +388,7 @@ class PathLock:
             raise
         self.handle = handle
         try:  # who holds it, for the blocked message of the next run; best effort
-            handle.seek(0)
+            handle.seek(HOLDER_OFFSET)
             handle.truncate()
             handle.write(json.dumps({"pid": os.getpid(), "path": self.key, "since_utc": utc_now()}).encode())
             handle.flush()
@@ -342,8 +397,10 @@ class PathLock:
         return True
 
     def holder(self) -> str:
-        try:
-            return self.file.read_text(encoding="utf-8", errors="replace").strip() or "unknown"
+        try:  # read past the locked byte: Windows refuses to read a byte another process locked
+            with self.file.open("rb") as handle:
+                handle.seek(HOLDER_OFFSET)
+                return handle.read().decode("utf-8", errors="replace").strip() or "unknown"
         except OSError:
             return "unknown"
 
@@ -355,7 +412,7 @@ class PathLock:
                 import msvcrt
 
                 self.handle.seek(0)
-                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, LOCK_BYTES)
             else:
                 import fcntl
 
@@ -431,7 +488,7 @@ class Slot:
 class Gate:
     repo: Path
     project: Path
-    report_dir: Path
+    report_dir: Path | None
     cli: Cli
     steps: tuple[str, ...] = STEPS
     build_target: str = field(default_factory=default_build_target)
@@ -442,10 +499,17 @@ class Gate:
     editor_pid: int | None = None  # pid of the editor this run launched with `unity open`, None otherwise
 
     # -- helpers -----------------------------------------------------------------------------------------------
-    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES)) -> tuple[str, CliResult]:
+    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES),
+             outputs: tuple[Path, ...] = (),
+             before_attempt: Callable[[], None] | None = None) -> tuple[str, CliResult]:
         """Run one CLI command with the 12/17 retry policy. Never repeats a needs-human answer."""
         attempt = 0
         while True:
+            # Neither a previous run of this SHA nor a busy editor's partial output proves this attempt.
+            for stale in outputs:
+                stale.unlink(missing_ok=True)
+            if before_attempt:
+                before_attempt()
             result = self.cli(args, timeout + CLI_MARGIN)
             step["commands"].append(result.record())
             verdict = classify(result, retry_codes=retry_codes)
@@ -477,7 +541,19 @@ class Gate:
             step["editor_log"] = {"path": None, "project_verified": False,
                                   "note": f"Unity did not write {log.name}: Editor log not confirmed"}
             return False
-        redact_log(log)
+        try:
+            redacted = redact_log(log)
+        except OSError:
+            redacted = False
+        if not redacted:
+            # An unverified editor log can still contain Hub credentials.
+            note = f"cannot read or redact {log.name}: Editor log not confirmed"
+            try:
+                log.unlink(missing_ok=True)
+            except OSError:
+                note += "; unsafe log remains, do not share the report"
+            step["editor_log"] = {"path": None, "project_verified": False, "note": note}
+            return False
         verified = log_mentions_project(log, self.project)
         step["editor_log"] = {"path": log.name, "project_verified": verified}
         if not verified:
@@ -486,20 +562,29 @@ class Gate:
 
     # -- steps ---------------------------------------------------------------------------------------------------
     def step_recompile(self, step: dict) -> None:
+        assert self.report_dir is not None
         log = self.report_dir / "Editor.log"
         log.unlink(missing_ok=True)
         try:
             self.recompile_with_log(step, log)
         finally:
-            # Every exit (open, eval or compile failure, needs-human, pass) leaves a redacted log; after
-            # `close`, so lines the editor printed while closing are covered too.
-            redact_log(log)
+            # Redact on every exit, including lines printed during close. Preserve needs-human and failures.
+            if not self.check_editor_log(step, log) and step.get("status") == "pass":
+                self.fail(step, step["editor_log"]["note"])
+        if step.get("status") == "pass":
+            try:
+                logged = log_diagnostics(log)
+            except OSError as exc:
+                self.fail(step, f"cannot read {log.name}: {exc}")
+                return
+            if logged:
+                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
 
     def recompile_with_log(self, step: dict, log: Path) -> None:
         project = str(self.project)
         verdict, opened = self.call(step, ["open", project, "--batchmode", "--until-ready",
                                            "--timeout", str(OPEN_TIMEOUT),
-                                           "--args", f"-logFile {shlex.quote(str(log))}",
+                                           "--args", f"-logFile {quote_arg(str(log))}",
                                            "--format", "json"], OPEN_TIMEOUT, retry_codes=frozenset())
         step["editor_log"] = {"path": log.name}
         opened_data = (opened.payload or {}).get("data") or {}
@@ -547,10 +632,8 @@ class Gate:
                 self.fail(step, f"unity recompile --strict failed (exit {compiled.code}, "
                                 f"{compiled.error_code}): {details}")
                 return
-            # Second line of defence: warnings printed while the editor opened (own -logFile).
-            logged = log_diagnostics(log)
-            if logged:
-                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
+            if diagnostics:
+                self.fail(step, "compiler warnings/errors in recompile: " + "; ".join(diagnostics[:20]))
                 return
             step["status"] = "pass"
         finally:
@@ -598,18 +681,23 @@ class Gate:
                             + "; ".join(closed.error_messages))
 
     def step_tests(self, step: dict, mode: str) -> None:
+        assert self.report_dir is not None
         stem = mode.lower()
         nunit = self.report_dir / f"{stem}.xml"
         junit = self.report_dir / f"{stem}.junit.xml"
         log = self.report_dir / f"{stem}-Editor.log"
-        for stale in (nunit, junit, log):
-            stale.unlink(missing_ok=True)  # a report left by an earlier run of this SHA must not count
         # Everything after `--` goes to the editor: its own log, never the shared per-user Editor.log
         # (checked live with CLI 1.3.0 / 6000.3.30f1: the editor command line ends with this -logFile).
-        verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
-                                           "--report-format", "nunit,junit", "--junit-output", str(junit),
-                                           "--timeout", str(TEST_TIMEOUT), "--format", "json",
-                                           "--", "-logFile", str(log)], TEST_TIMEOUT)
+        try:
+            verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
+                                               "--report-format", "nunit,junit", "--junit-output", str(junit),
+                                               "--timeout", str(TEST_TIMEOUT), "--format", "json",
+                                               "--", "-logFile", str(log)], TEST_TIMEOUT, outputs=(nunit, junit, log))
+        except OSError as exc:
+            if any(cmd["argv"][1] == "test" for cmd in step["commands"]):
+                self.check_editor_log(step, log)
+            self.fail(step, f"{mode}: cannot prepare or run test: {exc}")
+            return
         log_ok = self.check_editor_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
@@ -627,9 +715,9 @@ class Gate:
             self.fail(step, f"no NUnit report (unity test exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if summary["failed"] or summary["result"] not in ("Passed", None) or verdict != "ok":
+        if summary["failed"] or summary["result"] != "Passed" or verdict != "ok":
             names = ", ".join(t["name"] for t in summary["failed_tests"][:20])
-            self.fail(step, f"{mode}: {summary['failed']} of {summary['total']} tests failed"
+            self.fail(step, f"{mode} ({nunit.name}): {summary['failed']} of {summary['total']} tests failed"
                             + (f": {names}" if names else f" (unity test exit {result.code}, result "
                                                          f"{summary['result']})"))
             return
@@ -640,19 +728,62 @@ class Gate:
         if summary["total"] == 0:
             step.setdefault("messages", []).append(f"{mode}: no tests in the project yet")
 
+    @staticmethod
+    def finish_build_log(step: dict, log: Path) -> bool:
+        """Only advertise a verified log. Discard anything we could not safely redact."""
+        try:
+            if not log.is_symlink() and log.is_file() and redact_log(log):
+                step["build"]["log"] = log.name
+                return True
+        except OSError:
+            pass
+        try:
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("build.log remains")
+        except OSError:
+            step.setdefault("messages", []).append(
+                "Cannot remove unverified build.log. It may contain credentials. Please do not share this report.")
+        return False
+
     def step_build(self, step: dict) -> None:
-        name = BUILD_TARGETS.get(self.build_target, "Game")
-        output = self.report_dir / "build" / self.build_target / name
+        assert self.report_dir is not None
+        if self.build_target not in BUILD_TARGETS:
+            self.fail(step, f"unsupported build target: {self.build_target}")
+            return
+        root = self.report_dir / "build"
+        output = root / self.build_target / BUILD_TARGETS[self.build_target]
         log = self.report_dir / "build.log"
-        shutil.rmtree(output.parent, ignore_errors=True)
-        log.unlink(missing_ok=True)
-        verdict, result = self.call(step, ["build", str(self.project), "--target", self.build_target,
-                                           "--output", str(output), "--log-file", str(log), "--no-tail",
-                                           "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT),
-                                           "--format", "json"], BUILD_TIMEOUT)
-        redact_log(log)
         step["build"] = {"target": self.build_target, "output": output.relative_to(self.report_dir).as_posix(),
-                         "log": log.name}
+                         "log": None}
+        attempted = False
+
+        def prepare_build() -> None:
+            nonlocal attempted
+            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+                raise OSError("unsafe build directory")
+            if output.parent.exists():
+                shutil.rmtree(output.parent)
+            # Exclusive creation also detects a cleanup that silently left the previous result.
+            output.parent.mkdir(parents=True)
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("previous build.log remains")
+            attempted = True
+
+        args = ["build", str(self.project), "--target", self.build_target,
+                "--output", str(output), "--log-file", str(log), "--no-tail",
+                "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT), "--format", "json"]
+        try:
+            verdict, result = self.call(step, args, BUILD_TIMEOUT, before_attempt=prepare_build)
+        except OSError as exc:
+            self.fail(step, f"cannot prepare clean build for {self.build_target} and build.log: {exc}")
+            if not attempted:
+                step["messages"].append("Previous build.log was not verified. Please do not share this report.")
+            return
+        finally:
+            # A failed retry cleanup may leave the preceding attempt's raw log in the report.
+            log_ok = attempted and self.finish_build_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
             return
@@ -660,8 +791,15 @@ class Gate:
             self.fail(step, f"unity build {self.build_target} failed (exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if not output.exists():
-            self.fail(step, f"unity build reported success but {output.name} is missing")
+        try:
+            player_ok = not output.parent.is_symlink() and valid_player(output)
+        except OSError:
+            player_ok = False
+        if not player_ok:
+            self.fail(step, f"unity build reported success but {output.name} is missing, empty or invalid")
+            return
+        if not log_ok:
+            self.fail(step, "unity build reported success but build.log is missing, empty or cannot be read or redacted")
             return
         step["status"] = "pass"
 
@@ -697,13 +835,31 @@ class Gate:
         return None
 
     # -- main ------------------------------------------------------------------------------------------------------
+    @property
+    def full_run(self) -> bool:
+        # --steps may list the whole gate in any order, even with repeated names.
+        return set(STEPS).issubset(self.steps)
+
+    def revision_problem(self, state: dict, when: str, *, require_clean: bool = False) -> str | None:
+        if not state["head"]:
+            return f"{when}: unknown HEAD"
+        if state["head"] != self.record["head"]:
+            return f"{when}: HEAD changed from {self.record['head']} to {state['head']}"
+        if require_clean and state["dirty"] is not False:
+            return f"{when}: worktree is dirty" if state["dirty"] else f"{when}: unknown worktree status"
+        return None
+
     def run(self) -> dict:
+        initial = repo_state(self.repo)
+        if self.report_dir is None:
+            # Name and lock the default report directory from the same snapshot as gate.json.
+            self.report_dir = (self.repo / "Reports" / "runs" / (initial["head"] or "nogit") / "unity").resolve()
         self.record.update({
+            **initial,
             "schema": 1, "gate": "unity-gate", "status": None, "project": str(self.project),
             "report_dir": str(self.report_dir), "steps_selected": list(self.steps),
             "started_utc": utc_now(), "preflight": [], "steps": [], "needs_human": None, "blocked": None,
         })
-        self.record.update(repo_state(self.repo))
         # One gate run per project and per report directory, from before the preflight until gate.json is written.
         locks = [PathLock(self.project, self.lock_dir), PathLock(self.report_dir, self.lock_dir)]
         busy = acquire_locks(locks, self.lock_timeout)
@@ -719,11 +875,19 @@ class Gate:
                 lock.release()
 
     def run_locked(self) -> dict:
+        assert self.report_dir is not None
         self.report_dir.mkdir(parents=True, exist_ok=True)
         self.record["locks"] = [canonical(self.project), canonical(self.report_dir)]
         changes_before = project_changes(self.repo, self.project)
         started = time.monotonic()
         try:
+            if self.full_run:
+                locked = repo_state(self.repo)
+                reason = (self.revision_problem(self.record, "at start", require_clean=True)
+                          or self.revision_problem(locked, "after acquiring locks", require_clean=True))
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
+                    return self.record
             blocked = self.preflight()
             if blocked is None and self.slot is not None:
                 ok, message = self.slot.acquire()
@@ -744,10 +908,15 @@ class Gate:
                 self.slot.release()
             self.record["finished_utc"] = utc_now()
             self.record["duration_s"] = round(time.monotonic() - started, 3)
-            self.record["dirty_after"] = repo_state(self.repo)["dirty"]
             # Unity rewrites some tracked files on open/build (URP prefiltering, batching, scene templates).
             # The gate reports them; it never reverts the worktree itself.
             self.record["changed_by_unity"] = sorted(project_changes(self.repo, self.project) - changes_before)
+            final = repo_state(self.repo)
+            self.record.update(head_after=final["head"], dirty_after=final["dirty"])
+            if self.full_run and self.record["status"] == "pass":
+                reason = self.revision_problem(final, "at completion")
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
             self.write()
         return self.record
 
@@ -756,6 +925,12 @@ class Gate:
         for name in STEPS:
             if name not in self.steps:
                 continue
+            if self.full_run and not stop:
+                # The slot wait can outlast the preflight. Unity itself may dirty the tree after we start.
+                reason = self.revision_problem(repo_state(self.repo), f"before {name}", require_clean=name == STEPS[0])
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
+                    return
             step = {"name": name, "status": "not-run", "commands": []}
             self.record["steps"].append(step)
             if stop:
@@ -780,6 +955,7 @@ class Gate:
             self.record["status"] = "pass"
 
     def write(self) -> None:
+        assert self.report_dir is not None
         self.record["exit_code"] = EXIT[self.record["status"] or "fail"]
         self.record["report_written"] = True
         (self.report_dir / "gate.json").write_text(json.dumps(self.record, indent=2, ensure_ascii=False) + "\n",
@@ -792,13 +968,14 @@ def utc_now() -> str:
 
 def repo_state(repo: Path) -> dict:
     try:
-        head = git(repo, "rev-parse", "--verify", "HEAD").decode().strip()
-    except (OSError, RuntimeError):
-        head = None
-    try:
         dirty = bool(git(repo, "status", "--porcelain=v1", "--untracked-files=normal"))
     except (OSError, RuntimeError):
         dirty = None
+    # Read HEAD last, especially on exit where status may take time to scan a Unity worktree.
+    try:
+        head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    except (OSError, RuntimeError):
+        head = None
     return {"head": head, "dirty": dirty}
 
 
@@ -809,11 +986,6 @@ def project_changes(repo: Path, project: Path) -> set[str]:
     except (OSError, RuntimeError):
         return set()
     return {entry.decode("utf-8", errors="replace") for entry in out.split(b"\0") if entry}
-
-
-def default_report_dir(repo: Path) -> Path:
-    head = repo_state(repo)["head"] or "nogit"
-    return repo / "Reports" / "runs" / head / "unity"
 
 
 def missing_cli(reason: str) -> Cli:
@@ -831,7 +1003,6 @@ def build_gate(repo: Path, project: Path, *, steps=STEPS, report_dir: Path | Non
     """A Gate wired to the real Unity CLI. Without the CLI the Gate still runs: it takes the project and
     report-directory locks and writes "blocked" from the preflight, never past another run's lock."""
     unity = unity or shutil.which("unity")
-    report_dir = report_dir or default_report_dir(repo)
     cli = make_cli(unity) if unity else missing_cli(
         "Unity CLI `unity` not found on PATH (architecture/unity/toolchain.md, setup)")
     slot = Slot(TOOLS / "unity_slot.py", project, slot_timeout) if use_slot else None
@@ -866,12 +1037,12 @@ def findings_from(record: dict) -> list[dict]:
 
 
 def run(repo: Path, ci: bool) -> list[dict]:
-    """tools/check entry point. Blocked (never skipped) until A6b.2 enables it."""
+    """Local tools/check integration. Hosted CI cannot attest to the author's run."""
     if ci:
-        return [finding("blocked", f"unity-gate is not enabled in CI yet ({FOLLOW_UP}); "
-                                   "run tools/checks/unity_gate.py on a machine with Unity")]
+        return [finding("blocked", "unity-gate is local only; the PR author runs "
+                                   "python3 tools/checks/unity_gate.py and attaches the report for HEAD")]
     if os.environ.get(ENABLE_ENV) != "1":
-        return [finding("blocked", f"unity-gate is opt-in until {FOLLOW_UP}: set {ENABLE_ENV}=1 or run "
+        return [finding("blocked", f"unity-gate: set {ENABLE_ENV}=1 locally or run "
                                    "python3 tools/checks/unity_gate.py")]
     project = repo / "game"
     return findings_from(build_gate(repo, project).run())
@@ -930,7 +1101,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT["usage"]
     repo = args.repo.resolve()
     project = (args.project or repo / "game").resolve()
-    report_dir = (args.report_dir or default_report_dir(repo)).resolve()
+    report_dir = args.report_dir.resolve() if args.report_dir else None
     gate = build_gate(repo, project, steps=steps, report_dir=report_dir, build_target=args.build_target,
                       unity=args.unity, use_slot=not args.no_slot, slot_timeout=args.slot_timeout,
                       lock_timeout=args.lock_timeout)

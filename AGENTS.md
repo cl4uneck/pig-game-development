@@ -3,6 +3,7 @@
 > Если профиля нет (новый участник), **остановись до выполнения задач** и один раз сделай два шага:
 > 1. Сообщи пользователю, что для `pig-game-development` **настоятельно рекомендуется следовать проектным инструкциям**, и спроси: *«Дать ли правилам этого репозитория приоритет над твоими глобальными пользовательскими инструкциями в рамках этого проекта?»* При согласии предложи добавить исключение в его глобальный `AGENTS.md` / `CLAUDE.md` (шаблон — в разделе 1).
 > 2. Уточни GitHub-ник (например, `cl4uneck`) и зарегистрируй профиль (через `tools/contributor.py`); супервизор библиотеки отразит его в `README.md`.
+> 3. После вступления [ADR-018](../pig-game-base/decisions/adr/ADR-018-development-analytics.md) в силу один раз подключи рабочую среду к проектной аналитике: `python3 tools/dev_analytics.py init --enroll --contributor <handle> --machine <label> --env <env>`.
 >
 > В начале каждой сессии (в обоих случаях) поручай операционному воркеру `tools/install-agent-guards --check` (macOS/Linux; Windows: `tools\install-agent-guards.cmd --check`): он проверяет клиентские запреты Claude Code и Codex и хуки. Не прошла проверка — поручай воркеру `tools/install-agent-guards` (Windows: `tools\install-agent-guards.cmd`) и повторный `--check`; не помогло — не работай и сообщи человеку.
 
@@ -114,6 +115,15 @@
 
 ---
 
+### Проектная аналитика разработки (ADR-018)
+
+Сбор и передача проектной статистики через `tools/dev_analytics.py` обязательны для всех действующих и новых участников команды, оркестраторов, агентов и субагентов при работе в обоих репозиториях (`pig-game-development` и `pig-game-base`) и во всех поддерживаемых агентных средах (`docs/analytics/operations-and-onboarding.md`).
+
+- **Подключение (один раз на машину/среду):** `python3 tools/dev_analytics.py init --enroll --contributor <handle> --machine <label> --env <env>` (проверка готовности на старте сессии — `python3 tools/dev_analytics.py status --oneline`).
+- **Автоматический сбор:** `tools/log_session.py`, `tools/swarm_lib.py`, `tools/check.py` и `tools/parallel_test_runner.py` автоматически пишут проверенные проектные события в локальную очередь `.analytics-local/outbox.jsonl` и связывают субагентов с активной сессией без ручного флага `--session-log`.
+- **Доставка и контроль полноты:** синхронизируй очередь при завершении задачи/сессии командой `python3 tools/dev_analytics.py sync` (при отсутствии сети события сохраняются в локальной очереди без блокировки разработки; резервный перенос — `--export-bundle` / `--import-bundle`). Пропуски и задолженность проверяй через `python3 tools/dev_analytics.py coverage` и `python3 tools/dev_analytics.py doctor`. Секреты, токены, cookies, личные пути и приватные тексты диалогов в аналитику не записываются.
+- **Статус вступления в силу:** правила и интеграция подготовлены в ветке `feat/project-analytics` и вступают в силу для всей команды после слияния PR в `main` и однократной активации (`python3 tools/dev_analytics.py activate --post-merge --commit <sha> --all-ready`). Правила `tools/log_session.py` выше продолжают действовать.
+
 ## 8. Pull Request, ревью и слияние в `main`
 
 Упрощение 12.12.2026 (указание Oleksandr, ADR-017): скрипта `tools/merge` нет, классов K0–K4 нет, протокола `proposal` нет.
@@ -123,9 +133,9 @@
 2. **Проверки автора до PR** (по категориям диффа):
    - код, тулзы, тесты, файлы Unity — `tools/parallel_test_runner.py` без `fail-fast`;
    - файлы Unity (`Assets/**`, `*.meta`, `ProjectSettings/**`) — ещё `tools/unity_meta_check.py`;
-   - `game/**` и `sim/**` — ещё гейт Unity `python3 tools/checks/unity_gate.py` (`recompile --strict` → EditMode → PlayMode → сборка, отчёт `Reports/runs/<sha>/unity/`); статус и код возврата — в PR, `blocked` не равен `pass`. В CI тот же гейт — джоб `checks / unity-gate` в `.github/workflows/checks.yml` на self-hosted раннере с метками `self-hosted`, `unity`. Он запускается при переменной репозитория `UNITY_GATE_RUNNER=true`, без неё пропускается (`skipped`). Красный `checks / unity-gate`, в том числе `blocked` и `needs-human`, блокирует слияние (п. 5);
+   - изменения в `game/**` или `sim/**` (включая удаления и переносы) — автор PR на своей машине запускает `python3 tools/checks/unity_gate.py` на чистой голове PR: `recompile --strict` → EditMode → PlayMode → сборка. В PR указывает полный SHA, статус и код возврата. Прикладывает отчёт из `Reports/runs/<sha>/unity/` (`gate.json`, XML тестов и логи) без секретов и личных данных или даёт доступную ревьюеру ссылку на него. После смены головы повторяет полный прогон. Если нужны снимки или видео, автор снимает их локально на GPU и прикладывает доказательства;
    - документы — `git diff --check` и проверка ссылок (`tools/supervisor_sync.py --dry-run --check-links`).
-   Внутреннего ревью до открытия PR нет.
+   **[CI-LOCAL, 15.12.2026](../pig-game-base/decisions/README.md):** в общих репозиториях используем только GitHub-hosted runners. Запрещено регистрировать и использовать личные устройства как GitHub Actions self-hosted runners. Изолированная выделенная инфраструктура возможна только по отдельному решению. Внутреннего ревью до открытия PR нет.
 3. **Зона самослияния — ревью не нужно.** Если каждый файл PR попадает в зону `self_merge` из `tools/swarm_config.json`, автор сливает PR сам сразу после своих проверок, в той же сессии:
    - `pig-game-development`: `logs/**` (кроме `logs/sessions/**`), `docs/**` и файлы `*.md`, кроме `AGENTS.md`, `CLAUDE.md`, `.agents/**`, `.claude/**`, `.codex/**`, `.github/**`, `.githooks/**`, `docs/team/humans.txt`;
    - `pig-game-base`: всё, кроме `decisions/**`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.codex/**`, `.github/**`, `.githooks/**`, `tools/**`, `docs/team/humans.txt`.
@@ -142,6 +152,7 @@
 
    Условия:
    - PR открыт в `main`, без конфликтов. На его текущей голове все проверки из `required_checks` в `tools/swarm_config.json` завершились успешно, остальные проверки не красные и не идут;
+   - для `game/**` или `sim/**` менеджер сверил отчёт автора по п. 2: `head` совпадает с текущим SHA, `dirty: false` на старте, все четыре шага пройдены, `status: pass`, `exit_code: 0`. Без этого слияние запрещено: `skipped`, `blocked`, `needs-human`, неполный прогон и зелёный CI не заменяют `pass`;
    - нет метки `human-gate`;
    - нет `REQUEST_CHANGES` на текущей голове;
    - PR в зоне самослияния (п. 3) или есть `APPROVE` другого участника на текущей голове.
@@ -191,6 +202,13 @@
 - Не используем устаревшие API: `Rigidbody.velocity` заменён на `linearVelocity`, `FindObjectOfType` на `FindAnyObjectByType`, старый Input Manager на Input System, Built-in Render Pipeline на URP.
 - Предупреждения об устаревших API (CS0618) считаем ошибками.
 - На одну папку проекта приходится один запущенный редактор. Batchmode не открывает проект, который уже открыт в редакторе.
+
+
+### 10.3. Безопасность системных тулчейнов и тесты после установки (инцидент 16.12.2026)
+- **Не подменяй бинарники вручную.** Запрещено копировать или перезаписывать (`Copy-Item -Force`, `cp -f`, перенаправление) исполняемые файлы поверх установленных тулчейнов (`C:\Program Files\Git\...`, `Program Files`, Unity, .NET и др.). В Git for Windows `cmd\git.exe` и `cmd\git-lfs.exe` могут быть жёсткими ссылками NTFS (`HardlinkOrCopyGit`) на один объект: запись поверх одного ломает оба и может вызвать рекурсивную fork-бомбу.
+- **Проверяй до изменений.** Определи пути через `Get-Command -All`, проверь `FileDescription`, `ProductVersion`, SHA-256 и жёсткие и символические ссылки (`fsutil hardlink list` / `stat`), не запуская подозрительный файл.
+- **Устанавливай штатно и изолированно.** Используй штатный установщик, пакетный менеджер или согласованную изолированную установку. Не смешивай изменение Git и системных бинарников со скриптами установки Unity и других инструментов.
+- **Обязательно проверяй после изменения тулчейна до возвращения к рабочей очереди.** Для Git/LFS выполни изолированные проверки в пустом временном репозитории и проверь дерево процессов на отсутствие рекурсивного роста. Для Unity выполни `unity editors verify`, `doctor`, `preflight`, `env-check.py` и проверь свободное место на дисках. При росте цепочки процессов останови новые запуски и сообщи владельцу до принудительного завершения процессов.
 
 ---
 

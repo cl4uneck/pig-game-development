@@ -198,8 +198,25 @@ public class EconomyResourcesInvariantsTests
         }
     }
 
-    [Fact(Skip = "API gap: no resource_min / explicit Cw>0 validation; ability with zero cost (cost parameters 0) is accepted by the constructor, so 'paid ability always positive' is not enforceable here")]
-    public void E01_PaidAbilityZeroCostRejected() { }
+    [Fact]
+    public void E01_PaidAbilityZeroCostRejected()
+    {
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() =>
+            new BodyResources(10.0, 10.0, abilityWeightCostKg: 0.0, strictPaidAbility: true));
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() =>
+            new BodyResources(10.0, 10.0, abilityStaminaCost: 0.0, strictPaidAbility: true));
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() =>
+            BodyResources.CreateWithPaidAbility(10.0, 10.0, abilityWeightCostKg: 0.0));
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() =>
+            BodyResources.CreateWithPaidAbility(10.0, 10.0, abilityStaminaCost: 0.0));
+
+        var strict = BodyResources.CreateWithPaidAbility(10.0, 10.0);
+        AssertThrowsAndKeepsState(strict, () => strict.TryUseAbility(0.0, 0));
+
+        // Backwards compatibility: existing constructor calls without strictPaidAbility still allow 0 cost.
+        var legacy = new BodyResources(10.0, 10.0, abilityWeightCostKg: 0.0, abilityStaminaCost: 0.0);
+        Assert.Equal(BodyActionResult.Started, legacy.TryUseAbility(1.0, 0));
+    }
 
     // ---------- E02: sources, regen, cooldown, no second portion ----------
 
@@ -290,11 +307,68 @@ public class EconomyResourcesInvariantsTests
         Assert.Equal(Run(), Run());
     }
 
-    [Fact(Skip = "API gap: Feed() has no event id; duplicate event delivery (idempotency R3) cannot be expressed in BodyResources")]
-    public void E02_DuplicateFeedEvent_GivesNoSecondPortion() { }
+    [Fact]
+    public void E02_DuplicateFeedEvent_GivesNoSecondPortion()
+    {
+        var b = Make(10.0);
+        Assert.True(b.TryFeed("feed-day-1", calendarDay: 1));
+        Assert.Equal(11.0, b.Weight, 12);
+        ulong afterFirst = b.ComputeStateHash();
 
-    [Fact(Skip = "API gap: no regen/recovery event with id or per-day feeding gate in Sim.Core API; R3 idempotency is future executor work")]
-    public void E02_DuplicateRecoveryEvent_GivesNoSecondRecovery() { }
+        // Duplicate eventId on same or different day gives no second portion.
+        Assert.False(b.TryFeed("feed-day-1", calendarDay: 1));
+        Assert.False(b.TryFeed("feed-day-1", calendarDay: 2));
+        Assert.Equal(11.0, b.Weight, 12);
+        Assert.Equal(afterFirst, b.ComputeStateHash());
+
+        // Second distinct eventId on the same calendarDay is also rejected (R3).
+        Assert.False(b.TryFeed("feed-day-1-extra", calendarDay: 1));
+        Assert.Equal(11.0, b.Weight, 12);
+        Assert.Equal(afterFirst, b.ComputeStateHash());
+
+        // Next calendarDay with a fresh eventId succeeds.
+        Assert.True(b.TryFeed("feed-day-2", calendarDay: 2));
+        Assert.Equal(12.0, b.Weight, 12);
+
+        // Invalid arguments rejected without state change.
+        ulong beforeInvalid = b.ComputeStateHash();
+        Assert.ThrowsAny<ArgumentException>(() => b.TryFeed("", 3));
+        Assert.ThrowsAny<ArgumentException>(() => b.TryFeed("   ", 3));
+        Assert.ThrowsAny<ArgumentOutOfRangeException>(() => b.TryFeed("feed-day-neg", -1));
+        Assert.Equal(beforeInvalid, b.ComputeStateHash());
+    }
+
+    [Fact]
+    public void E02_DuplicateRecoveryEvent_GivesNoSecondRecovery()
+    {
+        var b = Make(10.0);
+        Assert.Equal(BodyActionResult.Started, b.TryBeginAction(40.0, 1.0, 0));
+        Assert.Equal(60.0, b.Stamina, 12);
+
+        Assert.True(b.TryRecoverStamina("recover-1", 15.0));
+        Assert.Equal(75.0, b.Stamina, 12);
+        ulong afterFirst = b.ComputeStateHash();
+
+        // Duplicate eventId returns false and leaves Weight/Stamina/Hash unchanged.
+        Assert.False(b.TryRecoverStamina("recover-1", 15.0));
+        Assert.Equal(75.0, b.Stamina, 12);
+        Assert.Equal(10.0, b.Weight, 12);
+        Assert.Equal(afterFirst, b.ComputeStateHash());
+
+        // Saturation at StaminaMax, then duplicate eventId.
+        Assert.True(b.TryRecoverStamina("recover-2", 50.0));
+        Assert.Equal(b.StaminaMax, b.Stamina, 12);
+        ulong afterSecond = b.ComputeStateHash();
+        Assert.False(b.TryRecoverStamina("recover-2", 50.0));
+        Assert.Equal(afterSecond, b.ComputeStateHash());
+
+        // Invalid arguments rejected without state change.
+        AssertThrowsAndKeepsState(b, () => b.TryRecoverStamina("recover-neg", -1.0));
+        AssertThrowsAndKeepsState(b, () => b.TryRecoverStamina("recover-nan", double.NaN));
+        AssertThrowsAndKeepsState(b, () => b.TryRecoverStamina("recover-inf", double.PositiveInfinity));
+        Assert.ThrowsAny<ArgumentException>(() => b.TryRecoverStamina("", 5.0));
+        Assert.Equal(afterSecond, b.ComputeStateHash());
+    }
 
     // ---------- E03: PigFatigueModel boundaries ----------
 

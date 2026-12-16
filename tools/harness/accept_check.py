@@ -22,8 +22,7 @@ Rules:
            no commit in the timeline is dated after the label (historical timestamp check).
   approve  the latest review of a listed human (not the author) is APPROVED and its commit_id is the
            current head sha (a later push makes the approval stale).
-  --require approve (default). --require any: label or approve. --require-role O: the accepting human must have role O
-  (legal texts: check_strings.py lists 'legal-approved:O' claims as legal_approval_claimed).
+  --require approve (default). --require any: label or approve. --require-role O: the accepting human must have role O.
 people.json: humans with role and login; agents (machine user, bots). A login still set to a REPLACE_ME
 placeholder or not "confirmed" makes the check fail closed (exit 2): fill it in first (card O, machine user).
 Exit codes: 0 accepted, 1 not accepted (reasons in the JSON), 2 usage, data or people.json error. Stdlib only.

@@ -69,6 +69,41 @@ def _make_report(
 
 
 class M2HerdRecountTests(unittest.TestCase):
+    def test_flat_samples_keep_both_independent_streams_and_cli_verdict(self):
+        for frames in ([{"duration_ms": 10, "phase": "steady"}], [10, 11, 12]):
+            run = _make_run()
+            del run["phases"]
+            run["sim_core_samples"] = [1, 5, 5]
+            run["frame_samples"] = frames
+            report = _make_report(runs=[run])
+            with tempfile.TemporaryDirectory() as tmpdir:
+                path = Path(tmpdir) / "report.json"
+                path.write_text(json.dumps(report), encoding="utf-8")
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    code = main([str(path)])
+                result = json.loads(output.getvalue())
+            self.assertEqual((code, result["verdict"]), (1, "FAIL"))
+            phase = result["runs"][0]["phases"][0]
+            for metric, count, value in (("sim_core", 3, 5), ("frame", len(frames), 10 if len(frames) == 1 else 12)):
+                self.assertEqual(tuple(phase[metric][key] for key in ("count", "p95_ms", "p99_ms", "max_ms")),
+                                 (count, value, value, value))
+
+    def test_flat_phase_boundaries_warmup_and_unassigned(self):
+        run = _make_run(phases=[
+            {"name": "warmup", "start_ms": 0, "end_ms": 10},
+            {"name": "steady", "start_ms": 10, "end_ms": 20},
+        ])
+        run["sim_core_samples"] = [{"timestamp_ms": 9, "duration_ms": 9}, {"timestamp_ms": 10, "duration_ms": 1}]
+        run["frame_samples"] = [{"timestamp_ms": 9, "duration_ms": 99}, {"timestamp_ms": 19, "duration_ms": 10}]
+        result = evaluate_report(_make_report(runs=[run]))
+        self.assertEqual(result["verdict"], "PASS")
+        self.assertEqual(result["runs"][0]["warmup_excluded"]["sim_core_samples"], 1)
+        self.assertEqual(result["runs"][0]["warmup_excluded"]["frame_samples"], 1)
+        run["sim_core_samples"].append({"timestamp_ms": 20, "duration_ms": 5})
+        with self.assertRaisesRegex(ValueError, "cannot be assigned"):
+            evaluate_report(_make_report(runs=[run]))
+
     def test_pass_reference_pc_exact_boundaries_and_warmup_excluded(self):
         # 20 samples: ceil(0.95 * 20) = 19th element -> 2.0 ms; 20th (p99/max) -> 5.0 ms (diagnostic spike)
         report = _make_report(

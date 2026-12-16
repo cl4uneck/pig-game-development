@@ -95,9 +95,7 @@ internal sealed class StageCatalog
         var skeletonSlots = slots.Select(s => (s.SlotId, s.Rotation, s.Allowed)).ToArray();
         var generator = LayoutGenerator.FromSkeleton(stageId, version, skeletonSlots, modules, reserve,
             excludedFromBasePool: countermeasures.Select(m => (m.ModuleId, m.ReplacementVariationId)));
-        // Generation context: the inputs besides the catalog that may change the layout. Canonical JSON, sorted keys.
-        string contextJson = $"{{\"players\":{players}}}";
-        string contextHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(contextJson)));
+        var (contextJson, contextHash) = GenerationContext(players);
 
         // Validator L1 (ADR-004) on the same catalog. Profiles: the M3 presets of killtest R7 with widths from tunables,
         // the same matrix as the ValidatorL1Tests fixture until the profile matrix lives in content (ADR-004).
@@ -117,7 +115,8 @@ internal sealed class StageCatalog
         var validator = new T0LevelValidator(l1, new ValidationContext(profiles), countermeasures);
 
         var stage = new T0Stage(stageId, version, contextHash, generator, validator,
-            origins, graphs, skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!);
+            origins, graphs, skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!,
+            contextHashForPlayers: count => count == players ? contextHash : GenerationContext(count).Hash);
         var config = new T0Config(players, siblings, model, Tunable("body", "move_speed_mps"),
             Tunable("body", "feed_weight_gain_kg"), Tunable("sibling", "offscreen_growth_factor"));
 
@@ -133,6 +132,13 @@ internal sealed class StageCatalog
             Config = config,
             ContextJson = contextJson,
         };
+    }
+
+    // Keep the batch report and per-load generation on the same canonical input.
+    private static (string Json, string Hash) GenerationContext(int players)
+    {
+        string json = $"{{\"players\":{players}}}";
+        return (json, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))));
     }
 
     public (LayoutDescriptor Layout, string? AppliedId, FarmMemoryLedger Ledger) SecondRun(ulong seed, bool observeGap)
@@ -178,13 +184,20 @@ internal sealed class StageCatalog
             Items(v.GetProperty("graph"), "nodes").Select(n => new NodeDef(Str(n, "id"),
                 n.TryGetProperty("socketId", out JsonElement socket) && socket.ValueKind == JsonValueKind.String ? socket.GetString() : null)),
             Items(v.GetProperty("graph"), "edges").Select(e => new EdgeDef(Str(e, "id"), Str(e, "from"), Str(e, "to"),
-                Items(e, "requirements").Select(r => new RequirementDef(Str(r, "tagId"),
-                    r.TryGetProperty("params", out JsonElement p) && p.TryGetProperty("crowd_verified", out JsonElement verified) &&
-                    verified.GetBoolean())),
+                Items(e, "requirements").Select(ToRequirement),
                 e.GetProperty("clearanceMm").GetProperty("width").GetInt32(), e.GetProperty("clearanceMm").GetProperty("height").GetInt32(),
                 Strs(e, "routeIds"))),
             Items(v, "keyPoints").Select(k => new KeyPointDef(Str(k, "id"), Str(k, "nodeId"), Str(k, "type"))),
             Items(v, "guardVisibility").Select(g => new GuardVisibilityDef(Str(g, "guardId"), Strs(g, "visiblePointIds"))))));
+
+    private static RequirementDef ToRequirement(JsonElement requirement)
+    {
+        string tag = Str(requirement, "tagId");
+        if (!requirement.TryGetProperty("params", out var parameters)) return new RequirementDef(tag);
+        return new RequirementDef(tag,
+            verified: parameters.TryGetProperty("crowd_verified", out var verified) && verified.GetBoolean(),
+            latchSplint: parameters.TryGetProperty("latch_splint", out var splint) && splint.GetBoolean());
+    }
 
     private static SkeletonDef ToSkeletonDef(JsonElement s) => new(Str(s, "stageId"), Str(s, "entrySlotId"), Str(s, "exitSlotId"),
         Items(s, "slots").Select(x => new SkeletonSlotDef(Str(x, "slotId"), Strs(x, "allowedModuleIds"),

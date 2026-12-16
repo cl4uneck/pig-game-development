@@ -13,6 +13,9 @@ from unittest.mock import patch
 
 from tools import parallel_test_runner as runner
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import swarm_lib
+
 
 PASSING_SUITE = """
     import unittest
@@ -43,6 +46,37 @@ class ParallelTestRunnerTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()):
             code = runner.main(["--tests-dir", str(self.tests), *args])
         return code, json.loads(output.getvalue())
+
+    def test_child_session_log_is_isolated_in_normal_and_full_gate(self):
+        parent_log = self.root / "parent.json"
+        explicit_log = self.root / "explicit.json"
+        parent_log.write_text('{}', encoding="utf-8")
+        explicit_log.write_text('{}', encoding="utf-8")
+        tools_dir = Path(runner.__file__).resolve().parent
+        self.write_suite("test_child_log", f"""
+            import sys
+            import unittest
+            sys.path.insert(0, {str(tools_dir)!r})
+            import swarm_lib
+
+            class Suite(unittest.TestCase):
+                def test_events(self):
+                    event = swarm_lib.make_event('claim', 'test/repo', 1, 'test', 'test', 'test')
+                    swarm_lib.emit_event(event)
+                    self.assertTrue(swarm_lib.emit_event(event, {str(explicit_log)!r}))
+        """)
+        with patch.dict(os.environ, {"PIG_SESSION_LOG": str(parent_log)}):
+            parent_event = swarm_lib.make_event('claim', 'test/repo', 2, 'parent', 'test', 'test')
+            self.assertTrue(swarm_lib.emit_event(parent_event))
+            original = parent_log.read_bytes()
+            for args in ((), ("--full-gate",)):
+                with self.subTest(args=args):
+                    code, report = self.run_cli(*args)
+                    self.assertEqual(code, 0, report)
+                    self.assertEqual(parent_log.read_bytes(), original)
+                    self.assertEqual(os.environ["PIG_SESSION_LOG"], str(parent_log))
+            self.assertEqual(len(json.loads(explicit_log.read_text())["swarm_events"]), 2)
+            self.assertEqual(json.loads(parent_log.read_text())["swarm_events"], [parent_event])
 
     def test_python_suites_get_private_temp_and_create_no_bytecode(self):
         tools_dir = self.root / "tools"
@@ -78,6 +112,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
                                 self.fail('Other suite did not reach its private temp directory')
                             time.sleep(0.01)
                         self.assertTrue(sys.flags.dont_write_bytecode)
+                        self.assertEqual(sys.flags.utf8_mode, {sys.flags.utf8_mode})
                         self.assertEqual(runner_fixture.VALUE, 1)
                         self.assertNotEqual(__name__, {failing!r}, 'intentional suite failure')
             """)

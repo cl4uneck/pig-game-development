@@ -17,7 +17,20 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 ## Запись в игре
 
-`game/Assets/Telemetry/SessionJournal.cs` (2.17.4, 2.17) пишет все пять событий схемы для одной стороны сессии: слот `host` — `session_created`, `players_joined`, свой `net_play_started`; слот `tester-NN` — `connect_attempt`, `connect_result`, `net_play_started`. Недопустимые значения и нарушения ключа попытки (новое нажатие со старым `attemptId`, результат или старт без попытки, повторный результат или старт) отклоняются до записи, текст ошибки не содержит значений. Тесты: `dotnet test tests/telemetry/Journal.Tests/SessionJournal.Tests.csproj`.
+`game/Assets/Telemetry/SessionJournal.cs` (2.17.4, 2.17) пишет пять сетевых событий для одной стороны сессии. Слот `host` — `session_created`, `players_joined`, свой `net_play_started`. Слот `tester-NN` — `connect_attempt`, `connect_result`, `net_play_started`. Недопустимые значения и нарушения ключа попытки (новое нажатие со старым `attemptId`, результат или старт без попытки, повторный результат или старт) отклоняются до записи, текст ошибки не содержит значений. Тесты: `dotnet test tests/telemetry/Journal.Tests/SessionJournal.Tests.csproj`.
+
+### Вход в T1 с журналом
+
+В Editor и Development Build работает локальная проба #60 с двумя процессами на одной машине. Ведущий заранее назначает общий псевдоним сессии и отдельный случайный GUID для допуска. В примерах замените `<GUID>` одним и тем же значением, `<порт>` — числом с экрана хоста.
+
+1. Запустите хост с `--test-session qa-01 --role host --lobby-key <GUID> --port 0`. Нажмите «Создать сессию T1».
+2. Запустите клиент с `--test-session qa-01 --role client --tester-slot tester-01 --lobby-key <GUID> --connect 127.0.0.1:<порт>`. Нажмите «Подключиться к T1».
+
+Надписи внутренней пробы берутся из [таблицы T1](../../game/Assets/Telemetry/Resources/t1_journal.csv) по языку системы (русский или английский). Она использует только простые поля без запятых, кавычек и переносов внутри значений.
+
+На обеих сторонах перед нажатием можно разрешить локальную запись. По умолчанию она выключена. «Остановить запись» закрывает файл, соединение сохраняется. Файл лежит в `Application.persistentDataPath/SessionJournals/<testSessionId>-<testerSlot>.jsonl`. Новые попытки дописываются в конец. Перед передачей нужен очищенный экспорт по правилам [обработки данных](../../docs/legal/data-handling.md). Аргументы запуска и Player.log передавать нельзя.
+
+Хост отмечает первый тик отправки гостю. После подключения NGO клиент записывает тик и время UTC при приёме первого валидного K-снимка с тиком ≥ 1. Если до одного `Update` приняты тики 4 и 5, в `LatestSnapshot` остаётся 5, а в `net_play_started` — 4. При новом нажатии после отключения отсчёт начинается заново. Отказ в допуске оставляет попытку без старта и результата, пока справочник `reason` не содержит причины отказа. Только тайм-аут или исчерпание попыток транспорта дают `timeout` / `transport_timeout`. Это проверка на localhost с FakeSimSnapshot, без Relay.
 
 ## Что фиксирует схема
 
@@ -28,7 +41,13 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 ## Игровые события §9 kill-теста (2.17.5, `#1054`)
 
-Источник: раздел 9 `design/killtest-spec.md` (pig-game-base). Имена событий и полей кроме сетевых — «принято агентом» (§9), уточняются в К-отчёте 2.0a. Запись событий из игры (Unity) вне задачи. Сетевые события и проверки попыток не менялись; новые события ключа попытки не имеют, `orphan_attempt` и `duplicate_attempt` их не касаются.
+Источник: раздел 9 `design/killtest-spec.md` (pig-game-base). Имена событий и полей кроме сетевых — «принято агентом» (§9), уточняются в К-отчёте 2.0a.
+
+В задаче 2.17.14 (#1335) [SessionJournal.Gameplay.cs](../../game/Assets/Telemetry/SessionJournal.Gameplay.cs) добавляет методы `RecordRunStarted`, `RecordControlGranted`, `RecordPigDied`, `RecordRunScoreTag`, `RecordForkBranchChosen`, `RecordCountermeasureApplied` и `RecordMemoryObserved`. Хост и клиенты могут писать в тот же UTF-8 JSONL в порядке вызовов. Первый аргумент каждого метода — `DateTimeOffset`, время приводится к UTC с точностью до миллисекунд. Сетевые поля `joinMode`, `joinMethod` и `attemptId` в эти строки не входят. Игровые события не создают и не закрывают попыток подключения.
+
+Данные передаёт вызывающий код. Для проверки расхождений передавайте фактический результат забега и показанную бирку `RunScoreTag` отдельно. Журнал не пересчитывает очки и не подписывается на игровые события. Для контрмеры передайте списки `CountermeasureSlot` и `CountermeasureCondition`. Нужны 1–64 слота и до 8 условий. Для развилки передайте 1–16 маршрутов и до 32 кодов ошибок. Вместо отсутствующих условий и ошибок передавайте пустые массивы.
+
+Ошибки формата, диапазона, неизвестные значения enum, NaN и бесконечности отклоняются до записи строки без вывода входных значений. Передавайте только технические идентификаторы. Проверка формата не выявляет совпадений с частными метками. Перед передачей журнала обязателен `export_session_log.py` с локальным списком меток. [GameplayJournalTests](../../tests/telemetry/Journal.Tests/GameplayJournalTests.cs) проверяет смешанный поток через валидатор и экспорт, включая блокировку метки во вложенном условии.
 
 Общие поля всех игровых событий (все обязательны, `additionalProperties: false`): `testSessionId`, `testerSlot` (`host` или `tester-NN`), `gameVersion`, `tUtc`. Поля внутри массивов и вложенных объектов тоже закрыты.
 

@@ -70,6 +70,36 @@ class CoverageTests(unittest.TestCase):
                 self.assertIn("expected caption.key a11y.sub.sfx.worker.alarm",
                               self.run_coverage(1).stdout)
 
+    def test_vote_result_rejects_legacy_key_even_with_legacy_translations(self):
+        key = "a11y.sub.sfx.vote.result"
+        self.change_binding("vote.result", caption={"key": key})
+        rows = self.loc[0].read_text(encoding="utf-8")
+        self.loc = [self.write("legacy.csv", rows.replace(key + ".res", key))]
+        output = self.run_coverage(1).stdout
+        self.assertIn(f"vote.result: expected caption.key {key}.res", output)
+        for lang in ("en", "ru"):
+            self.assertIn(f"vote.result: missing {lang} caption {key}.res", output)
+
+    def test_result_suffix_follows_class_and_sound_id(self):
+        key = "a11y.sub.sfx.other"
+        self.change_binding("vote.open", **{"class": "vote_result", "sound_id": "sfx.other",
+                                             "caption": {"key": key + ".res"}})
+        rows = self.loc[0].read_text(encoding="utf-8")
+        self.loc = [self.write("other.csv", rows.replace("a11y.sub.sfx.vote.open", key + ".res"))]
+        self.run_coverage(0)
+
+    def test_real_stub_reproduces_and_covers_shared_captions(self):
+        stub = AUDIO.parents[1] / "game/Assets/Audio/generate_stub.py"
+        result = subprocess.run(
+            [sys.executable, "-B", str(stub), "--check"], cwd=self.temp,
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("events_required=10", result.stdout)
+        for lang in ("en", "ru"):
+            self.assertIn(f"vote.result: missing {lang} caption a11y.sub.sfx.vote.result.res",
+                          result.stdout)
+
     def test_localization_cells_and_unicode_digit_check(self):
         rows = (EXAMPLES / "loc-green.csv").read_text(encoding="utf-8")
         self.loc = [self.write("captions.csv", rows.replace(
