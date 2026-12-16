@@ -155,6 +155,58 @@ def exercise(report, repo):
     fresh = read_manifest()
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
+    exercise_run_inputs(report, repo, definition)
+
+
+def exercise_run_inputs(report, repo, definition):
+    # Keep both DoDs outside Git so their hashes are tested independently of the tree.
+    dod_dir = repo.parent / "external-dod"
+    dod_dir.mkdir()
+    primary, extra = dod_dir / "tooling.yaml", dod_dir / "design-data.yaml"
+    stub = """
+import os, subprocess, sys
+from pathlib import Path
+action = os.environ['GATE_TEST_ACTION']
+if action == 'head':
+    subprocess.run(['git', '-c', 'user.name=Harness test', '-c', 'user.email=harness@example.invalid',
+                    '-c', 'core.hooksPath=no-hooks', '-c', 'commit.gpgsign=false',
+                    'commit', '--quiet', '--allow-empty', '-m', 'New HEAD'], check=True)
+elif action == 'input':
+    Path(sys.argv[1]).write_text('changed', encoding='utf-8')
+elif action == 'evidence':
+    Path(sys.argv[2], 'result.txt').write_text('proof', encoding='utf-8')
+elif action == 'remove':
+    Path(sys.argv[3], 'design-data.yaml').unlink()
+else:
+    path = Path(sys.argv[3], action + '.yaml')
+    path.write_bytes(path.read_bytes() + b' ')
+"""
+    check = {"id": "fixture.mutate", "title": "Change gate inputs", "impl": "ready", "lane": "any",
+             "inputs": {"globs": ["fixture.txt"], "changed_only": False},
+             "cmd": ["{python}", "-c", stub, "{inputs}", "{evidence}", str(dod_dir)],
+             "red_test": "inputs changed during checks"}
+    run = ("run_gate.py", "--type", "tooling,design-data", "--task", "fixture", "--dod-dir", dod_dir, "--base", "HEAD")
+    verify = ("stop_gate.py", "--task", "fixture", "--verify")
+    for action in ("head", "evidence", "tooling", "design-data", "remove", "input"):
+        write_json(primary, {**definition, "checks": [check]})
+        write_json(extra, {**definition, "type": "design-data"})
+        before = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        hashes = [gl.sha256_file(p) for p in (primary, extra)]
+        result = invoke(*run, cwd=repo, env=dict(os.environ, GATE_TEST_ACTION=action))
+        after = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        manifest = gl.load_json(repo / ".evidence/fixture/manifest.json")
+        recorded = manifest["repo"]
+        report.setdefault("input_changes", {})[action] = {"before": before, "after": after, "manifest": manifest}
+        stable = action == "evidence"
+        rc, status = (0, "green") if stable else (1, "red")
+        expect(report, f"run_during_{action}", result, rc, "overall", status, "" if stable else "gate.inputs")
+        expect(report, f"verify_during_{action}", invoke(*verify, cwd=repo), rc, "code", status)
+        if (contract.manifest_errors(manifest) or any(c["status"] != "pass" for c in manifest["checks"])
+                or recorded["dirty"] or (recorded["commit"], recorded["worktree_tree"]) != before
+                or [ref["sha256"] for ref in [manifest["dod"], *manifest["extra_dods"]]] != hashes):
+            raise ValueError(f"{action}: expected successful command and original manifest inputs")
+        if (before[0] != after[0], before[1] != after[1]) != (action == "head", action == "input"):
+            raise ValueError(f"{action}: unexpected change of HEAD or tree")
 
 
 def exercise_acceptance(report, repo):
