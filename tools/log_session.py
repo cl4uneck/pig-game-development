@@ -466,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--vendor", default=None, help="Agent vendor (anthropic, openai, ...).")
 
     p_ev = sub.add_parser("add-event", help="Append a swarm event to an existing session file.")
-    p_ev.add_argument("--session", required=True)
+    p_ev.add_argument("--session", default="auto")
     p_ev.add_argument("--type", required=True, help="One of: " + ", ".join(EVENT_TYPES))
     p_ev.add_argument("--repo", default=None)
     p_ev.add_argument("--issue", type=int, default=None)
@@ -485,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     p_fin.add_argument("--limit-end-pct", type=float, default=None)
 
     p_task = sub.add_parser("add-task", help="Append a task and run record to an existing session file.")
-    p_task.add_argument("--session", required=True, help="Path to session JSON file.")
+    p_task.add_argument("--session", default="auto", help="Path to session JSON file.")
     p_task.add_argument("--task-id", required=True)
     p_task.add_argument("--title", required=True)
     p_task.add_argument("--summary", default="")
@@ -511,9 +511,32 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = repo_root(args.root)
 
+    def analytics(kind, data, payload, **kwargs):
+        try:
+            from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
+            pointer = load_active_session_pointer(root) or {}
+            emit_hook_event(root, kind, payload, contributor=data.get("contributor"), machine=data.get("machine"), milestone_id=data.get("milestone"), session_id=data.get("session_id"), parent_run_id=pointer.get("parent_run_id"), source_id="session_logs", **kwargs)
+        except Exception:
+            pass
+
     try:
+        if args.cmd in ("add-task", "add-event") and args.session in (None, "auto"):
+            try:
+                from dev_analytics.hooks import load_active_session_pointer
+                pointer = load_active_session_pointer(root)
+            except Exception:
+                pointer = None
+            if not pointer or not pointer.get("session_path"):
+                raise ValueError("No active session; specify --session")
+            args.session = pointer["session_path"]
         if args.cmd == "publish":
-            print(json.dumps(publish(root, Path(args.session).expanduser())))
+            published = publish(root, Path(args.session).expanduser())
+            try:
+                data = json.loads(Path(args.session).expanduser().read_text(encoding="utf-8"))
+                analytics("session_publish", data, {"status": "published"})
+            except Exception:
+                pass
+            print(json.dumps(published))
             return 0
         if args.cmd == "init":
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -532,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
                 "schema_version": SCHEMA_VERSION,
                 "session_id": sid,
                 "date": today,
+                "started_at": datetime.now(timezone.utc).isoformat(),
                 "contributor": args.contributor,
                 "milestone": args.milestone,
                 "branch": args.branch,
@@ -547,6 +571,12 @@ def main(argv: list[str] | None = None) -> int:
                 payload["vendor"] = args.vendor
             payload = validate_and_enrich_session(payload, root)
             atomic_write_json(path, payload)
+            try:
+                from dev_analytics.hooks import save_active_session_pointer
+                save_active_session_pointer(root, session_id=sid, session_path=str(path), contributor=args.contributor, milestone=args.milestone, machine=args.machine)
+                analytics("session_start", payload, {"branch": args.branch}, unique_key=f"{sid}:start", occurred_at=payload["started_at"])
+            except Exception:
+                pass
             print(json.dumps({"status": "created", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
 
@@ -556,13 +586,19 @@ def main(argv: list[str] | None = None) -> int:
             subagent_list = split_csv(args.subagents)
             if args.role != "orchestrator" and args.role not in subagent_list:
                 subagent_list.append(args.role)
+            sid = data.get("session_id") or path.stem
+            index = len(data.get("tasks", []))
+            at = datetime.now(timezone.utc).isoformat()
             task = {
+                "at": at,
                 "task_id": args.task_id,
                 "title": args.title,
                 "summary": args.summary,
                 "status": args.status,
                 "runs": [
                     {
+                        "run_id": f"{sid}:{index}:0",
+                        "at": at,
                         "role": args.role,
                         "model": args.model,
                         "effort": args.effort,
@@ -590,6 +626,10 @@ def main(argv: list[str] | None = None) -> int:
             data = validate_and_enrich_session(data, root, new_task=task)
             atomic_write_json(path, data)
             last_run = data["tasks"][-1]["runs"][-1]
+            analytics("task_event", data, {"status": args.status, "title": args.title},
+                      task_id=args.task_id, unique_key=f"{sid}:task:{index}", occurred_at=at)
+            analytics("agent_run", data, {"status": args.status, **last_run}, task_id=args.task_id,
+                      run_id=last_run["run_id"], unique_key=f"{sid}:run:{index}:0", occurred_at=at)
             print(
                 json.dumps(
                     {
@@ -632,6 +672,13 @@ def main(argv: list[str] | None = None) -> int:
             data["swarm_events"] = events
             data = validate_and_enrich_session(data, root)
             atomic_write_json(path, data)
+            sid = data.get("session_id") or path.stem
+            fields = {**details, "action": args.type}
+            if args.type == "friction":
+                fields["category"] = details["kind"]
+            analytics("friction" if args.type == "friction" else "swarm_event", data, fields,
+                      task_id=args.task_id, issue_id=args.issue, pr_id=args.pr,
+                      unique_key=f"{sid}:swarm:{len(events)-1}", occurred_at=event["at"])
             print(json.dumps({"status": "event_added", "type": args.type, "events": len(events), "path": str(path)}, ensure_ascii=False))
             return 0
 
@@ -647,8 +694,18 @@ def main(argv: list[str] | None = None) -> int:
             swarm["stop_reason"] = args.stop_reason
             swarm["limits"] = {"start_left_pct": args.limit_start_pct, "end_left_pct": args.limit_end_pct}
             data["swarm"] = swarm
+            data["finished_at"] = datetime.now(timezone.utc).isoformat()
             data = validate_and_enrich_session(data, root)
             atomic_write_json(path, data)
+            analytics("session_finish", data, {"status": args.stop_reason},
+                      unique_key=f"{data.get('session_id') or path.stem}:finish", occurred_at=data["finished_at"])
+            try:
+                from dev_analytics.hooks import load_active_session_pointer, clear_active_session_pointer
+                pointer = load_active_session_pointer(root)
+                if pointer and pointer.get("session_id") == data.get("session_id"):
+                    clear_active_session_pointer(root)
+            except Exception:
+                pass
             print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path)}, ensure_ascii=False))
             return 0
 
