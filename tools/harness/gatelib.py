@@ -141,17 +141,34 @@ def worktree_fingerprint(repo):
             os.unlink(tmp_index)
 
 
+def _git_z(repo, *args, check=True):
+    p = subprocess.run(["git", "-C", repo, "-c", "core.quotePath=false", *args], capture_output=True)
+    if check and p.returncode != 0:
+        err = p.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError("git %s failed: %s" % (" ".join(args), err))
+    if p.returncode != 0:
+        return []
+    return [x.decode("utf-8", errors="replace") for x in p.stdout.split(b"\0") if x]
+
+
 def changed_files(repo, base):
     """Files changed vs merge-base with base, plus uncommitted and untracked files (repo-relative, posix)."""
+    diff = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
+            "--no-relative", "--ignore-submodules=none")
     out = set()
     if base:
         p = subprocess.run(["git", "-C", repo, "merge-base", base, "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode == 0:
             mb = p.stdout.strip()
-            out.update(x for x in git(repo, "diff", "--name-only", mb, "HEAD").splitlines() if x)
-    out.update(x for x in git(repo, "diff", "--name-only", "HEAD", check=False).splitlines() if x)
-    out.update(x for x in git(repo, "ls-files", "--others", "--exclude-standard").splitlines() if x)
-    return sorted(x for x in out if not x.startswith(EVIDENCE_DIRNAME + "/"))
+            if mb:
+                out.update(_git_z(repo, *diff, mb, "HEAD", "--"))
+    if head_commit(repo):
+        out.update(_git_z(repo, *diff, "--cached", "HEAD", "--", check=False))
+    else:
+        out.update(_git_z(repo, "ls-files", "-z", "--cached", check=False))
+    out.update(_git_z(repo, *diff, "--", check=False))
+    out.update(_git_z(repo, "ls-files", "-z", "--others", "--exclude-standard", check=False))
+    return sorted(x for x in out if x != EVIDENCE_DIRNAME and not x.startswith(EVIDENCE_DIRNAME + "/"))
 
 
 def evidence_dir(repo, task):
