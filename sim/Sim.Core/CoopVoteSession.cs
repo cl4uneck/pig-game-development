@@ -203,6 +203,7 @@ namespace Sim.Core
             public readonly int PlayerSlot;
             public VoteChoice Choice;
             public bool Abstained;
+            public bool Disconnected;
             public long WindowStartTick;
 
             public ParticipantState(int playerSlot, long windowStartTick)
@@ -210,12 +211,14 @@ namespace Sim.Core
                 PlayerSlot = playerSlot;
                 Choice = VoteChoice.None;
                 Abstained = false;
+                Disconnected = false;
                 WindowStartTick = windowStartTick;
             }
         }
 
         private readonly SortedDictionary<int, ParticipantState> _participants = new SortedDictionary<int, ParticipantState>();
         private readonly HashSet<int> _npcSlots = new HashSet<int>();
+        private readonly SortedDictionary<long, SortedDictionary<int, VoteChoice>> _queuedVotes = new SortedDictionary<long, SortedDictionary<int, VoteChoice>>();
         private long _currentTick;
 
         public VoteStatus Status { get; private set; } = VoteStatus.Idle;
@@ -266,6 +269,7 @@ namespace Sim.Core
                 if (isNpc) _npcSlots.Add(playerSlot);
                 else _npcSlots.Remove(playerSlot);
 
+                RemoveQueuedVotesForParticipant(playerSlot);
                 if (_participants.Remove(playerSlot) && Status == VoteStatus.Active)
                 {
                     ReevaluateCountdown();
@@ -291,6 +295,29 @@ namespace Sim.Core
 
         public bool IsEligibleVoter(int playerSlot) => _participants.ContainsKey(playerSlot);
 
+        public bool IsDisconnected(int playerSlot)
+        {
+            return _participants.TryGetValue(playerSlot, out ParticipantState state) && state.Disconnected;
+        }
+
+        /// <summary>
+        /// Marks a human participant as disconnected while preserving their seat in the current vote (F6).
+        /// Silence timeout continues from vote opening, and any already-cast vote remains valid until the vote ends.
+        /// Disconnected participants cannot cast or queue new votes.
+        /// </summary>
+        public bool DisconnectParticipant(int playerSlot)
+        {
+            if (_npcSlots.Contains(playerSlot)) return false;
+            if (!_participants.TryGetValue(playerSlot, out ParticipantState state) || state.Disconnected)
+            {
+                return false;
+            }
+
+            state.Disconnected = true;
+            RemoveQueuedVotesForParticipant(playerSlot);
+            return true;
+        }
+
         public bool IsAbstained(int playerSlot)
         {
             return _participants.TryGetValue(playerSlot, out ParticipantState state) && state.Abstained;
@@ -311,19 +338,7 @@ namespace Sim.Core
                 return false;
             }
 
-            Status = VoteStatus.Active;
-            CurrentProposal = proposal;
-            OpenedAtTick = _currentTick;
-            CountdownMode = VoteCountdownMode.None;
-            RemainingCountdownTicks = 0;
-
-            foreach (ParticipantState state in _participants.Values)
-            {
-                state.Choice = VoteChoice.None;
-                state.Abstained = false;
-                state.WindowStartTick = _currentTick;
-            }
-
+            StartProposal(proposal);
             return true;
         }
 
@@ -333,46 +348,74 @@ namespace Sim.Core
             return TryStartVote(new VoteProposal(resolved, targetId));
         }
 
+        /// <summary>
+        /// Explicitly closes the active proposal without committing it and opens a new proposal
+        /// with all participant votes and silence timers reset (F3).
+        /// </summary>
+        public bool TryRevote(VoteProposal proposal)
+        {
+            if (Status != VoteStatus.Active) return false;
+            if (HasHigherPriority(CurrentProposal.Category, proposal.Category))
+            {
+                return false;
+            }
+
+            StartProposal(proposal);
+            return true;
+        }
+
+        public bool TryRevote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
+        {
+            VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
+            return TryRevote(new VoteProposal(resolved, targetId));
+        }
+
         public bool CancelVote()
         {
             if (Status != VoteStatus.Active) return false;
             Status = VoteStatus.Cancelled;
             CountdownMode = VoteCountdownMode.None;
             RemainingCountdownTicks = 0;
+            _queuedVotes.Clear();
             return true;
         }
 
         /// <summary>
-        /// Records or updates a player's vote. NPCs and inactive/unknown slots are ignored.
+        /// Records or updates a player's vote immediately at the current tick.
+        /// NPCs, disconnected, and inactive/unknown slots are ignored.
         /// Voting No immediately returns an abstained player to the voting pool.
         /// Withdrawing (<see cref="VoteChoice.None"/>) clears the player's vote and resets countdown if condition is lost.
         /// </summary>
         public bool CastVote(int playerSlot, VoteChoice choice)
         {
-            if (Status != VoteStatus.Active) return false;
-            if (_npcSlots.Contains(playerSlot)) return false;
-            if (!_participants.TryGetValue(playerSlot, out ParticipantState state)) return false;
+            if (!CanAcceptVote(playerSlot, out ParticipantState state)) return false;
+            if (choice == VoteChoice.None && state.Choice == VoteChoice.None && !state.Abstained) return false;
 
-            if (choice == VoteChoice.None)
-            {
-                if (state.Choice == VoteChoice.None && !state.Abstained) return false;
-                state.Choice = VoteChoice.None;
-                state.Abstained = false;
-                state.WindowStartTick = _currentTick;
-                ReevaluateCountdown();
-                return true;
-            }
-
-            bool changed = state.Choice != choice || state.Abstained;
-            state.Choice = choice;
-            state.Abstained = false;
-            state.WindowStartTick = _currentTick;
-
-            if (changed)
+            if (ApplyVoteInternal(playerSlot, choice))
             {
                 ReevaluateCountdown();
             }
 
+            return true;
+        }
+
+        /// <summary>
+        /// Queues a host-accepted vote to be applied on future tick <paramref name="tick"/> (F4).
+        /// Queued votes on a tick are applied in deterministic slot order before silence exclusion
+        /// and single condition reevaluation for that tick.
+        /// </summary>
+        public bool QueueVote(int playerSlot, VoteChoice choice, long tick)
+        {
+            if (tick <= _currentTick) return false;
+            if (!CanAcceptVote(playerSlot, out _)) return false;
+
+            if (!_queuedVotes.TryGetValue(tick, out SortedDictionary<int, VoteChoice> tickVotes))
+            {
+                tickVotes = new SortedDictionary<int, VoteChoice>();
+                _queuedVotes[tick] = tickVotes;
+            }
+
+            tickVotes[playerSlot] = choice;
             return true;
         }
 
@@ -443,9 +486,86 @@ namespace Sim.Core
                 OpenedAtTick);
         }
 
+        private void StartProposal(VoteProposal proposal)
+        {
+            Status = VoteStatus.Active;
+            CurrentProposal = proposal;
+            OpenedAtTick = _currentTick;
+            CountdownMode = VoteCountdownMode.None;
+            RemainingCountdownTicks = 0;
+            _queuedVotes.Clear();
+
+            foreach (ParticipantState state in _participants.Values)
+            {
+                state.Choice = VoteChoice.None;
+                state.Abstained = false;
+                state.WindowStartTick = _currentTick;
+            }
+        }
+
+        private bool CanAcceptVote(int playerSlot, out ParticipantState state)
+        {
+            if (Status != VoteStatus.Active || _npcSlots.Contains(playerSlot))
+            {
+                state = null!;
+                return false;
+            }
+
+            if (!_participants.TryGetValue(playerSlot, out ParticipantState? found) || found.Disconnected)
+            {
+                state = null!;
+                return false;
+            }
+
+            state = found;
+            return true;
+        }
+
+        private bool ApplyVoteInternal(int playerSlot, VoteChoice choice)
+        {
+            if (!CanAcceptVote(playerSlot, out ParticipantState state)) return false;
+
+            if (choice == VoteChoice.None)
+            {
+                if (state.Choice == VoteChoice.None && !state.Abstained) return false;
+                state.Choice = VoteChoice.None;
+                state.Abstained = false;
+                state.WindowStartTick = _currentTick;
+                return true;
+            }
+
+            bool changed = state.Choice != choice || state.Abstained;
+            state.Choice = choice;
+            state.Abstained = false;
+            state.WindowStartTick = _currentTick;
+            return changed;
+        }
+
+        private void RemoveQueuedVotesForParticipant(int playerSlot)
+        {
+            if (_queuedVotes.Count == 0) return;
+            foreach (SortedDictionary<int, VoteChoice> tickVotes in _queuedVotes.Values)
+            {
+                tickVotes.Remove(playerSlot);
+            }
+        }
+
         private void StepOneTick()
         {
-            bool poolChanged = false;
+            bool stateChanged = false;
+
+            if (_queuedVotes.TryGetValue(_currentTick, out SortedDictionary<int, VoteChoice> tickVotes))
+            {
+                _queuedVotes.Remove(_currentTick);
+                foreach (KeyValuePair<int, VoteChoice> entry in tickVotes)
+                {
+                    if (ApplyVoteInternal(entry.Key, entry.Value))
+                    {
+                        stateChanged = true;
+                    }
+                }
+            }
+
             foreach (ParticipantState state in _participants.Values)
             {
                 if (!state.Abstained &&
@@ -453,12 +573,12 @@ namespace Sim.Core
                     _currentTick - state.WindowStartTick >= SilenceTimeoutTicks)
                 {
                     state.Abstained = true;
-                    poolChanged = true;
+                    stateChanged = true;
                 }
             }
 
             bool countdownChanged = false;
-            if (poolChanged)
+            if (stateChanged)
             {
                 countdownChanged = ReevaluateCountdown();
             }
@@ -473,6 +593,7 @@ namespace Sim.Core
             if (RemainingCountdownTicks == 0)
             {
                 Status = VoteStatus.Passed;
+                _queuedVotes.Clear();
             }
         }
 

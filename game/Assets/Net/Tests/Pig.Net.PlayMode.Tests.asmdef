@@ -1,5 +1,7 @@
 {
     "name": "Pig.Net.PlayMode.Tests",
-    "references": ["Pig.Net", "Sim.Core", "Unity.Netcode.Runtime"],
-    "optionalUnityReferences": ["TestAssemblies"]
+    "references": ["Pig.Net", "Sim.Core", "Unity.Netcode.Runtime", "Unity.Collections", "Unity.Networking.Transport", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll", "Newtonsoft.Json.dll"],
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
 }
