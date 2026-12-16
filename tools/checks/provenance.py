@@ -4,6 +4,7 @@ Also checks that CREDITS.md and THIRD_PARTY_NOTICES.md equal what 'tools/check -
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -136,6 +137,15 @@ def fix_credits(repo: Path) -> list[str]:
     return changed
 
 
+def _snapshot_hashes(path: Path) -> set[str]:
+    """Hash local bytes, also accepting Git's CRLF checkout of an LF text snapshot."""
+    data = path.read_bytes()
+    hashes = {hashlib.sha256(data).hexdigest()}
+    if b"\r\n" in data and b"\x00" not in data:
+        hashes.add(hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest())
+    return hashes
+
+
 def run(repo: Path, ci: bool) -> list[dict]:
     for required in (SCHEMA, ALLOWLIST):
         if not (repo / required).is_file():
@@ -152,6 +162,20 @@ def run(repo: Path, ci: bool) -> list[dict]:
         if isinstance(record.get("path"), str):
             by_path[record["path"]].append((number, record))
         license_id = record.get("license")
+        model = record.get("path")
+        if (license_id == "project-owned" and isinstance(model, str)
+                and model.lower().endswith((".glb", ".fbx"))):
+            script = record.get("script")
+            valid = False
+            if isinstance(script, str) and script.strip() and "\\" not in script:
+                try:
+                    root = repo.resolve()
+                    candidate = (root / script).resolve()
+                    valid = not Path(script).is_absolute() and candidate.is_relative_to(root) and candidate.is_file()
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            if not valid:
+                findings.append(finding("error", f"model {model}: script must name an existing file inside the repository", where))
         entry = allowlist.get(license_id) if isinstance(license_id, str) else None
         if not isinstance(license_id, str):
             pass  # the schema error above explains it; an allowlist lookup would only crash
@@ -163,6 +187,17 @@ def run(repo: Path, ci: bool) -> list[dict]:
             findings.append(finding("error", f"license '{license_id}' is conditional and needs a non-empty attribution", where))
 
     assets = asset_paths(repo)
+    # Only local, candidate files are eligible; do not trust a snapshot's own registry hash.
+    candidates = candidate_paths(repo, "assets/terms-snapshots")
+    candidates += assets
+    candidates += candidate_paths(repo, GAME_ASSETS)
+    snapshots: dict[str, set[str]] = defaultdict(set)
+    for rel in set(candidates):
+        path = repo / rel
+        if path.suffix.lower() not in DOC_SUFFIXES or path.is_symlink() or not path.is_file():
+            continue
+        for digest in _snapshot_hashes(path):
+            snapshots[digest].add(rel)
     for rel in assets:
         path = repo / rel
         if path.is_symlink():
@@ -179,6 +214,13 @@ def run(repo: Path, ci: bool) -> list[dict]:
             findings.append(finding("error", f"asset has {len(matches)} records (lines {lines}), expected one", rel))
         actual = content_sha256(repo / rel)
         for number, record in matches:
+            terms = record.get("terms_snapshot_sha256")
+            if isinstance(terms, str) and terms:
+                eligible = snapshots.get(terms, set())
+                if not any(snapshot != rel and (
+                        snapshot.startswith("assets/terms-snapshots/") or
+                        Path(snapshot).parent == Path(rel).parent) for snapshot in eligible):
+                    findings.append(finding("error", "terms_snapshot_sha256 has no matching local snapshot", rel))
             if record.get("sha256") != actual:
                 findings.append(finding("error", f"sha256 mismatch: registry {record.get('sha256')}, file {actual}",
                                         f"{REGISTRY}:{number}"))

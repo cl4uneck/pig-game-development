@@ -27,6 +27,9 @@ Errors (exit 1):
   plural_count_missing, literal_key_name, bad_status, not_accepted (--require-accepted),
   key_table_mismatch, bad_origin, glossary_forbidden, bad_glossary,
   no_baseline (--baseline-ref or --baseline cannot be read)
+  bad_input_token also covers tokens that never become a placeholder: a truncated `{input:ui_submit`,
+  a stray `}`, a typo such as `{Input:ui_submit}` or `{input:ui submit}`. Each damaged form gets its own
+  finding with the key, the column and the line, even when en and ru repeat the same defect.
 Warnings (exit 0 unless --strict):
   no_glossary (the --glossary file does not exist yet),
   missing_context, plural_missing_other (ru_other is used for fractions such as 0,5), pseudo_over_max,
@@ -36,7 +39,8 @@ Length: placeholders count as --ph-len characters (default 4), {input:...} token
 Pseudo-locale: for every row the source text (en forms) gets accents, brackets and padding to >= +40% length;
 placeholders stay unchanged. Written as <table>.pseudo.csv (key, form, pseudo) when --pseudo-out is given.
 
-Exit codes: 0 no errors, 1 errors found (or warnings with --strict), 2 usage or I/O error.
+Exit codes: 0 no errors, 1 errors found (or warnings with --strict), 2 usage or I/O error
+(a missing file given to --actions is an error, never a silent skip of the action checks).
 """
 import argparse
 import csv
@@ -49,7 +53,7 @@ import subprocess
 import sys
 from collections import Counter
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 REQUIRED = ("key", "context", "max_chars", "en", "ru", "origin_en", "origin_ru", "status")
 LEGACY_STRINGS_REQUIRED = ("key", "context", "en", "ru")
 EXTENDED_META = ("max_chars", "origin_en", "origin_ru", "status")
@@ -61,6 +65,8 @@ STATUS = {"draft", "review", "accepted"}
 KEY_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+){2,}$")
 PH_RE = re.compile(r"\{[^{}]+\}")
 INPUT_RE = re.compile(r"^\{input:([^{}]*)\}$")
+INPUT_PREFIX_RE = re.compile(r"^\{\s*input(?=[:_\s}]|$)", re.IGNORECASE)
+BRACE_SCAN_RE = re.compile(r"\{[^{}]*\}|[{}]")
 ACTION_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # Literal key or button names a player would see. Must be {input:<action>} tokens instead.
 ALWAYS_BAD = r"LMB|RMB|MMB|WASD|Spacebar|Ctrl|Esc|ЛКМ|ПКМ|RT|LT|RB|LB|L1|R1|L2|R2"
@@ -76,6 +82,32 @@ ACCENTS = str.maketrans("aceinorsuyzACEINORSUYZ", "åçéîñöŕšüýžÅÇÉ�
 
 def placeholders(text):
     return [m.group(0) for m in PH_RE.finditer(text or "")]
+
+
+def broken_input_tokens(text):
+    """Yield (token, reason) for damaged input tokens that PH_RE cannot see.
+
+    PH_RE only finds completed brace groups, so a truncated `{input:ui_submit` or a stray `}`
+    leaves no placeholder at all; a typo such as `{Input:ui_submit}` does not match INPUT_RE.
+    """
+    s = text or ""
+    for m in BRACE_SCAN_RE.finditer(s):
+        token = m.group(0)
+        if token == "{":
+            frag = s[m.start():m.start() + 32]
+            nxt = re.search(r"[{}]", frag[1:])
+            if nxt:
+                frag = frag[:1 + nxt.start()]
+            frag = frag.rstrip()
+            if INPUT_PREFIX_RE.match(frag):
+                yield frag, "unclosed input token"
+        elif token == "}":
+            yield token, "stray '}'"
+        elif INPUT_PREFIX_RE.match(token):
+            if m.start() > 0 and s[m.start() - 1] == "{":
+                yield "{" + token, "extra opening brace before input token"
+            elif not INPUT_RE.match(token):
+                yield token, "bad input token syntax"
 
 
 def visible_len(text, ph_len):
@@ -284,6 +316,8 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
         # placeholders: non-count placeholders identical in every filled form of both languages
         ref_col, ref = None, None
         for c, v in texts.items():
+            for token, why in broken_input_tokens(v):
+                rep.add("error", "bad_input_token", path, line, key, c, "%s: %r" % (why, token))
             phs = placeholders(v)
             for p in phs:
                 mi = INPUT_RE.match(p)
@@ -353,6 +387,9 @@ def main():
             except (OSError, ValueError, KeyError, TypeError) as e:
                 print(json.dumps({"tool": "check_strings", "error": "bad actions file: %s" % e}))
                 return 2
+        else:
+            print(json.dumps({"tool": "check_strings", "error": "actions file not found: %s" % a.actions}))
+            return 2
     rep, seen = Report(), {}
     glossary = None
     if a.glossary:
