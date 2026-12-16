@@ -156,6 +156,67 @@ def exercise(report, repo):
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
 
+    # Record actual invocations, including retries, without starting an editor.
+    stub = ["{python}", "-c", (
+        "import json, os, sys\n"
+        "with open(sys.argv[1], 'a') as trace: print(sys.argv[2], file=trace)\n"
+        "rc, code = json.loads(os.environ['GATE_REPLIES']).get(sys.argv[2], [0, None])\n"
+        "print(json.dumps(dict(errors=[dict(code=code)] if code else [])))\n"
+        "sys.exit(rc)"
+    ), "{evidence}/trace.txt"]
+    first = {"id": "unity.first", "title": "First", "impl": "ready", "lane": "unity-batch",
+             "cmd": [*stub, "first"], "red_test": "editor blocked",
+             "on_error_code": {"12": "retry", "17": "retry", "18": "needs_human",
+                               "OPEN_BLOCKED_BY_DIALOG*": "needs_human"},
+             "until_ready_cmd": [*stub, "wait"]}
+    second = {"id": "unity.second", "title": "Second", "impl": "ready", "lane": "unity-batch",
+              "cmd": [*stub, "second"], "red_test": "editor blocked"}
+    other = {**second, "id": "unity.other", "lane": "unity-gui", "cmd": [*stub, "other"]}
+    write_json(dod, {**definition, "checks": [first, other, second]})
+    git("add", "dod")
+    commit("Unity lane fixtures")
+    trace = evidence / "trace.txt"
+
+    def run_unity(name, replies, calls, rc=4, overall="needs_human"):
+        trace.unlink(missing_ok=True)
+        env = dict(os.environ, GATE_REPLIES=json.dumps(replies), PYTHONIOENCODING="utf-8")
+        expect(report, name, invoke(*run, cwd=repo, env=env), rc, "overall", overall)
+        actual = trace.read_text(encoding="utf-8").splitlines()
+        if actual != calls:
+            raise ValueError(f"{name}: expected calls {calls}, got {actual}")
+        return {c["id"]: c for c in read_manifest()["checks"]}
+
+    for busy, rc, code in ((None, 18, None), (None, 6, "OPEN_BLOCKED_BY_DIALOG_SAFE_MODE"),
+                           (12, 18, None), (17, 6, "OPEN_BLOCKED_BY_DIALOG")):
+        name = f"unity_modal_{busy or 'direct'}_{rc}"
+        source = "until_ready_cmd" if busy else "cmd"
+        replies = {"first": [busy, "BUSY"], "wait": [rc, code]} if busy else {"first": [rc, code]}
+        checks = run_unity(name, replies, ["first", "wait", "other"] if busy else ["first", "other"])
+        blocked, skipped = checks["unity.first"], checks["unity.second"]
+        if (blocked["status"] != "needs_human" or blocked["exit"] != rc or blocked.get("errors0_code") != code
+                or blocked["detail"]["source"] != source or checks["unity.other"]["status"] != "pass"
+                or skipped["status"] != "skipped" or blocked["id"] not in skipped["reason"]):
+            raise ValueError(f"{name}: wrong lane results: {checks}")
+        if busy:
+            attempt = blocked["attempts"][0]
+            if attempt["exit"] != busy or attempt["until_ready"]["exit"] != rc:
+                raise ValueError(f"{name}: lost original command or readiness result")
+        stop = invoke(*hook, cwd=repo)
+        expect(report, name + "_hook", stop, 0, "continue", False)
+        decision = json.loads(stop["stdout"])
+        if "[needs_human]" not in decision["stopReason"] or "decision" in decision:
+            raise ValueError(f"{name}: expected final Stop without retry")
+
+    # A modal dialog also blocks a lane without an explicit policy. Preserve independent failures.
+    checks = run_unity("unity_modal_no_policy", {"other": [18, None], "second": [1, None]},
+                       ["first", "other", "second"])
+    if (checks["unity.other"]["status"] != "needs_human" or checks["unity.second"]["status"] != "fail"
+            or read_manifest()["red"] != ["unity.second"]):
+        raise ValueError("lost the independent failure alongside a blocked editor")
+
+    run_unity("unity_recovered", {}, ["first", "other", "second"], 0, "green")
+    expect(report, "unity_recovered_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+
 
 def exercise_acceptance(report, repo):
     people = repo / "people.json"
