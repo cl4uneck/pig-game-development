@@ -171,6 +171,77 @@ def exercise_acceptance(report, repo):
     expect(report, "green_current_approval", invoke(*args, cwd=repo), 0, "status", "pass")
 
 
+def exercise_run_inputs(report, repo):
+    """Reject a run whose HEAD, tree or DoD changes while its checks are running."""
+    # A separate repository: other scenarios may extend the tail of exercise() independently.
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
+                        "-c", "core.hooksPath=no-hooks", "-c", "commit.gpgsign=false", *args],
+                       cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    repo.mkdir()
+    git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
+    (repo / "fixture.txt").write_text("fixture\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "--quiet", "-m", "Fixture")
+    git("checkout", "--quiet", "-b", "ветка")  # main stays the comparison point for Stop.
+    present = {"id": "fixture.present", "title": "Fixture exists", "impl": "ready", "lane": "any",
+               "builtin": {"kind": "files_exist", "paths": ["fixture.txt"]}, "red_test": "missing fixture"}
+    definition = {"type": "tooling", "version": 1, "title": "Harness fixture", "dod_owner": "C",
+                  "applies_to": ["fixture.txt"], "checks": [present], "attachments": [],
+                  "human_acceptance": {"who": ["none"], "checklist": []}}
+    # Keep both DoDs outside Git so their hashes are tested independently of the tree.
+    dod_dir = repo.parent / (repo.name + "-dod")
+    dod_dir.mkdir()
+    primary, extra = dod_dir / "tooling.yaml", dod_dir / "design-data.yaml"
+    stub = """
+import os, subprocess, sys
+from pathlib import Path
+action = os.environ['GATE_TEST_ACTION']
+if action == 'head':
+    subprocess.run(['git', '-c', 'user.name=Harness test', '-c', 'user.email=harness@example.invalid',
+                    '-c', 'core.hooksPath=no-hooks', '-c', 'commit.gpgsign=false',
+                    'commit', '--quiet', '--allow-empty', '-m', 'New HEAD'], check=True)
+elif action == 'input':
+    Path(sys.argv[1]).write_text('changed', encoding='utf-8')
+elif action == 'evidence':
+    Path(sys.argv[2], 'result.txt').write_text('proof', encoding='utf-8')
+elif action == 'remove':
+    Path(sys.argv[3], 'design-data.yaml').unlink()
+else:
+    path = Path(sys.argv[3], action + '.yaml')
+    path.write_bytes(path.read_bytes() + b' ')
+"""
+    check = {"id": "fixture.mutate", "title": "Change gate inputs", "impl": "ready", "lane": "any",
+             "inputs": {"globs": ["fixture.txt"], "changed_only": False},
+             "cmd": ["{python}", "-c", stub, "{inputs}", "{evidence}", str(dod_dir)],
+             "red_test": "inputs changed during checks"}
+    run = ("run_gate.py", "--type", "tooling,design-data", "--task", "fixture", "--dod-dir", dod_dir, "--base", "HEAD")
+    verify = ("stop_gate.py", "--task", "fixture", "--verify")
+    for action in ("head", "evidence", "tooling", "design-data", "remove", "input"):
+        write_json(primary, {**definition, "checks": [check]})
+        write_json(extra, {**definition, "type": "design-data"})
+        before = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        hashes = [gl.sha256_file(p) for p in (primary, extra)]
+        result = invoke(*run, cwd=repo, env=dict(os.environ, GATE_TEST_ACTION=action))
+        after = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        manifest = gl.load_json(repo / ".evidence/fixture/manifest.json")
+        recorded = manifest["repo"]
+        report.setdefault("input_changes", {})[action] = {"before": before, "after": after, "manifest": manifest}
+        stable = action == "evidence"
+        rc, status = (0, "green") if stable else (1, "red")
+        expect(report, f"run_during_{action}", result, rc, "overall", status, "" if stable else "gate.inputs")
+        expect(report, f"verify_during_{action}", invoke(*verify, cwd=repo), rc, "code", status)
+        if (contract.manifest_errors(manifest) or any(c["status"] != "pass" for c in manifest["checks"])
+                or recorded["dirty"] or (recorded["commit"], recorded["worktree_tree"]) != before
+                or [ref["sha256"] for ref in [manifest["dod"], *manifest["extra_dods"]]] != hashes):
+            raise ValueError(f"{action}: expected successful command and original manifest inputs")
+        if (before[0] != after[0], before[1] != after[1]) != (action == "head", action == "input"):
+            raise ValueError(f"{action}: unexpected change of HEAD or tree")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, help="also save the raw subprocess results as JSON")
@@ -189,6 +260,7 @@ def main():
             repo = Path(directory) / "Кириллица"
             repo.mkdir()
             exercise(report, repo)
+            exercise_run_inputs(report, Path(directory) / "run-inputs")
             exercise_acceptance(report, repo)
         report["ok"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
