@@ -7,11 +7,16 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 import gate_contract as contract
 import gatelib as gl
+import run_gate as rg
 
 
 def write_json(path, data):
@@ -194,6 +199,164 @@ def main():
         write_json(args.report, report)
     print(json.dumps(report, ensure_ascii=True))
     return 0 if report["ok"] else 1
+
+
+class ChangedFilesAndRenamesTest(unittest.TestCase):
+    def _git(self, repo, *args):
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ).stdout
+
+    def _commit(self, repo, message):
+        self._git(
+            repo,
+            "-c", "user.name=Harness test",
+            "-c", "user.email=harness@example.invalid",
+            "-c", "core.hooksPath=" + str(repo / "no-hooks"),
+            "-c", "commit.gpgsign=false",
+            "commit", "--quiet", "-m", message,
+        )
+
+    def _init_repo(self, tmp):
+        repo = Path(tmp) / "Кириллица репо"
+        repo.mkdir()
+        self._git(repo, "init", "--quiet")
+        self._git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        self._git(repo, "config", "core.quotePath", "true")
+        self._git(repo, "config", "diff.renames", "copies")
+        (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
+        (repo / "data").mkdir()
+        (repo / "other").mkdir()
+        src = repo / "data" / "модель с пробелом (v1)!.txt"
+        src.write_text("line1\nline2\nline3\n", encoding="utf-8")
+        self._git(repo, "add", ".")
+        self._commit(repo, "Initial")
+        return repo
+
+    def test_committed_rename_and_copy_keep_both_sides_and_literal_names(self):
+        with tempfile.TemporaryDirectory(prefix="pig-rename-") as tmp:
+            repo = self._init_repo(tmp)
+            self._git(repo, "checkout", "-q", "-b", "task/1374-test")
+            old_rel = "data/модель с пробелом (v1)!.txt"
+            new_rel = "other/новая модель [копия] #1.txt"
+            self._git(repo, "mv", old_rel, new_rel)
+            copy_rel = "other/дубль @2+3.txt"
+            (repo / copy_rel).write_text((repo / new_rel).read_text(encoding="utf-8"), encoding="utf-8")
+            self._git(repo, "add", copy_rel)
+            self._commit(repo, "Rename and copy")
+
+            changed = gl.changed_files(str(repo), "main")
+            self.assertEqual(changed, sorted([old_rel, new_rel, copy_rel]))
+
+    def test_index_and_working_tree_renames_untracked_and_evidence_excluded(self):
+        with tempfile.TemporaryDirectory(prefix="pig-wt-") as tmp:
+            repo = self._init_repo(tmp)
+            old_rel = "data/модель с пробелом (v1)!.txt"
+            staged_rel = "other/индекс имя (тест)!.txt"
+            self._git(repo, "mv", old_rel, staged_rel)
+            # Also add an untracked file with Cyrillic, spaces, and special chars, plus .evidence file
+            untracked_rel = "other/неотслеживаемый файл #2 [ok].txt"
+            (repo / untracked_rel).write_text("u\n", encoding="utf-8")
+            ev_file = repo / ".evidence" / "1374" / "лог файл.txt"
+            ev_file.parent.mkdir(parents=True)
+            ev_file.write_text("ev\n", encoding="utf-8")
+
+            changed = gl.changed_files(str(repo), "main")
+            self.assertEqual(changed, sorted([old_rel, staged_rel, untracked_rel]))
+            self.assertFalse(any(p.startswith(".evidence") for p in changed))
+
+            # Now test working-tree-only rename (unstaged delete + untracked target)
+            self._commit(repo, "Commit staged rename")
+            wt_target = "data/рабочее дерево [new].txt"
+            (repo / wt_target).write_text((repo / staged_rel).read_text(encoding="utf-8"), encoding="utf-8")
+            (repo / staged_rel).unlink()
+            changed_wt = gl.changed_files(str(repo), "HEAD")
+            self.assertEqual(changed_wt, sorted([staged_rel, untracked_rel, wt_target]))
+
+    def test_deleted_file_in_matched_not_existing_and_does_not_skip_if_empty(self):
+        with tempfile.TemporaryDirectory(prefix="pig-del-") as tmp:
+            repo = self._init_repo(tmp)
+            # DoDs ship on main; the branch under test carries only the rename,
+            # otherwise dod/*.yaml would (correctly) trip gate.scope as outside applies_to.
+            dod_dir = repo / "dod"
+            dod_dir.mkdir()
+            write_json(dod_dir / "design-data.yaml", {
+                "type": "design-data", "version": 1, "title": "Data", "dod_owner": "C",
+                "applies_to": ["data/**"],
+                "owns": ["data/**"],
+                "checks": [{
+                    "id": "data.check", "title": "Check data", "impl": "ready", "lane": "any",
+                    "inputs": {"globs": ["data/*.txt"], "changed_only": True, "if_empty": "skip"},
+                    "cmd": ["{python}", "-c", "print('ran')"],
+                    "red_test": "data check failed",
+                }],
+                "attachments": [],
+                "human_acceptance": {"who": ["none"], "checklist": []},
+            })
+            write_json(dod_dir / "tooling.yaml", {
+                "type": "tooling", "version": 1, "title": "Tooling", "dod_owner": "C",
+                "applies_to": ["other/**"],
+                "owns": ["other/**"],
+                "checks": [{
+                    "id": "tooling.ok", "title": "Tooling ok", "impl": "ready", "lane": "any",
+                    "cmd": ["{python}", "-c", "print('ok')"],
+                    "red_test": "tooling failed",
+                }],
+                "attachments": [],
+                "human_acceptance": {"who": ["none"], "checklist": []},
+            })
+            self._git(repo, "add", "dod")
+            self._commit(repo, "Add DoDs")
+            self._git(repo, "checkout", "-q", "-b", "task/1374-del")
+
+            # Rename data/модель... -> other/перенос.txt across globs
+            old_rel = "data/модель с пробелом (v1)!.txt"
+            new_rel = "other/перенос файл.txt"
+            self._git(repo, "mv", old_rel, new_rel)
+            self._commit(repo, "Rename across globs")
+
+            changed = gl.changed_files(str(repo), "main")
+            matched, existing = rg.collect_inputs(
+                str(repo), {"globs": ["data/*.txt"], "changed_only": True, "if_empty": "skip"}, changed
+            )
+            self.assertEqual(matched, [old_rel])
+            self.assertEqual(existing, [])
+
+            # gate.scope with only --type design-data must fail because new_rel is outside & owned by tooling
+            res_data = invoke(
+                "run_gate.py", "--type", "design-data", "--task", "1374",
+                "--dod-dir", dod_dir, "--base", "main", cwd=repo,
+            )
+            out_data = json.loads(res_data["stdout"])
+            self.assertEqual(res_data["exit"], 1)
+            self.assertIn("gate.scope", out_data["red"])
+
+            # gate.scope with only --type tooling must also fail because old_rel is owned by design-data
+            res_tool = invoke(
+                "run_gate.py", "--type", "tooling", "--task", "1374",
+                "--dod-dir", dod_dir, "--base", "main", cwd=repo,
+            )
+            out_tool = json.loads(res_tool["stdout"])
+            self.assertEqual(res_tool["exit"], 1)
+            self.assertIn("gate.scope", out_tool["red"])
+
+            # With both types, gate.scope passes and data.check runs (NOT skipped!)
+            res_both = invoke(
+                "run_gate.py", "--type", "design-data,tooling", "--task", "1374",
+                "--dod-dir", dod_dir, "--base", "main", cwd=repo,
+            )
+            out_both = json.loads(res_both["stdout"])
+            self.assertEqual(res_both["exit"], 0)
+            self.assertEqual(out_both["overall"], "green")
+            manifest = json.loads((repo / ".evidence/1374/manifest.json").read_text(encoding="utf-8"))
+            checks_by_id = {c["id"]: c for c in manifest["checks"]}
+            self.assertEqual(checks_by_id["data.check"]["status"], "pass")
 
 
 if __name__ == "__main__":
