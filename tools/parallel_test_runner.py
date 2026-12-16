@@ -147,7 +147,8 @@ def discover_python_suites(test_dir: Path) -> list[dict]:
             {
                 "name": name,
                 "command": [
-                    sys.executable, "-I", "-B", "-c", RUN_PYTHON_SUITE,
+                    # -I ignores PYTHONUTF8. Match the parent's decoding of CLI output.
+                    sys.executable, "-I", "-B", "-X", f"utf8={sys.flags.utf8_mode}", "-c", RUN_PYTHON_SUITE,
                     str(path), str(test_dir), TEST_PATTERN,
                 ],
                 "cwd": str(test_dir.parent),
