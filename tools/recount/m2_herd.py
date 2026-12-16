@@ -366,6 +366,7 @@ def _collect_run_phases(
     has_flat_frame = "frame_samples" in run
 
     phase_specs: list[dict[str, Any]] = []
+    warmup_ranges: list[tuple[Fraction, Fraction]] = []
     if has_nested_phases:
         raw_phases = require_list(run["phases"], f"{where}.phases")
         for idx, p in enumerate(raw_phases):
@@ -396,6 +397,8 @@ def _collect_run_phases(
 
             if is_warmup:
                 warmup_excluded["phases"].append(name)
+                if start_ms is not None and end_ms is not None:
+                    warmup_ranges.append((start_ms, end_ms))
                 warmup_excluded["sim_core_samples"] += len(sim_raw)
                 warmup_excluded["frame_samples"] += len(frame_raw)
                 continue
@@ -443,6 +446,10 @@ def _collect_run_phases(
                     warmup_excluded[warmup_key] += 1
                     continue
 
+                if tag is None and ts is not None and any(s <= ts < e for s, e in warmup_ranges):
+                    warmup_excluded[warmup_key] += 1
+                    continue
+
                 matched_name: str | None = tag
                 if matched_name is None and ts is not None:
                     for spec in phase_specs:
@@ -451,10 +458,10 @@ def _collect_run_phases(
                             matched_name = spec["name"]
                             break
                 if matched_name is None:
-                    if not phase_specs:
+                    if not has_nested_phases:
                         matched_name = "steady"
                     else:
-                        continue
+                        raise ValueError(f"{where}.{warmup_key}: sample cannot be assigned to a phase")
 
                 if matched_name in warmup_excluded["phases"]:
                     warmup_excluded[warmup_key] += 1
