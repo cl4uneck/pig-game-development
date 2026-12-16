@@ -12,9 +12,8 @@ atomically. Review the cleaned file and its name locally before sharing it.
 
 import argparse
 from collections import Counter
-from decimal import Decimal, DecimalException
+from decimal import DecimalException
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -26,34 +25,9 @@ if not __package__:
 
 from tools.privacy import pii_scan
 from tools.telemetry import validate_session_log as validator
+from tools.telemetry import session_json
 
 
-STRING = {"type": "string"}
-
-
-def closed_object(properties):
-    return {"type": "object", "properties": properties, "additionalProperties": False}
-
-
-DIAGNOSTICS = closed_object({
-    "displayName": STRING,
-    "steamPersona": STRING,
-    "hostName": STRING,
-    "ipv4": STRING,
-    "ipv6": STRING,
-    "userPath": STRING,
-    "signedUrl": STRING,
-    "inviteCode": STRING,
-    "exception": closed_object({
-        "message": STRING,
-        "inner": closed_object({"message": STRING}),
-    }),
-})
-INTERNAL_FIELDS = {
-    "diagnostics": DIAGNOSTICS,
-    "sessionId": STRING,
-    "codeHash": {"type": "string", "pattern": r"^[0-9a-f]{8}\Z"},
-}
 REMOVED_CLASSES = {
     "displayName": "network_name",
     "steamPersona": "network_name",
@@ -91,37 +65,13 @@ class ExportParser(argparse.ArgumentParser):
         raise ExportError("usage_error", 2)
 
 
-def unique_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError("duplicate key")
-        obj[key] = value
-    return obj
-
-
-def reject_constant(_text):
-    raise ValueError("invalid JSON number")
-
-
-def exact_float(text):
-    """Match the schema validator's float handling without rounding a metric."""
-    value = float(text)
-    if not math.isfinite(value) or Decimal(text) != Decimal(str(value)):
-        raise ValueError("unrepresentable JSON number")
-    return value
-
-
 def parse_events(lines):
     events = []
     for line in lines:
         if not line:
             continue
         try:
-            events.append(json.loads(
-                line, object_pairs_hook=unique_object, parse_constant=reject_constant,
-                parse_float=exact_float,
-            ))
+            events.append(session_json.loads(line))
         except (ValueError, RecursionError, DecimalException):
             raise ExportError("parse_error") from None
     if not events:
@@ -162,7 +112,7 @@ def clean_events(lines, schema):
         for key in validator.DROP_KEYS:
             if key in event:
                 value = event[key]
-                validator.check(INTERNAL_FIELDS[key], value, (key,), INTERNAL_FIELDS[key], errors)
+                validator.check(session_json.INTERNAL_FIELDS[key], value, (key,), session_json.INTERNAL_FIELDS[key], errors)
                 reject_schema_errors(errors)
                 count_removed(key, value, counts, labels)
         projected.append(clean)

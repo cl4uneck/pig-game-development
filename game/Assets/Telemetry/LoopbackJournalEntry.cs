@@ -157,7 +157,8 @@ namespace Pig.Game.Telemetry
             if (!_host) Write(j => j.RecordConnectAttempt(press, Mode, Method, _attempt, press));
             try
             {
-                Peer = _host ? LoopbackPeer.StartHost(_key) : LoopbackPeer.StartClient(_key, _port);
+                Peer = _host ? LoopbackPeer.StartHost(_key) : LoopbackPeer.StartClient(_key, _port,
+                    preferredSibling: LoopbackPeer.GuestPigId);
             }
             catch (InvalidOperationException)
             {
@@ -184,7 +185,7 @@ namespace Pig.Game.Telemetry
         {
             if (_host)
             {
-                if (client == NetworkManager.ServerClientId || client != Peer.ControllerPeerId) return;
+                if (client == NetworkManager.ServerClientId) return;
                 Write(j => j.RecordPlayersJoined(DateTimeOffset.UtcNow, Mode, Method,
                     Peer.Manager.ConnectedClientsIds.Count));
             }

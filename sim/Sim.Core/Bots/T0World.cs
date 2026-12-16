@@ -26,6 +26,9 @@ namespace Sim.Core.Bots
         public const int Eat = 2;
 
         public const int Stop = 3;
+
+        /// <summary>Perform the assigned interaction at the current key point.</summary>
+        public const int Interact = 4;
     }
 
     /// <summary>
@@ -53,6 +56,24 @@ namespace Sim.Core.Bots
     {
         public const int MaxPlayers = 4;
 
+        public BotRoster? Roster { get; }
+        private readonly SortedDictionary<string, T0ActionContext> _contexts =
+            new SortedDictionary<string, T0ActionContext>(StringComparer.Ordinal);
+
+        internal T0ActionContext ContextAt(string id) =>
+            _contexts.TryGetValue(id, out var context) ? context : T0ActionContext.Ordinary;
+
+        internal void WriteContexts(T0StateWriter writer)
+        {
+            if (_contexts.Count == 0) return;
+            writer.Write("contexts");
+            writer.Write(_contexts.Count);
+            foreach (var entry in _contexts)
+            {
+                writer.Write(entry.Key);
+                writer.Write((int)entry.Value);
+            }
+        }
         public int Players { get; }
         public int Siblings { get; }
         public SiblingModel Model { get; }
@@ -68,7 +89,8 @@ namespace Sim.Core.Bots
 
         public T0Config(int players = 1, int siblings = 7, SiblingModel model = SiblingModel.Accumulator,
             float moveSpeedMps = 1.0f, float feedGainKg = 1.0f, float offscreenGrowthFactor = LitterRelayState.DefaultOffscreenGrowthFactor,
-            long eatCooldownTicks = 30L * SimTick.Hz, float startWeightKg = 10f)
+            long eatCooldownTicks = 30L * SimTick.Hz, float startWeightKg = 10f, BotRoster? roster = null,
+            IReadOnlyDictionary<string, T0ActionContext>? actionContexts = null)
         {
             if (players < 1 || players > MaxPlayers) throw new ArgumentOutOfRangeException(nameof(players));
             if (siblings < 0 || siblings > 1000) throw new ArgumentOutOfRangeException(nameof(siblings));
@@ -80,6 +102,11 @@ namespace Sim.Core.Bots
                 throw new ArgumentOutOfRangeException(nameof(offscreenGrowthFactor));
             if (eatCooldownTicks < 1) throw new ArgumentOutOfRangeException(nameof(eatCooldownTicks));
             if (!(startWeightKg > 0f) || float.IsInfinity(startWeightKg)) throw new ArgumentOutOfRangeException(nameof(startWeightKg));
+            roster?.Validate(players);
+            Roster = roster;
+            if (actionContexts != null)
+                foreach (var entry in actionContexts)
+                    _contexts.Add(entry.Key, entry.Value);
             Players = players;
             Siblings = siblings;
             Model = model;
@@ -92,7 +119,7 @@ namespace Sim.Core.Bots
 
         public T0Config With(int? players = null, int? siblings = null, SiblingModel? model = null) =>
             new T0Config(players ?? Players, siblings ?? Siblings, model ?? Model, MoveSpeedMmPerTick * SimTick.Hz / 1000f,
-                FeedGainKg, OffscreenGrowthFactor, EatCooldownTicks, StartWeightKg);
+                FeedGainKg, OffscreenGrowthFactor, EatCooldownTicks, StartWeightKg, Roster, _contexts);
     }
 
     /// <summary>One pig of the litter. Players hold slots 1..Players, NPC siblings slots 100 + index.</summary>
@@ -107,6 +134,20 @@ namespace Sim.Core.Bots
         public int X { get; internal set; }
         public int Z { get; internal set; }
         public float WeightKg { get; internal set; }
+        public float Stamina { get; internal set; } = 100f;
+        public float ActionNoise { get; internal set; }
+        public long ActionEndTick { get; internal set; }
+        internal BotSlot? Assignment { get; private set; }
+        internal ResolvedLoadout? Loadout { get; private set; }
+
+        internal void Assign(BotSlot assignment, ulong seed)
+        {
+            if (ReferenceEquals(Assignment, assignment)) return;
+            Assignment = assignment;
+            Loadout = assignment.Resolve(seed, Slot);
+        }
+
+        public long NextAbilityTick { get; internal set; }
         public long NextEatTick { get; internal set; }
         public long MovedMm { get; internal set; }
         public int Meals { get; internal set; }
@@ -173,6 +214,7 @@ namespace Sim.Core.Bots
                 T0KeyPoint at = player ? map.Spawn : map.KeyPoints[spawn.NextInt(map.KeyPoints.Count)];
                 float weight = config.StartWeightKg + spawn.NextFloat01();
                 var pig = new T0Pig(i + 1, slot, player, at.X, at.Z, weight);
+                if (player && config.Roster != null) pig.Assign(config.Roster[slot], seed);
                 _pigs.Add(pig);
                 _bySlot.Add(slot, pig);
                 litter.Add(new SiblingSeed(pig.Id, weight));
@@ -216,6 +258,9 @@ namespace Sim.Core.Bots
                 return;
             }
             if (controller.PlayerSlot != slot) throw new ArgumentException("Controller slot mismatch");
+            // A session can supply the roster when attaching a bot. Keep it on the pig for replay.
+            if (controller is T0Bot bot && bot.Assignment != null)
+                pig.Assign(bot.Assignment, Seed);
             _controllers[slot] = controller;
         }
 
@@ -225,13 +270,13 @@ namespace Sim.Core.Bots
         /// </summary>
         public void SetCommandHandler(int kind, IT0CommandHandler? handler)
         {
-            if (kind <= T0CommandKind.Stop) throw new ArgumentOutOfRangeException(nameof(kind), "Built-in or invalid command kind " + kind);
+            if (kind <= T0CommandKind.Interact) throw new ArgumentOutOfRangeException(nameof(kind), "Built-in or invalid command kind " + kind);
             if (handler == null) _handlers.Remove(kind);
             else _handlers[kind] = handler;
         }
 
         private bool IsKnownKind(int kind) =>
-            (kind >= T0CommandKind.MoveTo && kind <= T0CommandKind.Stop) || _handlers.ContainsKey(kind);
+            (kind >= T0CommandKind.MoveTo && kind <= T0CommandKind.Interact) || _handlers.ContainsKey(kind);
 
         /// <summary>
         /// Test API input: queue a command for a future tick. False for unknown slots, past ticks, kinds without
@@ -310,6 +355,9 @@ namespace Sim.Core.Bots
                         UnreachableGoals++;
                     }
                     break;
+                case T0CommandKind.Interact:
+                    if (!TryInteract(pig, tick)) RejectedCommands++;
+                    break;
                 case T0CommandKind.Eat:
                     T0KeyPoint? at = Map.KeyPointAt(pig.X, pig.Z);
                     if (at == null || at.Type != "objective" || tick < pig.NextEatTick || pig.IsMoving)
@@ -330,6 +378,33 @@ namespace Sim.Core.Bots
                     RejectedCommands++;
                     break;
             }
+        }
+
+        private bool TryInteract(T0Pig pig, long tick)
+        {
+            var assignment = pig.Assignment;
+            var basis = pig.Loadout;
+            var point = Map.KeyPointAt(pig.X, pig.Z);
+            if (assignment == null || basis == null || pig.IsMoving || tick < pig.ActionEndTick ||
+                point == null || point.Type == "exit") return false;
+
+            var context = Config.ContextAt(point.Id);
+            var resources = new PigResourceState(pig.WeightKg, pig.Stamina);
+            var loadout = assignment.ForAction(basis, context, true);
+            bool activated = tick >= pig.NextAbilityTick && assignment.CanActivate(context) &&
+                BreedLoadoutEvaluator.TryActivateAbility(loadout, resources).Succeeded;
+            if (activated)
+            {
+                pig.WeightKg = resources.WeightKg;
+                pig.Stamina = resources.Stamina;
+                pig.NextAbilityTick = tick + (long)Math.Ceiling(resources.CooldownRemainingSeconds * SimTick.Hz);
+            }
+            else loadout = assignment.ForAction(basis, context, false);
+
+            var action = BreedLoadoutEvaluator.EvaluateAction(loadout, 12f, 20f, activated);
+            pig.ActionNoise = action.Noise;
+            pig.ActionEndTick = tick + (long)Math.Ceiling(action.DurationSeconds * SimTick.Hz);
+            return true;
         }
 
         private void Feed(T0Pig pig, long tick)
@@ -353,6 +428,8 @@ namespace Sim.Core.Bots
         private void Move(T0Pig pig)
         {
             long budget = Config.MoveSpeedMmPerTick;
+            if (pig.Assignment != null)
+                budget = Math.Max(1L, budget * pig.Assignment.Speed / 5);
             while (budget > 0 && pig.IsMoving)
             {
                 var target = pig.Path[pig.PathIndex];
@@ -406,6 +483,7 @@ namespace Sim.Core.Bots
             w.Write(Config.FeedGainKg);
             w.Write(Config.OffscreenGrowthFactor);
             w.Write(Config.EatCooldownTicks);
+            Config.WriteContexts(w);
             w.Write(_pigs.Count);
             foreach (T0Pig pig in _pigs)
                 WritePig(w, pig);
@@ -453,6 +531,19 @@ namespace Sim.Core.Bots
             w.Write(pig.Slot);
             w.Write(pig.WeightKg);
             w.Write(pig.Meals);
+            if (pig.Assignment != null)
+            {
+                w.Write("assignment");
+                pig.Assignment.WriteState(w);
+                w.Write(pig.ActionEndTick);
+            }
+            if (pig.NextAbilityTick != 0 || pig.ActionNoise != 0)
+            {
+                w.Write("resources");
+                w.Write(pig.Stamina);
+                w.Write(pig.ActionNoise);
+                w.Write(pig.NextAbilityTick);
+            }
             // Off-screen accumulator siblings never move or eat: position and timers are constants of the run.
             if (IsOffscreen(pig)) return;
             w.Write(pig.X);

@@ -3,7 +3,9 @@
   "version": 1,
   "note": "Draft budgets for the toolkit prototypes. Tris limits: prop 2000 (roadmap 2.5), pig 5000 (roadmap 2.6), human 4000 and dog 3000 (art-3d checkpoint proposal). Bounds are glTF metres, Y up, pivot on the ground. Ranges are game proportions, not biology; S and the agent tune them in 2.5/2.6.",
   "global": {
+    "min_materials": 1,
     "max_materials": 1,
+    "max_vertex_colors": 16,
     "max_delta_e2000": 3.0,
     "pivot_ground_tolerance_m": 0.01,
     "validator_max_errors": 0,
