@@ -56,6 +56,13 @@ class CountermeasureTests(unittest.TestCase):
     def test_placed_alt_without_catalog_passes(self):
         self.assertEqual(recount(good_placed())["status"], "PASS")
 
+    def test_unknown_module_outside_target_rejected(self):
+        data = good_placed()
+        for layout in [*data["descriptors"], data["controlRun"]]:
+            layout["slots"][1]["moduleId"] = "module.nonexistent"
+        with self.assertRaisesRegex(ValueError, "unknown moduleId 'module.nonexistent'"):
+            recount(data)
+
     def test_placed_alt_on_fence_gap_rejected(self):
         for index in ("descriptors", "controlRun"):
             data = good_placed()
@@ -80,6 +87,8 @@ class CountermeasureTests(unittest.TestCase):
     def test_explicit_catalog_keeps_flat_check(self):
         data = good_placed()
         data["catalog"] = [BASE, WELDED, "alt"]
+        for layout in [*data["descriptors"], data["controlRun"]]:
+            layout["slots"][1]["moduleId"] = "module.nonexistent"
         self.assertEqual(recount(data)["status"], "PASS")
         data["catalog"] = [BASE, WELDED]
         with self.assertRaises(ValueError):

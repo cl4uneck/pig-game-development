@@ -15,8 +15,8 @@
   формат);
 * catalog (необязательно): список известных variationId. Без него допустимые
   вариации берутся из content/data/modules: для размещения с moduleId из этих
-  данных проверяется пара moduleId и variationId, для остальных - любая
-  известная вариация.
+  данных проверяется пара moduleId и variationId; неизвестный moduleId полного
+  размещения отклоняется. Для неполных фикстур допустима любая известная вариация.
 
 Засчитывается, только если выполнены все условия: дескрипторы различаются
 заменой базовой вариации на сваренную из каталога ровно в целевом слоте (slotId из условия
@@ -101,6 +101,9 @@ def descriptor(value, where, catalog, modules=None):
         if slot_id in result["slots"]:
             raise ValueError(f"{where}.slots[{index}]: duplicate slotId {slot_id!r}")
         module = slot.get("moduleId")
+        if (modules is not None and "rotation" in slot and module is not None
+                and (not isinstance(module, str) or module not in modules)):
+            raise ValueError(f"{where}.slots[{index}]: unknown moduleId {module!r}")
         if modules is not None and isinstance(module, str) and module in modules:
             if variation not in modules[module]:
                 raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r} "
