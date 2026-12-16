@@ -1,0 +1,346 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_swarm_7a35r2",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "M0",
+  "branch": "logs/2026-12-12_cl4uneck_swarm_7a35r2",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "google/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SI-06-rev-fix",
+      "title": "SI-06 fix P1 sparse-checkout and P2.2-2.4 (dev#327 & base#41)",
+      "summary": "Removed sparse-checkout from pushed checkout step, added blobless & static workflow tests, bounded unreachable checkpoint range with exit 1, documented trust model & rerun, mirrored byte-for-byte to base#41 (61/61 tests OK).",
+      "status": "done",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 486,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-06-code-review-r3",
+      "title": "SI-06 internal code-reviewer R3 delta review",
+      "summary": "Independent internal code-reviewer R3 on dev@3e2b7de and base@ee07922: P1 and P2.2-2.4 verified, SHA-256 and git blobs byte-identical, 61/61 tests OK, APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "openai/gpt-6.1-sol",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REV-dev-254",
+      "title": "Re-review K3 PR dev#254 (SW-FEWER-TASKS)",
+      "summary": "Ultra cross-vendor review on 9d49eb31: AGENTS.md only, clean merge-tree, no lost main rules, RECOMMEND MERGE -> APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-astra",
+          "effort": "high",
+          "active_time_sec": 240,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REV-dev-326",
+      "title": "Review PR dev#326 (ЗР-01 step 7)",
+      "summary": "Cross-vendor review on d0f74625: M0.md and costs-and-licenses.md, Refs #19 verified, machines.yaml intact, RECOMMEND MERGE -> APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 270,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REV-dev-315-r2",
+      "title": "Re-review PR dev#315 (AUD-CLAIM-SESSION)",
+      "summary": "Cross-vendor re-review on 39e6670d: both prior P1s closed, 103/103 test_swarm_claim + 153/153 with queue OK, RECOMMEND MERGE -> APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 270,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REV-dev-316-r2",
+      "title": "Re-review PR dev#316 (AUD-STATS-TRUTH)",
+      "summary": "Cross-vendor re-review on 154f0457: prior P1 average cost per known run fixed ($4.14 over 75/261 runs), 17/17 tests OK, RECOMMEND MERGE -> APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 470,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REV-base-22",
+      "title": "Re-review K0 PR base#22 (SW-6 live check)",
+      "summary": "Cross-vendor K0 review on bda4f675: L+S sections merged cleanly with zero lost measurements, 9 links valid, no secrets, RECOMMEND MERGE -> APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017",
+          "effort": "high",
+          "active_time_sec": 612,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "review",
+      "at": "2026-12-12T19:09:49Z",
+      "repo": "development",
+      "issue": 250,
+      "pr": 254,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "9d49eb31e353e4669e6044138654b538fd2da6fe",
+        "model": "openai/gpt-6.2-astra"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T19:09:49Z",
+      "repo": "development",
+      "issue": 19,
+      "pr": 326,
+      "task_id": "ЗР-01",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "d0f7462557f2e335a4216891142dab62c4b2183e",
+        "model": "openai/gpt-6.2-sol"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T19:09:49Z",
+      "repo": "development",
+      "issue": 305,
+      "pr": 315,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "39e6670de455ec11d352f4ad22e85e4fdc4815b5",
+        "model": "openai/gpt-6.2-sol"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T19:09:49Z",
+      "repo": "development",
+      "issue": 307,
+      "pr": 316,
+      "task_id": "AUD-STATS-TRUTH",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "154f04572bd64a4d7ea3f07e878c4f8bf7ad8e05",
+        "model": "openai/gpt-6.2-sol"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T19:09:49Z",
+      "repo": "base",
+      "issue": 150,
+      "pr": 22,
+      "task_id": "SW-6",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "bda4f67595c0d14a9a4bbb92087ace6178bbed00",
+        "model": "packet-token-factory/deepseek-ai-deepseek-v4-1-flash-1017"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 38.2,
+      "end_left_pct": 38.2
+    }
+  }
+}

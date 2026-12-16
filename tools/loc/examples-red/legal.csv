@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+legal.consent.log,Юридический текст изменён агентом,body,200,The game keeps a log.,Игра ведёт журнал.,,,,,,,human,human,accepted,,legal-locked

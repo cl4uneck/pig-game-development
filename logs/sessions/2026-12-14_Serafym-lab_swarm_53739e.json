@@ -1,0 +1,266 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_Serafym-lab_swarm_53739e",
+  "date": "2026-12-14",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "FIX-MAIN-L1-BASE-POOL",
+      "title": "Fix L1 base pool exclusions (#815)",
+      "summary": "Red: 939/1939 L1 rejections; green: 0/1000. Full dotnet 566/566; Python full gate 44/44. One test file changed.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 44,
+        "suites_passed": 44,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:18:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 79,
+      "pr": null,
+      "task_id": "1.8.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/79-setup-env-check-s-mac",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:21:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 79,
+      "pr": null,
+      "task_id": "1.8.1",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T13:21:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 709,
+      "pr": null,
+      "task_id": "M2-SIM-PLAYER-LIFECYCLE",
+      "actor": "Serafym-lab",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:24:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 709,
+      "pr": null,
+      "task_id": "M2-SIM-PLAYER-LIFECYCLE",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/709-m2-sim-player-lifecycle",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:30:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 709,
+      "pr": null,
+      "task_id": "M2-SIM-PLAYER-LIFECYCLE",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-14T13:31:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 695,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 697,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 707,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 708,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 712,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 713,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:36:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 815,
+      "pr": null,
+      "task_id": "FIX-MAIN-L1-BASE-POOL",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/815-fix-main-l1-base-pool",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:37:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 815,
+      "pr": null,
+      "task_id": "FIX-MAIN-L1-BASE-POOL",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:38:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 815,
+      "pr": null,
+      "task_id": "FIX-MAIN-L1-BASE-POOL",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:39:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 815,
+      "pr": null,
+      "task_id": "FIX-MAIN-L1-BASE-POOL",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:39:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 709,
+      "pr": null,
+      "task_id": "M2-SIM-PLAYER-LIFECYCLE",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-14T13:40:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "MacBook-Pro-Serafim.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 801,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

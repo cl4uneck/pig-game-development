@@ -1,0 +1,1232 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_o-e-lytvynskyi_swarm_7ae966",
+  "date": "2026-12-15",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-RESUME-LOG",
+      "title": "Продолжение сессии роя",
+      "summary": "Продолжение сессии 2026-12-15_o-e-lytvynskyi_swarm_561471: прежний журнал досрочно опубликован в 8864d5a8d66e26009bc20de77abb488e74c9fa16, дальнейшие события записываются в новый журнал.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-3",
+      "title": "Третий прогон очереди роя",
+      "summary": "reap и unblock без изменений; приватный snapshot3: check ok, review 0, merge 4 без изменений, next #1162 и #1219 без новых кандидатов; main-checks failure на 8864d5a, fix PR #1234 открыт; Codex limits unknown.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PERF-PLAN",
+      "title": "Подготовка плана измерения нагрузки",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "Astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLOTS-CLEAN",
+      "title": "Проверка слотов Unity",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "124",
+      "title": "Gameplay programmer PR #1236",
+      "summary": "PR #1236 fc51a705204c10c5fc977ffb7bf451b50f951662; Python 58/58, EditMode 74/74, PlayMode 9/9, Win64 build pass, .NET 28/28",
+      "status": "done",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "Astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PERF-CLAIM",
+      "title": "Клейм #118 для подготовки замеров",
+      "summary": "Claim #118; task/118-o-mac-load-measurements; нагрузка только после завершения #61",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#61",
+      "title": "SW-QUEUE-4 #1237",
+      "summary": "PR #1237 head cb57177; Python 58/58, EditMode 74/74, PlayMode 15/15, gate pass",
+      "status": "done",
+      "runs": [
+        {
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#118",
+      "title": "SW-QUEUE-4 #1238",
+      "summary": "PR #1238 head 0b9d632; 180 s 2+3 без Swapouts; Python 4x48/48",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#1162",
+      "title": "QA PR #1239",
+      "summary": "Python 58/58; .NET 1829, 14 skipped; Unity gate pass.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#1219",
+      "title": "QA PR #1219",
+      "summary": "SHA c2adb80e: .NET 21/21, Python 58/58, Unity gate pass.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#1219",
+      "title": "QA задачи #1219",
+      "summary": "SHA c2adb80e: .NET 21/21, Python 58/58, Unity gate pass.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#1219",
+      "title": "QA задачи #1219, PR #1240",
+      "summary": "SHA c2adb80e984a5534feaa57038a38cfc1d24e970b: .NET 21/21, Python 58/58, Unity gate pass.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-5",
+      "title": "Пятый проход очереди",
+      "summary": "reap и unblock без изменений; snapshot5 0600: check выявил #118 in-review после частичного PR #1238; review 0; merge 4 без Unity pass; next #113 требуется Windows; needs_slicing true; новый чужой PR и issue отсутствуют; Codex limits unknown.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PROOF",
+      "title": "Проверка публикации proof #1239",
+      "summary": "Проверена публикация proof для PR #1239.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PROOF-1239",
+      "title": "Исправление публикации proof #1239",
+      "summary": "Выполнено исправление публикации proof для PR #1239.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PRIVACY",
+      "title": "Приватность proof #1239",
+      "summary": "Повторная анонимизация и удаление временного gist подтверждены; личные данные в журнал не включены.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PUBLISH-1219",
+      "title": "Публикация PR #1240",
+      "summary": "Проверена публикация PR #1240 по задаче #1219.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-RESTORE-118",
+      "title": "Восстановление очереди #118",
+      "summary": "После частичной поставки PR #1238 задача #118 сверена и возвращена в status:ready; задача остаётся открытой.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-4",
+      "title": "Четвёртый проход очереди",
+      "summary": "В ходе прохода выполнены работы по #61 и #118; результаты PR #1237 и #1238 записаны отдельно.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-CLAIM-4",
+      "title": "Нарезка и клейм #1241",
+      "summary": "Создана задача #1241, status:ready; клейм выигран для task/1241-unity-proof-privacy.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "1241",
+      "title": "Отчёт по задаче #1241",
+      "summary": "Astra high: PR #1242 efa88bee; профильные проверки 5/5, полный набор 58/58; 9 файлов реального отчёта, исходники и факты сохранены.",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "implementation",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-6",
+      "title": "Проверка очереди, прогон 6",
+      "summary": "Снимок 20:59:42Z: check чисто; новых чужих PR/issues нет; свои #1241/#1242 исключены. Reap/unblock без действий. Review 0; четыре кандидата merge ожидают Unity gate автора на SHA; #113 ждёт Windows, #118 ждёт S/C, #1234 исправляет main. Depth needs_slicing, но по аудиту SW-DEPTH-5 доступные ID заведены; M3-gate и AppID блокируют. Прогон пуст.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operations",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-7",
+      "title": "Проверка очереди, прогон 7",
+      "summary": "Снимок 21:04:48Z: check чисто, новых PR/issues и изменений PR нет, reap/unblock без действий; review 0; merge #1171 #1186 #1188 #1190 ждут Unity gate автора; #113 ждёт Windows, #118 ждёт S/C, #1234 исправляет main; depth needs_slicing, доступные ID по SW-DEPTH-5 заведены, M3-gate и AppID блокируют. Human #337, base PR #163 human-gate. Лимиты unknown. Два последовательных пустых прогона 6 и 7.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operations",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:38:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-15_o-e-lytvynskyi_swarm_561471",
+        "reason": "same_machine",
+        "epoch": 2
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:39:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-15_o-e-lytvynskyi_swarm_561471",
+        "reason": "same_machine",
+        "epoch": 3
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:39:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:39:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:47:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:48:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T19:48:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T19:54:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T19:55:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/118-o-mac-load-measurements",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:58:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:05:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T20:06:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T20:14:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1162,
+      "pr": null,
+      "task_id": "M4-QA-SCORE-TAG-REPLAY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1162-score-tag-tests",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T20:16:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1219,
+      "pr": null,
+      "task_id": "M4-QA-PAINT-MARK-VISIBILITY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1219-paint-visibility-tests",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:19:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1219,
+      "pr": null,
+      "task_id": "M4-QA-PAINT-MARK-VISIBILITY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:19:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1162,
+      "pr": null,
+      "task_id": "M4-QA-SCORE-TAG-REPLAY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:21:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1219,
+      "pr": null,
+      "task_id": "M4-QA-PAINT-MARK-VISIBILITY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:22:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1162,
+      "pr": null,
+      "task_id": "M4-QA-SCORE-TAG-REPLAY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-15T20:26:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1219,
+      "pr": null,
+      "task_id": "M4-QA-PAINT-MARK-VISIBILITY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "branch": "task/1219-paint-visibility-tests",
+        "head_sha": "c2adb80e984a5534feaa57038a38cfc1d24e970b"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T20:26:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1162,
+      "pr": null,
+      "task_id": "M4-QA-SCORE-TAG-REPLAY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T20:32:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1219,
+      "pr": null,
+      "task_id": "M4-QA-PAINT-MARK-VISIBILITY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T20:39:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:ready",
+        "manual": true
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T20:40:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T20:42:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T20:42:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T20:42:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T20:42:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1241-unity-proof-privacy",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:45:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T20:54:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T20:54:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

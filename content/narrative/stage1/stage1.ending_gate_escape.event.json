@@ -1,0 +1,41 @@
+{
+  "id": "stage1.ending_gate_escape",
+  "stage": "stage1",
+  "kind": "ending",
+  "trigger": {
+    "type": "run_end",
+    "when": "gate_escape_reached"
+  },
+  "conditions": [],
+  "weight": 1.0,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "show_caption",
+      "textKey": "endings_stage1.gate.caption"
+    }
+  ],
+  "cutsceneId": "cutscene.stage1.ending_gate_escape",
+  "cutscene": {
+    "format": "freeze_caption",
+    "durationS": 4.0,
+    "skippable": true,
+    "coopVisibility": "all"
+  },
+  "textKeys": [
+    "endings_stage1.gate.title",
+    "endings_stage1.gate.caption",
+    "endings_stage1.gate.coop"
+  ],
+  "lore": {
+    "seed": "hidden_trolley",
+    "evidence": [
+      "D"
+    ]
+  },
+  "humorSource": "The loading yard gate closes on schedule. The herd fits neatly into the gap between the trolley and the gate.",
+  "notes": "M4 stage 1 ending: the herd slips out of the farm behind a trolley. At snout height, the last wheel clears the gate and the latch clicks behind the herd."
+}

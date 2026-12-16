@@ -1,0 +1,12 @@
+{
+    "name": "Pig.Localization.Editor",
+    "rootNamespace": "Pig.Localization",
+    "references": [
+        "Unity.Addressables.Editor",
+        "Unity.Localization",
+        "Unity.Localization.Editor"
+    ],
+    "includePlatforms": ["Editor"],
+    "overrideReferences": true,
+    "precompiledReferences": ["Newtonsoft.Json.dll"]
+}

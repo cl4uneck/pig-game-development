@@ -1,0 +1,10 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+tutorial.prologue.free,Литерал клавиши,hint,60,Press E to pull free,"Нажми E, чтобы освободиться",,,,,,,ai_translated,ai_draft,draft,,
+tutorial.prologue.teat,Нет ru,hint,60,{input:snout_push} to nudge a sibling,,,,,,,,ai_translated,ai_draft,draft,,
+tutorial.prologue.teat,Дубль ключа,hint,60,Dup,Дубль,,,,,,,ai_translated,ai_draft,draft,,
+tutorial.snout.dig,Плейсхолдеры не совпадают,hint,60,{input:snout_dig} to dig,Рой пятаком,,,,,,,ai_translated,ai_draft,draft,,
+tutorial.snout.long,Слишком длинно,hint,30,"Straw gives way, but concrete never does, whatever you try.","Солома поддаётся, а бетон не поддаётся никогда, что ни делай.",,,,,,,ai_translated,ai_draft,draft,,
+tutorial.snout.origin,Плохой origin,hint,60,Sniff,Нюхай,,,,,,,machine,ai_draft,draft,,
+tutorial.snout.term,Запрещённый термин,hint,60,The hog boss watches,Кабан смотрит,,,,,,,ai_translated,ai_draft,draft,,
+ui.menu.play,Ключ не той таблицы,button,20,Play,Играть,,,,,,,ai_translated,ai_draft,draft,,
+tutorial.snout.tok,Плохой токен,hint,60,{input:Snout Push},{input:Snout Push},,,,,,,ai_translated,ai_draft,draft,,

@@ -1,0 +1,3 @@
+.breed-label.selected, .breed-label:hover {
+    color: white;
+}

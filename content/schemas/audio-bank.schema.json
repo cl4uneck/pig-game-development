@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "audio-bank.schema.json",
+  "title": "Audio bank and event map",
+  "description": "Bank data for content/audio/banks/*.json (ADR-013, ZR-20.7, AUI-ALL1). Final sound IDs, the vote result suffix and the distress playback mode are open. Mixer settings belong to mix.json.",
+  "type": "object",
+  "required": ["event-map"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "event-map": {
+      "type": "object",
+      "description": "Bindings keyed by game event ID. The required event list is supplied separately for each coverage run.",
+      "propertyNames": {"$ref": "#/$defs/nonblank"},
+      "additionalProperties": {"$ref": "#/$defs/binding"}
+    }
+  },
+  "$defs": {
+    "nonblank": {"type": "string", "pattern": "\\S"},
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sound_id", "clip", "provenance"],
+      "properties": {
+        "sound_id": {"$ref": "#/$defs/nonblank"},
+        "class": {"$ref": "#/$defs/nonblank", "description": "Signal class. M3 examples include alarm, worker_near, vote_open and vote_result."},
+        "clip": {"$ref": "#/$defs/nonblank", "description": "Clip reference. With --clips-dir, this is the file path within that directory."},
+        "provenance": {"$ref": "#/$defs/nonblank", "description": "Exact path field of the clip's record in assets/provenance.jsonl (ADR-005)."},
+        "gameplay_critical": {"type": "boolean", "default": false},
+        "distress": {"type": "boolean", "default": false},
+        "caption": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key"],
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^a11y\\.sub\\.\\S+$",
+              "description": "a11y.sub.<sound_id>. The CSV must supply en and ru with at most 32 characters and no digits.",
+              "x-loc": true
+            },
+            "priority": {"enum": ["high", "normal"]},
+            "dedupe_window_ms": {"type": "integer", "minimum": 0},
+            "max_hold_ms": {"type": "integer", "minimum": 0},
+            "direction": {"enum": ["none", "voice"]},
+            "hidden_spec": {"const": "class_and_direction_only"}
+          }
+        }
+      },
+      "if": {
+        "required": ["gameplay_critical"],
+        "properties": {"gameplay_critical": {"const": true}}
+      },
+      "then": {"required": ["caption"]}
+    }
+  }
+}
