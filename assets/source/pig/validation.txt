@@ -1,0 +1,111 @@
+bash assets/source/pig/check.sh release (GLB, FBX, BLEND)
+socket mouth_socket jaw (0.0, -0.2798, 0.1362)
+socket head_cam head (0.0, -0.1976, 0.3399)
+RIG_OK torso widths in m (thin, Basis, fat) [0.1852, 0.2271, 0.276]
+GETUP_OK downed -> getup -> standing
+{"errors":0,"warnings":0,"generator":"Khronos glTF Blender I/O v5.2.42"}
+{"pass": true, "tris": 760, "size_m": [0.3063, 0.3555, 0.703], "failed": [], "geo_hash": "a350f0660ec339f9"}
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.004 cm, hover 0.0 cm, penetration 0.011 cm, loop 0.056 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.018 cm, hover 0.0 cm, penetration 0.066 cm, loop 0.0396 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.043 cm, hover 0.0 cm, penetration 0.154 cm, loop 0.056 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.128 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 65.3296 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed 0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.004 cm, hover 0.0 cm, penetration 0.011 cm, loop 0.0396 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.018 cm, hover 0.0 cm, penetration 0.066 cm, loop 0.0396 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.043 cm, hover 0.0 cm, penetration 0.154 cm, loop 0.0396 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.128 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed 0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 65.3296 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.004 cm, hover 0.0 cm, penetration 0.011 cm, loop 0.056 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.018 cm, hover 0.0 cm, penetration 0.066 cm, loop 0.0396 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.043 cm, hover 0.0 cm, penetration 0.154 cm, loop 0.0396 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.128 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 65.3296 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+bash assets/source/pig/check.sh adult (GLB, FBX, BLEND)
+socket mouth_socket jaw (0.0, -0.75, 0.2803)
+socket head_cam head (0.0, -0.5325, 0.7256)
+RIG_OK torso widths in m (thin, Basis, fat) [0.4492, 0.5557, 0.6751]
+GETUP_OK downed -> getup -> standing
+{"errors":0,"warnings":0,"generator":"Khronos glTF Blender I/O v5.2.42"}
+{"pass": true, "tris": 760, "size_m": [0.5557, 0.784, 1.7067], "failed": [], "geo_hash": "7a4d1492415b399f"}
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.003 cm, hover 0.0 cm, penetration 0.007 cm, loop 0.0396 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.022 cm, hover 0.0 cm, penetration 0.064 cm, loop 0.056 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.027 cm, hover 0.0 cm, penetration 0.065 cm, loop 0.0396 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.001 cm, hover 0.0 cm, penetration 0.001 cm, loop 70.9407 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed 0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.003 cm, hover 0.0 cm, penetration 0.007 cm, loop 0.0396 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.022 cm, hover 0.0 cm, penetration 0.064 cm, loop 0.0396 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.027 cm, hover 0.0 cm, penetration 0.065 cm, loop 0.0396 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed 0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.001 cm, hover 0.0 cm, penetration 0.001 cm, loop 70.9407 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+ANIM_CHECK idle: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK walk: slide 0.003 cm, hover 0.0 cm, penetration 0.007 cm, loop 0.0396 deg / 0.0 cm, speed 0.22 m/s, lateral 0.0 cm
+ANIM_CHECK trot: slide 0.022 cm, hover 0.0 cm, penetration 0.064 cm, loop 0.056 deg / 0.0 cm, speed 0.52 m/s, lateral 0.0 cm
+ANIM_CHECK run: slide 0.027 cm, hover 0.0 cm, penetration 0.065 cm, loop 0.0396 deg / 0.0 cm, speed 0.85 m/s, lateral 0.0 cm
+ANIM_CHECK eat: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.056 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK sniff: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK downed: slide 0.0 cm, hover 0.0 cm, penetration 0.0 cm, loop 0.0396 deg / 0.0 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK getup: slide 0.001 cm, hover 0.0 cm, penetration 0.001 cm, loop 70.9407 deg / 0.8 cm, speed -0.0 m/s, lateral 0.0 cm
+ANIM_CHECK static: {"bones": 30, "tris": 760, "unweighted_verts": 0, "max_influences": 4, "weight_sum_error": 0.0, "build_report_weights": {"unweighted_verts": 0, "max_influences": 4}, "shape_keys": {"thin": 0.0, "fat": 0.0}}
+ANIM_CHECK PASS
+RENDER sheet 2560x3840, 128 tiles, 12.8s
+RENDER reel_probe frames=480 size=(960, 720) fps=30.0
+RENDER reel 480 frames -> assets/source/pig/.evidence/preview/reel.mp4 (2806928 bytes) in 53.5s
+run_all.sh regression (stage1 palette, Landrace piglet)
+step	expect	exit	seconds	verdict
+gen_body	0	0	0.77	ok
+fit_rig	0	0	0.05	ok
+build	0	0	1.62	ok
+gltf_validate	0	0	0.1	ok
+lint_glb	0	0	0.06	ok
+check_glb	0	0	1.16	ok
+check_fbx	0	0	1.28	ok
+check_blend	0	0	1.02	ok
+render	0	0	57.53	ok
+rebuild	0	0	1.73	ok
+rebuild_same_glb	0	0	0.05	ok
+defect_slide_build	0	0	1.47	ok
+defect_slide_check	nonzero	1	1.25	ok
+defect_loop_build	0	0	1.51	ok
+defect_loop_check	nonzero	1	1.23	ok
+defect_penetration_build	0	0	1.45	ok
+defect_penetration_check	nonzero	1	1.19	ok
+defect_unweighted_build	0	0	1.4	ok
+defect_unweighted_check	nonzero	1	1.05	ok
+defect_unweighted_check_glb_report	nonzero	1	1.19	ok
+defect_bones_build	0	0	1.54	ok
+defect_bones_check	nonzero	1	1.33	ok
+defect_cross_build	0	0	1.48	ok
+defect_cross_check	nonzero	1	1.2	ok
+defect_noreport_check	nonzero	1	1.19	ok
+defect_nomorph_build	0	0	1.63	ok
+defect_nomorph_lint	nonzero	1	0.07	ok
+defect_nomorph_check_glb	nonzero	1	1.19	ok
+defect_nomorph_check_fbx	nonzero	1	1.41	ok
+raise_build_anim	crash	1	1.09	ok
+raise_render_anim	crash	1	2.77	ok
+raise_anim_check	crash	2	1.2	ok

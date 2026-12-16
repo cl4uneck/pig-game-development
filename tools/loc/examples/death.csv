@@ -1,0 +1,3 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+death.cause.electric_fence,Титр ролика смерти: электропастух,caption,40,The fence was on.,Пастух был включён.,,,,,,,ai_translated,ai_draft,review,deathclip electric_fence,
+death.cause.crush,Титр ролика смерти: давка,caption,40,"Too many pigs, one door.","Свиней много, дверь одна.",,,,,,,ai_translated,ai_draft,review,deathclip crush,

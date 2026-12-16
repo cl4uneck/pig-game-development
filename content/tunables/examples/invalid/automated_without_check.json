@@ -1,0 +1,10 @@
+{
+  "id": "example.wait_observed",
+  "kind": "automated",
+  "scenario": "One player waits for the example action",
+  "expected": "Action occurs after the configured delay",
+  "evidence": "Test report",
+  "tunables": [
+    "example.wait_seconds"
+  ]
+}

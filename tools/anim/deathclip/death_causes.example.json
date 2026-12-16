@@ -1,0 +1,8 @@
+{
+ "note": "Example of content/sim/death_causes.json: generated from the Sim.Core DeathCause enum (M2), here the 3 causes of the death-clip examples.",
+ "causes": [
+  "electric_fence",
+  "crush",
+  "fight"
+ ]
+}

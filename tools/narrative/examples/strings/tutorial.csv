@@ -1,0 +1,4 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+tutorial.prologue.free,"Пролог, бит 1: пуповина зацепилась за решётку",hint,60,{input:snout_hold} to pull free,"{input:snout_hold} — тянуть, чтобы освободиться",,,,,,,ai_translated,ai_draft,draft,NR-11,
+tutorial.prologue.teat,"Пролог, бит 3: передний сосок занят",hint,60,{input:snout_push} to nudge a sibling,{input:snout_push} — подвинуть брата,,,,,,,ai_translated,ai_draft,draft,NR-11,
+tutorial.snout.dig,Первое рытьё в соломе,hint,60,Straw gives way. Concrete does not.,Солома поддаётся. Бетон — нет.,,,,,,,ai_translated,ai_draft,draft,bible 3.3,

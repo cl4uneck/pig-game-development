@@ -1,0 +1,91 @@
+name: main-checks
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: main-checks / gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Fetch glTF models from Git LFS (only .glb/.gltf, for gltf-validate)
+        run: git lfs pull --include="*.glb,*.gltf"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      - name: Install glTF-Validator
+        run: npm ci
+        working-directory: tools
+      - name: Run the full CI gate
+        run: tools/check --ci
+      - name: Upload the gate report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-${{ github.sha }}
+          path: Reports/check.json
+          if-no-files-found: ignore
+
+  report-failure:
+    name: main-checks / report failure
+    needs: check
+    if: ${{ failure() && needs.check.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: main-red-${{ github.sha }}
+    steps:
+      - name: Open a fix-main issue for this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="main-red: ${GITHUB_SHA}"
+          existing_titles=$(gh api --paginate --method GET "repos/${GITHUB_REPOSITORY}/issues" \
+            -f state=all -f labels=fix-main -F per_page=100 \
+            --jq '.[] | select(has("pull_request") | not) | .title')
+          if grep -Fxq -- "$title" <<< "$existing_titles"; then
+            exit 0
+          fi
+
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
+
+          # While main stays red every new commit fails the same way: do not open an issue per commit.
+          # If an open fix-main issue titled "main-red: ..." exists, comment on the oldest one instead (dev#977).
+          open_red=$(gh api --paginate --method GET "repos/${GITHUB_REPOSITORY}/issues" \
+            -f state=open -f labels=fix-main -f sort=created -f direction=asc -F per_page=100 \
+            --jq '.[] | select(has("pull_request") | not) | select(.title | startswith("main-red: ")) | .number' | sed -n 1p)
+          if [ -n "$open_red" ]; then
+            gh issue comment "$open_red" --repo "$GITHUB_REPOSITORY" --body-file - <<EOF
+          \`main-checks\` снова красный на коммите \`${GITHUB_SHA}\`.
+
+          Прогон: ${run_url}
+          EOF
+            exit 0
+          fi
+
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label fix-main --body-file - <<EOF
+          Проверка \`main-checks\` завершилась ошибкой на коммите \`${GITHUB_SHA}\`.
+
+          Прогон: ${run_url}
+          EOF
