@@ -27,8 +27,8 @@ internal static class T0Modes
     // ---------------------------------------------------------------- levelgen
 
     private sealed record LevelGenRun(
-        ulong Seed, int RepeatIndex, string LayoutSha256, int Attempts, bool UsedReserve, string[] Rejections,
-        string Verdict, double ElapsedMs, string VariationVector, JsonElement Descriptor);
+        ulong Seed, int RepeatIndex, string? LayoutSha256, int Attempts, bool UsedReserve, string[] Rejections,
+        string Verdict, double ElapsedMs, string? VariationVector, JsonElement? Descriptor);
 
     private static int B9Report(StageCatalog catalog, RunnerOptions options)
     {
@@ -82,30 +82,55 @@ internal static class T0Modes
         Parallel.For(0, runs.Length, new ParallelOptions { MaxDegreeOfParallelism = options.Jobs }, index =>
         {
             ulong seed = options.Seeds[index / options.Repeat];
+            int repeatIndex = index % options.Repeat + 1;
             var rejections = new List<string>();
             long start = Stopwatch.GetTimestamp();
-            (LayoutDescriptor layout, int attempts, bool reserve) = stage.Generator.Generate(seed, stage.ContextHash, l =>
+            LayoutRejection? Validate(LayoutDescriptor candidate)
             {
-                LayoutRejection? r = stage.Validator.Validate(l);
+                LayoutRejection? r = stage.Validator.Validate(candidate);
                 if (r != null) rejections.Add(r.SlotId is null ? r.Reason : $"{r.SlotId}: {r.Reason}");
                 return r;
-            });
+            }
+
+            LayoutDescriptor layout;
+            int attempts;
+            bool reserve;
+            try
+            {
+                (layout, attempts, reserve) = stage.Generator.Generate(seed, stage.ContextHash, Validate);
+            }
+            catch (LayoutGenerationException error)
+            {
+                // Generate calls Validate once per attempt, including the rejected reserve.
+                runs[index] = new LevelGenRun(seed, repeatIndex, null, rejections.Count, true, rejections.ToArray(),
+                    "fail: " + error.Message, Stopwatch.GetElapsedTime(start).TotalMilliseconds, null, null);
+                return;
+            }
+
             double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-            byte[] bytes = layout.CanonicalBytes();
             LayoutRejection? final = stage.Validator.Validate(layout);
-            runs[index] = new LevelGenRun(seed, index % options.Repeat + 1, Convert.ToHexStringLower(SHA256.HashData(bytes)),
-                attempts, reserve, rejections.ToArray(), final is null ? "pass" : "fail: " + final.Reason, elapsedMs,
+            if (final != null)
+            {
+                runs[index] = new LevelGenRun(seed, repeatIndex, null, attempts, reserve, rejections.ToArray(),
+                    "fail: " + final.Reason, elapsedMs, null, null);
+                return;
+            }
+            byte[] bytes = layout.CanonicalBytes();
+            runs[index] = new LevelGenRun(seed, repeatIndex, Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                attempts, reserve, rejections.ToArray(), "pass", elapsedMs,
                 string.Join('|', layout.Slots.Select(s => $"{s.SlotId}={s.ModuleId}/{s.VariationId}/{s.Rotation}")),
                 JsonSerializer.Deserialize<JsonElement>(bytes));
         });
         wall.Stop();
 
-        string[] digests = Enumerable.Range(1, options.Repeat).Select(r => DigestOfHashes(
-            runs.Where(x => x.RepeatIndex == r).Select(x => Convert.FromHexString(x.LayoutSha256)))).ToArray();
+        // A partial batch has no digest. GroupBy preserves repeat order and seed order within each group.
+        string?[] digests = runs.GroupBy(r => r.RepeatIndex).Select(batch =>
+            batch.Any(r => r.LayoutSha256 is null) ? null :
+                DigestOfHashes(batch.Select(r => Convert.FromHexString(r.LayoutSha256!)))).ToArray();
         var mismatched = runs.GroupBy(r => r.Seed).Where(g => g.Select(r => r.LayoutSha256).Distinct().Count() > 1)
             .Select(g => g.Key).ToArray();
         int failed = runs.Count(r => r.Verdict != "pass");
-        bool identical = mismatched.Length == 0 && digests.Distinct().Count() == 1;
+        bool identical = failed == 0 && mismatched.Length == 0 && digests.Distinct().Count() == 1;
 
         WriteSummary(options, new
         {
@@ -131,7 +156,7 @@ internal static class T0Modes
                 BatchDigests = digests,
                 MismatchedSeeds = mismatched,
             },
-            UniqueVariationVectors = runs.Where(r => r.RepeatIndex == 1).Select(r => r.VariationVector).Distinct().Count(),
+            UniqueVariationVectors = runs.Where(r => r.RepeatIndex == 1 && r.Verdict == "pass").Select(r => r.VariationVector).Distinct().Count(),
             ReserveUsed = runs.Count(r => r.UsedReserve),
             Rerolls = runs.Sum(r => r.Attempts - 1),
             Failed = failed,
@@ -140,8 +165,8 @@ internal static class T0Modes
 
         Console.WriteLine(FormattableString.Invariant(
             $"Sim.Runner levelgen: {options.Seeds.Length} seeds × {options.Repeat}, jobs={options.Jobs}, wall={wall.Elapsed.TotalSeconds:F3} s, validator={stage.Validator.Name}"));
-        Console.WriteLine($"batch_digest={digests[0]} repeats_identical={identical} failed={failed} reserve={runs.Count(r => r.UsedReserve)}");
-        return !identical ? ExitNondeterministic : failed > 0 ? ExitRunErrors : 0;
+        Console.WriteLine($"batch_digest={digests[0] ?? "null"} repeats_identical={identical} failed={failed} reserve={runs.Count(r => r.UsedReserve)}");
+        return failed > 0 ? ExitRunErrors : !identical ? ExitNondeterministic : 0;
     }
 
     // ---------------------------------------------------------------- rewind
