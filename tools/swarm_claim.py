@@ -627,6 +627,9 @@ def cmd_claim(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
         raise fail(EXIT_DENIED, f"issue #{a.issue} закрыт")
     meta = lib.parse_task_meta(issue.get("body")) or {}
     if "lock" not in lib.label_names(issue):
+        if "deps" in meta:
+            raise fail(EXIT_DENIED, "swarm:task: перенесите зависимости из `deps` в `depends_on`",
+                       issue=a.issue, reason="invalid_task_marker", fields=["deps"])
         missing = []
         if not isinstance(meta.get("id"), str) or not meta["id"].strip():
             missing.append("id")

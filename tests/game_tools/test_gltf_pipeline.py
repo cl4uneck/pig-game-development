@@ -132,6 +132,62 @@ class LfsPointerTest(TempRepo):
         self.assertEqual([f["path"] for f in errors(gltf_validate.run(self.root, True))], ["assets/models/m.glb"])
 
 
+class ModelGeneratorTest(TempRepo):
+    def setUp(self):
+        super().setUp()
+        for rel in (provenance.SCHEMA, provenance.ALLOWLIST):
+            self.write(rel, (REPO / rel).read_bytes())
+        self.model = "assets/models/pig.glb"
+        self.write(self.model, b"model")
+        self.record = {"path": self.model, "sha256": sha256_bytes(b"model"), "tool": "blender-bpy",
+                       "license": "project-owned", "ai_generated": False,
+                       "created_utc": "2026-12-13T00:00:00Z", "author_agent": "test"}
+
+    def check(self):
+        self.write(provenance.REGISTRY, json.dumps(self.record) + "\n")
+        provenance.fix_credits(self.root)
+        return errors(provenance.run(self.root, False))
+
+    def test_missing_and_escaping_generators_are_rejected(self):
+        for script in (None, "", "missing.py", "../outside.py", "/tmp/outside.py", "C:\\outside.py", "assets"):
+            with self.subTest(script=script):
+                self.record["script"] = script
+                found = self.check()
+                self.assertTrue(any(f["path"] == provenance.REGISTRY + ":1" and self.model in f["message"]
+                                    and "script" in f["message"] for f in found), found)
+
+    def test_existing_scripts_and_wrappers_are_not_executed(self):
+        for script in ("tools/generate.py", "tools/rig.sh"):
+            self.write(script, "raise an error if executed")
+            self.record["script"] = script
+            self.assertEqual(self.check(), [])
+        self.record["path"] = "assets/models/pig.FBX"
+        self.write(self.record["path"], b"model")
+        (self.root / self.model).unlink()
+        self.assertEqual(self.check(), [])
+
+    def test_symlink_outside_is_rejected(self):
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "generate.py"
+            target.write_text("generator", encoding="utf-8")
+            link = self.root / "generator.py"
+            try:
+                link.symlink_to(target)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            self.record["script"] = "generator.py"
+            self.assertTrue(any("script" in f["message"] for f in self.check()))
+
+    def test_other_assets_and_third_party_models_need_no_generator(self):
+        self.record["license"] = "CC0-1.0"
+        self.assertEqual(self.check(), [])
+        self.record["license"] = "project-owned"
+        self.record["path"] = "assets/models/data.json"
+        self.write(self.record["path"], b"model")
+        (self.root / self.model).unlink()
+        self.assertEqual(self.check(), [])
+
+
 @unittest.skipUnless(HAVE_BLENDER, "Blender not installed")
 class CubeExportTest(unittest.TestCase):
     def test_cube_exports_to_glb(self):
@@ -162,10 +218,12 @@ class GltfCheckAndProvenanceTest(TempRepo):
         shutil.copytree(TOOLS / "node_modules" / "gltf-validator", self.root / gltf_validate.MODULE)  # no symlink: Windows
         self.glb = cube_glb()
         self.write(self.ASSET, self.glb)
+        self.write("tools/generator.py", "# generator")
 
     def record(self, **overrides) -> dict:
         record = {"path": self.ASSET, "sha256": sha256_bytes(self.glb), "tool": "blender-bpy", "license": "project-owned",
-                  "ai_generated": False, "created_utc": "2026-12-13T00:00:00Z", "author_agent": "claude"}
+                  "ai_generated": False, "created_utc": "2026-12-13T00:00:00Z", "author_agent": "claude",
+                  "script": "tools/generator.py"}
         record.update(overrides)
         return record
 

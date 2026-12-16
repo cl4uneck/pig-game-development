@@ -368,6 +368,8 @@ def validate_seed(raw_objs: list, known_ids: set[str] | None = None, allow_missi
             err(f"priority={o['priority']!r}, допустимо: 1|2|3")
         if not isinstance(o["unity_editor"], bool):
             err("unity_editor должен быть bool")
+        if "deps" in raw:
+            err("поле `deps` не поддерживается, перенесите все зависимости в `depends_on`")
         for key in ("depends_on", "files", "acceptance", "evidence"):
             val = raw.get(key)
             if val is not None and not (isinstance(val, list) and all(isinstance(i, str) for i in val)):
