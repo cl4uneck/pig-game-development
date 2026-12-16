@@ -44,6 +44,37 @@ SECRET = re.compile(
     rf"""(?ix)(--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+ | \bAuthorization:\s*Basic\s+)"""
     rf"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|{UNQUOTED_PATH}|\S+)"""
 )
+# Unity licensing prints values after these phrases, sometimes truncated ("<prefix>...") and
+# without ":" or "=". The value must stay on the same line: a phrase that ends the line keeps the next one.
+# Underscores count as separators, so UNITY_LICENSE_KEY is a phrase too.
+LICENSE_LABEL = (r"(?i:(?<![^\W_])(?:(?:access|activation)[ \t_-]*token|license[ \t_-]*(?:serial|key)|"
+                 r"serial[ \t_-]*number)(?![^\W_]))")
+# Without ":" or "=" an ordinary word (letters only, no ellipsis) is a message, not a value.
+WORD = r"""[(\[]?(?:[A-Z]?[a-z]{1,20}|[A-Z]{2,5})[.,;:!?)\]]?(?![^\s])"""
+LICENSE_VALUE = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
+LICENSING = re.compile(
+    rf"""({LICENSE_LABEL}["']?(?:[ \t]*[:=][ \t]*|[ \t]+(?!{WORD})))(?=\S){LICENSE_VALUE}""")
+LICENSE_EOL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?[ \t]*\r?\Z""")
+LICENSE_TAIL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?([^\r\n]*)""")
+TRUNCATED = re.compile(r"(.*?)(?:\.{2,}|…)")
+OPAQUE = re.compile(r"(?=[^\d]*\d)(?=.*[A-Za-z])[\w+/=-]{8,}")
+
+
+def licensing_residual(text: str) -> bool:
+    """A value-like token left near a licensing phrase: truncated prefix or opaque run with a digit."""
+    for match in LICENSE_TAIL.finditer(text):
+        for token in match[1].split()[:3]:
+            core = token.strip("\"'()[]{}<>,;:!?")
+            if core == MASK:
+                continue
+            if truncated := TRUNCATED.fullmatch(core):
+                if re.fullmatch(r"[\w+/=-]{3,}", truncated[1]) and not re.fullmatch(WORD, truncated[1]):
+                    return True
+            elif OPAQUE.fullmatch(core.rstrip(".")):
+                return True
+    return False
+
+
 FACTS = {"head", "status", "exit_code", "error_code", "result", "total", "passed", "failed",
          "skipped", "inconclusive", "tests", "errors", "failures", "testcasecount", "asserts"}
 
@@ -82,12 +113,24 @@ def identities(files: dict[str, str], extra: list[str]) -> re.Pattern:
                       + r")(?![^\W_])", re.I)
 
 
+def secret_mask(match: re.Match) -> str:
+    # "<licensing phrase>:" that ends its line has no value. Keep the next line intact.
+    # Flags ("-password\n<value>") keep the one-argument-per-line rule.
+    newline = match[1].find("\n")
+    if newline >= 0 and not match[1].startswith("-") and re.search("[:=]", match[1][:newline]):
+        line_start = match.string.rfind("\n", 0, match.start()) + 1
+        if LICENSE_EOL.search(match.string, line_start, match.start(1) + newline):
+            return match[0]
+    return match[1] + MASK
+
+
 def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
     def clean(text: str, key: str = "") -> str:
         if FIELD.fullmatch(key):
             return MASK
-        value = LINE_SECRET.sub(lambda m: m[1] + MASK, text)
-        value = SECRET.sub(lambda m: m[1] + MASK, value)
+        value = LICENSING.sub(lambda m: m[1] + MASK, text)
+        value = LINE_SECRET.sub(lambda m: m[1] + MASK, value)
+        value = SECRET.sub(secret_mask, value)
         value = QUOTED_PATH.sub(MASK, value)
         value = PATH.sub(MASK, value)
         value = EMAIL.sub(MASK, value)
@@ -170,6 +213,7 @@ def process(source: Path, dest: Path, extra: list[str], *, prepare: bool) -> int
         if (clean_file(name, clean, identity) != clean
                 or any(identity.search(part) for part in parts)
                 or EMAIL.search(clean)
+                or any(licensing_residual(part) for part in parts)
                 or any(pattern.search(clean) for _, pattern in PATTERNS)):
             raise Unsafe(f"Residual sensitive data in {name}.")
         expected[name] = clean.encode("utf-8")

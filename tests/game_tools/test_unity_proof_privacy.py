@@ -202,6 +202,102 @@ class UnityProofPrivacyTests(unittest.TestCase):
                          b"-password *** -batchmode\n-license ***\n-logFile\n***\npassed / failed: 1 / 1")
         self.cli("check")
 
+    def test_licensing_values_and_truncated_prefixes_are_masked(self):
+        # Synthetic values only: the shape follows Unity licensing messages, the content is made up.
+        log = (b"[Licensing::Module] Successfully updated the access token FaKe0Tok42...\n"
+               b"[Licensing::Module] Successfully updated the access token\n"
+               b"[Licensing::Client] Successfully resolved entitlement details\n"
+               b"Activation token FaKe1Act77\r\n"
+               b"Activation token: 'fake act value'\n"
+               b"License serial FAKE-SER1-AL22-ZZ99\n"
+               b"License serial=FAKE-SER2\n"
+               b"Serial number: FAKE-SN-1234 (synthetic)\n"
+               b"license key fakekeyonly\xe2\x80\xa6\n"
+               b"LICENSE_KEY \"fake key 7\"\n"
+               b"access token:\n[Licensing::Client] Connected\n"
+               b"License serial:\r\n-batchmode\n"
+               b"UNITY_LICENSE_KEY FaKe2Key88\n"
+               b'"--access-token"\n"fake quoted value"\n')
+        (self.source / "Editor.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "Editor.log").read_bytes(),
+                         b"[Licensing::Module] Successfully updated the access token ***\n"
+                         b"[Licensing::Module] Successfully updated the access token\n"
+                         b"[Licensing::Client] Successfully resolved entitlement details\n"
+                         b"Activation token ***\r\n"
+                         b"Activation token: ***\n"
+                         b"License serial ***\n"
+                         b"License serial=***\n"
+                         b"Serial number: *** (synthetic)\n"
+                         b"license key ***\n"
+                         b"LICENSE_KEY ***\n"
+                         b"access token:\n[Licensing::Client] Connected\n"
+                         b"License serial:\r\n-batchmode\n"
+                         b"UNITY_LICENSE_KEY ***\n"
+                         b'"--access-token"\n***\n')
+        self.cli("check")
+        # Repeatable: a second prepare from the same source writes the same bytes.
+        first = {p.name: p.read_bytes() for p in self.dest.iterdir()}
+        self.dest = self.dest.parent / "second"
+        self.cli("prepare")
+        self.assertEqual(first, {p.name: p.read_bytes() for p in self.dest.iterdir()})
+        cleaned = (self.dest / "Editor.log").read_text(encoding="utf-8")
+        identity = privacy.identities({}, [])
+        self.assertEqual(privacy.clean_file("Editor.log", cleaned, identity), cleaned)
+
+    def test_licensing_values_in_xml_and_json_are_masked(self):
+        gate = dict(GATE, note="Successfully updated the access token FaKe0Tok42...")
+        (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        (self.source / "playmode.xml").write_text(
+            '<test-run result="Passed"><output>Activation token FaKe1Act77\nlicense key: '
+            'FAKE-KEY-9</output><property name="info" value="License serial FAKE-SER1"/></test-run>',
+            encoding="utf-8")
+        self.cli("prepare")
+        self.assertEqual(json.loads((self.dest / "gate.json").read_bytes())["note"],
+                         "Successfully updated the access token ***")
+        root = ET.parse(self.dest / "playmode.xml").getroot()
+        self.assertEqual(root.findtext("output"), "Activation token ***\nlicense key: ***")
+        self.assertEqual(root.find("property").get("value"), "License serial ***")
+        self.cli("check")
+
+    def test_check_detects_residual_licensing_values(self):
+        self.cli("prepare")
+        log = self.dest / "Editor.log"
+        original = log.read_bytes()
+        for leak in [b"updated the access token FaKe0Tok42...", b"Activation token FaKe1Act77",
+                     b"Serial number FAKE-SN-1234", b"license key: FAKE-KEY-9", b"License serial ***-SER1"]:
+            with self.subTest(leak=leak):
+                log.write_bytes(original + leak + b"\n")
+                self.cli("check", 1)
+        log.write_bytes(original)
+        self.cli("check")
+
+    def test_values_after_a_kept_word_fail_closed(self):
+        # The sanitizer keeps ordinary words. A value-like token behind one is refused, not written.
+        for line in (b"updated the access token for FaKe0Tok42...", b"Activation token for FAKE1ACT77 ok",
+                     b"License serial is FakeSer123456"):
+            with self.subTest(line=line):
+                (self.source / "build.log").write_bytes(line)
+                self.cli("prepare", 1)
+                self.assertFalse(self.dest.exists())
+
+    def test_ordinary_licensing_diagnostics_are_unchanged(self):
+        log = (b"[Licensing::Client] Successfully resolved entitlement details\n"
+               b"[Licensing::Module] Successfully updated the access token\n"
+               b"Activation token expired.\n"
+               b"Activation token (refresh) scheduled\n"
+               b"Checking license key... done\n"
+               b"License key was not found, retrying in 5s...\n"
+               b"License key expires 2027-01-01\n"
+               b"Serial number is invalid\n"
+               b"Refreshing access token for user... ok\n"
+               b"Access tokens are cached\n"
+               b"status fail exit 1\n")
+        (self.source / "build.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), log)
+        self.cli("check")
+
     def test_xml_path_in_result_fails_before_write(self):
         (self.source / "editmode.xml").write_bytes(b'<test-run result="D:/Team Work/PrivateClient"/>')
         self.cli("prepare", 1)
