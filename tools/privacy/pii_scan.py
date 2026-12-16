@@ -46,7 +46,7 @@ RE_PATH = re.compile(r"(?i)(?:/Users/|/home/|\b[A-Z]:[\\/]+Users[\\/]+)\S*")
 # Inspect the preceding dotted segment separately so numeric version chains do
 # not yield an IPv4 slice, while identifiers ending in digits or underscores do.
 RE_IPV4 = re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
-RE_ID_SEGMENT = re.compile(r"\w+$")
+RE_ID_SEGMENT = re.compile(r"[\w-]+$")
 RE_V6CAND = re.compile(r"(?<![0-9A-Fa-f:.])[0-9A-Fa-f:.]{2,}(?![0-9A-Fa-f:])")
 RE_V4PORT = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?!\d)")
 RE_V6PORT = re.compile(r"\[[0-9A-Fa-f:.]+\]:\d{1,5}")
@@ -83,7 +83,7 @@ def _has_ipv4(text):
         prefix = text[:match.start()]
         if prefix.endswith("."):
             segment = RE_ID_SEGMENT.search(prefix[:-1])
-            if not segment or segment.group().isdigit():
+            if segment and segment.group().isdigit():
                 continue
         if _valid_v4(match.group()):
             return True
