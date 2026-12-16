@@ -190,6 +190,7 @@ def run(repo: Path, ci: bool) -> list[dict]:
     # Only local, candidate files are eligible; do not trust a snapshot's own registry hash.
     candidates = candidate_paths(repo, "assets/terms-snapshots")
     candidates += assets
+    candidates += candidate_paths(repo, GAME_ASSETS)
     snapshots: dict[str, set[str]] = defaultdict(set)
     for rel in set(candidates):
         path = repo / rel

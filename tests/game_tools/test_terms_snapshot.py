@@ -50,6 +50,19 @@ class TermsSnapshotTest(unittest.TestCase):
     def test_adjacent_snapshot(self):
         self.assertEqual(self.findings(), [])
 
+    def test_adjacent_game_font_snapshot(self):
+        (self.repo / self.asset).unlink()
+        (self.repo / self.snapshot).unlink()
+        self.asset = 'game/Assets/Fonts/font.ttf'
+        self.write(self.asset, b'font')
+        self.write('game/Assets/Fonts/OFL.txt', b'license\n')
+        self.records = [self.record(self.asset, b'font')]
+        self.records[0]['terms_snapshot_sha256'] = self.digest(b'license\n')
+        self.assertEqual(self.findings(), [])
+        self.records[0]['terms_snapshot_sha256'] = self.digest(b'different\n')
+        self.assertTrue(any(f.get('path') == self.asset and
+                            'terms_snapshot_sha256' in f['message'] for f in self.findings()))
+
     def test_dedicated_directory(self):
         (self.repo / self.snapshot).unlink()
         self.records.pop()
