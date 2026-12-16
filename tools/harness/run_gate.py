@@ -24,7 +24,8 @@ Unity error policy per check (wf3 fix-tools-b): "on_error_code": {"18": "needs_h
 exit code of the Unity CLI (architecture-docs/unity/toolchain.md, table 'Коды возврата'); UPPER_CASE keys match
 errors[0].code of its JSON answer (a trailing * = prefix). A string match wins. retry = run until_ready_cmd
 (unity status --until-ready ...), then rerun, at most retry_max times; out of retries = red. If until_ready_cmd
-itself maps to needs_human, the check is needs_human.
+itself maps to needs_human, its result is reported. On Unity lanes, exit 18 and OPEN_BLOCKED_BY_DIALOG*
+always require a human. Subsequent ready checks on a blocked Unity lane are skipped for this run.
 Scope (gate.scope): every changed file must match the applies_to of one of the chosen types, or be one of
 progress.md and .task.json. Code also covers paired .meta files of changed Unity sources and their folders.
 Several types: --type asset-3d,animation (all their checks run).
@@ -137,8 +138,10 @@ def collect_inputs(repo, spec, changed):
     return matched, existing
 
 
-def policy_action(policy, exit_code, code0):
+def policy_action(policy, exit_code, code0, *, unity_lane=False):
     """Unity error policy: errors[0].code string (exact or prefix*) first, then the process exit code."""
+    if unity_lane and (exit_code == 18 or isinstance(code0, str) and code0.startswith("OPEN_BLOCKED_BY_DIALOG")):
+        return "needs_human"
     if exit_code == 0 or not policy:
         return None
     if isinstance(code0, str):
@@ -316,6 +319,7 @@ def main():
         red.append("gate.scope")
     checks_out.append(scope_rec)
     report_atts = []  # (check id, spec) of checks that ran and list extra attachments in their report
+    blocked_lanes = {}
     for c in all_checks:
         rec = {"id": c["id"], "title": c["title"], "impl": c["impl"], "required": c.get("required", True),
                "lane": c.get("lane", "any")}
@@ -337,6 +341,11 @@ def main():
                 if contract.evidence_file(ev, stale) is None:
                     die("unsafe or invalid evidence file: " + stale)
                 os.unlink(sp)
+        lane = rec["lane"]
+        if lane in blocked_lanes:
+            rec.update(status="skipped", reason=f"Lane {lane} blocked by {blocked_lanes[lane]} (needs_human)")
+            checks_out.append(rec)
+            continue
         started = gl.utc_now()
         t0 = time.monotonic()
         if "builtin" in c:
@@ -356,51 +365,55 @@ def main():
             rec["cmd"] = argv
             rec["inputs"] = [os.path.relpath(p, repo) for p in inputs]
             policy = {str(k): v for k, v in (c.get("on_error_code") or {}).items()}
+            unity_lane = lane.startswith("unity-")
+            source = "cmd"
             attempts = []
             retry_max = c.get("retry_max", 2)
             while True:
                 exit_code, out, err = run_cmd(argv, repo, c.get("timeout_s", 1800))
                 summ, code0 = summarize_stdout(out)
-                action = policy_action(policy, exit_code, code0)
+                action = policy_action(policy, exit_code, code0, unity_lane=unity_lane)
                 attempts.append({"exit": exit_code, "errors0_code": code0, "action": action})
                 if action == "retry" and len(attempts) <= retry_max:
                     if c.get("until_ready_cmd"):  # unity status --until-ready (exit 12/17: no editor answered / busy)
                         ur = expand(c["until_ready_cmd"], ctx, [])
                         u_exit, u_out, u_err = run_cmd(ur, repo, c.get("timeout_s", 1800))
-                        _s, u_code0 = summarize_stdout(u_out)
-                        u_action = policy_action(policy, u_exit, u_code0)
+                        u_summ, u_code0 = summarize_stdout(u_out)
+                        u_action = policy_action(policy, u_exit, u_code0, unity_lane=unity_lane)
                         attempts[-1]["until_ready"] = {"cmd": ur, "exit": u_exit, "errors0_code": u_code0, "action": u_action}
                         if u_action == "needs_human":
-                            attempts[-1]["action"] = "needs_human"
+                            # Keep the retry trigger in attempts and report the actual blocker.
+                            source = "until_ready_cmd"
+                            attempts[-1]["cmd"] = argv
+                            rec["cmd"] = ur
+                            exit_code, out, err = u_exit, u_out, u_err
+                            summ, code0, action = u_summ, u_code0, u_action
                             break
                     continue
                 break
             with open(os.path.join(ev, log_rel), "w", encoding="utf-8") as f:
                 f.write("$ %s\n# exit %s\n# attempts %s\n--- stdout\n%s\n--- stderr\n%s\n" % (
-                    " ".join(argv), exit_code, json.dumps(attempts), out, err))
+                    " ".join(rec["cmd"]), exit_code, json.dumps(attempts), out, err))
             ok_exits = c.get("ok_exits", [0])
-            rec.update(started_utc=started, duration_s=round(time.monotonic() - t0, 3), exit=attempts[-1]["exit"], log=log_rel)
-            if len(attempts) > 1:
+            rec.update(started_utc=started, duration_s=round(time.monotonic() - t0, 3), exit=exit_code, log=log_rel)
+            if len(attempts) > 1 or source == "until_ready_cmd":
                 rec["attempts"] = attempts
             if summ is not None:
                 rec["summary"] = summ
             if code0 is not None:
                 rec["errors0_code"] = code0
-            if attempts[-1]["action"] == "needs_human":
+            if action == "needs_human":
                 rec["status"] = "needs_human"
+                rec["detail"] = {"source": source}
+                if unity_lane:
+                    blocked_lanes[lane] = c["id"]
                 what = {"18": "modal dialog in the editor", "3": "not signed in to Unity", "4": "Unity needs configuration (licence)"}
-                ur_rec = attempts[-1].get("until_ready") or {}
-                if ur_rec.get("action") == "needs_human":
-                    exit_code, code0 = ur_rec.get("exit"), ur_rec.get("errors0_code")
-                    src = "until_ready_cmd (unity status --until-ready)"
-                else:
-                    src = "Unity CLI"
-                rec["reason"] = ("%s exit %s, errors[0].code %s: %s. Do not rerun; a human must act (AGENTS.md)."
-                                 % (src, exit_code, code0, what.get(str(exit_code), "mapped to needs_human in the DoD")))
+                rec["reason"] = ("Unity CLI %s exit %s, errors[0].code %s: %s. Do not rerun; a human must act (AGENTS.md)."
+                                 % (source, exit_code, code0, what.get(str(exit_code), "needs human intervention")))
                 needs_human.append(c["id"])
             else:
                 rec["status"] = "pass" if exit_code in ok_exits else "fail"
-                if rec["status"] == "fail" and attempts[-1]["action"] == "retry":
+                if rec["status"] == "fail" and action == "retry":
                     rec["reason"] = "Unity CLI still busy or unreachable after %d retries (exit %s)" % (retry_max, exit_code)
         if c.get("report_attachments") and rec.get("status") in ("pass", "fail"):
             report_atts.append((c["id"], c["report_attachments"]))
