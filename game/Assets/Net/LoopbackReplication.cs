@@ -33,6 +33,7 @@ namespace Pig.Net
         private readonly CustomMessagingManager _messages;
         private readonly FakeSimSnapshotSource _source;
 
+        public event Action<long> SnapshotAccepted;
         public ISimSnapshot LatestSnapshot { get; private set; }
 
         public LoopbackReplication(LoopbackPeer peer, bool host, MovementMode mode)
@@ -167,7 +168,7 @@ namespace Pig.Net
             _messages.SendNamedMessage(SnapshotMessage, guest, writer, NetworkDelivery.Unreliable);
         }
 
-        private void ReceiveSnapshot(ulong sender, FastBufferReader reader)
+        internal void ReceiveSnapshot(ulong sender, FastBufferReader reader)
         {
             int size = reader.Length - reader.Position;
             if (sender != NetworkManager.ServerClientId || size <= 0) return;
@@ -223,6 +224,7 @@ namespace Pig.Net
             }
             // A later snapshot can retire the final command if its own snapshot was lost.
             if (hadInput) Reconciled?.Invoke(snapshot.Tick, Vector3.Distance(before, LocalPosition));
+            SnapshotAccepted?.Invoke(snapshot.Tick);
         }
 
         private void Replay() => LocalPosition =
