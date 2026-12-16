@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Sim.Core.Snapshot;
+using Xunit;
+
+namespace Sim.Core.Tests;
+
+public sealed class SaveLineagePipelineTests
+{
+    private const string Created = "2026-12-16T12:00:00Z";
+
+    private static LegacyHistoryRecordV1 Record(string id, string run, string pig, string outcome, int score,
+        string farm = "farm-alpha", LegacyAwardStatus status = LegacyAwardStatus.ConfirmedAwarded) =>
+        new(id, farm, run, pig, outcome, 1, "hill", 2, score, status, hasReplayData: false);
+
+    private static LegacyProfileV1 Profile(params LegacyHistoryRecordV1[] history) =>
+        new(
+            schemaVersion: 1,
+            farmId: "farm-alpha",
+            activeRunSlotId: "slot-main",
+            aggregatedScoreBalance: 640,
+            discoveries: new[]
+            {
+                new DiscoveryKey(DiscoveryKind.Route, "hill", "route:old_vent"),
+                new DiscoveryKey(DiscoveryKind.Ending, "hill", "ending:barn")
+            },
+            history: history,
+            farmMemory: new LegacyFarmMemoryV1(lastCompletedRunOrdinal: 3),
+            activeRun: new LegacyActiveRunV1("slot-main", "farm-alpha", "run-004", 4, 1001UL, "{\"s\":1}",
+                new[] { new LegacyActivePigV1("alpha:pig-g2", "hill", generation: 2) }),
+            lineage: new LineageGraph(
+                new[]
+                {
+                    new LineageNode("alpha:boar-g1", 1, "hill", null, null, new PigStats(10, 12, 8)),
+                    new LineageNode("alpha:sow-g1", 1, "hill", null, null, new PigStats(11, 10, 9)),
+                    new LineageNode("alpha:pig-g2", 2, "hill", "alpha:boar-g1", "alpha:sow-g1", new PigStats(12, 11, 9))
+                },
+                new[] { new LineageEdge("alpha:boar-g1", "alpha:pig-g2"), new LineageEdge("alpha:sow-g1", "alpha:pig-g2") }),
+            breedUpgrades: new Dictionary<string, int>(StringComparer.Ordinal) { ["hill"] = 2 });
+
+    private static LegacyProfileV1 ValidProfile() => Profile(
+        Record("h-1", "run-001", "pig-001", "escape", 300),
+        Record("h-2", "run-002", "pig-001", "death", 40),
+        Record(null!, "run-003", null!, "death", 0, status: LegacyAwardStatus.Unknown));
+
+    private static SaveEnvelope Envelope(LegacyProfileV1 profile, string content = "c1") =>
+        new SaveEnvelope(SaveConstants.FormatId, SaveKind.HostMetaSave, 1, content, "0.4.0", Created,
+            LineageMigrationV2.SerializeV1(profile)).WithComputedChecksum();
+
+    private static ContentAliasCatalog Catalog()
+    {
+        var catalog = new ContentAliasCatalog();
+        catalog.AddTargetIds(new[] { "hill", "route:vent", "ending:barn" });
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "route:old_vent", "route:vent"));
+        return catalog;
+    }
+
+    private static string WriteFile(TemporarySaveSlot slot, SaveEnvelope envelope)
+    {
+        Assert.True(SaveFileStore.Write(slot.Path, envelope).IsSuccess);
+        return slot.Path;
+    }
+
+    [Fact]
+    public void OldMetaSaveMigratesThroughLineageMigrationV2WithJournalAndKeepsAllRecords()
+    {
+        LegacyProfileV1 v1 = ValidProfile();
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, Envelope(v1));
+        byte[] before = File.ReadAllBytes(path);
+
+        var read = SaveLineagePipeline.Read(path, "c2", Catalog());
+        Assert.True(read.IsSuccess, read.ErrorMessage);
+        Assert.Equal(before, File.ReadAllBytes(path));
+
+        SaveLineageMigration m = read.Value;
+        Assert.True(m.WasMigrated);
+        Assert.False(m.FileRewritten);
+        Assert.Equal((1, 2, "c1", "c2"), (m.FromSchemaVersion, m.ToSchemaVersion, m.FromContentVersion, m.ToContentVersion));
+        Assert.True(m.Envelope.Validate().IsSuccess);
+
+        // Journal: alias resolution is logged, and the result carries the same entries.
+        Assert.Contains(m.Logs, l => l.Outcome == IdResolutionOutcome.Aliased &&
+            l.OriginalId == "route:old_vent" && l.ResolvedId == "route:vent");
+        Assert.Same(m.Logs, read.Logs);
+
+        MigratedProfileV2 v2 = m.Profile!;
+        Assert.Equal(new[] { "h-1", "h-2", "legacy-hist-2" }, v2.History.Select(h => h.EntryId));
+        Assert.Equal(new[] { 300, 40, 0 }, v2.History.Select(h => h.ScoreTag.SavedScore));
+        Assert.Equal(new[] { MigrationRecordStatus.CommittedLegacy, MigrationRecordStatus.CommittedLegacy,
+            MigrationRecordStatus.LegacyUnresolved }, v2.History.Select(h => h.Status));
+        Assert.Equal(640, v2.InitialScoreBalance);
+        Assert.Equal(3, v2.FarmMemory.LastCompletedRunOrdinal);
+        Assert.Equal("run-004", v2.ActiveRun!.RunId);
+        Assert.Equal(2, v2.BreedUpgrades["hill"]);
+        Assert.Contains(new DiscoveryKey(DiscoveryKind.Route, "hill", "route:vent"), v2.Discoveries);
+        Assert.Equal((3, 3, 2), (m.HistoryCount, m.LineageNodeCount, m.LineageEdgeCount));
+        Assert.Equal(v1.Lineage!.ComputeCanonicalHash(), m.LineageHash);
+    }
+
+    [Fact]
+    public void MigrateFileRewritesOnceAndRepeatIsIdempotentByContentAndHash()
+    {
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, Envelope(ValidProfile()));
+
+        var first = SaveLineagePipeline.MigrateFile(path, "c2", Catalog());
+        Assert.True(first.IsSuccess, first.ErrorMessage);
+        Assert.True(first.Value.FileRewritten);
+        byte[] afterFirst = File.ReadAllBytes(path);
+        var onDisk = SaveFileStore.Read(path);
+        Assert.Equal(first.Value.Checksum, onDisk.Value.Checksum);
+        Assert.Equal(2, onDisk.Value.SchemaVersion);
+
+        var second = SaveLineagePipeline.MigrateFile(path, "c2", Catalog());
+        Assert.True(second.IsSuccess, second.ErrorMessage);
+        Assert.False(second.Value.WasMigrated);
+        Assert.False(second.Value.FileRewritten);
+        Assert.Empty(second.Value.Logs);
+        Assert.Equal(afterFirst, File.ReadAllBytes(path));
+        Assert.Equal(first.Value.Checksum, second.Value.Checksum);
+        Assert.Equal(first.Value.LineageHash, second.Value.LineageHash);
+        Assert.Equal(first.Value.Envelope.Payload, second.Value.Envelope.Payload);
+    }
+
+    [Fact]
+    public void RepeatedMigrationOfSameInputGivesSameEnvelopeAndHash()
+    {
+        SaveEnvelope source = Envelope(ValidProfile());
+        var a = SaveLineagePipeline.Migrate(source, "c2", Catalog());
+        var b = SaveLineagePipeline.Migrate(source, "c2", Catalog());
+        Assert.True(a.IsSuccess && b.IsSuccess, a.ErrorMessage + b.ErrorMessage);
+        Assert.Equal(a.Value.Checksum, b.Value.Checksum);
+        Assert.Equal(a.Value.Envelope.Payload, b.Value.Envelope.Payload);
+        Assert.Equal(a.Value.LineageHash, b.Value.LineageHash);
+        Assert.Equal(a.Value.Logs.Select(Describe), b.Value.Logs.Select(Describe));
+
+        var again = SaveLineagePipeline.Migrate(a.Value.Envelope, "c2", Catalog());
+        Assert.True(again.IsSuccess, again.ErrorMessage);
+        Assert.False(again.Value.WasMigrated);
+        Assert.Same(a.Value.Envelope.Payload, again.Value.Envelope.Payload);
+        Assert.Equal(a.Value.LineageHash, again.Value.LineageHash);
+
+        static string Describe(MigrationLogEntry l) => $"{l.Field}|{l.OriginalId}|{l.ResolvedId}|{l.Outcome}";
+    }
+
+    public static TheoryData<string, LegacyProfileV1> RejectedProfiles => new()
+    {
+        { "Conflicting event keys", Profile(
+            Record("h-1", "run-001", "pig-001", "escape", 300),
+            Record("h-2", "run-001", "pig-001", "death", 0)) },
+        { "has saved scores", Profile(
+            Record("h-1", "run-001", "pig-001", "escape", 300),
+            Record("h-2", "run-001", "pig-001", "escape", 310)) },
+        { "does not match profile farm", Profile(
+            Record("h-1", "run-001", "pig-001", "escape", 300),
+            Record("h-2", "run-001", "pig-001", "escape", 300, farm: "farm-beta")) },
+    };
+
+    [Theory]
+    [MemberData(nameof(RejectedProfiles))]
+    public void ConflictOrIncompatibleRecordIsRejectedBeforeWriteAndFileStaysUnchanged(string reason, LegacyProfileV1 profile)
+    {
+        var key = new MigrationEventKey(1, "farm-alpha", "run-001", "pig-001", "escape");
+        Assert.True(key.ConflictsWith(new MigrationEventKey(1, "farm-alpha", "run-001", "pig-001", "death")));
+
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, Envelope(profile));
+        byte[] before = File.ReadAllBytes(path);
+
+        foreach (var result in new[]
+        {
+            SaveLineagePipeline.MigrateFile(path, "c2", Catalog()),
+            SaveLineagePipeline.Read(path, "c1"),
+            SaveLineagePipeline.Write(path, Envelope(profile, "c1")),
+        })
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+            Assert.Contains(reason, result.ErrorMessage);
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(new[] { slot.Path }, Directory.GetFiles(slot.Directory.FullName));
+    }
+
+    [Fact]
+    public void TamperedCurrentSaveWithConflictingCommittedKeysIsRejected()
+    {
+        var migrated = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        string payload = migrated.Value.Envelope.Payload;
+        Assert.Contains("run-002", payload);
+
+        // h-2 (death in run-002) now claims run-001, where h-1 already committed an escape.
+        SaveEnvelope tampered = migrated.Value.Envelope.WithUpdatedState(2, "c1", payload.Replace("run-002", "run-001"));
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, tampered);
+        byte[] before = File.ReadAllBytes(path);
+
+        var read = SaveLineagePipeline.MigrateFile(path, "c1");
+        Assert.Equal(SaveErrorCode.InvariantViolation, read.ErrorCode);
+        Assert.Contains("Conflicting event keys", read.ErrorMessage);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void WriteMigratesLegacyEnvelopeToCurrentSchemaAndRunSavePassesThrough()
+    {
+        using var slot = new TemporarySaveSlot();
+        var written = SaveLineagePipeline.Write(slot.Path, Envelope(ValidProfile()));
+        Assert.True(written.IsSuccess, written.ErrorMessage);
+        Assert.True(written.Value.FileRewritten);
+        Assert.Equal(LineageMigrationV2.TargetSchemaVersion, SaveFileStore.Read(slot.Path).Value.SchemaVersion);
+
+        SaveEnvelope run = RunSaveSnapshot.Create(new SimWorldState(tick: 5, rng: new RngStreams(7919)),
+            "{\"barn\":1}", "c1", "0.4.0", Created);
+        var runRead = SaveLineagePipeline.Migrate(run, "c1");
+        Assert.True(runRead.IsSuccess, runRead.ErrorMessage);
+        Assert.False(runRead.Value.WasMigrated);
+        Assert.Null(runRead.Value.Profile);
+        Assert.Null(runRead.Value.LineageHash);
+        Assert.Same(run, runRead.Value.Envelope);
+    }
+
+    [Fact]
+    public void UnsupportedInputsFailWithManagedCodes()
+    {
+        SaveEnvelope future = new SaveEnvelope(SaveConstants.FormatId, SaveKind.RunSave, 9, "c1", "0.4.0", Created, "{}")
+            .WithComputedChecksum();
+        Assert.Equal(SaveErrorCode.UnsupportedFutureSchemaVersion, SaveLineagePipeline.Migrate(future, "c1").ErrorCode);
+
+        SaveEnvelope guest = new SaveEnvelope(SaveConstants.FormatId, SaveKind.GuestJournal, 1, "c1", "0.4.0", Created, "{}")
+            .WithComputedChecksum();
+        Assert.Equal(SaveErrorCode.InvalidFormat, SaveLineagePipeline.Migrate(guest, "c1").ErrorCode);
+
+        SaveEnvelope legacy = Envelope(ValidProfile());
+        Assert.Equal(SaveErrorCode.MissingContentCompatibility, SaveLineagePipeline.Migrate(legacy, "c9").ErrorCode);
+        var badChecksum = new SaveEnvelope(legacy.Format, legacy.Kind, legacy.SchemaVersion, legacy.ContentVersion,
+            legacy.GameVersion, legacy.CreatedUtc, legacy.Payload, "0000000000000000");
+        Assert.Equal(SaveErrorCode.ChecksumMismatch, SaveLineagePipeline.Migrate(badChecksum, "c2").ErrorCode);
+        Assert.Equal(SaveErrorCode.EmptyOrNullPayload, SaveLineagePipeline.Migrate(null!, "c2").ErrorCode);
+
+        using var slot = new TemporarySaveSlot();
+        Assert.Equal(SaveErrorCode.FileNotFound, SaveLineagePipeline.MigrateFile(slot.Path, "c2").ErrorCode);
+        Assert.False(File.Exists(slot.Path));
+    }
+}
