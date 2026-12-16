@@ -54,7 +54,8 @@ namespace Pig.Net
             }
         }
 
-        public void SetGuestController(ulong peerId) => _source?.SetGuestController(peerId);
+        internal FakeSimSnapshotSource Source => _source;
+        private int LocalIndex => _peer.ControlledPigId - 1;
 
         public void ResetReplica()
         {
@@ -72,14 +73,14 @@ namespace Pig.Net
         {
             tick = (LatestSnapshot?.Tick ?? 0) - 3;
             position = default;
-            if (_remote.Count < 2 || _remote.Peek().Tick > tick) return false;
+            if (LocalIndex < 0 || _remote.Count < 2 || _remote.Peek().Tick > tick) return false;
             var left = _remote.Peek();
             foreach (var right in _remote)
             {
                 if (right.Tick > tick)
                 {
                     float fraction = (float)(tick - left.Tick) / (right.Tick - left.Tick);
-                    position = Vector3.Lerp(left.Pigs[0].Position, right.Pigs[0].Position, fraction);
+                    position = Vector3.Lerp(left.Pigs[1 - LocalIndex].Position, right.Pigs[1 - LocalIndex].Position, fraction);
                     return true;
                 }
                 left = right;
@@ -92,7 +93,7 @@ namespace Pig.Net
             var manager = _peer.Manager;
             if (_source != null || manager == null || !manager.IsConnectedClient || manager.ShutdownInProgress ||
                 _peer.ControllerPeerId == 0 || _peer.ControllerPeerId != manager.LocalClientId ||
-                !FakeSimSnapshotSource.IsMovement(command) || LatestSnapshot == null ||
+                !FakeSimSnapshotSource.IsMovement(command, _peer.ControlledPigId) || LatestSnapshot == null ||
                 command.Tick <= LatestSnapshot.Tick || command.Tick - LatestSnapshot.Tick > SimTick.Hz ||
                 (_owner && command.Tick < LocalTick))
                 return false;
@@ -159,6 +160,7 @@ namespace Pig.Net
             if (_peer.Manager.ShutdownInProgress) return;
             var snapshot = _source.Advance();
             LatestSnapshot = snapshot;
+            foreach (var pig in snapshot.Pigs) _peer.PublishAssignment(pig);
             ulong guest = _peer.ControllerPeerId;
             if (guest == 0 || !_peer.Manager.ConnectedClients.ContainsKey(guest)) return;
 
@@ -191,15 +193,28 @@ namespace Pig.Net
                 return;
             }
             // Full snapshots are independent, so a late datagram can simply be dropped.
-            if (snapshot.Pigs.Count != 2 || snapshot.Pigs[0].Id != 1 || snapshot.Pigs[1].Id != LoopbackPeer.GuestPigId ||
-                snapshot.Pigs[1].ControllerPeerId != _peer.Manager.LocalClientId) return;
+            if (snapshot.Pigs.Count != 2 || snapshot.Pigs[0].Id != 1 || snapshot.Pigs[1].Id != LoopbackPeer.GuestPigId) return;
+            int index = LocalIndex;
+            if (index < 0)
+            {
+                for (int i = 0; i < 2 && index < 0; i++)
+                    if (snapshot.Pigs[i].ControllerPeerId == _peer.Manager.LocalClientId &&
+                        snapshot.Pigs[1 - i].ControllerPeerId == 0)
+                    {
+                        _peer.AdoptSibling(snapshot.Pigs[i].Id);
+                        index = i;
+                    }
+                if (index < 0) return;
+            }
+            else if (snapshot.Pigs[index].ControllerPeerId != _peer.Manager.LocalClientId ||
+                snapshot.Pigs[1 - index].ControllerPeerId != 0) return;
             SnapshotReceived?.Invoke(snapshot.Tick);
             if (LatestSnapshot != null && snapshot.Tick <= LatestSnapshot.Tick) return;
             LatestSnapshot = snapshot;
             _remote.Enqueue(snapshot);
             while (_remote.Count > 5) _remote.Dequeue();
 
-            var authoritative = snapshot.Pigs[1].Position;
+            var authoritative = snapshot.Pigs[index].Position;
             var before = LocalPosition;
             bool hadInput = _pending.Count > 0;
             if (_owner && _ownerHistory.TryGetValue(snapshot.Tick, out var desired))
@@ -228,7 +243,7 @@ namespace Pig.Net
         }
 
         private void Replay() => LocalPosition =
-            _prediction.ReplayOwnedPig(LatestSnapshot, LoopbackPeer.GuestPigId, LocalTick, _pending).Position;
+            _prediction.ReplayOwnedPig(LatestSnapshot, _peer.ControlledPigId, LocalTick, _pending).Position;
 
         public void Dispose()
         {

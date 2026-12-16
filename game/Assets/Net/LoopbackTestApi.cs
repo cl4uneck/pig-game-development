@@ -58,7 +58,7 @@ namespace Pig.Net
             LoopbackPeer.StartHost(_admission, Port, Profile, mode);
 
         public LoopbackPeer StartClient(ushort boundPort, MovementMode mode = MovementMode.Prediction) =>
-            LoopbackPeer.StartClient(_admission, boundPort, Profile, mode);
+            LoopbackPeer.StartClient(_admission, boundPort, Profile, mode, preferredSibling: LoopbackPeer.GuestPigId);
 
         public static LoopbackPeer StartFromArguments(params string[] args)
         {
