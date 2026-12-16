@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "save-envelope.schema.json",
+  "title": "Save envelope (ADR-006) with HostMetaSave.payload.farmMemory (ЗР-13)",
+  "description": "Unified envelope for HostMetaSave, RunSave, and GuestJournal with farmMemory invariants.",
+  "type": "object",
+  "required": [
+    "format",
+    "kind",
+    "schemaVersion",
+    "contentVersion",
+    "gameVersion",
+    "createdUtc",
+    "payload",
+    "checksum"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "const": "pig-save"
+    },
+    "kind": {
+      "enum": [
+        "HostMetaSave",
+        "RunSave",
+        "GuestJournal"
+      ]
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "contentVersion": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "gameVersion": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "createdUtc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "payload": {
+      "type": "object"
+    },
+    "checksum": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "HostMetaSave"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "properties": {
+              "farmMemory": {
+                "$ref": "#/$defs/farmMemory"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "RunSave"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "properties": {
+              "runOrdinal": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "activeCountermeasures": {
+                "type": "array",
+                "maxItems": 1,
+                "items": {
+                  "$ref": "#/$defs/activeCountermeasure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "GuestJournal"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "properties": {
+              "farmId": {
+                "$ref": "#/$defs/nonEmptyString"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "countermeasureId": {
+      "type": "string",
+      "pattern": "^countermeasure\\.[a-z0-9_]+$"
+    },
+    "escapeTag": {
+      "type": "string",
+      "pattern": "^tag\\.passage\\.[a-z0-9_]+$"
+    },
+    "observation": {
+      "type": "object",
+      "required": [
+        "escape_tag",
+        "observedRunOrdinal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "escape_tag": {
+          "$ref": "#/$defs/escapeTag"
+        },
+        "observedRunOrdinal": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "activeCountermeasure": {
+      "type": "object",
+      "required": [
+        "id",
+        "activeFromRunOrdinal",
+        "expiresBeforeRunOrdinal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/countermeasureId"
+        },
+        "activeFromRunOrdinal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expiresBeforeRunOrdinal": {
+          "type": "integer",
+          "minimum": 2
+        }
+      }
+    },
+    "appliedCountermeasure": {
+      "type": "object",
+      "required": [
+        "id",
+        "runOrdinal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/countermeasureId"
+        },
+        "runOrdinal": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "farmMemory": {
+      "type": "object",
+      "required": [
+        "lastCompletedRunOrdinal",
+        "observations",
+        "countermeasures",
+        "lastApplied"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lastCompletedRunOrdinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "countermeasures": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/activeCountermeasure"
+          }
+        },
+        "lastApplied": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/appliedCountermeasure"
+          }
+        }
+      }
+    }
+  }
+}

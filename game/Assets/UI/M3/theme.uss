@@ -1,0 +1,81 @@
+.m3-screen {
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background-color: rgb(18, 24, 21);
+    color: rgb(248, 242, 226);
+    font-size: 17px;
+}
+
+.m3-overlay {
+    background-color: rgba(18, 24, 21, 0.62);
+}
+
+.m3-panel {
+    width: 100%;
+    max-width: 560px;
+    max-height: 100%;
+    padding: 24px;
+    background-color: rgb(36, 46, 40);
+    border-radius: 12px;
+}
+
+.m3-title, .m3-card-title, .m3-copy, .m3-note {
+    white-space: normal;
+    margin: 0 0 8px 0;
+    padding: 0;
+}
+
+.m3-title {
+    font-size: 30px;
+    -unity-font-style: bold;
+    margin-bottom: 12px;
+}
+
+.m3-card {
+    padding: 16px;
+    margin-bottom: 12px;
+    background-color: rgb(26, 34, 29);
+    border-radius: 8px;
+}
+
+.m3-card-title {
+    font-size: 22px;
+    -unity-font-style: bold;
+}
+
+.m3-note {
+    color: rgb(211, 219, 205);
+}
+
+.m3-button {
+    min-height: 44px;
+    margin: 0 0 8px 0;
+    padding: 8px 12px;
+    border-width: 2px;
+    border-color: rgb(148, 166, 152);
+    border-radius: 6px;
+    background-color: rgb(55, 69, 60);
+    color: rgb(248, 242, 226);
+    white-space: normal;
+    -unity-text-align: middle-left;
+}
+
+.m3-button.m3-primary {
+    background-color: rgb(219, 235, 201);
+    color: rgb(24, 33, 25);
+}
+
+.m3-button.m3-danger {
+    background-color: rgb(98, 45, 37);
+    color: rgb(255, 243, 232);
+}
+
+.m3-button:hover, .m3-button:focus {
+    border-color: rgb(255, 207, 97);
+}
+
+.m3-hidden {
+    display: none;
+}

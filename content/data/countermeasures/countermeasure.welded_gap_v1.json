@@ -1,0 +1,23 @@
+{
+  "$schema": "../../schemas/countermeasure.schema.json",
+  "schemaVersion": 1,
+  "id": "countermeasure.welded_gap_v1",
+  "trigger": {
+    "escape_tag": "tag.passage.narrow_gap"
+  },
+  "target": {
+    "stageId": "stage.farm_1",
+    "moduleId": "module.fence_gap",
+    "variationId": "greybox",
+    "passageEdgeIds": [
+      "west_to_gap",
+      "gap_to_west",
+      "gap_to_east",
+      "east_to_gap"
+    ]
+  },
+  "effect": {
+    "replacementVariationId": "welded_gap"
+  },
+  "durationRuns": 1
+}

@@ -1,0 +1,268 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_M1b_e6509e",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M1b",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "task_id": "ci-runner-audit",
+      "title": "Аудит Unity CI и блокировок M1b",
+      "summary": "Синхронизация и guards OK. #87 блокирует #88, #91 и #99; #92 зависит от #91. UNITY_GATE_RUNNER отсутствует, очередь пуста, список runners HTTP 403.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ci-runner-queue",
+      "title": "Снять H-1.11 и актуализировать очередь M1b без личных раннеров",
+      "summary": "По решению от 15.12.2026 #87 закрыта not_planned, сняты needs-human и status:ready. #88 и #91: локальные Unity gate и GPU-снимки автора. Убрана только H-1.11 из #88/#91/#99, #92 без изменений. unblock перевёл только #88 в ready, повторный план пуст. #91 ждёт #88, #92 ждёт #91, #99 имеет 10 невыполненных зависимостей, включая #30 not_planned. Проверка пяти карточек без замечаний; общий check отметил #74, #17 и #1107. CI не запускался.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-base",
+      "title": "ADR-019 и роадмапа: локальный гейт Unity",
+      "summary": "technical-writer/architect, codex gpt-6.3-astra high. В base на 31ad170 подготовлены изменения 13 документов, включая ADR-019 и роадмапу: без личных раннеров, гейт и GPU-снимки локально у автора. Проверены 819 ссылок.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-dev",
+      "title": "Перенос Unity из Actions в обязательную локальную проверку",
+      "summary": "CI engineer, codex gpt-6.3-astra high. В development на 16723cd изменены 25 файлов: удалены self-hosted jobs, обновлены правила, тесты и опись машин. По отчёту исполнителя full-gate прошёл 49/49; реальный Unity не требовался, game/** и sim/** не менялись.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 49,
+        "suites_passed": 49,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-deps",
+      "title": "Проверка зависимостей открытых issues после отмены H-1.11",
+      "summary": "Операционная проверка, codex gpt-6.3-astra medium: проверены зависимости 62 открытых issues. Отдельная зависимость #30 вне задачи CI-LOCAL.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-review",
+      "title": "Согласованность CI-LOCAL между base и development",
+      "summary": "QA/операционный воркер, codex gpt-6.3-astra high. Read-only сверка рабочих копий base 31ad170 и dev 16723cd. GitHub-hosted jobs, локальный гейт на SHA и опись согласованы. Два замечания: в правилах и шаблоне PR не требуются XML и логи из ADR-019; ADR-003 §4 ещё относит снимки псевдолокализации к CI. git diff --check прошёл в обоих репозиториях, full-gate не повторялся.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "unblock",
+      "at": "2026-12-14T22:50:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 88,
+      "pr": null,
+      "task_id": "1.11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

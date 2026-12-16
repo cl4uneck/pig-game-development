@@ -1,0 +1,17 @@
+{
+  "$schema": "../../schemas/layout.schema.json",
+  "schemaVersion": 1,
+  "generatorVersion": "levelgen_v1",
+  "runSeed": "42",
+  "contentVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "generationContextHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "stageId": "stage.farm_1",
+  "slots": [
+    {"slotId": "lane", "moduleId": "module.lane", "variationId": "greybox", "rotation": 0},
+    {"slotId": "start", "moduleId": "module.start", "variationId": "greybox", "rotation": 0},
+    {"slotId": "yard", "moduleId": "module.yard", "variationId": "greybox", "rotation": 0}
+  ],
+  "conditions": [
+    {"id": "weather.rain", "params": {"intensity": 2}}
+  ]
+}

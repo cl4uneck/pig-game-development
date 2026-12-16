@@ -1,0 +1,61 @@
+{
+  "schema": "clips.v1",
+  "rig": "pig.grower",
+  "fps": 30,
+  "note": "Draft clip spec. Every clip is a loop of `frames` frames; frame `frames` repeats frame 0 (plus root travel). Root carries forward travel (-Y) and the vertical bob, all other bones rotate only. osc: armature-space axis X = pitch (+ lowers a bone that points forward), Y = roll, Z = yaw; freq is an integer number of cycles per clip, so loops close by construction. gait.phases: offset of each foot in the cycle; a foot is planted while its phase is below duty.",
+  "clips": [
+    {
+      "id": "idle", "frames": 60, "loop": true, "speed_mps": 0.0, "requiredBy": "M2",
+      "gait": {"duty": 1.0, "phases": {"FL": 0, "FR": 0, "HL": 0, "HR": 0}, "lift_m": 0.0, "toe_pitch_deg": 0},
+      "root_z": {"offset_m": 0.0, "amp_m": 0.004, "freq": 1, "phase": 0.0},
+      "osc": [
+        {"bone": "spine_02", "axis": "X", "amp_deg": 1.2, "freq": 1, "phase": 0.0},
+        {"bone": "chest", "axis": "X", "amp_deg": 1.0, "freq": 1, "phase": 0.1},
+        {"bone": "neck", "axis": "X", "amp_deg": 4.0, "freq": 1, "phase": 0.2},
+        {"bone": "head", "axis": "Z", "amp_deg": 12.0, "freq": 1, "phase": 0.0},
+        {"bone": "head", "axis": "X", "amp_deg": 4.0, "freq": 2, "phase": 0.0},
+        {"bone": "jaw", "axis": "X", "amp_deg": -4.0, "freq": 3, "phase": 0.0},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 10.0, "freq": 2, "phase": 0.0},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 10.0, "freq": 2, "phase": 0.35},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 15.0, "freq": 2, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 20.0, "freq": 2, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 25.0, "freq": 2, "phase": 0.2}
+      ]
+    },
+    {
+      "id": "walk", "frames": 21, "loop": true, "speed_mps": 0.40, "requiredBy": "M2",
+      "gait": {"duty": 0.65, "phases": {"HL": 0.0, "FL": 0.25, "HR": 0.5, "FR": 0.75}, "lift_m": 0.05, "toe_pitch_deg": 25},
+      "root_z": {"offset_m": -0.005, "amp_m": 0.007, "freq": 2, "phase": 0.0},
+      "osc": [
+        {"bone": "pelvis", "axis": "Y", "amp_deg": 2.5, "freq": 1, "phase": 0.0},
+        {"bone": "pelvis", "axis": "Z", "amp_deg": 2.0, "freq": 1, "phase": 0.25},
+        {"bone": "chest", "axis": "Y", "amp_deg": 2.5, "freq": 1, "phase": 0.5},
+        {"bone": "chest", "axis": "Z", "amp_deg": 2.0, "freq": 1, "phase": 0.75},
+        {"bone": "neck", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.1},
+        {"bone": "head", "axis": "X", "amp_deg": 3.0, "freq": 2, "phase": 0.2},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 7.0, "freq": 2, "phase": 0.3},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 7.0, "freq": 2, "phase": 0.4},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 12.0, "freq": 1, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 16.0, "freq": 1, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 20.0, "freq": 1, "phase": 0.2}
+      ]
+    },
+    {
+      "id": "trot", "frames": 15, "loop": true, "speed_mps": 1.00, "requiredBy": "M2",
+      "gait": {"duty": 0.42, "phases": {"FL": 0.0, "HR": 0.0, "FR": 0.5, "HL": 0.5}, "lift_m": 0.07, "toe_pitch_deg": 30},
+      "root_z": {"offset_m": -0.010, "amp_m": 0.012, "freq": 2, "phase": 0.15},
+      "osc": [
+        {"bone": "pelvis", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.0},
+        {"bone": "chest", "axis": "X", "amp_deg": 2.0, "freq": 2, "phase": 0.5},
+        {"bone": "pelvis", "axis": "Y", "amp_deg": 1.5, "freq": 1, "phase": 0.0},
+        {"bone": "neck", "axis": "X", "amp_deg": 3.0, "freq": 2, "phase": 0.2},
+        {"bone": "head", "axis": "X", "amp_deg": 4.0, "freq": 2, "phase": 0.3},
+        {"bone": "ear.L", "axis": "X", "amp_deg": 12.0, "freq": 2, "phase": 0.35},
+        {"bone": "ear.R", "axis": "X", "amp_deg": 12.0, "freq": 2, "phase": 0.45},
+        {"bone": "tail_01", "axis": "Z", "amp_deg": 10.0, "freq": 2, "phase": 0.0},
+        {"bone": "tail_02", "axis": "Z", "amp_deg": 14.0, "freq": 2, "phase": 0.1},
+        {"bone": "tail_03", "axis": "Z", "amp_deg": 18.0, "freq": 2, "phase": 0.2}
+      ]
+    }
+  ]
+}
