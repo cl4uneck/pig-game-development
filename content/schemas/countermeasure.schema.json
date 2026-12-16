@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "countermeasure.schema.json",
+  "title": "Countermeasure catalog entry (ЗР-13, ADR-004, ADR-006)",
+  "description": "Catalog entry mapping an observed escape_tag to a prepared module variation replacement.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "trigger",
+    "target",
+    "effect",
+    "durationRuns"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^countermeasure\\.[a-z0-9_]+$"
+    },
+    "trigger": {
+      "type": "object",
+      "required": [
+        "escape_tag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "escape_tag": {
+          "type": "string",
+          "pattern": "^tag\\.passage\\.[a-z0-9_]+$"
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": [
+        "stageId",
+        "moduleId",
+        "variationId",
+        "passageEdgeIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stageId": {
+          "$ref": "#/$defs/contentId"
+        },
+        "moduleId": {
+          "type": "string",
+          "pattern": "^module\\.[a-z0-9_.]+$"
+        },
+        "variationId": {
+          "$ref": "#/$defs/contentId"
+        },
+        "passageEdgeIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/contentId"
+          }
+        }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "required": [
+        "replacementVariationId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "replacementVariationId": {
+          "$ref": "#/$defs/contentId"
+        }
+      }
+    },
+    "durationRuns": {
+      "type": "integer",
+      "const": 1
+    }
+  },
+  "$defs": {
+    "contentId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}

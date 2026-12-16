@@ -1,0 +1,22 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="theme.uss" />
+    <ui:VisualElement name="local-pause" class="m3-screen m3-overlay">
+        <ui:VisualElement class="m3-panel">
+            <ui:VisualElement name="pause-menu">
+                <ui:Label class="m3-title" text="ui_m3.pause.title" />
+                <ui:Label name="pause-online-notice" class="m3-note" text="ui_m3.pause.online_notice" />
+                <ui:Button name="resume-game" class="m3-button m3-primary" text="ui_m3.pause.resume" />
+                <ui:Button name="open-settings" class="m3-button" text="ui_m3.pause.settings" />
+                <ui:Button name="request-leave-session" class="m3-button" text="ui_m3.pause.leave" />
+                <ui:Label class="m3-note" text="ui_m3.pause.input_hint" />
+            </ui:VisualElement>
+            <ui:VisualElement name="leave-session-confirmation" class="m3-hidden">
+                <ui:Label class="m3-title" text="ui_m3.pause.leave_title" />
+                <ui:Label name="leave-host-notice" class="m3-copy m3-hidden" text="ui_m3.pause.leave_host" />
+                <ui:Label name="leave-guest-notice" class="m3-copy m3-hidden" text="ui_m3.pause.leave_guest" />
+                <ui:Button name="cancel-leave-session" class="m3-button m3-primary" text="ui_m3.pause.cancel" />
+                <ui:Button name="confirm-leave-session" class="m3-button m3-danger" text="ui_m3.pause.leave" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

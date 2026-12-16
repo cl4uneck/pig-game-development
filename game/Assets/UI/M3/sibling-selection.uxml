@@ -1,0 +1,25 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="theme.uss" />
+    <ui:VisualElement name="sibling-selection" class="m3-screen">
+        <ui:VisualElement class="m3-panel">
+            <ui:Label class="m3-title" text="ui_m3.sibling.title" />
+            <ui:VisualElement name="sibling-available">
+                <ui:Label name="sibling-countdown" class="m3-note" text="ui_m3.sibling.countdown" />
+                <ui:ScrollView name="sibling-options" focusable="false">
+                    <ui:VisualElement name="sibling-card" class="m3-card">
+                        <ui:Label name="sibling-name" class="m3-card-title" />
+                        <ui:Label name="sibling-weight" class="m3-copy" text="ui_m3.sibling.weight" />
+                        <ui:Label name="sibling-location" class="m3-copy" text="ui_m3.sibling.location" />
+                        <ui:Label name="sibling-trait" class="m3-copy" text="ui_m3.sibling.trait" />
+                        <ui:Button name="choose-sibling" class="m3-button m3-primary" text="ui_m3.sibling.choose" />
+                    </ui:VisualElement>
+                </ui:ScrollView>
+                <ui:Label class="m3-note" text="ui_m3.sibling.input_hint" />
+            </ui:VisualElement>
+            <ui:VisualElement name="sibling-empty" class="m3-hidden">
+                <ui:Label class="m3-copy" text="ui_m3.sibling.empty" />
+                <ui:Button name="leave-sibling-choice" class="m3-button m3-primary" text="ui_m3.sibling.continue" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

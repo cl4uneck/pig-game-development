@@ -1,0 +1,21 @@
+{
+  "tag.passage": [
+    "tag.passage.narrow_gap",
+    "tag.passage.soft_ground",
+    "tag.passage.latch",
+    "tag.passage.high_step",
+    "tag.passage.crowd",
+    "tag.passage.electric_fence"
+  ],
+  "cutscene": [
+    "cutscene.feeding_spill",
+    "cutscene.inspection_panic",
+    "cutscene.stage1.fans_stop",
+    "cutscene.stage1.feeder_rush"
+  ],
+  "prop": [
+    "prop.feeder_trough",
+    "prop.gate_latch",
+    "prop.straw_bale"
+  ]
+}

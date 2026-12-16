@@ -1,0 +1,5 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+discovery_result.breed.route,Итог забега для породы. В BreedFinalizeResult впервые засчитан только маршрут.,caption,48,New route for the breed,Новый маршрут для этой породы,,,,,,,ai_translated,ai_draft,draft,m4-economy-progression-invariants R6,
+discovery_result.breed.ending,Итог забега для породы. В BreedFinalizeResult впервые засчитана только концовка.,caption,48,New ending for the breed,Новая концовка для этой породы,,,,,,,ai_translated,ai_draft,draft,m4-economy-progression-invariants R6,
+discovery_result.breed.both,Итог забега для породы. В BreedFinalizeResult впервые засчитаны маршрут и концовка.,caption,48,New route and ending for the breed,Новый маршрут и новая концовка для этой породы,,,,,,,ai_translated,ai_draft,draft,m4-economy-progression-invariants R6,
+discovery_result.breed.repeat,Итог забега для породы. Повтор уже учтённых открытий без прироста в BreedFinalizeResult.,caption,48,No new discoveries for the breed,У этой породы нет новых открытий,,,,,,,ai_translated,ai_draft,draft,m4-economy-progression-invariants R6,

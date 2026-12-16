@@ -1,0 +1,41 @@
+{
+  "id": "stage1.ending_forest_breakout",
+  "stage": "stage1",
+  "kind": "ending",
+  "trigger": {
+    "type": "run_end",
+    "when": "forest_breakout_reached"
+  },
+  "conditions": [],
+  "weight": 1.0,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "show_caption",
+      "textKey": "endings_stage1.forest.caption"
+    }
+  ],
+  "cutsceneId": "cutscene.stage1.ending_forest_breakout",
+  "cutscene": {
+    "format": "freeze_caption",
+    "durationS": 4.0,
+    "skippable": true,
+    "coopVisibility": "all"
+  },
+  "textKeys": [
+    "endings_stage1.forest.title",
+    "endings_stage1.forest.caption",
+    "endings_stage1.forest.coop"
+  ],
+  "lore": {
+    "seed": "river_and_garden",
+    "evidence": [
+      "D"
+    ]
+  },
+  "humorSource": "Fence-line logic meets a herd that never read the map: the tree line is not a route on any plan, so nobody has a gate to close there.",
+  "notes": "M4 stage 1 ending: the herd breaks through the boundary strip into the forest. Seen from snout height: wet ground, branches, the farm lights shrinking behind. Calm, not triumphant. Presentation and the end card belong to the simulation."
+}
