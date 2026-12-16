@@ -1,0 +1,18 @@
+{
+    "name": "Pig.Probes.Hello.Editor",
+    "rootNamespace": "Pig.Probes.Hello",
+    "references": [
+        "Pig.SceneBuild.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,1120 @@
+{
+  "schema_version": 2,
+  "session_id": "b7c73f",
+  "date": "2026-12-12",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "logs/2026-12-12_o-e-lytvynskyi_swarm_b7c73f",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "anthropic/claude-fable-5-2",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-FIX-MAIN-AUDIT-K0-LOG",
+      "title": "Повторное ревью PR #280 (K3, fix-main)",
+      "summary": "RECOMMEND MERGE на abf3ced; 60/60 тестов; P2 в #175 и #223",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 283,
+          "tokens": {
+            "input": 140063,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 2.100945
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-CLAIM-SESSION",
+      "title": "Реализация #305: клейм закреплён за сессией",
+      "summary": "epoch, superseded, release --session; 94 теста OK; коммит bac5ec3",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 117,
+          "tokens": {
+            "input": 93436,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.280308
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 3,
+        "suites_passed": 3,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "AUD-CLAIM-SESSION-CR",
+      "title": "Независимое ревью кода #305",
+      "summary": "CHANGES REQUESTED: P1-1 release после надгробия, P1-2 подсказка обхода; P2 x7",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 255,
+          "tokens": {
+            "input": 131618,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.97427
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-STATS-TRUTH",
+      "title": "Реализация #307: сводка библиотеки без завышения",
+      "summary": "попытки/завершённые/уникальные, стоимость по известной части, лимиты из конфига; коммит 61fe2a5",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 432,
+          "tokens": {
+            "input": 78348,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.235044
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 2,
+        "suites_passed": 2,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "AUD-CLAIM-SESSION-FIX",
+      "title": "Правки #305 по внутреннему ревью",
+      "summary": "P1-1, P1-2, P2-1..6 закрыты; 99 тестов OK; коммит 7502d42",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 58,
+          "tokens": {
+            "input": 72418,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.217254
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 4,
+        "suites_passed": 4,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "AUD-STATS-TRUTH-CR",
+      "title": "Независимое ревью кода #307",
+      "summary": "CHANGES REQUESTED: P1 стоимость участника $0.00 при неизвестной; P2 x5",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 110,
+          "tokens": {
+            "input": 88709,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.330635
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-STATS-TRUTH-FIX",
+      "title": "Правки #307 по внутреннему ревью",
+      "summary": "P1 и P2-1..4 закрыты; 16 тестов OK; коммит c5dce77",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 330,
+          "tokens": {
+            "input": 68745,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.206235
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 2,
+        "suites_passed": 2,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "AUD-RECORD",
+      "title": "Запись внешнего аудита в базу (#299)",
+      "summary": "testing/2026-12-12-external-audit.md, таблица находка-задача; коммит a86826c",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 38,
+          "tokens": {
+            "input": 54054,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.162162
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-RECORD-LF",
+      "title": "Запись аудита: переводы строк к LF (#299)",
+      "summary": "CRLF убраны, дословность diff 0; коммит e0f2afa",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-haiku-5-5",
+          "effort": "low",
+          "active_time_sec": 12,
+          "tokens": {
+            "input": 44654,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 0.035723
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUD-DELTA-CR",
+      "title": "Повторное ревью дельт #305 и #307",
+      "summary": "обе дельты APPROVED, P0/P1 нет",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 149,
+          "tokens": {
+            "input": 102839,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.542585
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-IN-REVIEW-NO-PR",
+      "title": "Ревью PR #295 (K1)",
+      "summary": "RECOMMEND MERGE на 5b2c73a; 105 тестов; P2 в #312 и #311",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 157,
+          "tokens": {
+            "input": 94998,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.42497
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-ZONE-NARROW-19",
+      "title": "Ревью PR #294 (K1)",
+      "summary": "RETURN FOR REVISION на e603be1: повторный apply сужает активную зону; готовая правка",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 254,
+          "tokens": {
+            "input": 118326,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": 1.77489
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-12T13:18:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 19,
+            "action": "label_stale"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T13:29:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 299,
+      "pr": null,
+      "task_id": "AUD-RECORD",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-RECORD",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 300,
+      "pr": null,
+      "task_id": "AUD-MERGE-CONFIRM",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-MERGE-CONFIRM",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 301,
+      "pr": null,
+      "task_id": "AUD-MERGE-REFS",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-MERGE-REFS",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 302,
+      "pr": null,
+      "task_id": "AUD-TEST-RUNNER",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-TEST-RUNNER",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 303,
+      "pr": null,
+      "task_id": "AUD-REQUIRED-CHECKS",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-REQUIRED-CHECKS",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 304,
+      "pr": null,
+      "task_id": "AUD-K0LOG-QUEUE",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-K0LOG-QUEUE",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": null,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-CLAIM-SESSION",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 306,
+      "pr": null,
+      "task_id": "AUD-ZONE-CLAIM",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-ZONE-CLAIM",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 307,
+      "pr": null,
+      "task_id": "AUD-STATS-TRUTH",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-STATS-TRUTH",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 308,
+      "pr": null,
+      "task_id": "AUD-MODEL-MATRIX",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-MODEL-MATRIX",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 309,
+      "pr": null,
+      "task_id": "AUD-RULES-ALIGN",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-RULES-ALIGN",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:30:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 310,
+      "pr": null,
+      "task_id": "AUD-ADR016-K0LOG",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-ADR016-K0LOG",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:31:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 311,
+      "pr": null,
+      "task_id": "AUD-QUEUE-GRAPH",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-QUEUE-GRAPH",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:31:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 312,
+      "pr": null,
+      "task_id": "AUD-QUEUE-HYGIENE",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-QUEUE-HYGIENE",
+        "status": "status:blocked"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:31:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 313,
+      "pr": null,
+      "task_id": "AUD-M0-DOC",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-M0-DOC",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:31:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 314,
+      "pr": null,
+      "task_id": "AUD-SIM-EDGE-TESTS",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "AUD-SIM-EDGE-TESTS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-12T13:31:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 16,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 12,
+        "blocked": 4,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T13:31:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T13:34:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": null,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/305-claim-session-ownership",
+        "result": "won"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T13:40:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 280,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "abf3ced8c065ddf7a73f8a9ab9dd625c364ebca3"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T13:41:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 307,
+      "pr": null,
+      "task_id": "AUD-STATS-TRUTH",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/307-stats-truth",
+        "result": "won"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T13:41:33Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 36,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "2d53e79a814e27a7e1fd8ade5b5b4929df6c188b"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T13:53:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": null,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-12T13:53:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 299,
+      "pr": null,
+      "task_id": "AUD-RECORD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/299-external-audit-record",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T13:58:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": null,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-12T13:58:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 307,
+      "pr": null,
+      "task_id": "AUD-STATS-TRUTH",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T14:03:15Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "skill",
+        "where": ".agents/skills/continue-work/SKILL.md",
+        "what": "шаг 1 п. 8 называет флаги --lead-model/--lead-effort, а log_session.py init принимает --orchestrator-model/--orchestrator-effort",
+        "cost_min": 2,
+        "issue": 258,
+        "link": true
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T14:03:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": null,
+      "task_id": "AUD-CLAIM-SESSION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-12T14:03:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 305,
+      "pr": 315,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T14:03:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 307,
+      "pr": null,
+      "task_id": "AUD-STATS-TRUTH",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-12T14:03:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 307,
+      "pr": 316,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-12T14:03:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 299,
+      "pr": null,
+      "task_id": "AUD-RECORD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-12T14:03:40Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 299,
+      "pr": 40,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T14:10:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 295,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "5b2c73afc01769f541853d05aa4494d317ddba56"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T14:10:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 294,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "e603be1f892af93b10f6b401fbe20eb1bc6488e3",
+        "case": 4
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T14:11:07Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "what": "#229: зона держит tools/merge.py, tools/merge_policy.json, tests/test_merge.py, хотя PR #296 их не трогает; блокирует #300 (prio 1), #302, #303",
+        "cost_min": 15,
+        "fix": "сузить зону #229 до фактических файлов; тулза #294 к ручным задачам неприменима",
+        "issue": 311
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T14:11:07Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "issue": 311,
+        "link": true
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-12T14:11:07Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "file_zone_conflict",
+        "what": "#291: зона tools/swarm_queue.py блокирует #304 (prio 1) до слияния PR #295; слияние стоит из-за красного main",
+        "cost_min": 5,
+        "issue": 304
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 51.0,
+      "end_left_pct": 50.0
+    }
+  }
+}

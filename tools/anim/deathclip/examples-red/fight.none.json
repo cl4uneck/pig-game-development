@@ -1,0 +1,52 @@
+{
+  "schema": "deathclip.v1",
+  "id": "fight.none",
+  "cause": "fight",
+  "gore_level": "none",
+  "duration_s": 2.8,
+  "skippable": true,
+  "camera": {
+    "preset": "closeup",
+    "offset_m": [
+      1.0,
+      -0.6,
+      0.5
+    ],
+    "fov_deg": 50
+  },
+  "victim": {
+    "mode": "baked_ragdoll",
+    "ragdoll": "ragdoll.fight_v1"
+  },
+  "steps": [
+    {
+      "t": 0.0,
+      "type": "sfx",
+      "id": "sfx.thump_cartoon_02"
+    },
+    {
+      "t": 0.2,
+      "type": "cut",
+      "dur": 0.0
+    },
+    {
+      "t": 0.2,
+      "type": "vfx",
+      "set": "stars_circle",
+      "gore": "none"
+    },
+    {
+      "t": 0.5,
+      "type": "freeze",
+      "dur": 0.3,
+      "time_scale": 0.0
+    },
+    {
+      "t": 2.4,
+      "type": "fade",
+      "dur": 0.4
+    }
+  ],
+  "coop_visibility": "victim_fullscreen_others_inworld",
+  "notes": "Draft example from toolkit-anim; tone not yet voted (roadmap 2.7)."
+}

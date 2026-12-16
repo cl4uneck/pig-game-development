@@ -1,0 +1,12 @@
+# GitHub logins of the humans on the team (the participants), one per line, without "@".
+# An APPROVED review on the current head from a login listed here (not the PR
+# author) lets an agent merge a PR outside the self-merge zone with gh pr merge.
+# PRs with the human-gate label are merged only by a human, with the button;
+# only a human removes that label.
+#
+# Weakness: agents act through the humans' own GitHub accounts, so GitHub
+# cannot tell an agent's review or label from the human's. This file is an
+# agreement, not a server control. It is a guard file: a human edits it.
+o-e-lytvynskyi
+cl4uneck
+Serafym-lab

@@ -1,0 +1,25 @@
+{
+  "id": "palette.stage1",
+  "version": 1,
+  "note": "Холодный цех, матовый бетон, редкий акцент обогрева.",
+  "color_space": "sRGB",
+  "max_delta_e2000": 3,
+  "colors": [
+    {"index": 0, "name": "white_plastic", "hex": "#CFCFC8", "use": "Панели и светлые отметины"},
+    {"index": 1, "name": "concrete_light", "hex": "#C1C4C4", "use": "Бетон и фон тёмных силуэтов"},
+    {"index": 2, "name": "concrete_dark", "hex": "#494F57", "use": "Тёмная полоса пола"},
+    {"index": 3, "name": "steel_galv", "hex": "#89949B", "use": "Оцинковка"},
+    {"index": 4, "name": "steel_dark", "hex": "#51595F", "use": "Крепёж, сапоги и копыта"},
+    {"index": 5, "name": "wood", "hex": "#6F6460", "use": "Черёное дерево"},
+    {"index": 6, "name": "straw", "hex": "#A69778", "use": "Солома"},
+    {"index": 7, "name": "straw_shadow", "hex": "#83745F", "use": "Корм и теневая солома"},
+    {"index": 8, "name": "pig_pink", "hex": "#E0B7AE", "use": "Светлые породы и брюхо мангалицы"},
+    {"index": 9, "name": "pig_snout", "hex": "#B98179", "use": "Пятаки и внутренняя сторона ушей"},
+    {"index": 10, "name": "pig_black", "hex": "#3D3538", "use": "Тёмные породы и собака"},
+    {"index": 11, "name": "pig_ginger", "hex": "#BD875F", "use": "Тэмворт"},
+    {"index": 12, "name": "overall_blue", "hex": "#455A6C", "use": "Спецовка работника"},
+    {"index": 13, "name": "human_skin", "hex": "#C49986", "use": "Лицо и руки"},
+    {"index": 14, "name": "safety_yellow", "hex": "#D8B563", "use": "Интерактивные ручки и щеколды"},
+    {"index": 15, "name": "heat_red", "hex": "#A85449", "use": "Лампа, предупреждение и кепка"}
+  ]
+}
