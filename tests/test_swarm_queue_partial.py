@@ -181,6 +181,77 @@ class TestUnblockPartial(unittest.TestCase):
                          {1: ("partial-delivery", None, "partial_closed")})
 
 
+class TestRepeatedPartial(unittest.TestCase):
+    """#118: очередной PR с Refs слит до истечения часа после перехода в in-review."""
+
+    def setUp(self):
+        updated = "2026-12-16T13:07:58Z"
+        self.gh = LabelFake(now="2026-12-16T13:28:00Z")
+        self.row = issue(118, "2.10", status="status:in-review", labels=["partial-delivery"], created=updated)
+        self.gh.add_issue(118, labels=list(self.row["labels"]), body=self.row["body"], updated_at=updated)
+        self.source = {"number": 1308, "body": f"Refs {Q}#118\n## Остаток\n- Замер — можно делать",
+                       "repository": {"full_name": Q}, "user": {"login": L},
+                       "pull_request": {"merged_at": "2026-12-16T13:12:09Z"}}
+        self.gh.timelines[118] = [{"event": "cross-referenced", "source": {"issue": self.source}}]
+
+    def snapshot(self, **kw):
+        self.row["labels"] = list(self.gh.issues[118]["labels"])
+        s = snap([dict(self.row)], **kw)
+        s["now"] = lib.iso(self.gh.now())
+        s["partial_prs"] = sq.collect_partial_prs(self.gh, Q, s["issues"], s["prs"])
+        return s
+
+    def apply(self, s):
+        code, res = sq.run(["unblock", "--apply", "--handle", L], gh=self.gh, snapshot=s, cfg=CFG)
+        self.assertEqual(code, 0, res)
+        return res
+
+    def test_confirmed_refs_returns_to_author_once(self):
+        s = self.snapshot()
+        self.assertEqual(plan_of(s)[118]["to"], "status:ready")
+        self.assertEqual(self.apply(s)["applied"], [118])
+        after = self.snapshot()
+        self.assertEqual(sq.Queue(after, CFG).revision_reserved_for(118), L)
+        self.assertEqual(self.apply(after)["plan"], [])
+        self.assertEqual(self.apply(s)["applied"], [])
+        self.assertEqual(len(self.gh.cli_calls), 2)
+
+    def test_waits_and_incomplete_or_old_evidence(self):
+        self.source["body"] = "Refs #118\n## Остаток\n- Замер — ждёт: 2026-12-27"
+        s = self.snapshot()
+        self.assertEqual(plan_of(s)[118]["to"], "status:blocked")
+        self.assertEqual(plan_of(self.snapshot(claims=[claim(118, C)])), {})
+        self.assertEqual(plan_of(self.snapshot(prs=[pr(8, C, issue_n=118)])), {})
+        self.assertEqual(plan_of({**s, "open_pr_counts": {}}), {})
+        self.assertEqual(plan_of({k: v for k, v in s.items() if k != "claims"}), {})
+        for at in (None, "bad", "2026-12-15T13:00:00Z", "2026-12-16T15:00:00Z"):
+            with self.subTest(at=at):
+                self.source["pull_request"]["merged_at"] = at
+                self.assertEqual(plan_of(self.snapshot()), {})
+        self.gh.timelines.clear()
+        self.assertEqual(plan_of({**self.snapshot(), "now": "2026-12-16T16:00:00Z"}), {})
+        self.assertEqual(self.apply(s)["applied"], [])
+        self.assertEqual(self.gh.cli_calls, [])
+
+    def test_changed_remainder_or_newer_card_preserves_review(self):
+        s = self.snapshot()
+        self.source["body"] = "Refs #118\n## Остаток\n- Замер — ждёт: 2026-12-27"
+        self.assertEqual(self.apply(s)["skipped"][0]["reason"], "partial_pr_changed")
+        self.gh.issues[118]["updated_at"] = "2026-12-16T13:20:00Z"
+        self.assertEqual(self.apply(s)["skipped"][0]["reason"], "recently_updated")
+        self.assertEqual(self.gh.cli_calls, [])
+
+    def test_activity_after_snapshot_prevents_early_return(self):
+        s = self.snapshot()
+        self.gh.add_pr(CFG["repos"]["base"], 7, f"Refs {Q}#118", ["docs/a.md"])
+        self.assertEqual(self.apply(s)["skipped"][0]["reason"], "open_pr")
+        self.gh.open_prs.clear()
+        self.gh.refs["refs/heads/claim/118"] = self.gh._make_commit(lib.render_claim_message(
+            {"issue": 118, "holder": C, "session": "s", "kind": "claim"}), "tree", [])
+        self.assertEqual(self.apply(s)["skipped"][0]["reason"], "live_claim")
+        self.assertEqual(self.gh.cli_calls, [])
+
+
 class TestApplyPartial(unittest.TestCase):
     def test_batch_rechecks_each_card_after_first_edit(self):
         for reason in ("in_review_without_pr", "partial_delivery"):
