@@ -230,10 +230,11 @@ namespace Sim.Core.Bots
         }
 
         /// <summary><c>bot(controllerId, policy, params)</c>: policy <c>none</c> removes the controller.</summary>
-        public void Bot(int controllerId, string policy, IReadOnlyDictionary<string, string>? parameters = null)
+        public void Bot(int controllerId, string policy, IReadOnlyDictionary<string, string>? parameters = null,
+            BotRoster? roster = null)
         {
             T0World world = RequireWorld();
-            world.SetController(controllerId, policy == "none" ? null : new T0Bot(world, controllerId, policy, parameters));
+            world.SetController(controllerId, policy == "none" ? null : new T0Bot(world, controllerId, policy, parameters, roster: roster));
         }
 
         /// <summary><c>validate(layout)</c>: the current layout when layout is null.</summary>
