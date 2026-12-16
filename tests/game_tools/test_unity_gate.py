@@ -553,7 +553,15 @@ class GateFlowTest(GateCase):
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
         self.assertIn("build.log", record["steps"][-1]["messages"][0])
-        self.unity.on_build = None
+
+    @staticmethod
+    def build_with_token(output, log):
+        output.write_bytes(b"binary")
+        log.write_text("fresh build\n-accessToken SECRET-TOKEN-123\n", encoding="utf-8")
+
+    def test_build_discards_unreadable_log(self):
+        self.unity.on_build = self.build_with_token
+        log = self.report_dir / "build.log"
         read_text = Path.read_text
 
         def read_except_log(path, *args, **kwargs):
@@ -564,6 +572,69 @@ class GateFlowTest(GateCase):
         with mock.patch.object(Path, "read_text", read_except_log):
             record = self.gate(steps=("build",)).run()
         self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertFalse(log.exists())
+        self.assertIsNone(self.gate_json()["steps"][0]["build"]["log"])
+
+    def run_build_with_locked_log(self, code):
+        self.unity.on_build = self.build_with_token
+        log = self.report_dir / "build.log"
+        unlink = Path.unlink
+
+        def deny_cleanup(path, *args, **kwargs):
+            if path == log and path.exists():
+                raise PermissionError("busy")
+            return unlink(path, *args, **kwargs)
+
+        def cli(args, timeout):
+            result = self.unity(args, timeout)
+            if args[0] == "build" and code:
+                return CliResult(result.argv, code, envelope(False))
+            return result
+
+        with mock.patch.object(Path, "unlink", deny_cleanup):
+            self.gate(steps=("build",), cli=cli).run()
+        return self.gate_json()
+
+    def test_build_does_not_publish_locked_log_from_previous_run(self):
+        self.report_dir.mkdir(parents=True)
+        (self.report_dir / "build.log").write_bytes(b"old")
+        record = self.run_build_with_locked_log(0)
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertNotIn("build", self.unity.subcommands())
+        self.assertIsNone(record["steps"][0]["build"]["log"])
+        self.assertIn("do not share", " ".join(record["steps"][0]["messages"]))
+
+    def test_build_redacts_log_when_retry_cleanup_fails(self):
+        record = self.run_build_with_locked_log(17)
+        self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+        self.assertEqual(self.unity.subcommands().count("build"), 1)
+        self.assertIn("cannot prepare", record["steps"][0]["messages"][0])
+        self.assertEqual((self.report_dir / "build.log").read_text(encoding="utf-8"),
+                         f"fresh build\n-accessToken {unity_gate.REDACTED}\n")
+
+    def test_build_warns_if_unredacted_log_cannot_be_removed(self):
+        for code, expected in ((0, ("fail", 1)), (18, ("needs-human", 4))):
+            with self.subTest(code=code), mock.patch.object(unity_gate, "redact_log", side_effect=PermissionError):
+                record = self.run_build_with_locked_log(code)
+                self.assertEqual((record["status"], record["exit_code"]), expected)
+                self.assertIsNone(record["steps"][0]["build"]["log"])
+                self.assertIn("do not share", " ".join(record["steps"][0]["messages"]))
+                self.assertNotIn("SECRET-TOKEN-123", json.dumps(record))
+            (self.report_dir / "build.log").unlink()
+
+    def test_build_retry_keeps_only_fresh_log(self):
+        def retry(args, timeout):
+            result = self.unity(args, timeout)
+            if args[0] == "build" and self.unity.subcommands().count("build") == 1:
+                self.unity.on_build = self.build_with_token
+                return CliResult(result.argv, 12, envelope(False))
+            return result
+
+        record = self.gate(steps=("build",), cli=retry).run()
+        self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
+        self.assertEqual(self.unity.subcommands().count("build"), 2)
+        self.assertEqual((self.report_dir / "build.log").read_text(encoding="utf-8"),
+                         f"fresh build\n-accessToken {unity_gate.REDACTED}\n")
 
     def test_build_retry_cannot_reuse_failed_attempt(self):
         def retry(args, timeout):
@@ -578,13 +649,12 @@ class GateFlowTest(GateCase):
         self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
 
     def test_build_redacts_log(self):
-        def build(output, log):
-            output.write_bytes(b"binary")
-            log.write_text("-accessToken SECRET-TOKEN-123", encoding="utf-8")
-
-        self.unity.on_build = build
-        self.assertEqual(self.gate(steps=("build",)).run()["status"], "pass")
-        self.assertNotIn("SECRET-TOKEN-123", (self.report_dir / "build.log").read_text(encoding="utf-8"))
+        self.unity.on_build = self.build_with_token
+        record = self.gate(steps=("build",)).run()
+        self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
+        self.assertEqual(record["steps"][0]["build"]["log"], "build.log")
+        self.assertEqual((self.report_dir / "build.log").read_text(encoding="utf-8"),
+                         f"fresh build\n-accessToken {unity_gate.REDACTED}\n")
 
     def test_build_failure_is_red(self):
         self.unity.answer("build", (6, envelope(False, {}, ("BUILD_FAILED", "error CS0103"))))

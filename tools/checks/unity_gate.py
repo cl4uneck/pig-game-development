@@ -679,6 +679,24 @@ class Gate:
         if summary["total"] == 0:
             step.setdefault("messages", []).append(f"{mode}: no tests in the project yet")
 
+    @staticmethod
+    def finish_build_log(step: dict, log: Path) -> bool:
+        """Only advertise a verified log. Discard anything we could not safely redact."""
+        try:
+            if not log.is_symlink() and log.is_file() and redact_log(log):
+                step["build"]["log"] = log.name
+                return True
+        except OSError:
+            pass
+        try:
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("build.log remains")
+        except OSError:
+            step.setdefault("messages", []).append(
+                "Cannot remove unverified build.log. It may contain credentials. Please do not share this report.")
+        return False
+
     def step_build(self, step: dict) -> None:
         assert self.report_dir is not None
         if self.build_target not in BUILD_TARGETS:
@@ -688,9 +706,11 @@ class Gate:
         output = root / self.build_target / BUILD_TARGETS[self.build_target]
         log = self.report_dir / "build.log"
         step["build"] = {"target": self.build_target, "output": output.relative_to(self.report_dir).as_posix(),
-                         "log": log.name}
+                         "log": None}
+        attempted = False
 
         def prepare_build() -> None:
+            nonlocal attempted
             if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
                 raise OSError("unsafe build directory")
             if output.parent.exists():
@@ -700,6 +720,7 @@ class Gate:
             log.unlink(missing_ok=True)
             if log.exists() or log.is_symlink():
                 raise OSError("previous build.log remains")
+            attempted = True
 
         args = ["build", str(self.project), "--target", self.build_target,
                 "--output", str(output), "--log-file", str(log), "--no-tail",
@@ -708,11 +729,12 @@ class Gate:
             verdict, result = self.call(step, args, BUILD_TIMEOUT, before_attempt=prepare_build)
         except OSError as exc:
             self.fail(step, f"cannot prepare clean build for {self.build_target} and build.log: {exc}")
+            if not attempted:
+                step["messages"].append("Previous build.log was not verified. Please do not share this report.")
             return
-        try:
-            log_ok = not log.is_symlink() and log.is_file() and redact_log(log)
-        except OSError:
-            log_ok = False
+        finally:
+            # A failed retry cleanup may leave the preceding attempt's raw log in the report.
+            log_ok = attempted and self.finish_build_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
             return
