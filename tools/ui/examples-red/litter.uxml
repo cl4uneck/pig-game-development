@@ -1,0 +1,8 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="litter.uss" />
+    <Style src="missing.uss" />
+    <ui:Label text="Select a breed" class="missing-label" />
+    <ui:Button name="" text="breed.missing.name" class="breed-label" />
+    <ui:Button name="select" text="breed.landrace.name" />
+    <ui:VisualElement name="select" />
+</ui:UXML>

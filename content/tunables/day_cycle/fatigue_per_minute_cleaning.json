@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.fatigue_per_minute.cleaning",
+  "unit": "fatigue points per minute",
+  "value": 4,
+  "min": 0,
+  "max": 15,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); fatigue F is charged per second from the phase rate times weight and food multipliers, sprint adds sprint_extra while actually sprinting, after_cleaning applies after the cleaning phase (R11); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

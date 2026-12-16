@@ -1,0 +1,107 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_swarm_de8316",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "task/778-sw-sync-logs-o",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "task_id": "SW-SYNC-LOGS-O",
+      "title": "Проверить worktrees, доопубликовать логи o-e-lytvynskyi и пересобрать README",
+      "summary": "Зависших логов нет (24/24 на main, копии идентичны); supervisor_sync: README + cl4uneck.json; PR #783 самослит",
+      "status": "done",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "library-maintenance",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 43,
+        "suites_passed": 43,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T11:52:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 778,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-O",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/778-sw-sync-logs-o",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T11:55:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 778,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-O",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 33.1,
+      "end_left_pct": 33.0
+    }
+  }
+}

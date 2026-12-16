@@ -1,0 +1,4 @@
+/* .missing-label { color: red; } */
+.breed-label {
+    color: white;
+}

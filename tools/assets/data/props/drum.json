@@ -1,0 +1,8 @@
+{
+  "id": "prop_drum",
+  "kind": "drum",
+  "class": "prop.drum",
+  "seed": 0,
+  "radius_m": 0.29,
+  "height_m": 0.86
+}
