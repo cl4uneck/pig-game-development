@@ -61,6 +61,7 @@ class FakeUnity:
         self.queues: dict[str, list[tuple[int, dict | None]]] = {}
         self.instances: list[dict] = []
         self.nunit = {"EditMode": NUNIT_PASSED, "PlayMode": NUNIT_PASSED}
+        self.test_attempts: list[tuple[int, str | None, str | None, str | None]] = []
         self.test_codes = {"EditMode": 0, "PlayMode": 0}
         # What the editor writes into the -logFile given after `--` (None: Unity writes no log).
         self.test_log: str | None = (f"COMMAND LINE ARGUMENTS:\n-batchmode\n-runTests\n-projectPath\n{project}\n"
@@ -103,11 +104,15 @@ class FakeUnity:
             return CliResult(argv, 0, envelope(data={"closed": bool(closed)}))
         if sub == "test":
             mode = args[args.index("--mode") + 1]
-            Path(args[args.index("--output") + 1]).write_text(self.nunit[mode], encoding="utf-8")
+            code, nunit, junit, log = (self.test_attempts.pop(0) if self.test_attempts else
+                                       (self.test_codes[mode], self.nunit[mode], None, self.test_log))
+            if nunit is not None:
+                Path(args[args.index("--output") + 1]).write_text(nunit, encoding="utf-8")
+            if junit is not None:
+                Path(args[args.index("--junit-output") + 1]).write_text(junit, encoding="utf-8")
             extra = args[args.index("--") + 1:]
-            if self.test_log is not None and "-logFile" in extra:
-                Path(extra[extra.index("-logFile") + 1]).write_text(self.test_log, encoding="utf-8")
-            code = self.test_codes[mode]
+            if log is not None and "-logFile" in extra:
+                Path(extra[extra.index("-logFile") + 1]).write_text(log, encoding="utf-8")
             return CliResult(argv, code, envelope(code == 0, {}, None if code == 0 else ("TESTS_FAILED", "failed")))
         if sub == "build":
             output = Path(args[args.index("--output") + 1])
@@ -652,6 +657,60 @@ class SecondReviewTest(GateCase):
 
 class EditorLogTest(GateCase):
     """Test steps keep only the log Unity wrote for this run (review of PR #770), never the shared Editor.log."""
+
+    def retry_tests(self, mode, code, *, missing=None):
+        fake = FakeUnity(self.project)
+        fake.test_attempts = [
+            (code, NUNIT_PASSED.replace("Pig.Ok", "Pig.Stale"), '<testsuite name="Stale"/>', fake.test_log),
+            (0, None if missing == "nunit" else NUNIT_PASSED, None if missing else '<testsuite name="Fresh"/>',
+             None if missing == "log" else fake.test_log),
+        ]
+        record = self.gate(steps=(mode.lower(),), cli=fake).run()
+        step = record["steps"][0]
+        self.assertEqual([c["argv"][1] for c in step["commands"]], ["test", "status", "test"])
+        self.assertIn("--until-ready", step["commands"][1]["argv"])
+        self.assertEqual([c["exit_code"] for c in step["commands"][::2]], [code, 0])
+        for log in self.report_dir.glob("*Editor.log"):
+            text = log.read_text(encoding="utf-8")
+            self.assertNotIn("SECRET-TOKEN-123", text)
+            self.assertNotIn("SESSION-456", text)
+        return record, step
+
+    def test_retry_requires_fresh_nunit_and_log(self):
+        for mode, code in (("EditMode", 17), ("PlayMode", 12)):
+            for missing in ("nunit", "log"):
+                with self.subTest(mode=mode, missing=missing):
+                    record, step = self.retry_tests(mode, code, missing=missing)
+                    self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+                    self.assertIn("no NUnit" if missing == "nunit" else "Editor log not confirmed",
+                                  step["messages"][0])
+
+    def test_retry_publishes_only_fresh_reports(self):
+        for mode, code in (("EditMode", 12), ("PlayMode", 17)):
+            stem = mode.lower()
+            for missing in (None, "junit"):
+                with self.subTest(mode=mode, missing=missing):
+                    record, step = self.retry_tests(mode, code, missing=missing)
+                    self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
+                    self.assertEqual(step["reports"], [f"{stem}.xml"] + ([] if missing else [f"{stem}.junit.xml"]))
+                    self.assertIn("Pig.Ok.A", (self.report_dir / f"{stem}.xml").read_text(encoding="utf-8"))
+                    junit = self.report_dir / f"{stem}.junit.xml"
+                    if missing:
+                        self.assertFalse(junit.exists())
+                    else:
+                        self.assertIn("Fresh", junit.read_text(encoding="utf-8"))
+
+    def test_retry_stops_at_dialog_or_limit_and_redacts_last_log(self):
+        for codes, status in (([17, 18], "needs-human"), ([12] * (unity_gate.RETRY_MAX + 1), "fail")):
+            with self.subTest(codes=codes):
+                fake = FakeUnity(self.project)
+                fake.test_attempts = [(code, NUNIT_PASSED, None, fake.test_log) for code in codes]
+                record = self.gate(steps=("editmode",), cli=fake).run()
+                self.assertEqual(record["status"], status)
+                self.assertEqual(fake.subcommands().count("test"), len(codes))
+                log = (self.report_dir / "editmode-Editor.log").read_text(encoding="utf-8")
+                self.assertNotIn("SECRET-TOKEN-123", log)
+                self.assertNotIn("SESSION-456", log)
 
     def test_tests_get_their_own_log_file(self):
         record = self.gate(steps=("editmode",)).run()

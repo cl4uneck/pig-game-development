@@ -461,10 +461,14 @@ class Gate:
     editor_pid: int | None = None  # pid of the editor this run launched with `unity open`, None otherwise
 
     # -- helpers -----------------------------------------------------------------------------------------------
-    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES)) -> tuple[str, CliResult]:
+    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES),
+             outputs: tuple[Path, ...] = ()) -> tuple[str, CliResult]:
         """Run one CLI command with the 12/17 retry policy. Never repeats a needs-human answer."""
         attempt = 0
         while True:
+            # Neither a previous run of this SHA nor a busy editor's partial output proves this attempt.
+            for stale in outputs:
+                stale.unlink(missing_ok=True)
             result = self.cli(args, timeout + CLI_MARGIN)
             step["commands"].append(result.record())
             verdict = classify(result, retry_codes=retry_codes)
@@ -621,14 +625,12 @@ class Gate:
         nunit = self.report_dir / f"{stem}.xml"
         junit = self.report_dir / f"{stem}.junit.xml"
         log = self.report_dir / f"{stem}-Editor.log"
-        for stale in (nunit, junit, log):
-            stale.unlink(missing_ok=True)  # a report left by an earlier run of this SHA must not count
         # Everything after `--` goes to the editor: its own log, never the shared per-user Editor.log
         # (checked live with CLI 1.3.0 / 6000.3.30f1: the editor command line ends with this -logFile).
         verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
                                            "--report-format", "nunit,junit", "--junit-output", str(junit),
                                            "--timeout", str(TEST_TIMEOUT), "--format", "json",
-                                           "--", "-logFile", str(log)], TEST_TIMEOUT)
+                                           "--", "-logFile", str(log)], TEST_TIMEOUT, outputs=(nunit, junit, log))
         log_ok = self.check_editor_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
