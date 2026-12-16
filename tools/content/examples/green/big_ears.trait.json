@@ -1,0 +1,12 @@
+{
+  "id": "trait.big_ears",
+  "nameKey": "traits.big_ears.name",
+  "descKey": "traits.big_ears.desc",
+  "polarity": "neutral",
+  "statMods": {"noise": 0.05},
+  "grantsTags": [],
+  "revokesTags": [],
+  "scoreMult": 1.0,
+  "inheritWeight": 0.6,
+  "exclusiveGroup": null
+}

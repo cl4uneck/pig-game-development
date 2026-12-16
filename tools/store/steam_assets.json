@@ -1,0 +1,29 @@
+{
+  "_about": "Steam store and library graphical assets for steam_assets_check.py. File stems are our naming convention in marketing/store/<release>/.",
+  "_verified": "2026-12-09 against https://partner.steamgames.com/doc/store/assets/standard and https://partner.steamgames.com/doc/store/assets/libraryassets",
+  "_not_on_valve_pages": "Valve's pages give no file-size limit and no format rule except the transparent PNG logo; PNG or JPG is our convention.",
+  "assets": [
+    {"id": "store_header_capsule", "size": [920, 430], "required": true, "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Логотип читается на фоне", "Кроме названия игры текста нет (цитаты, награды запрещены)"]},
+    {"id": "store_small_capsule", "size": [462, 174], "required": true, "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Логотип почти заполняет капсулу и читается на 120×45"]},
+    {"id": "store_main_capsule", "size": [1232, 706], "required": true, "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Кроме названия игры текста нет"]},
+    {"id": "store_vertical_capsule", "size": [748, 896], "required": true, "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Кроме названия игры текста нет"]},
+    {"id": "page_background", "size": [1438, 810], "required": false, "formats": ["PNG", "JPEG"], "text": "none",
+     "manual": ["Фон спокойный, не спорит с содержимым страницы"]},
+    {"id": "library_capsule", "size": [600, 900], "required": true, "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Кроме названия игры текста нет"]},
+    {"id": "library_header", "size": [920, 430], "required": false, "fallback": "store_header_capsule", "formats": ["PNG", "JPEG"], "text": "title_only",
+     "manual": ["Если файла нет, Steam берёт store_header_capsule"]},
+    {"id": "library_hero", "size": [3840, 1240], "required": true, "formats": ["PNG", "JPEG"], "text": "none", "safe_area": [860, 380],
+     "manual": ["На hero нет никакого текста", "Лица и главное — внутри центральной зоны 860×380 (см. hero_safe_area.png)"]},
+    {"id": "library_logo", "size_rule": "width_1280_or_height_720", "required": true, "formats": ["PNG"], "alpha": "required", "text": "logo_only",
+     "manual": ["Только логотип игры (и, по желанию, знак), других слов нет"]}
+  ],
+  "screenshots": {
+    "dir": "screenshots", "min_count": 5, "min_size": [1920, 1080], "aspect": [16, 9], "aspect_tolerance": 0.01, "formats": ["PNG", "JPEG"],
+    "manual": ["Только геймплей: без концепт-арта, пререндера, наград и рекламного текста", "Минимум 4 скриншота отмечены в Steamworks как подходящие для всех возрастов"]
+  }
+}

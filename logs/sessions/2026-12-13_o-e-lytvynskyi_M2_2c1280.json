@@ -1,0 +1,121 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-13_o-e-lytvynskyi_M2_2c1280",
+  "date": "2026-12-13",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M2",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-13T21:14:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 689,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-13T21:17:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 350,
+      "pr": null,
+      "task_id": "ЗР-01.11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/350-toolkit-part6-tools-tests",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-13T21:18:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 93,
+      "pr": null,
+      "task_id": "1.13+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/93-asset-lint-v0-geo-hash-lfs",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-13T21:20:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 93,
+      "pr": null,
+      "task_id": "1.13+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-13T21:25:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 350,
+      "pr": null,
+      "task_id": "ЗР-01.11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-13T21:26:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 350,
+      "pr": null,
+      "task_id": "ЗР-01.11",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-13T21:26:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 93,
+      "pr": null,
+      "task_id": "1.13+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

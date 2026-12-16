@@ -1,0 +1,1563 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_o-e-lytvynskyi_swarm_4b6517",
+  "date": "2026-12-15",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-START",
+      "title": "Старт сессии роя",
+      "summary": "Идентификация, проверка профиля и инициализация журнала после общей синхронизации.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "whoami.py",
+          "origin": "external"
+        },
+        {
+          "name": "contributor.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-LOCAL",
+      "title": "Учёт локальной незавершённой работы",
+      "summary": "Read-only проверка worktree и веток: два грязных Unity worktree; уникальные коммиты базы имеют эквиваленты в origin/main; лимиты Codex недоступны.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-1",
+      "title": "Снимок и проверка очереди",
+      "summary": "Проверены лимит, reap, unblock, snapshot, очереди и main CI; без клеймов, ревью и слияний",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operations",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-1210",
+      "title": "Повторное ревью PR #1210",
+      "summary": "Исправление CRLF подтверждено, CI зелёный; подготовлен APPROVE на 60cb9719, требуется публикация менеджером.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "codex/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVISIONS",
+      "title": "Сверка возвратов PR",
+      "summary": "Проверены PR 1236, 1237, 1242, лимиты, worktree и revision claims",
+      "status": "in-progress",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-POSTMERGE",
+      "title": "Проверка очереди и narrative/loc после слияния",
+      "summary": "PR #1210 и #1224 merged; issues #1203 и #1217 CLOSED с status:in-review. unblock --apply код 0: plan=[], missing_dependencies=[], applied=[]. origin/main d0d49839ea81476264978ba93fe143ae9c67edde: lint_event код 0, 6 events, 0 problems; check_strings код 0, 31 файл, 236 строк, 0 ошибок, 2 pseudo_over_max предупреждения, glossary и baseline применены (baseline совпадает с проверяемым снимком). t3_limits --provider codex код 20, no_usage_limits, decision unknown.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "lint_event.py",
+          "origin": "external"
+        },
+        {
+          "name": "check_strings.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-VISIBILITY",
+      "title": "Проверка публичной видимости development",
+      "summary": "GitHub API: development public, base private; ADR-007 фиксирует оба private; подтверждение перехода не найдено; dev issue 74 относится к замерам Unity и CI; данные лимита Codex недоступны.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-NEXT-1",
+      "title": "Снимок очереди шага 5",
+      "summary": "Snapshot 2026-12-15T23:21:52Z: next при U=0 и max=2 пуст; #74 ЗР-07 имеет unity-editor, зоны docs/team/** и tools/**, локальные worktree чистые; depth available=5, needs_slicing=true, SW-SLICE #17. Лимит codex unknown no_usage_limits; два слота Unity выделены #61 и #124.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "title": "Исправления по ревью #1242",
+      "summary": "5717b91, синтетические проверки очистки и отказа 9/9, документы проверены, PR обновлён",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-ADR007",
+      "title": "Операционная проверка ADR-007",
+      "summary": "Проверены локальные Git-ссылки и наличие связанной задачи.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational",
+          "model": "codex",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "2.17",
+      "title": "Повторная сдача #124, первый принятый тик T1",
+      "summary": "PR #1236 @ 0238dc77270035f7e9fe65e6f0115b62765564f1. Первый тик и UTC в SnapshotAccepted. PlayMode проверил пары 4/5 и 8/9 при повторном входе. Полный Unity gate 0, EditMode 74/74 и PlayMode 10/10, сборка StandaloneWindows64. Отчёт в PR проверен, клейм снят в in-review. Остаток 3/3 сбоев на Windows ждёт #142.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-CLAIM-74",
+      "title": "Выбор и claim задачи ЗР-07",
+      "summary": "Проверены лимиты, Unity slots, очередь и worktree; claim #74 выполнен, без запуска Unity.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "C5.3",
+      "title": "Доработка #61 по ревью PR #1237",
+      "summary": "7ffe864. Раздельные сдвиг клиента и расхождение Owner, проверены пропуск снимка последней команды и запуск через --connect. P2 G1–G3 пройдены в обоих режимах, 0 рывков. Unity gate 0, EditMode 74/74, PlayMode 23/23 и сборка, повтор CLI 23/23. PR обновлён, задача передана на повторное ревью.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "recount",
+          "origin": "external"
+        },
+        {
+          "name": "unity",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-DEPTH",
+      "title": "Read-only проверка графа нарезки",
+      "summary": "Проверены 750 issues и 492 PR, roadmap и реестр; новых подтверждённых ID в дорожках A–D не выявлено; C5.3, C6, B6 уже поставлены. Лимит codex unknown no_usage_limits; development main c21b120 отстаёт от origin/main на 6 коммитов; необходима повторная сверка актуального main.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-07",
+      "title": "Проверка стоимости GitHub Actions",
+      "summary": "PR #1243: public standard runners, timing и сценарий; остаток — обновить parallel-plan.md в базе",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-DEPTH-REST",
+      "title": "Сверка ЗР, M2–M6 и зависимостей",
+      "summary": "Read-only: base origin/main bec021e, development origin/main d0d4983, локальный development c21b120 отстаёт на 6. Проверены ЗР, M2–M6 и parallel-plan; 750 issues, предшествующая сверка 492 PR, свежий снимок очереди; новых подтверждённых готовых ID для нарезки не выявлено. #56 B6 частично сдан #984 и ждёт #117; #117 зависит от B6 и #114, #114 ждёт открытый C5 #62, C5 ждёт C5.3 #61 in-review: цикл #56↔#117 требует устранения в очереди после C5.3, не считать #56 ready автоматически. Из заблокированных с закрытыми формальными зависимостями только #56 и #40; #40 ждёт дату 2026-12-28 после PR #916, unblock dry-run пуст. M3 старт после M2, M4 после kill-критерия и Steam, M5 после M4, M6 после M5; ранняя подготовка представлена существующими задачами. t3_limits codex: unknown, no_usage_limits, exit 20.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MERGE-1243",
+      "title": "Проверка PR 1243 и worktree #74",
+      "summary": "PR 1243 head 124a3320, три required checks прошли, mergeable, без reviews и labels; файл docs в self-merge, остаток roadmap в base. Worktree #180 чистый на a6be555, fast-forward к origin/main bec021e невозможен после squash; удалённый main bec021e. t3_limits codex: no_usage_limits.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-DEPENDENCY-56",
+      "title": "Проверка блокировки B6 и 2.4",
+      "summary": "Сверены #56, #117, #826, PR #840/#984, ADR-003/004 и граф M2. Сетка поставлена, Unity EditMode относится к 2.4. Проверены зависимости и процедура swarm_seed. Очередь не изменялась.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-analyst",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-analyst",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-RECOVER-74",
+      "title": "Диагностика очереди ЗР-07",
+      "summary": "PR 1243 слит с Refs; остаток: обновить parallel-plan п. 10. Клейм 74 released; статус in-review ожидает grace 60 минут. Unity slots_free=2; при передаче этого значения next отказывает только not_ready. Codex limits unknown.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE",
+      "title": "Проверка переноса критерия Unity из B6 в 2.4",
+      "summary": "Клейм и release #17 успешны. #840 и #984 подтверждают сетку. Общий export упал на маркере #247 без id. Экспорт только #117 успешен, diff содержит критерий и hash. validate --online и plan вернули 1 из-за существующих game/** и sim/**. #56 и #117 не изменены. check 1 по #74 после #1243.",
+      "status": "blocked",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PARTIAL-74",
+      "title": "Диагностика повторной partial-delivery #74",
+      "summary": "Read-only: #1243 распознан как Refs; повторная partial-delivery использует общий 60-минутный grace от updated_at issue, released ref не является живым claim. Проверена история labels и связь с claim; доступный t3_limits отсутствует.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "general",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "general",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE-REPAIR",
+      "title": "Уточнение зон и проверки Unity в 2.4, завершение B6",
+      "summary": "Клейм #17. Точечный экспорт #117, validate --online, plan и apply --only 2.4 успешны. Проверено тело #117, изменены только зоны и критерий с hash 7774d3ce052a. B6 на сетке подтверждена #840/#984, 18/18 и 908 всего. Открытых PR и живого клейма #56 нет. Закрыта completed, комментарий 7753733862. Unblock снял partial-delivery только с #56. #117 ждёт #114. #17 освобождена в ready. Финальный snapshot 749/7/0, depth 4/12, check выявил прежнюю #74 in_review_without_pr после #1243, stale=false. Лимиты Codex unknown.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-CYCLE-2",
+      "title": "Проверка очереди: прогон 2",
+      "summary": "Свежий снимок: новых PR и issues нет; очередь ревью и слияний пуста; недоступные остатки 113 и 118, grace 74; needs_slicing без новых узлов.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-CYCLE-3",
+      "title": "Проверка очереди: прогон 3",
+      "summary": "Свежий снимок совпал с прогоном 2: новых PR, задач и изменений нет; ревью и слияний нет; два остатка требуют других машин; needs_slicing без новых узлов.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:18:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/124-journal-integration",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:18:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/61-network-session",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:18:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1241-unity-proof-privacy",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:20:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:20:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:21:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:22:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:23:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1241,
+      "pr": null,
+      "task_id": "FU-CI-LOCAL-DEV-UNITY-PROOF-PRIVACY",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:27:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:28:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:30:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/74-unity-ci-measurements",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:33:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:33:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T23:34:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:35:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:40:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:42:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T23:45:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T23:47:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 0,
+        "updated": 1,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 0,
+        "blocked": 1,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T23:47:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "action": "closed",
+        "state_reason": "completed",
+        "merged_prs": [
+          840,
+          984
+        ],
+        "unity_issue": 117
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T23:48:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "from": "partial-delivery",
+        "to": null
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T23:48:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-15T23:51:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "o-mac",
+      "details": {
+        "actions": [
+          {
+            "issue": 56,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

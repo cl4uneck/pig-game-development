@@ -1,0 +1,458 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_swarm_206d11",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "d7aed10780f4ab25f967a92c04a3e29451832206",
+  "orchestrator_model": "openai/gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-REVIEW-253-282",
+      "title": "PR review 253-282",
+      "summary": "Review complete. Active interval unavailable.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-187",
+      "title": "PR review 187",
+      "summary": "Review complete. Active interval unavailable.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-base35",
+      "title": "PR review base35",
+      "summary": "Review complete. Active interval unavailable.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-33-266",
+      "title": "PR review 33-266",
+      "summary": "Review complete. Active interval unavailable.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-282-SYNC",
+      "title": "Validate 8 heads",
+      "summary": "Passed all eight doc gates. No measured active interval.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "openai/gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-280-36",
+      "title": "Review K3 audit",
+      "summary": "K3 #280 and base #36. No measured duration.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-30-22",
+      "title": "Review amended PR descriptions 30 and 22",
+      "summary": "Reviewer-estimated duration. Prior issues addressed, conflicts on #22 and #254.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 90,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-254",
+      "title": "Review amended PR descriptions 254",
+      "summary": "Reviewer-estimated duration. Prior issues addressed, conflicts on #22 and #254.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 130,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "swarm_events": [
+    {
+      "type": "review",
+      "at": "2026-12-12T01:29:58Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 35,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "COUNTER",
+        "sha": "d76d73b5f231ebae078c51f2055f661e2fa30817"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T01:30:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 253,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "a77b474e1c577b81a73256c05aef72bc5f052f38"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T01:30:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 266,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "fb87922443ef21371a17e2d377a3153138d29d68"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T01:39:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 280,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "b53b3707c74f9f1538c44f22c8f2a641e52fc2cd"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-12T01:39:37Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 36,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RETURN_FOR_REVISION",
+        "sha": "0647e8d536ea3ae325582d4294c85d1a88e99fb1"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T01:59:48Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 30,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "d400a13d70e0368a2a551d60d9e952a18300f1ec"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T01:59:51Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": null,
+      "pr": 22,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "fd7abf900d5e4135bc597f428ad9760b38739a2a"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-12T02:00:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 254,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": null,
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "e64a05483b18607fab280ce7d97387f44abc9990"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T02:06:35Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 111,
+      "pr": 30,
+      "task_id": "ЗР-23",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K0",
+        "sha": "d400a13d70e0368a2a551d60d9e952a18300f1ec"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T02:37:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 250,
+      "pr": 253,
+      "task_id": "SW-FEWER-TASKS",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K1",
+        "sha": "a77b474e1c577b81a73256c05aef72bc5f052f38"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-12T02:55:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 234,
+      "pr": 236,
+      "task_id": "SI-GUARD-SYSPATH",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "class": "K3",
+        "sha": "a5f6a51e86460c6c3653f094f2efe4ef9e03d01c"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": 30.0
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.satiety_boundaries.normal_upper",
+  "unit": "satiety out of 100",
+  "value": 80,
+  "min": 10,
+  "max": 95,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); hungry is below 30, normal is 30-79, overeaten is 80 and above; eating never resets fatigue (R12); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

@@ -1,0 +1,87 @@
+{
+  "schema": "deathclip.v1",
+  "id": "electric_fence.none",
+  "cause": "electric_fence",
+  "gore_level": "none",
+  "duration_s": 5.0,
+  "skippable": true,
+  "camera": {
+    "preset": "third_person",
+    "offset_m": [
+      1.6,
+      -1.2,
+      0.9
+    ],
+    "fov_deg": 45
+  },
+  "victim": {
+    "mode": "clip",
+    "clip": "pig.death_shock"
+  },
+  "steps": [
+    {
+      "t": 0.0,
+      "type": "sfx",
+      "id": "sfx.zap_short_01"
+    },
+    {
+      "t": 0.0,
+      "type": "shake",
+      "dur": 0.6
+    },
+    {
+      "t": 0.0,
+      "type": "vfx",
+      "set": "sparks_blue",
+      "gore": "none"
+    },
+    {
+      "t": 0.6,
+      "type": "freeze",
+      "dur": 0.4,
+      "time_scale": 0.0
+    },
+    {
+      "t": 0.6,
+      "type": "vfx",
+      "set": "smoke_puff",
+      "gore": "none"
+    },
+    {
+      "t": 1.0,
+      "type": "squash",
+      "dur": 0.4,
+      "curve": [
+        [
+          0,
+          1.0
+        ],
+        [
+          0.15,
+          0.7
+        ],
+        [
+          0.3,
+          1.15
+        ],
+        [
+          0.4,
+          1.0
+        ]
+      ]
+    },
+    {
+      "t": 1.2,
+      "type": "caption",
+      "dur": 1.4,
+      "key": "death.cause.electric_fence"
+    },
+    {
+      "t": 2.6,
+      "type": "fade",
+      "dur": 0.4
+    }
+  ],
+  "coop_visibility": "victim_fullscreen_others_inworld",
+  "notes": "Draft example from toolkit-anim; tone not yet voted (roadmap 2.7)."
+}

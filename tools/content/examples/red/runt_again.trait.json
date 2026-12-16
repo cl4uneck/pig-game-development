@@ -1,0 +1,12 @@
+{
+  "id": "trait.runt",
+  "nameKey": "traits.runt.name",
+  "descKey": "traits.runt.desc",
+  "polarity": "negative",
+  "statMods": {},
+  "grantsTags": [],
+  "revokesTags": [],
+  "scoreMult": 0.9,
+  "inheritWeight": 0.4,
+  "exclusiveGroup": null
+}

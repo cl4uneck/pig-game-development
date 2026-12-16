@@ -1,0 +1,1543 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_b8a214",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "logs/2026-12-10-l-run2",
+  "worktree": true,
+  "base_sha": "unknown",
+  "lead_model": "anthropic/claude-fable-5-2",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "ЗР-08-review",
+      "title": "Внутреннее ревью предложения crowd",
+      "summary": "CHANGES REQUESTED: 7 P1, 5 P2 на adc3cc8",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08-fix",
+      "title": "Правки предложения crowd по ревью",
+      "summary": "38a84ba; PR pig-game-base#6",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A2",
+      "title": "Сверка хостинга с ADR-007, предложение об отступлении",
+      "summary": "c4e339d; ревью Opus вернуло 3 P1",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A2-review",
+      "title": "Внутреннее ревью предложения по ADR-007",
+      "summary": "CHANGES REQUESTED: 3 P1, 8 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A2-fix",
+      "title": "Правки предложения по ADR-007 после ревью",
+      "summary": "139d543, b6b66af; PR pig-game-base#7",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-21",
+      "title": "Шаблон спецификации механики и рамки самостоятельности",
+      "summary": "4dd9da6; на внутреннем ревью",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A1",
+      "title": "Перенос истории 180-days в pig-game-development, карта слияния",
+      "summary": "task/19-import-game-code @ 1e16dff; 78 файлов; 524 теста OK; tools/check --ci rc=0",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1200,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 2,
+        "suites_passed": 2,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-08-review2",
+      "title": "Повторное внутреннее ревью crowd",
+      "summary": "1 новый P1 (бюджет стада ADR-003), 3 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 400,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A1-review",
+      "title": "Внутреннее ревью переноса кода игры",
+      "summary": "CHANGES REQUESTED: 1 P1, 5 P2; охрана/секреты/карта подтверждены",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-01-A1-fix",
+      "title": "Правки переноса по ревью",
+      "summary": "60396b9; PR dev#157",
+      "status": "done",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 3,
+        "suites_passed": 3,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-21-review",
+      "title": "Внутреннее ревью шаблона спеки и рамок",
+      "summary": "CHANGES REQUESTED: 7 P1, 14 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-21-fix",
+      "title": "Правки шаблона и рамок по ревью",
+      "summary": "1e4932c",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08-fix2",
+      "title": "Правки предложения crowd по повторному ревью",
+      "summary": "Закрыты замечания второго раунда; голова 5ba3196",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-25-record",
+      "title": "Запись решения лида о визуальном стиле",
+      "summary": "design/visual-style/README.md, три скриншота-референса, реестр, карточка ЗР-25; PR base#8",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-net-relay",
+      "title": "Исследование: Unity Relay, Lobby, EOS P2P",
+      "summary": "Чекпоинт net-relay.research.json, 15 утверждений",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        },
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-net-direct",
+      "title": "Исследование: прямой IP, Tailscale, ZeroTier, AppID 480",
+      "summary": "Чекпоинт net-direct.research.json",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        },
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-distribution",
+      "title": "Исследование: раздача сборки без itch.io",
+      "summary": "Чекпоинт distribution.research.json, 15 утверждений",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        },
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-autotest-steamworks",
+      "title": "Исследование: автотесты, критерий 5 M3, Steamworks.NET",
+      "summary": "Чекпоинт autotest-steamworks.research.json, 13 утверждений",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-verify",
+      "title": "Облегчённая проверка ключевых утверждений ЗР-03",
+      "summary": "15 проверок: 11 подтверждено, 2 исправлено, 2 не проверено; key-claims.verify.json",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        },
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-synth",
+      "title": "Синтез ЗР-03 в ADR-002, роадмапу M3, критерий 5",
+      "summary": "Голова db6e650; 20 файлов; предложение",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-base-1",
+      "title": "Убрать «лида» и роли людей: база, первый проход",
+      "summary": "Голова 04f9ec4; 18 файлов, 67 замен; список правил с неравным весом",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-dev",
+      "title": "Убрать «лида» и роли людей: репозиторий разработки",
+      "summary": "Голова e7036b2; 9 файлов; lead-mac → oleksandr-mac; охранные файлы хук не дал менять",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-review",
+      "title": "Внутреннее ревью синтеза ЗР-03",
+      "summary": "CHANGES REQUESTED: P0 нет, 3 P1, 12 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-base-2",
+      "title": "Равный вес вместо «владельцев»: база, второй проход",
+      "summary": "Голова c3a506a; 28 файлов",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-fix",
+      "title": "Правки синтеза ЗР-03 по ревью",
+      "summary": "Голова 4fded2e; все P1 и P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-base-review",
+      "title": "Внутреннее ревью правок TEAM-01 в базе",
+      "summary": "CHANGES REQUESTED: 5 P1 (правило ничьей против протокола, ADR-004, INDEX из coverage.json, пропуски, статус), 5 P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-base-fix",
+      "title": "Правки TEAM-01 в базе по ревью",
+      "summary": "Голова e1106d6; все P1 и P2",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-10T07:43:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 47,
+            "action": "label_stale"
+          }
+        ]
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T07:44:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-10_o-e-lytvynskyi_swarm_cf37e0",
+        "reason": "idle"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T07:45:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/19-import-game-code",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T07:47:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 75,
+      "pr": null,
+      "task_id": "ЗР-21",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/75-spec-format-autonomy",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T07:53:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T07:53:31Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 47,
+      "pr": 6,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T07:55:22Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 19,
+      "pr": 7,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-10T07:55:22Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 19,
+      "pr": 7,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "topic": "ADR-007 hosting deviation"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-10T07:55:22Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 47,
+      "pr": 6,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "topic": "crowd tag definition"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T07:55:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "needs_human",
+      "at": "2026-12-10T07:58:07Z",
+      "repo": null,
+      "issue": 156,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "for": "L",
+        "about": "Р24: кооп-механизм вне тега crowd",
+        "from_issue": 47
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T08:05:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 69,
+      "pr": null,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/69-killtest-network",
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:08:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": 157,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T08:08:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T08:15:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 75,
+      "pr": null,
+      "task_id": "ЗР-21",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:15:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 75,
+      "pr": 158,
+      "task_id": "ЗР-21",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "1e4932ca59d9a1d6ab5afaf343ecda56542c1ae8",
+        "class": "K1"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T08:19:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 159,
+      "pr": null,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:29:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 159,
+      "pr": 160,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "e7036b2",
+        "class": "K1"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:29:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 159,
+      "pr": 161,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "83bef28",
+        "class": "K3"
+      }
+    },
+    {
+      "type": "needs_human",
+      "at": "2026-12-10T08:29:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 162,
+      "pr": null,
+      "task_id": "H-TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "reason": "файлы защиты меняет только человек в режиме обслуживания"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T08:30:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T08:30:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 69,
+      "pr": null,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-10T08:30:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 159,
+      "pr": null,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T08:32:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 69,
+      "pr": null,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:32:17Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 69,
+      "pr": 9,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "4fded2e6d6c8015c60f5a2464a54f9621628c1ae"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-10T08:32:17Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 69,
+      "pr": 9,
+      "task_id": "ЗР-03",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "4fded2e6d6c8015c60f5a2464a54f9621628c1ae"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-10T08:34:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 19,
+      "pr": null,
+      "task_id": "ЗР-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "branch": "task/19-import-game-code",
+        "head_sha": "60396b9b0508df8cc4059f19ce6f9f9da1a6b90c"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T08:36:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 159,
+      "pr": null,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T08:36:02Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 159,
+      "pr": 10,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "e1106d6cef0f6617d886d51cecf6a7abcf49d880"
+      }
+    },
+    {
+      "type": "proposal",
+      "at": "2026-12-10T08:36:02Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 159,
+      "pr": 10,
+      "task_id": "TEAM-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "head": "e1106d6cef0f6617d886d51cecf6a7abcf49d880"
+      }
+    },
+    {
+      "type": "stop",
+      "at": "2026-12-10T08:36:56Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "reason": "3 клейма за запуск исчерпаны, открытых PR больше 5, чужих PR на ревью и слияние нет"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 100.0,
+      "end_left_pct": 55.0
+    }
+  }
+}
