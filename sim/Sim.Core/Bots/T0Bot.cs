@@ -75,7 +75,7 @@ namespace Sim.Core.Bots
         private long _waitUntil;
         private bool _travelling;
         private int _routeStep;
-        private string _target = "";
+        private T0KeyPoint? _target;
 
         public ControllerKind Kind { get; }
         public int PlayerSlot { get; }
@@ -123,8 +123,14 @@ namespace Sim.Core.Bots
 
             if (_travelling)
             {
-                _travelling = false;
                 T0KeyPoint? at = _world.Map.KeyPointAt(pig.X, pig.Z);
+                if (Policy == Route && _target != null && (at != _target || pig.X != _target.X || pig.Z != _target.Z))
+                {
+                    if (tick >= _waitUntil) ResumeRoute(pig, at, _target, queue, tick);
+                    return;
+                }
+
+                _travelling = false;
                 bool interact = Assignment != null && at != null && at.Type != "exit";
                 if (interact) Send(queue, tick, T0CommandKind.Interact, 0, 0);
                 else _waitUntil = tick + _dwellTicks;
@@ -136,9 +142,25 @@ namespace Sim.Core.Bots
 
             T0KeyPoint? next = NextTarget(pig, tick);
             if (next == null) return;
-            _target = next.Id;
+            _target = next;
             _travelling = true;
             Send(queue, tick, T0CommandKind.MoveTo, next.X, next.Z);
+        }
+
+        private void ResumeRoute(T0Pig pig, T0KeyPoint? at, T0KeyPoint target, CommandQueue queue, long tick)
+        {
+            int x = target.X, z = target.Z;
+            if (at == target)
+            {
+                // Stop inside the last cell: a same-cell MoveTo has no waypoints. Re-enter from
+                // the approach cell so the world records a completed move (including escape).
+                int dx = pig.X - x, dz = pig.Z - z;
+                if (Math.Abs(dx) > Math.Abs(dz)) x += Math.Sign(dx) * T0Map.CellMm;
+                else z += Math.Sign(dz) * T0Map.CellMm;
+            }
+            Send(queue, tick, T0CommandKind.MoveTo, x, z);
+            // Retry immediately on the first interruption, then bound path queries for an isolated goal.
+            _waitUntil = tick + SimTick.Hz;
         }
 
         /// <summary>Apply the same assignment to the caller's final outcome (M4 corpus runner).</summary>
@@ -182,7 +204,7 @@ namespace Sim.Core.Bots
             writer.Write(_waitUntil);
             writer.Write(_travelling ? 1 : 0);
             writer.Write(_routeStep);
-            writer.Write(_target);
+            writer.Write(_target?.Id ?? "");
             Assignment?.WriteState(writer);
         }
     }
