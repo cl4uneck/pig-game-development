@@ -61,6 +61,17 @@ namespace Sim.Core
             }
         }
 
+        internal SiblingState(int id, bool isAlive, ulong controllerPeerId, float weightKg, int nextThresholdIndex,
+            IEnumerable<string> skills)
+        {
+            Id = id;
+            IsAlive = isAlive;
+            ControllerPeerId = controllerPeerId;
+            WeightKg = weightKg;
+            NextThresholdIndex = nextThresholdIndex;
+            _skills = new List<string>(skills);
+        }
+
         internal bool HasSkill(string skillId) => _skills.Contains(skillId);
 
         internal void AddSkill(string skillId)
@@ -156,6 +167,9 @@ namespace Sim.Core
         public const float DefaultOffscreenGrowthFactor = 0.7f;
         public const long DefaultChoiceTimeoutTicks = 20L * SimTick.Hz;
 
+        /// <summary>RNG stream feeding the PCG32 skill choices on weight thresholds (R23).</summary>
+        internal const string RelayStreamName = "litter.relay";
+
         private readonly List<SiblingState> _siblings = new List<SiblingState>();
         private readonly Dictionary<int, SiblingState> _siblingsById = new Dictionary<int, SiblingState>();
         private readonly Dictionary<ulong, int> _lastPigByPeer = new Dictionary<ulong, int>();
@@ -164,14 +178,20 @@ namespace Sim.Core
         private readonly List<float> _weightThresholdsKg = new List<float>();
         private readonly List<string> _breedSkillPool = new List<string>();
         private readonly List<string> _litterTraits = new List<string>();
-        private readonly Pcg32 _rng;
+        private Pcg32 _rng;
 
-        public float OffscreenGrowthFactor { get; }
-        public long ChoiceTimeoutTicks { get; }
+        public float OffscreenGrowthFactor { get; private set; }
+        public long ChoiceTimeoutTicks { get; private set; }
         public IReadOnlyList<SiblingState> Siblings => _siblings;
         public IReadOnlyList<string> LitterTraits => _litterTraits;
         public IReadOnlyList<float> WeightThresholdsKg => _weightThresholdsKg;
         public IReadOnlyList<string> BreedSkillPool => _breedSkillPool;
+
+        internal ulong RunSeed { get; private set; }
+        internal ulong RngState => _rng.State;
+        internal IReadOnlyDictionary<ulong, int> LastPigByPeer => _lastPigByPeer;
+        internal IReadOnlyDictionary<ulong, long> PendingChoiceDeadlines => _pendingChoiceDeadlines;
+        internal IReadOnlyCollection<ulong> EliminatedPeers => _eliminatedPeers;
 
         public int FreeSiblingCount
         {
@@ -223,7 +243,8 @@ namespace Sim.Core
 
             OffscreenGrowthFactor = offscreenGrowthFactor;
             ChoiceTimeoutTicks = choiceTimeoutTicks;
-            _rng = RngStreams.Create(runSeed, "litter.relay");
+            RunSeed = runSeed;
+            _rng = RngStreams.Create(runSeed, RelayStreamName);
 
             if (weightThresholdsKg != null)
             {
@@ -277,6 +298,92 @@ namespace Sim.Core
             }
 
             _siblings.Sort((a, b) => a.Id.CompareTo(b.Id));
+        }
+
+        /// <summary>
+        /// Rebuilds a validated snapshot state (see <see cref="LitterRelaySnapshot"/>): the caller
+        /// checks ranges, canonical order, binding relationships and owner uniqueness first.
+        /// </summary>
+        internal LitterRelayState(
+            ulong runSeed,
+            ulong rngState,
+            float offscreenGrowthFactor,
+            long choiceTimeoutTicks,
+            IEnumerable<float> weightThresholdsKg,
+            IEnumerable<string> breedSkillPool,
+            IEnumerable<string> litterTraits,
+            IEnumerable<SiblingState> siblings,
+            IEnumerable<KeyValuePair<ulong, int>> lastPigByPeer,
+            IEnumerable<KeyValuePair<ulong, long>> pendingChoiceDeadlines,
+            IEnumerable<ulong> eliminatedPeers)
+        {
+            RunSeed = runSeed;
+            OffscreenGrowthFactor = offscreenGrowthFactor;
+            ChoiceTimeoutTicks = choiceTimeoutTicks;
+            _rng = RngStreams.Create(runSeed, RelayStreamName);
+            _rng.Restore(rngState);
+
+            _weightThresholdsKg.AddRange(weightThresholdsKg);
+            _breedSkillPool.AddRange(breedSkillPool);
+            _litterTraits.AddRange(litterTraits);
+            foreach (SiblingState sibling in siblings)
+            {
+                _siblings.Add(sibling);
+                _siblingsById.Add(sibling.Id, sibling);
+            }
+            foreach (KeyValuePair<ulong, int> binding in lastPigByPeer)
+            {
+                _lastPigByPeer.Add(binding.Key, binding.Value);
+            }
+            foreach (KeyValuePair<ulong, long> pending in pendingChoiceDeadlines)
+            {
+                _pendingChoiceDeadlines.Add(pending.Key, pending.Value);
+            }
+            foreach (ulong peer in eliminatedPeers)
+            {
+                _eliminatedPeers.Add(peer);
+            }
+        }
+
+        /// <summary>Adopts an already validated state in place; used by snapshot restore into a live instance.</summary>
+        internal void Adopt(LitterRelayState source)
+        {
+            RunSeed = source.RunSeed;
+            OffscreenGrowthFactor = source.OffscreenGrowthFactor;
+            ChoiceTimeoutTicks = source.ChoiceTimeoutTicks;
+            _rng = source._rng;
+
+            _weightThresholdsKg.Clear();
+            _weightThresholdsKg.AddRange(source._weightThresholdsKg);
+            _breedSkillPool.Clear();
+            _breedSkillPool.AddRange(source._breedSkillPool);
+            _litterTraits.Clear();
+            _litterTraits.AddRange(source._litterTraits);
+
+            _siblings.Clear();
+            _siblingsById.Clear();
+            for (int i = 0; i < source._siblings.Count; i++)
+            {
+                SiblingState sibling = source._siblings[i];
+                _siblings.Add(sibling);
+                _siblingsById.Add(sibling.Id, sibling);
+            }
+
+            _lastPigByPeer.Clear();
+            foreach (KeyValuePair<ulong, int> binding in source._lastPigByPeer)
+            {
+                _lastPigByPeer.Add(binding.Key, binding.Value);
+            }
+            _pendingChoiceDeadlines.Clear();
+            foreach (KeyValuePair<ulong, long> pending in source._pendingChoiceDeadlines)
+            {
+                _pendingChoiceDeadlines.Add(pending.Key, pending.Value);
+            }
+            _eliminatedPeers.Clear();
+            foreach (ulong peer in source._eliminatedPeers)
+            {
+                _eliminatedPeers.Add(peer);
+            }
         }
 
         public SiblingState? GetSibling(int pigId) =>
