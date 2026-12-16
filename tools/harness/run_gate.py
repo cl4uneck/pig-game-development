@@ -102,15 +102,20 @@ def resolve_tools_python(tools_dir, explicit):
     return sys.executable
 
 
-def collect_inputs(repo, spec, changed):
-    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+def matching_inputs(repo, spec, changed):
+    """Match names, including deletions, without opening paths supplied by a manifest."""
     globs = spec.get("globs", [])
     if spec.get("changed_only", True):
         pool = changed
     else:
         pool = sorted(set(changed) | {str(p.relative_to(repo).as_posix()) for p in pathlib.Path(repo).rglob("*")
                                       if p.is_file() and gl.EVIDENCE_DIRNAME not in p.parts and ".git" not in p.parts})
-    matched = sorted({f for f in pool for g in globs if match_glob(f, g)})
+    return sorted({f for f in pool for g in globs if match_glob(f, g)})
+
+
+def collect_inputs(repo, spec, changed):
+    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+    matched = matching_inputs(repo, spec, changed)
     existing = [os.path.join(repo, f) for f in matched if os.path.isfile(os.path.join(repo, f))]
     return matched, existing
 

@@ -156,7 +156,7 @@ def exercise(report, repo):
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
 
-    # Both checks refer to the same report. The optional one ran and failed,
+    # Two checks refer to different lists in the same report. The optional one failed,
     # so its custom list still carries required evidence, just as in run_gate.
     summary = "models/summary.json"
     definition["checks"][0]["report_attachments"] = {"report": summary}
@@ -165,26 +165,41 @@ def exercise(report, repo):
         "builtin": {"kind": "files_exist", "paths": ["absent"]}, "required": False,
         "report_attachments": {"report": summary, "key": "images"}, "red_test": "missing file",
     })
+    command = {"title": "Optional report", "impl": "ready", "lane": "any", "required": False,
+               "cmd": ["{python}", "-c", "pass"], "red_test": "missing report",
+               "report_attachments": {"report": summary}}
+    definition["checks"].extend([
+        {**command, "id": "fixture.no_inputs"},
+        {**command, "id": "fixture.force_run", "inputs": {"globs": ["absent"], "if_empty": "run"}},
+        {**command, "id": "fixture.match", "inputs": {"globs": ["fixture.txt"], "changed_only": False}},
+        {**command, "id": "fixture.skip", "inputs": {"globs": ["absent"]},
+         "report_attachments": {"report": "unused.json"}},
+    ])
     write_json(dod, definition)
     git("add", "dod")
     commit("Add report attachments")
-    exercise_reports(report, repo, run, verify, evidence, summary)
+    exercise_reports(report, repo, run, verify, hook, evidence, summary)
 
 
-def exercise_reports(report, repo, run, verify, evidence, summary):
+def exercise_reports(report, repo, run, verify, hook, evidence, summary):
     manifest = evidence / "manifest.json"
     source = evidence / summary
     preview = "models/sheets/preview.png"
     image = evidence / preview
     image.parent.mkdir(parents=True)
     image.write_bytes(b"preview")
-    (source.parent / "other.png").write_bytes(b"other")
+    other = source.parent / "other.png"
+    other.write_bytes(b"other")
     write_json(source, {"attachments": ["sheets/preview.png"] * 2, "images": ["other.png"]})
     digest = gl.sha256_file(source)
     report["fixture_report_sha256"] = digest
     expect(report, "green_report_run", invoke(*run, cwd=repo), 0, "overall", "green")
     clean = gl.load_json(manifest)
+    statuses = {c["id"]: c["status"] for c in clean["checks"]}
+    if statuses["fixture.optional"] != "fail" or statuses["fixture.skip"] != "skipped":
+        raise ValueError("expected an optional failure and a skipped command without a report")
     expect(report, "green_report_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+    expect(report, "green_report_hook", invoke(*hook, cwd=repo), 0, "decision", None)
 
     def without(path):
         return {**clean, **{key: [a for a in clean[key] if a["path"] != path]
@@ -205,8 +220,26 @@ def exercise_reports(report, repo, run, verify, evidence, summary):
         entries = [{**a, **change} if a["path"] == preview else a for a in clean["attachments"]]
         write_json(manifest, {**clean, "attachments": entries})
         expect(report, "red_preview_" + name, invoke(*verify, cwd=repo), 1, "code", "bad_manifest", preview)
-    write_json(manifest, without("models/other.png"))
+
+    def reject_status(original, cid, status):
+        checks = [{**c, "status": status} if c["id"] == cid else c for c in original["checks"]]
+        write_json(manifest, {**original, "checks": checks})
+        name = f"red_report_{cid}_{status}"
+        expect(report, name + "_verify", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", cid)
+        expect(report, name + "_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+
+    other.unlink()
+    omitted = without("models/other.png")
+    write_json(manifest, omitted)
     expect(report, "red_custom_key", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", "models/other.png")
+    for status in ("skipped", "not_run", "needs_human"):
+        reject_status(omitted, "fixture.optional", status)
+    other.write_bytes(b"other")
+    for cid in ("fixture.no_inputs", "fixture.force_run", "fixture.match"):
+        reject_status(clean, cid, "skipped")
+    write_json(manifest, clean)
+    expect(report, "green_restored_report_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+    expect(report, "green_restored_report_hook", invoke(*hook, cwd=repo), 0, "decision", None)
     write_json(manifest, without(summary))
     expect(report, "red_unindexed_report", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", summary)
 

@@ -53,6 +53,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the worktree: it would count
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gatelib as gl  # noqa: E402
 import gate_contract as contract  # noqa: E402
+from run_gate import matching_inputs  # noqa: E402
 
 VERSION = "0.5.0"
 STATE_FILE = "stop_gate_state.json"
@@ -63,7 +64,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
     exp = gl.expected_type(repo)
-    has_changes = bool(gl.changed_files(repo, _base(repo)))
+    changed = gl.changed_files(repo, _base(repo))
+    has_changes = bool(changed)
     if check_issue_label and has_changes:
         labels, err = gl.issue_label_types(repo, task)
         if labels is None:
@@ -128,6 +130,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     declared = {c["id"]: c for d in definitions for c in d["checks"]}
     if set(checks) != {"gate.scope", *declared} or checks["gate.scope"]["status"] != "pass":
         return False, "bad_manifest", "Список проверок или результат gate.scope не соответствует DoD."
+    # A shortened manifest must not hide a matching input, including a deletion.
+    input_paths = set(changed).union(m["repo"]["changed_files"])
     reports = {}
     for cid, spec in declared.items():
         check = checks[cid]
@@ -135,9 +139,21 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
                 or (check["status"] == "planned") != (spec["impl"] == "planned")
                 or (check["status"] == "pass" and check.get("evidence", []) != spec.get("evidence", []))):
             return False, "bad_manifest", "Проверка %s не соответствует DoD." % cid
-        if check["status"] in ("pass", "fail") and "report_attachments" in spec:
-            source = spec["report_attachments"]
-            reports.setdefault(source["report"], []).append(source)
+        if "report_attachments" not in spec or spec["impl"] != "ready":
+            continue
+        # Even an optional failure produces required attachments. Only a command
+        # skipped by run_gate for empty inputs may omit its report in a full run.
+        if check["status"] == "skipped":
+            inputs = spec.get("inputs")
+            if "builtin" in spec or not inputs or inputs.get("if_empty", "skip") != "skip":
+                return False, "bad_manifest", f"{cid}: DoD не разрешает пропуск проверки."
+            if matching_inputs(repo, inputs, input_paths):
+                return False, "bad_manifest", f"{cid}: проверка пропущена при наличии подходящих входов."
+            continue
+        if check["status"] not in ("pass", "fail"):
+            return False, "bad_manifest", f"{cid}: недопустимый статус источника отчёта: {check['status']}."
+        source = spec["report_attachments"]
+        reports.setdefault(source["report"], []).append(source)
     unindexed = reports.keys() - {f["path"] for f in m["files"]}
     if unindexed:
         return False, "bad_manifest", "В индексе нет отчётов DoD: " + ", ".join(sorted(unindexed))
