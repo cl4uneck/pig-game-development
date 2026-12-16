@@ -60,7 +60,10 @@ namespace Pig.Net.Tests
                 if (vote.YesCount == 2 && vote.CountdownMode == VoteCountdownMode.Unanimous) unanimous = true;
             };
             _guest.CastVote(VoteChoice.No);
-            long first = _guest.Latest.Tick + 15;
+            // Local NGO tick callbacks can drift against server time over a long run.
+            // Keep a fixed input lead on the last *received* tick and fill gaps after packet loss.
+            const int lead = 15;
+            long first = _guest.Latest.Tick + lead;
             long final = first + commands - 1;
             _guest.Reconciled += (tick, meters) =>
             {
@@ -68,17 +71,15 @@ namespace Pig.Net.Tests
             };
             void Input()
             {
-                if (inputs.Count >= commands) return;
                 long tick = first + inputs.Count;
                 var move = HerdProbeBot.Move(2, tick);
                 float before = _guest.LocalPosition.X;
                 bool sent = _guest.TrySendInput(move);
                 float dx = _guest.LocalPosition.X - before;
-                inputs.Add(new { tick, localTick = _guest.LocalTick, dx, move.Arg0, sent });
+                inputs.Add(new { tick, localTick = _guest.LocalTick, baseTick = _guest.Latest.Tick, dx, move.Arg0, sent });
                 if (!sent || tick != _guest.LocalTick || Math.Abs(dx - move.Arg0 * SimTick.SecondsPerTick) > .00001)
                     _errors.Add($"input {tick}");
             }
-            _guest.Manager.NetworkTickSystem.Tick += Input;
             long displayed = 0;
             float jump = 0, speed = 0;
             bool accepted = false;
@@ -86,6 +87,8 @@ namespace Pig.Net.Tests
             while (inputs.Count < commands || _guest.Latest.Tick < final)
             {
                 Assert.That(timer.Elapsed.TotalSeconds, Is.LessThan(minutes * 60 + 30));
+                while (inputs.Count < commands && first + inputs.Count <= _guest.Latest.Tick + lead)
+                    Input();
                 if (vetoed && !accepted)
                 {
                     _guest.CastVote(VoteChoice.Yes);
@@ -110,7 +113,6 @@ namespace Pig.Net.Tests
                 }
                 yield return null;
             }
-            _guest.Manager.NetworkTickSystem.Tick -= Input;
             var end = transport.GetNetworkDriver().GetStatistics();
             double seconds = timer.Elapsed.TotalSeconds;
             var tx = end.TxTotalBytes - start.TxTotalBytes;
@@ -124,7 +126,7 @@ namespace Pig.Net.Tests
             var jerks = corrections.Where(c => c.meters > .3f).Select(c => c.tick).ToList();
             var metrics = new
             {
-                minutes, seconds, commands, npc_samples = errors.Count, speed, jump, ack, rtt,
+                minutes, seconds, commands, vetoed, unanimous, status, npc_samples = errors.Count, speed, jump, ack, rtt,
                 divergence_p95_m = P95(errors), divergence_max_m = errors.Max(),
                 correction_p95_m = P95(corrections.Select(c => c.meters)), jerks = jerks.Count,
                 tx, bytes_out_per_sec = tx / seconds, errors = _errors
