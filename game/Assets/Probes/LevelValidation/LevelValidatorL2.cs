@@ -841,6 +841,51 @@ namespace Pig.LevelValidation
             }
         }
 
+        public string Diagnose(LayoutDescriptor layout, ValidationContext context)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var name in new[] { "Walkable", "narrow_gap", "soft_ground", "latch", "high_threshold", "crowd", "electric_fence" })
+                sb.AppendLine($"area {name}={NavMesh.GetAreaFromName(name)}");
+            var issues = new List<ValidationIssue>();
+            var placed = ResolveSlots(layout, issues);
+            var bySlot = placed.ToDictionary(p => p.Slot.SlotId, StringComparer.Ordinal);
+            var entries = CollectKeyPoints(bySlot, _skeleton.EntrySlotId, t => t == Spawn || t == Entry);
+            var exits = CollectKeyPoints(bySlot, _skeleton.ExitSlotId, t => t == Exit);
+            var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
+            var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
+            var verifiedMandatory = new HashSet<string>(_rules.VerifiedMandatoryTags, StringComparer.Ordinal);
+            foreach (var group in context.Profiles.GroupBy(p => p.SizeClass, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
+            {
+                float r = group.Max(p => p.WidthMm) * 0.0005f;
+                using var w = BuildWorldForSizeClass(placed, context, group.Key, r, null);
+                var data = w.Meshes[group.Key];
+                sb.AppendLine($"size={group.Key} radius={r} data={data != null} bounds={data?.sourceBounds}");
+                foreach (var profile in group)
+                {
+                    int mask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, false);
+                    var e0 = entries[0].WorldPos;
+                    var x0 = exits[0].WorldPos;
+                    bool se = NavMesh.SamplePosition(e0, out var ha, 0.35f, mask);
+                    bool sx = NavMesh.SamplePosition(x0, out var hb, 0.35f, mask);
+                    var pth = new NavMeshPath();
+                    bool cp = se && sx && NavMesh.CalculatePath(ha.position, hb.position, mask, pth);
+                    sb.AppendLine($"  profile={profile.Id} mask={mask} sampleE={se} sampleX={sx} calc={cp} status={pth.status}");
+                    foreach (var p in placed)
+                    foreach (var ed in p.Variation.Edges)
+                    {
+                        var f = p.NodeWorld[ed.From];
+                        var t = p.NodeWorld[ed.To];
+                        var m = p.EdgeMidWorld[ed.Id];
+                        bool ok1 = PathComplete(Vector3.zero, f, m, mask);
+                        bool ok2 = PathComplete(Vector3.zero, m, t, mask);
+                        if (!ok1 || !ok2)
+                            sb.AppendLine($"    FAIL edge {p.Slot.SlotId}/{ed.Id} ({ed.From}->{ed.To}) f={f} m={m} t={t} f->m={ok1} m->t={ok2}");
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
         private static ProfileRoutes CreateProfileRoutes(string id, bool reachesExit,
             IEnumerable<string> mandatory, IEnumerable<string> optional) =>
             new ProfileRoutes(id, reachesExit, mandatory, optional);

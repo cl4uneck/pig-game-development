@@ -27,6 +27,8 @@ namespace Pig.LevelValidation
             // 1. agree-pass
             var l1Pass = fixture.L1.Validate(layout, fixture.Context);
             var l2Pass = l2.Validate(layout, fixture.Context);
+            if (!l2Pass.Passed)
+                TestContext.WriteLine("L2 DIAG:\n" + l2.Diagnose(layout, fixture.Context));
             Assert.IsTrue(l1Pass.Passed, "agree-pass L1");
             Assert.IsTrue(l2Pass.Passed, "agree-pass L2: " + Encoding.UTF8.GetString(l2Pass.CanonicalBytes()));
             var agreePass = CompareSidePair("agree-pass", layout, "large", l1Pass, l2Pass);
