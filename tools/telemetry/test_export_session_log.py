@@ -70,6 +70,27 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertEqual(set(self.directory.iterdir()), {self.source, self.labels})
 
+    def test_strict_parser_matches_validator_and_preserves_output(self):
+        import test_validate_session_log as validation
+        base = validation.gline("run_started")
+        nested = json.loads(json.dumps(validation.gev("countermeasure_applied")))
+        nested["conditions"][0]["params"]["slotId"] += "\n"
+        cases = [
+            (base[:-1] + ', "runNumber": 8}', "parse_error"),
+            (base[:-1] + ', "diagnostics": {"exception": {"message": "secret", "message": "secret"}}}', "parse_error"),
+            (base[:-1] + ', "diagnostics": {"exception": {"inner": {"secret-key": "secret-value"}}}}', "unknown_field"),
+            (json.dumps(nested), "invalid_value"),
+        ]
+        for line, expected in cases:
+            with self.subTest(expected=expected):
+                self.output.write_text("existing", encoding="utf-8")
+                run = self.invoke(line + "\n")
+                report = self.assert_report(run, 1)
+                self.assertIn(expected, report)
+                self.assertIn(expected, [e["code"] for e in validation.v.validate_lines([line], validation.SCHEMA, True)[1]])
+                self.assertNotIn(b"secret", run.stdout + run.stderr)
+                self.assertEqual(self.output.read_text(encoding="utf-8"), "existing")
+
     def test_a_b_c_d(self):
         for name, (raw, expected, removed) in FIXTURES.items():
             with self.subTest(fixture=name):
