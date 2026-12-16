@@ -43,6 +43,9 @@ def expect(report, name, result, rc, field, value, stderr_contains=""):
 
 def exercise(report, repo):
     def git(*args):
+        # Each scenario can set its own comparison point in this disposable repo.
+        if args == ("branch", "main"):
+            args = ("branch", "-f", "main")
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def commit(message):
