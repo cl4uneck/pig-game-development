@@ -27,6 +27,46 @@ namespace Pig.Net.Tests
             if (type is LogType.Exception or LogType.Error or LogType.Assert) _errors.Add(type.ToString());
         }
 
+        [UnityTest]
+        public IEnumerator SamplingRecoversAfterHistoryEviction()
+        {
+            var key = Guid.NewGuid();
+            _host = new HerdProbePeer(key, LoopbackProfile.P0);
+            _guest = new HerdProbePeer(key, LoopbackProfile.P0, _host.Port);
+            var positions = new Vector3[HerdProbeWorld.Npcs];
+            long before = 0;
+            yield return Until(() => _guest.TrySampleNpcs(positions, out before));
+            // Keep receiving snapshots without rendering for longer than the entire buffer.
+            yield return Until(() => _guest.Latest.Tick >= before + 2 * SimTick.Hz);
+            Assert.That(_guest.TrySampleNpcs(positions, out long resumed), Is.True);
+            Assert.That(resumed, Is.GreaterThan(before + 3));
+            Assert.That(_guest.TrySampleNpcs(positions, out long next), Is.True);
+            Assert.That(next, Is.InRange(resumed + 1, resumed + 3));
+        }
+
+        private static bool CoversSession(List<long> ticks, long start, long end, int commands)
+        {
+            // Allow up to half a second between samples. At shutdown allow the
+            // three-tick interpolation delay plus one catch-up step.
+            if (ticks.Count <= commands / 2 || end - ticks[^1] > 6) return false;
+            long previous = start - 3;
+            foreach (long tick in ticks)
+            {
+                if (tick - previous > SimTick.Hz / 2) return false;
+                previous = tick;
+            }
+            return true;
+        }
+
+        [Test]
+        public void SamplingRejectsStallAfterMajority()
+        {
+            var ticks = Enumerable.Range(1, 101).Select(i => (long)i).ToList();
+            Assert.That(CoversSession(ticks, 0, 180, 180), Is.False);
+            ticks.Add(177);
+            Assert.That(CoversSession(ticks, 0, 180, 180), Is.False);
+        }
+
         [UnityTest, Timeout(1050000)]
         public IEnumerator P2HerdPredictionAndReliableVote()
         {
@@ -80,6 +120,8 @@ namespace Pig.Net.Tests
                 if (!sent || tick != _guest.LocalTick || Math.Abs(dx - move.Arg0 * SimTick.SecondsPerTick) > .00001)
                     _errors.Add($"input {tick}");
             }
+            var displayedTicks = new List<long>();
+            long startTick = _guest.Latest.Tick;
             long displayed = 0;
             float jump = 0, speed = 0;
             bool accepted = false;
@@ -109,10 +151,12 @@ namespace Pig.Net.Tests
                     }
                     samples.Add(new { tick, distances });
                     errors.AddRange(distances);
+                    displayedTicks.Add(tick);
                     displayed = tick;
                 }
                 yield return null;
             }
+            long endTick = _guest.Latest.Tick;
             var end = transport.GetNetworkDriver().GetStatistics();
             double seconds = timer.Elapsed.TotalSeconds;
             var tx = end.TxTotalBytes - start.TxTotalBytes;
@@ -136,12 +180,12 @@ namespace Pig.Net.Tests
             File.WriteAllText(Path.Combine(dir, "P2.json"), JsonConvert.SerializeObject(metrics));
             File.WriteAllText(Path.Combine(dir, "P2-ticks.json"), JsonConvert.SerializeObject(new
             {
-                inputs, samples, votes, corrections = corrections.Select(c => new { c.tick, c.meters })
+                startTick, endTick, inputs, samples, votes, corrections = corrections.Select(c => new { c.tick, c.meters })
             }));
             Debug.Log($"2.1.2 P2 {JsonConvert.SerializeObject(metrics)}");
             Assert.That(_errors, Is.Empty);
             Assert.That(vetoed && unanimous && status == VoteStatus.Passed, Is.True);
-            Assert.That(samples.Count, Is.GreaterThan(commands / 2));
+            Assert.That(CoversSession(displayedTicks, startTick, endTick, commands), Is.True);
             Assert.That(speed, Is.InRange(2.9f, 3.0001f));
             Assert.That(metrics.divergence_p95_m, Is.LessThanOrEqualTo(.3f));
             Assert.That(metrics.divergence_max_m, Is.LessThanOrEqualTo(1f));

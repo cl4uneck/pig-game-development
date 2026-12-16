@@ -219,13 +219,14 @@ namespace Pig.Net
         private void Replay() => LocalPosition =
             _prediction.ReplayOwnedPig(Latest, HerdProbeWorld.Guest, LocalTick, _pending).Position;
 
-        /// <summary>Sample all NPCs three ticks behind the latest frame. Catch up by at most 100 ms per render.</summary>
+        /// <summary>Sample all NPCs three ticks behind the latest frame. After eviction, resume at the oldest available frame.</summary>
         public bool TrySampleNpcs(Vector3[] positions, out long tick)
         {
             tick = (Latest?.Tick ?? 0) - 3;
-            if (_displayed > 0) tick = Math.Min(tick, _displayed + 3);
             if (_history.Count < 2 || _history.Peek().Tick > tick) return false;
             var left = _history.Peek();
+            // Limit normal catch-up to 100 ms per render, but never target an evicted tick.
+            if (_displayed > 0) tick = Math.Max(left.Tick, Math.Min(tick, _displayed + 3));
             foreach (var right in _history)
             {
                 if (right.Tick > tick)
