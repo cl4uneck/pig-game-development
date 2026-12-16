@@ -151,17 +151,27 @@ def _git_z(repo, *args, check=True):
     return [x.decode("utf-8", errors="replace") for x in p.stdout.split(b"\0") if x]
 
 
-def changed_files(repo, base):
-    """Files changed vs merge-base with base, plus uncommitted and untracked files (repo-relative, posix)."""
+class ComparisonBaseError(RuntimeError):
+    """The task's committed changes cannot be determined locally."""
+
+
+def changed_files(repo, base, *, require_base=False):
+    """Files changed vs merge-base, plus uncommitted and untracked files.
+
+    Stop requires a proven comparison. The runner may still collect local changes without a base.
+    """
     diff = ("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
             "--no-relative", "--ignore-submodules=none")
     out = set()
+    if not base and require_base:
+        raise ComparisonBaseError("Нет доступной базы сравнения. Восстанови origin/main или main.")
     if base:
         p = subprocess.run(["git", "-C", repo, "merge-base", base, "HEAD"], capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if p.returncode == 0:
-            mb = p.stdout.strip()
-            if mb:
-                out.update(_git_z(repo, *diff, mb, "HEAD", "--"))
+        mb = p.stdout.strip()
+        if p.returncode == 0 and mb:
+            out.update(_git_z(repo, *diff, mb, "HEAD", "--"))
+        elif require_base:
+            raise ComparisonBaseError("Не удалось найти общего предка HEAD и %s. Проверь историю веток." % base)
     if head_commit(repo):
         out.update(_git_z(repo, *diff, "--cached", "HEAD", "--", check=False))
     else:
