@@ -1,0 +1,146 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_Serafym-lab_swarm_5f3903",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T13:36:19.778405+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "t3-astra63-routing-v22",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "s-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:39:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1306,
+      "pr": null,
+      "task_id": "M4-SIM-CORE-BOT-ROSTER",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1306-m4-sim-core-bot-roster",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:47:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 115,
+      "pr": null,
+      "task_id": "2.1.3",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/115-network-sibling-join-npc-profiles",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T13:48:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 117,
+      "pr": null,
+      "task_id": "2.4",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/117-level-validator-net-layout",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:50:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1306,
+      "pr": null,
+      "task_id": "M4-SIM-CORE-BOT-ROSTER",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T13:50:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1306,
+      "pr": null,
+      "task_id": "M4-SIM-CORE-BOT-ROSTER",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:52:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 115,
+      "pr": null,
+      "task_id": "2.1.3",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T13:52:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 117,
+      "pr": null,
+      "task_id": "2.4",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-16T13:59:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 115,
+      "pr": null,
+      "task_id": "2.1.3",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "branch": "task/115-network-sibling-join-npc-profiles",
+        "head_sha": null
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-16T13:59:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 117,
+      "pr": null,
+      "task_id": "2.4",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "branch": "task/117-level-validator-net-layout",
+        "head_sha": null
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "quota",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T13:59:48.846650+00:00"
+}

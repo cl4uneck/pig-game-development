@@ -1,0 +1,8 @@
+{
+  "key": "lineage.generation_mult_centi_4",
+  "unit": "centi multiplier",
+  "value": 110,
+  "min": 110,
+  "max": 110,
+  "source": "§14 of m4-economy-progression-invariants.md (design, Q1 accepted at base#174): best_escape_stage 4 -> generation_mult 1.10, the final step is doubled (+4) as the full-path motivation (R7, R10)"
+}

@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Бэклог майлстоуна Pig Game",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "milestone",
+    "external_dependencies",
+    "tasks"
+  ],
+  "properties": {
+    "milestone": {
+      "$ref": "#/$defs/milestone"
+    },
+    "external_dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/task"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[^\\s\\[\\]]+$"
+    },
+    "roadmap_id": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+[a-z]?(?:\\.\\d+)*\\+?$"
+    },
+    "milestone": {
+      "enum": [
+        "M0",
+        "M1a",
+        "M1b",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ]
+    },
+    "person": {
+      "enum": [
+        "O",
+        "S",
+        "C"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "milestone",
+        "roadmap_rows",
+        "type",
+        "status",
+        "owner",
+        "for",
+        "priority",
+        "unity_editor",
+        "dod",
+        "track",
+        "repo",
+        "source",
+        "role",
+        "size",
+        "depends_on",
+        "files",
+        "goal",
+        "acceptance",
+        "evidence"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "milestone": {
+          "$ref": "#/$defs/milestone"
+        },
+        "roadmap_rows": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/roadmap_id"
+          }
+        },
+        "type": {
+          "enum": [
+            "task",
+            "decision",
+            "human"
+          ]
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "blocked",
+            "done",
+            "deferred"
+          ]
+        },
+        "owner": {
+          "$ref": "#/$defs/person"
+        },
+        "for": {
+          "enum": [
+            "O",
+            "S",
+            "C",
+            null
+          ]
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "unity_editor": {
+          "type": "boolean"
+        },
+        "dod": {
+          "type": "string",
+          "pattern": "^tools/dod/[a-z][a-z0-9-]*\\.json$"
+        },
+        "track": {
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "meta",
+            null
+          ]
+        },
+        "repo": {
+          "enum": [
+            "development",
+            "base"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/text"
+        },
+        "role": {
+          "$ref": "#/$defs/text"
+        },
+        "size": {
+          "enum": [
+            "S",
+            "M",
+            "L",
+            null
+          ]
+        },
+        "depends_on": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "files": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          }
+        },
+        "goal": {
+          "$ref": "#/$defs/text"
+        },
+        "acceptance": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "notes": {
+          "$ref": "#/$defs/text"
+        },
+        "human_kind": {
+          "enum": [
+            "auth",
+            "license",
+            "modal",
+            "secret",
+            "payment",
+            "style",
+            "playtest",
+            "physical"
+          ]
+        },
+        "human_reason": {
+          "$ref": "#/$defs/text"
+        },
+        "tried": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "if": {
+        "properties": {
+          "type": {
+            "const": "human"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "human_kind",
+          "human_reason",
+          "tried"
+        ]
+      },
+      "else": {
+        "properties": {
+          "size": {
+            "enum": [
+              "S",
+              "M",
+              "L"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

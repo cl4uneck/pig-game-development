@@ -1,0 +1,8 @@
+{
+  "key": "layout.m3_module_count",
+  "unit": "modules",
+  "value": 8,
+  "min": 8,
+  "max": 10,
+  "source": "killtest-spec section 6 and R1, M3 composition (8-10 modules); value 8 is the lower bound of the composition range, not a team decision; the range [min, max] is a hypothesis (Q12), not set by the source."
+}

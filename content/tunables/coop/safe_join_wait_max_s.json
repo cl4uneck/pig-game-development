@@ -1,0 +1,8 @@
+{
+  "key": "coop.safe_join_wait_max_s",
+  "unit": "s",
+  "value": 10,
+  "min": 5,
+  "max": 20,
+  "source": "ADR-002, connection.safeJoinWaitMaxSeconds, killtest-spec section 6 and R20; value 10 comes from the decision; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}

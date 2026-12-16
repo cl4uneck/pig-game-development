@@ -1,0 +1,2852 @@
+{
+  "schema": "pig26-probe.v1",
+  "task": "2.6 (#139)",
+  "unity": "6000.3.30f1",
+  "batchmode": true,
+  "graphics_device": "Metal",
+  "gpu": "Apple M4 Pro",
+  "cpu": "Apple M4 Pro",
+  "created_utc": "2026-12-14T19:41:56Z",
+  "model": {
+    "asset": "Assets/Characters/Pig/Model/pig.fbx",
+    "source": "assets/source/pig/pig.fbx",
+    "sha256": "473842c391f8ef6a8a8b4aa2366e3aa0e43a518869483990941921a5c67b7e79",
+    "source_sha256": "473842c391f8ef6a8a8b4aa2366e3aa0e43a518869483990941921a5c67b7e79"
+  },
+  "fps": 30,
+  "substeps": 2,
+  "slope_deg": 20.0,
+  "thresholds": {
+    "source": "tools/anim/anim-thresholds.json",
+    "slide_cm_max": 2.0,
+    "penetration_cm_max": 1.0,
+    "hover_cm_max": 1.0,
+    "loop_rot_deg_max": 1.0,
+    "loop_root_cm_max": 0.5,
+    "perf_4_pigs_ms_max": 0.5
+  },
+  "clips_imported": [
+    {
+      "id": "idle",
+      "unity_name": "rig|idle",
+      "frames": 60,
+      "length_s": 2.0,
+      "length_frames": 60.0,
+      "loop": true,
+      "speed_mps": 0.0
+    },
+    {
+      "id": "walk",
+      "unity_name": "rig|walk",
+      "frames": 20,
+      "length_s": 0.66667,
+      "length_frames": 20.0,
+      "loop": true,
+      "speed_mps": 0.22
+    },
+    {
+      "id": "trot",
+      "unity_name": "rig|trot",
+      "frames": 16,
+      "length_s": 0.53333,
+      "length_frames": 16.0,
+      "loop": true,
+      "speed_mps": 0.52
+    },
+    {
+      "id": "run",
+      "unity_name": "rig|run",
+      "frames": 12,
+      "length_s": 0.4,
+      "length_frames": 12.0,
+      "loop": true,
+      "speed_mps": 0.85
+    },
+    {
+      "id": "eat",
+      "unity_name": "rig|eat",
+      "frames": 48,
+      "length_s": 1.6,
+      "length_frames": 48.0,
+      "loop": true,
+      "speed_mps": 0.0
+    },
+    {
+      "id": "sniff",
+      "unity_name": "rig|sniff",
+      "frames": 60,
+      "length_s": 2.0,
+      "length_frames": 60.0,
+      "loop": true,
+      "speed_mps": 0.0
+    },
+    {
+      "id": "downed",
+      "unity_name": "rig|downed",
+      "frames": 60,
+      "length_s": 2.0,
+      "length_frames": 60.0,
+      "loop": true,
+      "speed_mps": 0.0
+    },
+    {
+      "id": "getup",
+      "unity_name": "rig|getup",
+      "frames": 60,
+      "length_s": 2.0,
+      "length_frames": 60.0,
+      "loop": false,
+      "speed_mps": 0.0
+    }
+  ],
+  "clips_missing": [],
+  "clip_curves": [
+    {
+      "clip": "idle",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "walk",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "trot",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "run",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "eat",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "sniff",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "downed",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    },
+    {
+      "clip": "getup",
+      "bindings": 312,
+      "rotation_bones": 31,
+      "position_bones": 31,
+      "ik_bones_without_rotation": [],
+      "root_has_position": true
+    }
+  ],
+  "rig": {
+    "bones": 30,
+    "skin_bones": 30,
+    "tris": 760,
+    "blend_shapes": [
+      "thin",
+      "fat"
+    ],
+    "forward": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "bind_pose_size_m": [
+      0.3063,
+      0.3356,
+      0.6724
+    ],
+    "legs": [
+      {
+        "id": "FL",
+        "upper_m": 0.0845,
+        "lower_m": 0.0861
+      },
+      {
+        "id": "FR",
+        "upper_m": 0.0845,
+        "lower_m": 0.0861
+      },
+      {
+        "id": "HL",
+        "upper_m": 0.0845,
+        "lower_m": 0.0829
+      },
+      {
+        "id": "HR",
+        "upper_m": 0.0845,
+        "lower_m": 0.0829
+      }
+    ]
+  },
+  "clips": [
+    {
+      "clip": "idle",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.001,
+      "sole_penetration_cm": 0.001,
+      "mesh_penetration_cm": 0.001,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "walk",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.072,
+      "hover_cm": 0.014,
+      "sole_penetration_cm": 0.059,
+      "mesh_penetration_cm": 0.081,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.22,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              7
+            ],
+            [
+              15,
+              20
+            ]
+          ],
+          "slide_cm": 0.072,
+          "hover_cm": 0.014,
+          "penetration_cm": 0.059,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              5,
+              17
+            ]
+          ],
+          "slide_cm": 0.072,
+          "hover_cm": 0.014,
+          "penetration_cm": 0.059,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              12
+            ],
+            [
+              20,
+              20
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.014,
+          "penetration_cm": 0.058,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              2
+            ],
+            [
+              10,
+              20
+            ]
+          ],
+          "slide_cm": 0.069,
+          "hover_cm": 0.014,
+          "penetration_cm": 0.058,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "trot",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.122,
+      "hover_cm": 0.041,
+      "sole_penetration_cm": 0.143,
+      "mesh_penetration_cm": 0.161,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.52,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.005,
+          "hover_cm": 0.04,
+          "penetration_cm": 0.063,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.122,
+          "hover_cm": 0.04,
+          "penetration_cm": 0.143,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.114,
+          "hover_cm": 0.041,
+          "penetration_cm": 0.1,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.004,
+          "hover_cm": 0.041,
+          "penetration_cm": 0.053,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "run",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.197,
+      "hover_cm": 0.035,
+      "sole_penetration_cm": 0.202,
+      "mesh_penetration_cm": 0.226,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.85,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              5,
+              8
+            ]
+          ],
+          "slide_cm": 0.177,
+          "hover_cm": 0.02,
+          "penetration_cm": 0.202,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              6,
+              9
+            ]
+          ],
+          "slide_cm": 0.179,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.2,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              3
+            ],
+            [
+              12,
+              12
+            ]
+          ],
+          "slide_cm": 0.006,
+          "hover_cm": 0.023,
+          "penetration_cm": 0.106,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              1,
+              4
+            ]
+          ],
+          "slide_cm": 0.197,
+          "hover_cm": 0.035,
+          "penetration_cm": 0.181,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "eat",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.002,
+      "sole_penetration_cm": 0.002,
+      "mesh_penetration_cm": 0.156,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "sniff",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "downed",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "getup",
+      "ground": "flat",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": false,
+      "loop_rot_deg": 65.33,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 0.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "idle",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.001,
+      "sole_penetration_cm": 0.001,
+      "mesh_penetration_cm": 0.001,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "walk",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.057,
+      "hover_cm": 0.013,
+      "sole_penetration_cm": 0.055,
+      "mesh_penetration_cm": 0.077,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.22,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              7
+            ],
+            [
+              15,
+              20
+            ]
+          ],
+          "slide_cm": 0.057,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              5,
+              17
+            ]
+          ],
+          "slide_cm": 0.057,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              12
+            ],
+            [
+              20,
+              20
+            ]
+          ],
+          "slide_cm": 0.005,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              2
+            ],
+            [
+              10,
+              20
+            ]
+          ],
+          "slide_cm": 0.054,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "trot",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.088,
+      "hover_cm": 0.039,
+      "sole_penetration_cm": 0.134,
+      "mesh_penetration_cm": 0.152,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.52,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.021,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.059,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.081,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.134,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.088,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.094,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.015,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.049,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "run",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.155,
+      "hover_cm": 0.033,
+      "sole_penetration_cm": 0.19,
+      "mesh_penetration_cm": 0.214,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.85,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              5,
+              8
+            ]
+          ],
+          "slide_cm": 0.153,
+          "hover_cm": 0.019,
+          "penetration_cm": 0.19,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              6,
+              9
+            ]
+          ],
+          "slide_cm": 0.155,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.188,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              3
+            ],
+            [
+              12,
+              12
+            ]
+          ],
+          "slide_cm": 0.034,
+          "hover_cm": 0.021,
+          "penetration_cm": 0.1,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              1,
+              4
+            ]
+          ],
+          "slide_cm": 0.148,
+          "hover_cm": 0.033,
+          "penetration_cm": 0.17,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "eat",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.001,
+      "hover_cm": 0.002,
+      "sole_penetration_cm": 0.002,
+      "mesh_penetration_cm": 0.156,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "sniff",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "downed",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "getup",
+      "ground": "up20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": false,
+      "loop_rot_deg": 63.741,
+      "loop_root_cm": 0.274,
+      "speed_mps": -0.001,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "idle",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.001,
+      "sole_penetration_cm": 0.001,
+      "mesh_penetration_cm": 0.001,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "walk",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.097,
+      "hover_cm": 0.013,
+      "sole_penetration_cm": 0.055,
+      "mesh_penetration_cm": 0.077,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.22,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              7
+            ],
+            [
+              15,
+              20
+            ]
+          ],
+          "slide_cm": 0.097,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              5,
+              17
+            ]
+          ],
+          "slide_cm": 0.097,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              12
+            ],
+            [
+              20,
+              20
+            ]
+          ],
+          "slide_cm": 0.005,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              2
+            ],
+            [
+              10,
+              20
+            ]
+          ],
+          "slide_cm": 0.093,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "trot",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.179,
+      "hover_cm": 0.039,
+      "sole_penetration_cm": 0.134,
+      "mesh_penetration_cm": 0.152,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.52,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.022,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.059,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.179,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.134,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.156,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.094,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.013,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.049,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "run",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.272,
+      "hover_cm": 0.033,
+      "sole_penetration_cm": 0.19,
+      "mesh_penetration_cm": 0.214,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.85,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              5,
+              8
+            ]
+          ],
+          "slide_cm": 0.223,
+          "hover_cm": 0.019,
+          "penetration_cm": 0.19,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              6,
+              9
+            ]
+          ],
+          "slide_cm": 0.226,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.188,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              3
+            ],
+            [
+              12,
+              12
+            ]
+          ],
+          "slide_cm": 0.039,
+          "hover_cm": 0.021,
+          "penetration_cm": 0.1,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              1,
+              4
+            ]
+          ],
+          "slide_cm": 0.272,
+          "hover_cm": 0.033,
+          "penetration_cm": 0.17,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "eat",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.001,
+      "hover_cm": 0.002,
+      "sole_penetration_cm": 0.002,
+      "mesh_penetration_cm": 0.156,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "sniff",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "downed",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "getup",
+      "ground": "down20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": false,
+      "loop_rot_deg": 63.741,
+      "loop_root_cm": 0.274,
+      "speed_mps": 0.001,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 20.0,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "idle",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.001,
+      "sole_penetration_cm": 0.001,
+      "mesh_penetration_cm": 0.001,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.116,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.001,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.001,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "walk",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.076,
+      "hover_cm": 0.013,
+      "sole_penetration_cm": 0.055,
+      "mesh_penetration_cm": 0.077,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.22,
+      "body_drop_max_cm": 0.32,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              7
+            ],
+            [
+              15,
+              20
+            ]
+          ],
+          "slide_cm": 0.076,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              5,
+              17
+            ]
+          ],
+          "slide_cm": 0.075,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.055,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              12
+            ],
+            [
+              20,
+              20
+            ]
+          ],
+          "slide_cm": 0.005,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              2
+            ],
+            [
+              10,
+              20
+            ]
+          ],
+          "slide_cm": 0.072,
+          "hover_cm": 0.013,
+          "penetration_cm": 0.054,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "trot",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.132,
+      "hover_cm": 0.039,
+      "sole_penetration_cm": 0.134,
+      "mesh_penetration_cm": 0.152,
+      "ik_reach_error_cm": 0.001,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.52,
+      "body_drop_max_cm": 0.176,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.02,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.059,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.132,
+          "hover_cm": 0.037,
+          "penetration_cm": 0.134,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              8,
+              13
+            ]
+          ],
+          "slide_cm": 0.119,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.094,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              5
+            ],
+            [
+              16,
+              16
+            ]
+          ],
+          "slide_cm": 0.014,
+          "hover_cm": 0.039,
+          "penetration_cm": 0.049,
+          "reach_error_cm": 0.001
+        }
+      ]
+    },
+    {
+      "clip": "run",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.207,
+      "hover_cm": 0.033,
+      "sole_penetration_cm": 0.19,
+      "mesh_penetration_cm": 0.214,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.85,
+      "body_drop_max_cm": 0.561,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              5,
+              8
+            ]
+          ],
+          "slide_cm": 0.18,
+          "hover_cm": 0.019,
+          "penetration_cm": 0.19,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              6,
+              9
+            ]
+          ],
+          "slide_cm": 0.183,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.188,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              3
+            ],
+            [
+              12,
+              12
+            ]
+          ],
+          "slide_cm": 0.036,
+          "hover_cm": 0.021,
+          "penetration_cm": 0.1,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              1,
+              4
+            ]
+          ],
+          "slide_cm": 0.207,
+          "hover_cm": 0.033,
+          "penetration_cm": 0.17,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "eat",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.001,
+      "hover_cm": 0.002,
+      "sole_penetration_cm": 0.002,
+      "mesh_penetration_cm": 0.155,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              48
+            ]
+          ],
+          "slide_cm": 0.001,
+          "hover_cm": 0.002,
+          "penetration_cm": 0.002,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "sniff",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "downed",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": true,
+      "loop_rot_deg": 0.0,
+      "loop_root_cm": 0.0,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    },
+    {
+      "clip": "getup",
+      "ground": "cross20",
+      "pass": true,
+      "slide_cm": 0.0,
+      "hover_cm": 0.0,
+      "sole_penetration_cm": 0.0,
+      "mesh_penetration_cm": 0.0,
+      "ik_reach_error_cm": 0.0,
+      "loop": false,
+      "loop_rot_deg": 75.644,
+      "loop_root_cm": 0.171,
+      "speed_mps": 0.0,
+      "body_drop_max_cm": 0.0,
+      "body_tilt_max_deg": 12.319,
+      "ungrounded_leg_samples": 0,
+      "legs": [
+        {
+          "id": "FL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "FR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HL",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        },
+        {
+          "id": "HR",
+          "windows": [
+            [
+              0,
+              60
+            ]
+          ],
+          "slide_cm": 0.0,
+          "hover_cm": 0.0,
+          "penetration_cm": 0.0,
+          "reach_error_cm": 0.0
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cases": 32,
+    "passed": 32,
+    "slide_cm_max": 0.272,
+    "sole_penetration_cm_max": 0.202,
+    "mesh_penetration_cm_max": 0.226,
+    "hover_cm_max": 0.041,
+    "loop_rot_deg_max": 0.0,
+    "loop_root_cm_max": 0.0,
+    "ungrounded_leg_samples": 0
+  },
+  "first_person": {
+    "socket": "head_cam",
+    "vertical_fov_deg": 80.0,
+    "pitch_down_deg": 25.5,
+    "snout_rest_viewport_y": 0.2,
+    "stabilize": 0.25,
+    "near_clip_m": 0.01,
+    "cases": [
+      {
+        "clip": "idle",
+        "ground": "flat",
+        "frames": 61,
+        "snout_visible_frames": 61,
+        "snout_viewport_y": [
+          0.168,
+          0.218
+        ],
+        "snout_viewport_x": [
+          0.54,
+          0.546
+        ],
+        "pass": true
+      },
+      {
+        "clip": "walk",
+        "ground": "flat",
+        "frames": 21,
+        "snout_visible_frames": 21,
+        "snout_viewport_y": [
+          0.184,
+          0.215
+        ],
+        "snout_viewport_x": [
+          0.544,
+          0.545
+        ],
+        "pass": true
+      },
+      {
+        "clip": "walk",
+        "ground": "up20",
+        "frames": 21,
+        "snout_visible_frames": 21,
+        "snout_viewport_y": [
+          0.248,
+          0.277
+        ],
+        "snout_viewport_x": [
+          0.543,
+          0.544
+        ],
+        "pass": true
+      },
+      {
+        "clip": "eat",
+        "ground": "flat",
+        "frames": 49,
+        "snout_visible_frames": 49,
+        "snout_viewport_y": [
+          0.093,
+          0.121
+        ],
+        "snout_viewport_x": [
+          0.547,
+          0.549
+        ],
+        "pass": true
+      },
+      {
+        "clip": "sniff",
+        "ground": "flat",
+        "frames": 61,
+        "snout_visible_frames": 61,
+        "snout_viewport_y": [
+          0.156,
+          0.201
+        ],
+        "snout_viewport_x": [
+          0.531,
+          0.559
+        ],
+        "pass": true
+      }
+    ],
+    "pass": true
+  },
+  "perf": {
+    "pigs": 4,
+    "frames": 600,
+    "ground": "BoxCollider 20° + PhysicsGround raycasts",
+    "sampling": "each clip within one cycle (time % length), pig stays on its spot",
+    "leg_samples": 9600,
+    "ungrounded_leg_samples": 0,
+    "frames_with_ik_skipped": 0,
+    "full_ik": true,
+    "scope": "main thread: PlayableGraph.Evaluate of the clip + PigLegIK.Solve, per frame for all pigs; editor, Mono JIT",
+    "anim_mean_ms": 0.0623,
+    "ik_mean_ms": 0.0295,
+    "ik_p95_ms": 0.0346,
+    "total_mean_ms": 0.0918,
+    "total_p50_ms": 0.0917,
+    "total_p95_ms": 0.1047,
+    "total_max_ms": 0.1608,
+    "pass": true
+  },
+  "video": [
+    {
+      "mp4": "assets/source/pig/unity/pig26_clips.mp4",
+      "contact_sheet": "assets/source/pig/unity/pig26_clips.sheet.png",
+      "width": 960,
+      "height": 540,
+      "fps": 30,
+      "frames": 840,
+      "segments": [
+        {
+          "clip": "idle",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 0,
+          "frames": 60
+        },
+        {
+          "clip": "walk",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 60,
+          "frames": 60
+        },
+        {
+          "clip": "trot",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 120,
+          "frames": 60
+        },
+        {
+          "clip": "run",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 180,
+          "frames": 60
+        },
+        {
+          "clip": "eat",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 240,
+          "frames": 60
+        },
+        {
+          "clip": "sniff",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 300,
+          "frames": 60
+        },
+        {
+          "clip": "downed",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 360,
+          "frames": 60
+        },
+        {
+          "clip": "getup",
+          "ground": "flat",
+          "view": "third_person",
+          "start_frame": 420,
+          "frames": 60
+        },
+        {
+          "clip": "walk",
+          "ground": "up20",
+          "view": "third_person",
+          "start_frame": 480,
+          "frames": 60
+        },
+        {
+          "clip": "trot",
+          "ground": "up20",
+          "view": "third_person",
+          "start_frame": 540,
+          "frames": 60
+        },
+        {
+          "clip": "run",
+          "ground": "up20",
+          "view": "third_person",
+          "start_frame": 600,
+          "frames": 60
+        },
+        {
+          "clip": "walk",
+          "ground": "down20",
+          "view": "third_person",
+          "start_frame": 660,
+          "frames": 60
+        },
+        {
+          "clip": "walk",
+          "ground": "cross20",
+          "view": "third_person",
+          "start_frame": 720,
+          "frames": 60
+        },
+        {
+          "clip": "idle",
+          "ground": "cross20",
+          "view": "third_person",
+          "start_frame": 780,
+          "frames": 60
+        }
+      ]
+    },
+    {
+      "mp4": "assets/source/pig/unity/pig26_first_person.mp4",
+      "contact_sheet": "assets/source/pig/unity/pig26_first_person.sheet.png",
+      "width": 960,
+      "height": 540,
+      "fps": 30,
+      "frames": 360,
+      "segments": [
+        {
+          "clip": "walk",
+          "ground": "flat",
+          "view": "first_person",
+          "start_frame": 0,
+          "frames": 90
+        },
+        {
+          "clip": "walk",
+          "ground": "up20",
+          "view": "first_person",
+          "start_frame": 90,
+          "frames": 90
+        },
+        {
+          "clip": "trot",
+          "ground": "flat",
+          "view": "first_person",
+          "start_frame": 180,
+          "frames": 60
+        },
+        {
+          "clip": "eat",
+          "ground": "flat",
+          "view": "first_person",
+          "start_frame": 240,
+          "frames": 60
+        },
+        {
+          "clip": "sniff",
+          "ground": "flat",
+          "view": "first_person",
+          "start_frame": 300,
+          "frames": 60
+        }
+      ]
+    }
+  ],
+  "pass": true
+}

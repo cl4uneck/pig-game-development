@@ -1,0 +1,8 @@
+{
+  "key": "trait.low_profile.small_gap_time_mult",
+  "unit": "multiplier",
+  "value": 0.8,
+  "min": 0.5,
+  "max": 1.0,
+  "source": "ZR-12, trait Low profile (small gap time); killtest-spec section 6 table, row trait.low_profile; R32; value is from the decision, min and max are a tuning range (hypothesis, Q12), not a team decision."
+}

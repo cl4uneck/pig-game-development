@@ -1,0 +1,5 @@
+{
+    "name": "Pig.Net",
+    "rootNamespace": "Pig.Net",
+    "references": ["Sim.Core", "Unity.Netcode.Runtime", "Unity.Networking.Transport", "Unity.Collections"]
+}
