@@ -3,15 +3,12 @@
   "handle": "cl4uneck",
   "display_name": "cl4uneck",
   "created_at": "2026-12-09",
-  "updated_at": "2026-12-15",
-  "sessions_count": 23,
+  "updated_at": "2026-12-16",
+  "sessions_count": 29,
   "tasks_completed": 72,
   "milestones": [
     "M0",
-    "audit",
-    "feedback-proposal",
-    "skills-roles",
-    "swarm"
+    "M4"
   ],
   "active_time_sec": 19327,
   "top_model": "gpt-6.2-sol",
@@ -33,7 +30,9 @@
     "gemini-4-hydrogen (medium)": 1,
     "gpt-6-luna (medium)": 1,
     "deepseek-v4.1-flash-1017 (low)": 1,
-    "gemini-4-neon (high)": 1
+    "gemini-4-neon (high)": 1,
+    "gpt-6.3-astra (medium)": 1,
+    "claude-opus-5.5 (medium)": 1
   },
   "tokens": {
     "input": 0,
@@ -42,8 +41,8 @@
     "total": 0,
     "accuracy": "n/a"
   },
-  "tasks_attempted": 76,
-  "runs_total": 76,
+  "tasks_attempted": 78,
+  "runs_total": 78,
   "runs_cost_known": 0,
   "tasks_unique_completed": 72
 }

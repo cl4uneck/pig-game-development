@@ -1,0 +1,40 @@
+{
+  "checked_on": "2026-12-16",
+  "gates": {
+    "M1a": {
+      "issue": 73,
+      "status": "completed",
+      "closed_on": "2026-12-14"
+    },
+    "M1b": {
+      "issue": 99,
+      "status": "open",
+      "closed_on": null
+    },
+    "M2": {
+      "issue": 130,
+      "status": "open",
+      "closed_on": null
+    },
+    "M3": {
+      "issue": 142,
+      "status": "open",
+      "closed_on": null
+    },
+    "M4": {
+      "issue": 145,
+      "status": "open",
+      "closed_on": null
+    },
+    "M5": {
+      "issue": 146,
+      "status": "open",
+      "closed_on": null
+    },
+    "M6": {
+      "issue": 147,
+      "status": "open",
+      "closed_on": null
+    }
+  }
+}
