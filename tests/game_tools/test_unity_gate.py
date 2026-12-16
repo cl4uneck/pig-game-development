@@ -65,6 +65,7 @@ class FakeUnity:
         # What the editor writes into the -logFile given after `--` (None: Unity writes no log).
         self.test_log: str | None = (f"COMMAND LINE ARGUMENTS:\n-batchmode\n-runTests\n-projectPath\n{project}\n"
                                      "-accessToken\nSECRET-TOKEN-123\n-hubSessionId\nSESSION-456\n")
+        self.open_log: str | None = f"-projectPath\n{project}\n"
         self.on_build: Callable[[Path, Path], None] | None = None
         self.next_pid = 5001
         self.on_open: Callable[[], None] | None = None
@@ -76,6 +77,9 @@ class FakeUnity:
         argv = ["unity", *args]
         self.calls.append(argv)
         sub = args[0]
+        if sub == "open" and self.open_log is not None:
+            log = Path(args[args.index("--args") + 1].split(" ", 1)[1].strip('"'))
+            log.write_text(self.open_log, encoding="utf-8")
         if self.queues.get(sub):
             code, payload = self.queues[sub].pop(0)
             return CliResult(argv, code, payload, json.dumps(payload) if payload else "")
@@ -374,13 +378,14 @@ class GateFlowTest(GateCase):
             if call[1] not in {"version", "editors"}:
                 self.assertIn(str(self.project), call)
         self.assertEqual(self.slot.events, ["acquire", "release"])
-        for name in ("gate.json", "editmode.xml", "playmode.xml", "editmode-Editor.log", "playmode-Editor.log",
+        for name in ("gate.json", "Editor.log", "editmode.xml", "playmode.xml", "editmode-Editor.log", "playmode-Editor.log",
                      "build.log"):
             self.assertTrue((self.report_dir / name).is_file(), name)
         report = self.gate_json()
         self.assertEqual((report["head"], report["head_after"], report["dirty"]), (self.HEAD, self.HEAD, False))
         self.assertEqual((report["status"], report["exit_code"]), ("pass", 0))
         self.assertEqual([s["status"] for s in report["steps"]], ["pass"] * 4)
+        self.assertTrue(report["steps"][0]["editor_log"]["project_verified"])
         self.assertTrue(report["steps"][1]["editor_log"]["project_verified"])
         self.assertEqual(report["steps"][1]["tests"]["total"], 2)
         self.assertTrue(report["report_written"])
@@ -403,21 +408,93 @@ class GateFlowTest(GateCase):
         self.assertEqual([s["status"] for s in record["steps"][1:]], ["not-run"] * 3)
         self.assertEqual(self.slot.events, ["acquire", "release"])
 
-    def test_red_warning_printed_while_opening_is_caught_from_editor_log(self):
-        def open_with_log(args, timeout):
-            if args[0] == "open":
-                log = Path(args[args.index("--args") + 1].split(" ", 1)[1])
-                log.write_text("Csc Assembly-CSharp.dll\nAssets/X.cs(3,5): warning CS0618: 'Old' is obsolete\n"
-                               "Assets/X.cs(3,5): warning CS0618: 'Old' is obsolete\n", encoding="utf-8")
-            return fake(args, timeout)
+    def assert_recompile_stopped(self, fake):
+        self.gate(cli=fake).run()
+        report = self.gate_json()
+        self.assertEqual((report["status"], report["exit_code"]), ("fail", 1))
+        self.assertEqual([step["status"] for step in report["steps"]], ["fail"] + ["not-run"] * 3)
+        self.assertEqual(fake.subcommands(), ["version", "editors", "status", "open", "command", "recompile",
+                                              "status", "close"])
+        return report["steps"][0]
 
-        fake = self.unity
-        self.unity = open_with_log
+    def test_recompile_diagnostics_override_exit_zero_with_clean_log(self):
+        for key, entry, expected in (
+            ("warnings", {"raw": "X.cs(2,4): warning CS0618: old -accessToken SECRET-123"}, "CS0618"),
+            ("errors", {"message": "error CS1002: ; expected"}, "CS1002"),
+            ("warnings", {"code": "CS0618"}, "CS0618"),
+        ):
+            with self.subTest(entry=entry):
+                fake = FakeUnity(self.project)
+                fake.answer("recompile", (0, envelope(data={"status": "completed", key: [entry]})))
+                step = self.assert_recompile_stopped(fake)
+                self.assertIn(expected, step["compiler"]["diagnostics"][0])
+                self.assertIn(expected, step["messages"][0])
+                self.assertNotIn("SECRET-123", json.dumps(self.gate_json()))
+
+    def test_recompile_requires_own_log_even_if_previous_run_left_one(self):
+        for content in (None, "", "-projectPath /another/game"):
+            with self.subTest(content=content):
+                self.report_dir.mkdir(parents=True, exist_ok=True)
+                (self.report_dir / "Editor.log").write_text(str(self.project), encoding="utf-8")
+                fake = FakeUnity(self.project)
+                fake.open_log = content
+                step = self.assert_recompile_stopped(fake)
+                self.assertFalse(step["editor_log"]["project_verified"])
+                self.assertIn("Editor.log", step["messages"][0])
+
+    def test_recompile_fails_on_first_log_read_error_and_discards_unredacted_log(self):
+        log = self.report_dir / "Editor.log"
+        self.unity.open_log += "-accessToken\nSECRET-123\n"
+        read = Path.read_text
+        failed = False
+
+        def fail_once(path, *args, **kwargs):
+            nonlocal failed
+            if path == log and not failed:
+                failed = True
+                raise PermissionError("denied")
+            return read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", fail_once):
+            step = self.assert_recompile_stopped(self.unity)
+        self.assertTrue(failed)
+        self.assertFalse(log.exists())
+        self.assertIsNone(step["editor_log"]["path"])
+        self.assertFalse(step["editor_log"]["project_verified"])
+        self.assertIn("cannot read or redact Editor.log", step["messages"][0])
+        self.assertNotIn("SECRET-123", json.dumps(self.gate_json()))
+        self.assertEqual(self.slot.events, ["acquire", "release"])
+
+    def test_recompile_warns_if_unredacted_log_cannot_be_removed(self):
+        log = self.report_dir / "Editor.log"
+        self.unity.open_log += "-hubSessionId SESSION-456\n"
+        unlink = Path.unlink
+
+        def deny_removal(path, *args, **kwargs):
+            if path == log and path.exists():
+                raise PermissionError("denied")
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", deny_removal), \
+                mock.patch.object(unity_gate, "redact_log", side_effect=PermissionError("SESSION-456")):
+            step = self.assert_recompile_stopped(self.unity)
+        self.assertTrue(log.exists())
+        self.assertIsNone(step["editor_log"]["path"])
+        self.assertIn("do not share", step["messages"][0])
+        self.assertNotIn("SESSION-456", json.dumps(self.gate_json()))
+
+    def test_recompile_unreadable_log_fails_even_with_verified_header(self):
+        with mock.patch.object(unity_gate, "log_diagnostics", side_effect=PermissionError("denied")):
+            step = self.assert_recompile_stopped(self.unity)
+        self.assertIn("cannot read Editor.log", step["messages"][0])
+
+    def test_red_warning_printed_while_opening_is_caught_from_editor_log(self):
+        self.unity.open_log += "Assets/X.cs(3,5): warning CS0618: 'Old' is obsolete\n" * 2
         record = self.gate(steps=("recompile", "editmode")).run()
         self.assertEqual(record["status"], "fail")
         self.assertEqual(record["steps"][0]["messages"],
                          ["compiler warnings/errors in Editor.log: Assets/X.cs(3,5): warning CS0618: 'Old' is obsolete"])
-        self.assertIn("close", fake.subcommands())
+        self.assertIn("close", self.unity.subcommands())
 
     def test_eval_failure_is_red_and_closes(self):
         self.unity.answer("command", (13, envelope(False, {}, ("COMMAND_FAILED", "eval disabled"))))
@@ -855,14 +932,6 @@ class SecondReviewTest(GateCase):
 
     TOKEN_LOG = "-projectPath {project}\n-accessToken SECRET-TOKEN-123 -hubSessionId SESSION-456\n"
 
-    def open_writing_tokens(self, fake: FakeUnity):
-        def cli(args, timeout):
-            if args[0] == "open":
-                log = Path(args[args.index("--args") + 1].split(" ", 1)[1])
-                log.write_text(self.TOKEN_LOG.format(project=self.project), encoding="utf-8")
-            return fake(args, timeout)
-        return cli
-
     def test_recompile_log_is_redacted_on_every_exit(self):
         cs0618 = (6, envelope(False, {"status": "completed", "warnings": [
             {"raw": "Assets/GateFixtures/GateObsoleteCall.cs(15,36): warning CS0618: obsolete"}]},
@@ -881,7 +950,8 @@ class SecondReviewTest(GateCase):
                 if sub:
                     fake.answer(sub, answer)
                 # The log is written on `open` even when open fails: Unity started and printed its command line.
-                record = self.gate(steps=("recompile",), cli=self.open_writing_tokens(fake)).run()
+                fake.open_log = self.TOKEN_LOG.format(project=self.project)
+                record = self.gate(steps=("recompile",), cli=fake).run()
                 self.assertEqual(record["status"], status)
                 text = (self.report_dir / "Editor.log").read_text(encoding="utf-8")
                 self.assertNotIn("SECRET-TOKEN-123", text)

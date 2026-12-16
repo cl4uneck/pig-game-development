@@ -261,18 +261,17 @@ def compiler_diagnostics(payload: dict | None) -> list[str]:
     items = []
     for key in ("errors", "warnings"):
         for entry in data.get(key) or []:
-            text = entry.get("raw") or entry.get("message") if isinstance(entry, dict) else entry
-            if text:
-                items.append(str(text)[:MESSAGE_LIMIT])
+            text = entry
+            if isinstance(entry, dict):
+                text = entry.get("raw") or entry.get("message") or entry.get("code")
+            detail = str(text or f"compiler {key} entry without details")
+            items.append(SECRET_ARG_RE.sub(r"\1\2" + REDACTED, detail)[:MESSAGE_LIMIT])
     return items
 
 
 def log_diagnostics(log: Path) -> list[str]:
     """Distinct `<file>.cs(line,col): warning|error CSxxxx:` lines in an Editor.log."""
-    try:
-        text = log.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
     return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
@@ -538,7 +537,19 @@ class Gate:
             step["editor_log"] = {"path": None, "project_verified": False,
                                   "note": f"Unity did not write {log.name}: Editor log not confirmed"}
             return False
-        redact_log(log)
+        try:
+            redacted = redact_log(log)
+        except OSError:
+            redacted = False
+        if not redacted:
+            # An unverified editor log can still contain Hub credentials.
+            note = f"cannot read or redact {log.name}: Editor log not confirmed"
+            try:
+                log.unlink(missing_ok=True)
+            except OSError:
+                note += "; unsafe log remains, do not share the report"
+            step["editor_log"] = {"path": None, "project_verified": False, "note": note}
+            return False
         verified = log_mentions_project(log, self.project)
         step["editor_log"] = {"path": log.name, "project_verified": verified}
         if not verified:
@@ -553,9 +564,17 @@ class Gate:
         try:
             self.recompile_with_log(step, log)
         finally:
-            # Every exit (open, eval or compile failure, needs-human, pass) leaves a redacted log; after
-            # `close`, so lines the editor printed while closing are covered too.
-            redact_log(log)
+            # Redact on every exit, including lines printed during close. Preserve needs-human and failures.
+            if not self.check_editor_log(step, log) and step.get("status") == "pass":
+                self.fail(step, step["editor_log"]["note"])
+        if step.get("status") == "pass":
+            try:
+                logged = log_diagnostics(log)
+            except OSError as exc:
+                self.fail(step, f"cannot read {log.name}: {exc}")
+                return
+            if logged:
+                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
 
     def recompile_with_log(self, step: dict, log: Path) -> None:
         project = str(self.project)
@@ -609,10 +628,8 @@ class Gate:
                 self.fail(step, f"unity recompile --strict failed (exit {compiled.code}, "
                                 f"{compiled.error_code}): {details}")
                 return
-            # Second line of defence: warnings printed while the editor opened (own -logFile).
-            logged = log_diagnostics(log)
-            if logged:
-                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
+            if diagnostics:
+                self.fail(step, "compiler warnings/errors in recompile: " + "; ".join(diagnostics[:20]))
                 return
             step["status"] = "pass"
         finally:
