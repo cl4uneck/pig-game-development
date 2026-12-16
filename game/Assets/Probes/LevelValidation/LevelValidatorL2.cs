@@ -1,0 +1,855 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Sim.Core.LevelGen;
+using Sim.Core.Validator;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace Pig.LevelValidation
+{
+    /// <summary>
+    /// Optional physical-world overrides for L2 synthetic control pairs (m2-validator-agreement.md):
+    /// allows blocking a corridor, narrowing physical clearance, or adding a raycast occluder in Unity
+    /// without altering the L1 graph inputs.
+    /// </summary>
+    internal sealed class L2GeometryOverrides
+    {
+        public HashSet<string> BlockedEdges { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, int> EdgeWidthOverridesMm { get; } = new(StringComparer.Ordinal);
+        public List<(string SlotId, Vector3 LocalCenter, Vector3 Size)> Occluders { get; } = new();
+    }
+
+    /// <summary>
+    /// Validator L2 (ADR-004, M2 2.4): assembles the layout in Unity without graphics, bakes an isolated
+    /// NavMesh per size class (distinct agentRadius), maps passage tags to NavMeshAreas, verifies
+    /// routes via NavMesh.CalculatePath, and checks guard visibility via 3D Physics.Raycast.
+    /// </summary>
+    internal sealed class LevelValidatorL2
+    {
+        private const string Spawn = "spawn", Entry = "entry", Exit = "exit", Objective = "objective", GuardPost = "guard_post";
+        private const float CorridorSplitOffsetM = 1.35f;
+        private const float SpurInsetM = 0.35f;
+        private const float EyeHeightM = 0.5f;
+        private const float VoxelSizeM = 0.025f;
+
+        private readonly SkeletonDef _skeleton;
+        private readonly ValidatorRules _rules;
+        private readonly Dictionary<string, ModuleDef> _modules = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SkeletonSlotDef> _slots = new(StringComparer.Ordinal);
+
+        public LevelValidatorL2(SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidatorRules rules)
+        {
+            _skeleton = skeleton ?? throw new ArgumentNullException(nameof(skeleton));
+            _rules = rules ?? throw new ArgumentNullException(nameof(rules));
+            foreach (var module in modules) _modules.Add(module.Id, module);
+            foreach (var slot in skeleton.Slots) _slots.Add(slot.SlotId, slot);
+        }
+
+        private sealed class PlacedSlot
+        {
+            public SlotPlacement Slot;
+            public SkeletonSlotDef Skeleton;
+            public ModuleDef Module;
+            public VariationDef Variation;
+            public Dictionary<string, Vector3> NodeWorld = new(StringComparer.Ordinal);
+            public Dictionary<string, Vector3> EdgeMidWorld = new(StringComparer.Ordinal);
+            public Dictionary<string, (Vector3 From, Vector3 To)> EdgeEndpointsWorld = new(StringComparer.Ordinal);
+        }
+
+        private sealed class BuiltWorld : IDisposable
+        {
+            public readonly Dictionary<string, NavMeshData> Meshes = new(StringComparer.Ordinal);
+            public readonly Dictionary<string, NavMeshDataInstance> Instances = new(StringComparer.Ordinal);
+            public readonly Dictionary<string, Vector3> Origins = new(StringComparer.Ordinal);
+            public readonly List<NavMeshLinkInstance> Links = new();
+            public GameObject ColliderRoot;
+
+            public void Dispose()
+            {
+                foreach (var link in Links)
+                    if (link.valid) link.Remove();
+                foreach (var inst in Instances.Values)
+                    if (inst.valid) inst.Remove();
+                foreach (var data in Meshes.Values)
+                    if (data) UnityEngine.Object.DestroyImmediate(data);
+                if (ColliderRoot) UnityEngine.Object.DestroyImmediate(ColliderRoot);
+            }
+        }
+
+        public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context,
+            L2GeometryOverrides overrides = null)
+        {
+            var issues = new List<ValidationIssue>();
+            var placed = ResolveSlots(layout, issues);
+            if (issues.Count > 0) return CreateReport(layout, issues, Array.Empty<ProfileRoutes>());
+
+            var bySlot = placed.ToDictionary(p => p.Slot.SlotId, StringComparer.Ordinal);
+            foreach (var connection in _skeleton.Connections)
+                CheckSocketConnection(connection, bySlot, issues);
+
+            var entries = CollectKeyPoints(bySlot, _skeleton.EntrySlotId, t => t == Spawn || t == Entry);
+            var exits = CollectKeyPoints(bySlot, _skeleton.ExitSlotId, t => t == Exit);
+            if (entries.Count == 0)
+                issues.Add(new ValidationIssue("stage.no_entry", null, _skeleton.EntrySlotId, "no entry or spawn key point"));
+            if (exits.Count == 0)
+                issues.Add(new ValidationIssue("stage.no_exit", null, _skeleton.ExitSlotId, "no exit key point"));
+            if (context.Profiles.Count == 0)
+                issues.Add(new ValidationIssue("context.no_profiles", null, "context", "profile matrix is empty"));
+            if (issues.Count > 0) return CreateReport(layout, issues, Array.Empty<ProfileRoutes>());
+
+            using var world = BuildWorld(placed, context, overrides);
+
+            // Guard visibility via 3D Physics.Raycast against assembled slot/obstacle colliders.
+            CheckGuardsRaycast(placed, issues);
+            if (issues.Count > 0 && placed.Any(p => p.Variation.KeyPoints.Any(k => k.Type == GuardPost)) == false &&
+                issues.Any(i => i.Code == "keypoint.unguarded"))
+            {
+                // Continue running NavMesh checks too so partial diagnostics are complete.
+            }
+
+            var closed = new HashSet<string>(context.ClosedEdges, StringComparer.Ordinal);
+            var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
+            var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
+            var verifiedMandatory = new HashSet<string>(_rules.VerifiedMandatoryTags, StringComparer.Ordinal);
+
+            var everReachedSlots = new HashSet<string>(StringComparer.Ordinal);
+            var reachedExits = new HashSet<string>(StringComparer.Ordinal);
+            var results = new List<ProfileRoutes>();
+
+            foreach (var profile in context.Profiles)
+            {
+                Vector3 origin = world.Origins[profile.SizeClass];
+                int mandatoryMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: false);
+                int optionalMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: true);
+
+                var entryPositions = entries.Select(e => e.WorldPos).ToArray();
+                var exitPositions = exits.Select(e => e.WorldPos).ToArray();
+
+                var reachCache = new Dictionary<(Vector3 Pos, int Mask, bool Forward), bool>();
+                bool CanReachFromEntry(Vector3 pos, int mask)
+                {
+                    var key = (pos, mask, true);
+                    if (reachCache.TryGetValue(key, out bool cached)) return cached;
+                    bool ok = entryPositions.Any(entry => PathComplete(origin, entry, pos, mask));
+                    reachCache[key] = ok;
+                    return ok;
+                }
+                bool CanReachExit(Vector3 pos, int mask)
+                {
+                    var key = (pos, mask, false);
+                    if (reachCache.TryGetValue(key, out bool cached)) return cached;
+                    bool ok = exitPositions.Any(exit => PathComplete(origin, pos, exit, mask));
+                    reachCache[key] = ok;
+                    return ok;
+                }
+
+                bool reachesExit = entryPositions.Any(entry => exitPositions.Any(exit => PathComplete(origin, entry, exit, mandatoryMask)));
+                var mandatoryRoutes = CollectTraversableRoutes(placed, origin, mandatoryMask, CanReachFromEntry, CanReachExit);
+                var optionalRoutes = CollectTraversableRoutes(placed, origin, optionalMask, CanReachFromEntry, CanReachExit);
+
+                foreach (var p in placed)
+                    if (p.NodeWorld.Values.Any(pos => CanReachFromEntry(pos, optionalMask)))
+                        everReachedSlots.Add(p.Slot.SlotId);
+
+                foreach (var exitKp in exits)
+                    if (CanReachFromEntry(exitKp.WorldPos, optionalMask))
+                        reachedExits.Add(exitKp.KeyPointId);
+
+                results.Add(CreateProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRoutes));
+
+                if (!reachesExit)
+                {
+                    issues.Add(new ValidationIssue("profile.no_exit", null, profile.Id, "no mandatory path from entry to exit"));
+                    continue;
+                }
+
+                if (mandatoryRoutes.Count < _rules.MinRoutesPerProfile)
+                    issues.Add(new ValidationIssue("profile.routes_below_min", null, profile.Id,
+                        $"{mandatoryRoutes.Count} < {_rules.MinRoutesPerProfile}"));
+
+                // Trap check on mandatory and optional passes: any reachable node must still have a path to exit.
+                foreach (var p in placed)
+                {
+                    foreach (var kv in p.NodeWorld)
+                    {
+                        bool trapMandatory = CanReachFromEntry(kv.Value, mandatoryMask) && !CanReachExit(kv.Value, mandatoryMask);
+                        bool trapOptional = CanReachFromEntry(kv.Value, optionalMask) && !CanReachExit(kv.Value, optionalMask);
+                        if (trapMandatory || trapOptional)
+                            issues.Add(new ValidationIssue("profile.trap", p.Slot.SlotId,
+                                profile.Id + "@" + p.Slot.SlotId + "/" + kv.Key, "reachable node has no path to exit"));
+                    }
+                }
+
+                foreach (var p in placed)
+                foreach (var kp in p.Variation.KeyPoints)
+                {
+                    if (kp.Type != Objective || !p.NodeWorld.TryGetValue(kp.NodeId, out var objPos)) continue;
+                    if (!CanReachFromEntry(objPos, mandatoryMask) || !CanReachExit(objPos, mandatoryMask))
+                        issues.Add(new ValidationIssue("objective.unreachable", p.Slot.SlotId,
+                            profile.Id + "@" + p.Slot.SlotId + "/" + kp.Id, "objective not on a mandatory entry-exit path"));
+                }
+            }
+
+            foreach (var p in placed)
+                if (!everReachedSlots.Contains(p.Slot.SlotId))
+                    issues.Add(new ValidationIssue("slot.orphan", p.Slot.SlotId, p.Slot.SlotId, "no profile reaches this slot"));
+
+            foreach (var exitKp in exits)
+                if (!reachedExits.Contains(exitKp.KeyPointId))
+                    issues.Add(new ValidationIssue("exit.unreachable", null, _skeleton.ExitSlotId + "/" + exitKp.KeyPointId,
+                        "no profile reaches this exit point"));
+
+            var allRoutes = new SortedSet<string>(
+                placed.SelectMany(p => p.Variation.Edges).SelectMany(e => e.RouteIds),
+                StringComparer.Ordinal);
+            foreach (string route in allRoutes)
+                if (!results.Any(r => r.OptionalRoutes.Contains(route)))
+                    issues.Add(new ValidationIssue("route.unreachable", null, route, "no profile can use this route"));
+
+            if (_rules.RequireSizeClassExclusiveRoute)
+            {
+                if (context.CountermeasureSlots.Count == 0) CheckExclusiveRoutes(context, results, issues);
+                else CheckWithCountermeasures(layout, context, results, issues, overrides);
+            }
+
+            return CreateReport(layout, issues, results);
+        }
+
+        private BuiltWorld BuildWorld(List<PlacedSlot> placed, ValidationContext context, L2GeometryOverrides overrides)
+        {
+            var world = new BuiltWorld
+            {
+                ColliderRoot = new GameObject("LevelValidatorL2_Colliders") { hideFlags = HideFlags.HideAndDontSave }
+            };
+
+            var closed = new HashSet<string>(context.ClosedEdges, StringComparer.Ordinal);
+            var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
+            var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
+            var verifiedMandatory = new HashSet<string>(_rules.VerifiedMandatoryTags, StringComparer.Ordinal);
+
+            var sources = new List<NavMeshBuildSource>();
+            var pendingLinks = new List<(Vector3 Start, Vector3 End, float Width, int Area)>();
+
+            var minBounds = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            var maxBounds = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            void Expand(Vector3 p)
+            {
+                minBounds = Vector3.Min(minBounds, p);
+                maxBounds = Vector3.Max(maxBounds, p);
+            }
+
+            foreach (var p in placed)
+            {
+                // Map all local nodes to world space first.
+                foreach (var node in p.Variation.Nodes)
+                {
+                    var w = ToWorldMeters(p, node.Position);
+                    p.NodeWorld[node.Id] = w;
+                    Expand(w);
+                }
+
+                // Determine node pad widths from incident edges so narrow-only hubs do not widen narrow gaps.
+                foreach (var node in p.Variation.Nodes)
+                {
+                    float padWidth = 0.8f;
+                    var incident = p.Variation.Edges.Where(e => e.From == node.Id || e.To == node.Id).ToArray();
+                    if (incident.Length > 0 && string.IsNullOrEmpty(node.SocketId))
+                    {
+                        int minW = incident.Min(e => ResolveEdgeWidthMm(p.Slot.SlotId, e, overrides));
+                        padWidth = Mathf.Clamp(minW * 0.001f, 0.35f, 0.85f);
+                    }
+                    else if (incident.Length > 0 && !string.IsNullOrEmpty(node.SocketId))
+                    {
+                        int maxW = incident.Max(e => ResolveEdgeWidthMm(p.Slot.SlotId, e, overrides));
+                        padWidth = Mathf.Clamp(maxW * 0.001f, 0.40f, 0.90f);
+                    }
+
+                    Vector3 np = p.NodeWorld[node.Id];
+                    sources.Add(new NavMeshBuildSource
+                    {
+                        shape = NavMeshBuildSourceShape.Box,
+                        size = new Vector3(padWidth, 0.2f, padWidth),
+                        transform = Matrix4x4.Translate(np + new Vector3(0f, -0.1f, 0f)),
+                        area = 0
+                    });
+                }
+
+                // Group edges into undirected pairs and detect overlapping parallel corridors in the slot.
+                var directedPairs = new HashSet<(string, string)>();
+                foreach (var e in p.Variation.Edges) directedPairs.Add((e.From, e.To));
+
+                var emittedUndirected = new HashSet<(string, string)>();
+                bool hasDirectBypass = DetectParallelDirectEdges(p);
+
+                foreach (var e in p.Variation.Edges)
+                {
+                    string aId = string.CompareOrdinal(e.From, e.To) <= 0 ? e.From : e.To;
+                    string bId = string.CompareOrdinal(e.From, e.To) <= 0 ? e.To : e.From;
+                    bool hasReverse = directedPairs.Contains((e.To, e.From));
+
+                    Vector3 fromPos = p.NodeWorld[e.From];
+                    Vector3 toPos = p.NodeWorld[e.To];
+                    string edgeKey = p.Slot.SlotId + "/" + e.Id;
+                    int widthMm = ResolveEdgeWidthMm(p.Slot.SlotId, e, overrides);
+                    float widthM = widthMm * 0.001f;
+                    bool isClosedOrBlocked = closed.Contains(edgeKey) ||
+                                             (overrides != null && overrides.BlockedEdges.Contains(edgeKey)) ||
+                                             e.Requirements.Any(r => blocked.Contains(r.TagId));
+
+                    // Compute parallel offset lane for overlapping branches (fence_gap, mud_crossing, pen_gate, barn loft).
+                    Vector3 laneOffset = ComputeParallelLaneOffset(p, e, hasDirectBypass);
+                    Vector3 midPos = (fromPos + toPos) * 0.5f + laneOffset;
+                    p.EdgeMidWorld[e.Id] = midPos;
+                    p.EdgeEndpointsWorld[e.Id] = (fromPos, toPos);
+                    Expand(midPos);
+
+                    if (hasReverse && !emittedUndirected.Add((aId, bId)))
+                        continue;
+
+                    if (isClosedOrBlocked)
+                    {
+                        // Explicit Not Walkable blocker across the corridor midpoint.
+                        var blockBox = new GameObject($"Block_{p.Slot.SlotId}_{e.Id}")
+                        {
+                            hideFlags = HideFlags.HideAndDontSave
+                        };
+                        blockBox.transform.SetParent(world.ColliderRoot.transform, false);
+                        blockBox.transform.position = midPos + Vector3.up * 0.5f;
+                        var bc = blockBox.AddComponent<BoxCollider>();
+                        bc.size = new Vector3(Mathf.Max(widthM + 0.3f, 1.0f), 1.5f, 0.5f);
+
+                        sources.Add(new NavMeshBuildSource
+                        {
+                            shape = NavMeshBuildSourceShape.Box,
+                            size = new Vector3(Mathf.Max(widthM + 0.4f, 1.2f), 2.0f, 0.6f),
+                            transform = Matrix4x4.Translate(midPos + Vector3.up * 0.5f),
+                            area = 1 // Not Walkable
+                        });
+                        continue;
+                    }
+
+                    int[] areaSegments = ResolveEdgeAreas(e, conditional, verifiedMandatory);
+                    if (!hasReverse)
+                    {
+                        // One-way edge: keep local strip walkable near target & source and connect via one-way NavMeshLink
+                        // when endpoints aren't exits, OR build walkable ramp when heading to an exit node.
+                        bool toIsExit = p.Variation.KeyPoints.Any(k => k.NodeId == e.To && k.Type == Exit);
+                        if (toIsExit)
+                        {
+                            AddCorridorSegments(sources, fromPos, toPos, laneOffset, widthM, areaSegments);
+                        }
+                        else
+                        {
+                            // True one-way trap link: separate endpoints slightly and add unidirectional NavMeshLink.
+                            Vector3 dir = (toPos - fromPos).normalized;
+                            Vector3 approachEnd = fromPos + dir * Mathf.Min(0.6f, Vector3.Distance(fromPos, toPos) * 0.35f);
+                            AddCorridorSegments(sources, fromPos, approachEnd, laneOffset, widthM, areaSegments);
+                            pendingLinks.Add((approachEnd, toPos, widthM, areaSegments[0]));
+                        }
+                    }
+                    else
+                    {
+                        AddCorridorSegments(sources, fromPos, toPos, laneOffset, widthM, areaSegments);
+                    }
+                }
+
+                // Spawn any synthetic occluders for guard raycast testing.
+                if (overrides != null)
+                {
+                    foreach (var occ in overrides.Occluders)
+                    {
+                        if (occ.SlotId != p.Slot.SlotId) continue;
+                        var go = new GameObject($"Occluder_{p.Slot.SlotId}") { hideFlags = HideFlags.HideAndDontSave };
+                        go.transform.SetParent(world.ColliderRoot.transform, false);
+                        go.transform.position = ToWorldMeters(p, new MmPoint(
+                            Mathf.RoundToInt(occ.LocalCenter.x * 1000f),
+                            Mathf.RoundToInt(occ.LocalCenter.y * 1000f),
+                            Mathf.RoundToInt(occ.LocalCenter.z * 1000f)));
+                        var col = go.AddComponent<BoxCollider>();
+                        col.size = occ.Size;
+                    }
+                }
+            }
+
+            Physics.SyncTransforms();
+
+            var boundsCenter = (minBounds + maxBounds) * 0.5f;
+            var boundsSize = (maxBounds - minBounds) + new Vector3(6f, 8f, 6f);
+            var localBounds = new Bounds(boundsCenter, boundsSize);
+
+            var sizeClasses = context.Profiles
+                .GroupBy(p => p.SizeClass, StringComparer.Ordinal)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .ToArray();
+
+            for (int i = 0; i < sizeClasses.Length; i++)
+            {
+                string sizeClass = sizeClasses[i].Key;
+                int maxWidthMm = sizeClasses[i].Max(p => p.WidthMm);
+                float agentRadius = maxWidthMm * 0.0005f;
+                Vector3 origin = new Vector3(0f, 100f + 20f * i, 0f);
+                world.Origins[sizeClass] = origin;
+
+                var settings = NavMesh.GetSettingsByID(0);
+                settings.agentRadius = agentRadius;
+                settings.agentHeight = 0.6f;
+                settings.agentSlope = 50f;
+                settings.agentClimb = 0.5f;
+                settings.minRegionArea = 0f;
+                settings.overrideVoxelSize = true;
+                settings.voxelSize = VoxelSizeM;
+
+                var data = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, Vector3.zero, Quaternion.identity);
+                var instance = NavMesh.AddNavMeshData(data, origin, Quaternion.identity);
+                if (!instance.valid)
+                    throw new InvalidOperationException("Failed to add NavMeshData for size class " + sizeClass);
+
+                world.Meshes[sizeClass] = data;
+                world.Instances[sizeClass] = instance;
+
+                foreach (var link in pendingLinks)
+                {
+                    var linkData = new NavMeshLinkData
+                    {
+                        startPosition = origin + link.Start,
+                        endPosition = origin + link.End,
+                        width = link.Width,
+                        costModifier = -1f,
+                        bidirectional = false,
+                        area = link.Area,
+                        agentTypeID = settings.agentTypeID
+                    };
+                    var linkInstance = NavMesh.AddLink(linkData);
+                    if (linkInstance.valid) world.Links.Add(linkInstance);
+                }
+            }
+
+            return world;
+        }
+
+        private static bool DetectParallelDirectEdges(PlacedSlot p)
+        {
+            // True if the slot has both a direct socket-to-socket edge and a 2-hop collinear route between the same sockets.
+            var sockets = p.Variation.Nodes.Where(n => !string.IsNullOrEmpty(n.SocketId)).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            return p.Variation.Edges.Any(e => sockets.Contains(e.From) && sockets.Contains(e.To) &&
+                                              p.Variation.Nodes.Any(n => !sockets.Contains(n.Id) &&
+                                                  IsCollinear2D(p.NodeWorld[e.From], p.NodeWorld[e.To], p.NodeWorld[n.Id])));
+        }
+
+        private static bool IsCollinear2D(Vector3 a, Vector3 b, Vector3 c)
+        {
+            var ab = new Vector2(b.x - a.x, b.z - a.z);
+            var ac = new Vector2(c.x - a.x, c.z - a.z);
+            float len = ab.magnitude;
+            if (len < 0.05f) return false;
+            float cross = Mathf.Abs(ab.x * ac.y - ab.y * ac.x) / len;
+            float dot = Vector2.Dot(ab.normalized, ac);
+            return cross < 0.15f && dot > 0.1f && dot < len - 0.1f;
+        }
+
+        private static Vector3 ComputeParallelLaneOffset(PlacedSlot p, EdgeDef e, bool hasDirectBypass)
+        {
+            // Keep loft ramp separate in X from the flat north corridor in module.barn.
+            if (Mathf.Abs(p.NodeWorld[e.From].y - p.NodeWorld[e.To].y) > 0.25f)
+            {
+                Vector3 dir = p.NodeWorld[e.To] - p.NodeWorld[e.From];
+                dir.y = 0f;
+                Vector3 perp = dir.sqrMagnitude > 0.001f
+                    ? new Vector3(dir.z, 0f, -dir.x).normalized
+                    : Vector3.right;
+                return perp * 1.1f;
+            }
+
+            if (!hasDirectBypass) return Vector3.zero;
+
+            // Offset whichever branch carries narrow_gap or non-main named route (route.gap, route.dry, route.latch).
+            bool isSecondary = e.Requirements.Any(r => r.TagId == "tag.passage.narrow_gap" || r.TagId == "tag.passage.latch")
+                               || e.RouteIds.Any(r => r == "route.gap" || r == "route.dry" || r == "route.latch")
+                               || (e.RouteIds.Count == 0 && (e.From == "latch" || e.To == "latch"));
+            if (!isSecondary) return Vector3.zero;
+
+            Vector3 seg = p.NodeWorld[e.To] - p.NodeWorld[e.From];
+            seg.y = 0f;
+            Vector3 normal = seg.sqrMagnitude > 0.001f
+                ? new Vector3(-seg.z, 0f, seg.x).normalized
+                : Vector3.forward;
+            // Deterministic direction based on slot rotation so both forward/reverse match.
+            return normal * CorridorSplitOffsetM;
+        }
+
+        private static void AddCorridorSegments(List<NavMeshBuildSource> sources, Vector3 fromPos, Vector3 toPos,
+            Vector3 laneOffset, float widthM, int[] areaSegments)
+        {
+            if (laneOffset.sqrMagnitude < 0.001f)
+            {
+                EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
+                return;
+            }
+
+            Vector3 dir = toPos - fromPos;
+            float dist = dir.magnitude;
+            if (dist < 0.8f)
+            {
+                EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
+                return;
+            }
+
+            Vector3 unit = dir / dist;
+            Vector3 p1 = fromPos + unit * Mathf.Min(SpurInsetM, dist * 0.25f);
+            Vector3 p2 = p1 + laneOffset;
+            Vector3 p4 = toPos - unit * Mathf.Min(SpurInsetM, dist * 0.25f);
+            Vector3 p3 = p4 + laneOffset;
+
+            // If fromPos or toPos is an internal offset node (midway), keep it aligned on the offset lane.
+            if (Mathf.Abs(fromPos.y - toPos.y) > 0.25f)
+            {
+                // For sloped loft, start from fromPos, shift horizontally, climb to offset target, and return.
+                Vector3 baseFlat = fromPos + laneOffset;
+                Vector3 topOffset = toPos + laneOffset;
+                EmitSubSegments(sources, fromPos, baseFlat, widthM, areaSegments);
+                EmitSubSegments(sources, baseFlat, topOffset, widthM, areaSegments);
+                EmitSubSegments(sources, topOffset, toPos, widthM, areaSegments);
+                return;
+            }
+
+            EmitSubSegments(sources, fromPos, p1, widthM, areaSegments);
+            EmitSubSegments(sources, p1, p2, widthM, areaSegments);
+            EmitSubSegments(sources, p2, p3, widthM, areaSegments);
+            EmitSubSegments(sources, p3, p4, widthM, areaSegments);
+            EmitSubSegments(sources, p4, toPos, widthM, areaSegments);
+        }
+
+        private static void EmitSubSegments(List<NavMeshBuildSource> sources, Vector3 a, Vector3 b,
+            float widthM, int[] areas)
+        {
+            int count = areas.Length;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 start = Vector3.Lerp(a, b, (float)i / count);
+                Vector3 end = Vector3.Lerp(a, b, (float)(i + 1) / count);
+                Vector3 diff = end - start;
+                float len = diff.magnitude;
+                if (len < 0.01f) continue;
+
+                Quaternion rot = Quaternion.LookRotation(diff / len, Vector3.up);
+                Vector3 center = (start + end) * 0.5f - (rot * Vector3.up) * 0.1f;
+                sources.Add(new NavMeshBuildSource
+                {
+                    shape = NavMeshBuildSourceShape.Box,
+                    size = new Vector3(widthM, 0.2f, len + 0.04f),
+                    transform = Matrix4x4.TRS(center, rot, Vector3.one),
+                    area = areas[i]
+                });
+            }
+        }
+
+        private static int[] ResolveEdgeAreas(EdgeDef e, HashSet<string> conditional, HashSet<string> verifiedMandatory)
+        {
+            if (e.Requirements.Count == 0) return new[] { 0 }; // Walkable
+            var areas = new int[e.Requirements.Count];
+            for (int i = 0; i < e.Requirements.Count; i++)
+            {
+                var req = e.Requirements[i];
+                bool isUnverifiedConditional = conditional.Contains(req.TagId) &&
+                                               !(req.Verified && verifiedMandatory.Contains(req.TagId));
+                areas[i] = AreaForTag(req.TagId, isUnverifiedConditional);
+            }
+            return areas;
+        }
+
+        private static int AreaForTag(string tagId, bool unverifiedConditional)
+        {
+            string shortName = tagId.StartsWith("tag.passage.", StringComparison.Ordinal)
+                ? tagId.Substring("tag.passage.".Length)
+                : tagId;
+
+            if (unverifiedConditional)
+            {
+                int cond = NavMesh.GetAreaFromName(shortName + "_conditional");
+                if (cond >= 0) return cond;
+            }
+
+            int area = NavMesh.GetAreaFromName(shortName);
+            return area >= 0 ? area : 0;
+        }
+
+        private static int BuildAreaMask(TraversalProfile profile, HashSet<string> blocked,
+            HashSet<string> conditional, HashSet<string> verifiedMandatory, bool includeUnverifiedConditional)
+        {
+            int mask = 1 << 0; // Walkable
+            foreach (string tag in profile.PermissionTags)
+            {
+                if (blocked.Contains(tag)) continue;
+                bool isConditional = conditional.Contains(tag);
+                if (!isConditional || verifiedMandatory.Contains(tag))
+                {
+                    int area = AreaForTag(tag, unverifiedConditional: false);
+                    if (area >= 0) mask |= 1 << area;
+                }
+                if (includeUnverifiedConditional && isConditional)
+                {
+                    int condArea = AreaForTag(tag, unverifiedConditional: true);
+                    if (condArea >= 0) mask |= 1 << condArea;
+                }
+            }
+            return mask;
+        }
+
+        private static bool PathComplete(Vector3 origin, Vector3 fromLocal, Vector3 toLocal, int areaMask)
+        {
+            if (!NavMesh.SamplePosition(origin + fromLocal, out var a, 0.35f, areaMask)) return false;
+            if (!NavMesh.SamplePosition(origin + toLocal, out var b, 0.35f, areaMask)) return false;
+            if (Vector3.Distance(a.position, b.position) <= 0.05f) return true;
+            var path = new NavMeshPath();
+            return NavMesh.CalculatePath(a.position, b.position, areaMask, path) &&
+                   path.status == NavMeshPathStatus.PathComplete;
+        }
+
+        private static SortedSet<string> CollectTraversableRoutes(List<PlacedSlot> placed, Vector3 origin, int areaMask,
+            Func<Vector3, int, bool> canReachFromEntry, Func<Vector3, int, bool> canReachExit)
+        {
+            var routeStatus = new Dictionary<(string Slot, string Route), bool>();
+            foreach (var p in placed)
+            {
+                foreach (var e in p.Variation.Edges)
+                {
+                    if (e.RouteIds.Count == 0) continue;
+                    Vector3 from = p.NodeWorld[e.From];
+                    Vector3 to = p.NodeWorld[e.To];
+                    Vector3 mid = p.EdgeMidWorld[e.Id];
+
+                    bool passable = canReachFromEntry(from, areaMask)
+                                    && canReachExit(to, areaMask)
+                                    && PathComplete(origin, from, mid, areaMask)
+                                    && PathComplete(origin, mid, to, areaMask);
+
+                    foreach (string route in e.RouteIds)
+                    {
+                        var key = (p.Slot.SlotId, route);
+                        routeStatus[key] = passable && (!routeStatus.TryGetValue(key, out bool prev) || prev);
+                    }
+                }
+            }
+
+            var routes = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var kv in routeStatus)
+                if (kv.Value) routes.Add(kv.Key.Route);
+            return routes;
+        }
+
+        private void CheckGuardsRaycast(List<PlacedSlot> placed, List<ValidationIssue> issues)
+        {
+            foreach (var p in placed)
+            {
+                var posts = p.Variation.KeyPoints
+                    .Where(k => k.Type == GuardPost && p.NodeWorld.ContainsKey(k.NodeId))
+                    .Select(k => p.NodeWorld[k.NodeId])
+                    .ToArray();
+
+                foreach (var kp in p.Variation.KeyPoints)
+                {
+                    if (!_rules.GuardedKeyPointTypes.Contains(kp.Type)) continue;
+                    if (!p.NodeWorld.TryGetValue(kp.NodeId, out var targetPos)) continue;
+
+                    bool visible = false;
+                    Vector3 targetEye = targetPos + Vector3.up * EyeHeightM;
+                    foreach (var postPos in posts)
+                    {
+                        Vector3 postEye = postPos + Vector3.up * EyeHeightM;
+                        Vector3 delta = targetEye - postEye;
+                        float dist = delta.magnitude;
+                        if (dist <= 0.02f || !Physics.Raycast(postEye, delta / dist, dist - 0.01f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                        {
+                            visible = true;
+                            break;
+                        }
+                    }
+
+                    if (!visible)
+                        issues.Add(new ValidationIssue("keypoint.unguarded", p.Slot.SlotId,
+                            p.Slot.SlotId + "/" + kp.Id, kp.Type + " is occluded from all guard posts in raycast"));
+                }
+            }
+        }
+
+        private static int ResolveEdgeWidthMm(string slotId, EdgeDef e, L2GeometryOverrides overrides)
+        {
+            if (overrides != null && overrides.EdgeWidthOverridesMm.TryGetValue(slotId + "/" + e.Id, out int w))
+                return w;
+            return e.ClearanceWidthMm;
+        }
+
+        private List<PlacedSlot> ResolveSlots(LayoutDescriptor layout, List<ValidationIssue> issues)
+        {
+            var placed = new List<PlacedSlot>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (layout.StageId != _skeleton.StageId)
+                issues.Add(new ValidationIssue("stage.mismatch", null, layout.StageId, "skeleton is for " + _skeleton.StageId));
+
+            foreach (var slot in layout.Slots)
+            {
+                string id = slot.SlotId;
+                if (!seen.Add(id)) { issues.Add(new ValidationIssue("slot.duplicate", null, id, "slot placed twice")); continue; }
+                if (!_slots.TryGetValue(id, out var skeletonSlot))
+                {
+                    issues.Add(new ValidationIssue("slot.unknown", null, id, "slot is not in the skeleton"));
+                    continue;
+                }
+                if (!skeletonSlot.AllowedModuleIds.Contains(slot.ModuleId))
+                    issues.Add(new ValidationIssue("slot.module_not_allowed", id, slot.ModuleId, "module not allowed in slot"));
+                else if (!_modules.TryGetValue(slot.ModuleId, out var module))
+                    issues.Add(new ValidationIssue("slot.module_unknown", id, slot.ModuleId, "module not in catalog"));
+                else
+                {
+                    var variation = module.Variations.FirstOrDefault(v => v.VariationId == slot.VariationId);
+                    if (variation == null)
+                        issues.Add(new ValidationIssue("slot.variation_unknown", id, slot.ModuleId + "/" + slot.VariationId, "variation not in catalog"));
+                    else if (slot.Rotation != skeletonSlot.Rotation || !variation.AllowedRotations.Contains(slot.Rotation))
+                        issues.Add(new ValidationIssue("slot.rotation", id, slot.ModuleId + "/" + slot.VariationId,
+                            $"rotation {slot.Rotation}, skeleton {skeletonSlot.Rotation}"));
+                    else placed.Add(new PlacedSlot { Slot = slot, Skeleton = skeletonSlot, Module = module, Variation = variation });
+                }
+            }
+
+            foreach (var slot in _skeleton.Slots)
+                if (!seen.Contains(slot.SlotId))
+                    issues.Add(new ValidationIssue("slot.missing", null, slot.SlotId, "skeleton slot has no placement"));
+
+            return placed;
+        }
+
+        private static void CheckSocketConnection(SkeletonConnectionDef c, Dictionary<string, PlacedSlot> bySlot,
+            List<ValidationIssue> issues)
+        {
+            if (!bySlot.TryGetValue(c.FromSlotId, out var from) || !bySlot.TryGetValue(c.ToSlotId, out var to))
+            {
+                issues.Add(new ValidationIssue("socket.unknown", null, c.Id, "connection references unknown slot"));
+                return;
+            }
+            var a = from.Module.Sockets.FirstOrDefault(s => s.Id == c.FromSocketId);
+            var b = to.Module.Sockets.FirstOrDefault(s => s.Id == c.ToSocketId);
+            if (a == null || b == null)
+            {
+                issues.Add(new ValidationIssue("socket.unknown", c.ToSlotId, c.Id, "connection references unknown socket"));
+                return;
+            }
+            var (posA, dirA) = WorldSocket(from, a);
+            var (posB, dirB) = WorldSocket(to, b);
+            string problem = a.Type != b.Type || a.Type != c.Type ? $"types {a.Type}/{b.Type}, connection {c.Type}"
+                : ((int)dirA + 2) % 4 != (int)dirB ? $"directions {dirA}/{dirB} are not opposite"
+                : !posA.Same(posB) ? $"positions {posA}/{posB} differ"
+                : null;
+            if (problem != null)
+                issues.Add(new ValidationIssue("socket.mismatch", c.ToSlotId, c.Id, problem));
+        }
+
+        private static Vector3 ToWorldMeters(PlacedSlot p, MmPoint local)
+        {
+            int r = p.Slot.Rotation;
+            var v = Rotate(local, r);
+            var a = Rotate(p.Module.FootprintMin, r);
+            var b = Rotate(p.Module.FootprintMax, r);
+            var o = p.Skeleton.Origin;
+            int wx = o.X + v.X - Math.Min(a.X, b.X);
+            int wy = o.Y + v.Y - Math.Min(a.Y, b.Y);
+            int wz = o.Z + v.Z - Math.Min(a.Z, b.Z);
+            return new Vector3(wx * 0.001f, wy * 0.001f, wz * 0.001f);
+        }
+
+        private static (MmPoint Position, SocketDirection Direction) WorldSocket(PlacedSlot p, SocketDef socket)
+        {
+            int r = p.Slot.Rotation;
+            var v = Rotate(socket.Position, r);
+            var a = Rotate(p.Module.FootprintMin, r);
+            var b = Rotate(p.Module.FootprintMax, r);
+            var o = p.Skeleton.Origin;
+            var position = new MmPoint(o.X + v.X - Math.Min(a.X, b.X), o.Y + v.Y - Math.Min(a.Y, b.Y), o.Z + v.Z - Math.Min(a.Z, b.Z));
+            return (position, (SocketDirection)(((int)socket.Direction + r) % 4));
+        }
+
+        private static MmPoint Rotate(MmPoint p, int quarterTurns)
+        {
+            int x = p.X, z = p.Z;
+            for (int i = 0; i < quarterTurns; i++) (x, z) = (-z, x);
+            return new MmPoint(x, p.Y, z);
+        }
+
+        private static List<(string KeyPointId, Vector3 WorldPos)> CollectKeyPoints(Dictionary<string, PlacedSlot> bySlot,
+            string slotId, Func<string, bool> type)
+        {
+            var list = new List<(string, Vector3)>();
+            if (!bySlot.TryGetValue(slotId, out var p)) return list;
+            foreach (var kp in p.Variation.KeyPoints)
+            {
+                if (!type(kp.Type)) continue;
+                var node = p.Variation.Nodes.FirstOrDefault(n => n.Id == kp.NodeId);
+                if (node != null) list.Add((kp.Id, ToWorldMeters(p, node.Position)));
+            }
+            return list;
+        }
+
+        private static void CheckExclusiveRoutes(ValidationContext context, List<ProfileRoutes> results, List<ValidationIssue> issues)
+        {
+            var classes = context.Profiles.Select(p => p.SizeClass).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToArray();
+            if (classes.Length < 2) return;
+            var routes = results.ToDictionary(r => r.ProfileId, r => r.MandatoryRoutes, StringComparer.Ordinal);
+            foreach (string sizeClass in classes)
+            {
+                var own = context.Profiles.Where(p => p.SizeClass == sizeClass).SelectMany(p => routes[p.Id]);
+                var others = new HashSet<string>(context.Profiles.Where(p => p.SizeClass != sizeClass).SelectMany(p => routes[p.Id]),
+                    StringComparer.Ordinal);
+                if (!own.Any(r => !others.Contains(r)))
+                    issues.Add(new ValidationIssue("sizeclass.no_exclusive_route", null, sizeClass,
+                        "every mandatory route is shared with another size class"));
+            }
+        }
+
+        private void CheckWithCountermeasures(LayoutDescriptor layout, ValidationContext context, List<ProfileRoutes> results,
+            List<ValidationIssue> issues, L2GeometryOverrides overrides)
+        {
+            var baseSlots = layout.Slots.ToArray();
+            bool known = true;
+            foreach (var measure in context.CountermeasureSlots)
+            {
+                int index = Array.FindIndex(baseSlots, p => p.SlotId == measure.SlotId);
+                if (index < 0)
+                {
+                    issues.Add(new ValidationIssue("countermeasure.slot_unknown", null, measure.SlotId,
+                        "countermeasure slot is not in the layout"));
+                    known = false;
+                    continue;
+                }
+                var p = baseSlots[index];
+                baseSlots[index] = new SlotPlacement(p.SlotId, p.ModuleId, measure.BaseVariationId, p.Rotation);
+            }
+
+            var baseLayout = LayoutDescriptor.FromPlacements(layout.RunSeed, layout.StageId, layout.ContentVersion,
+                layout.GenerationContextHash, baseSlots, layout.RainIntensity);
+            var baseIssues = Validate(baseLayout, context.WithCountermeasures(null), overrides).Issues;
+            foreach (var issue in baseIssues)
+                issues.Add(new ValidationIssue(issue.Code, issue.SlotId, issue.Subject,
+                    "base layout without countermeasure: " + issue.Detail));
+
+            var substituted = new List<ValidationIssue>();
+            CheckExclusiveRoutes(context, results, substituted);
+            var slots = context.CountermeasureSlots.Select(m => m.SlotId).Distinct().OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            foreach (var issue in substituted)
+            {
+                bool baseKeepsRoute = known && !baseIssues.Any(b => b.Code == issue.Code && b.Subject == issue.Subject);
+                issues.Add(baseKeepsRoute
+                    ? new ValidationIssue("countermeasure.removes_exclusive_route", slots.Length == 1 ? slots[0] : null, issue.Subject,
+                        "countermeasure on " + string.Join(",", slots) + " removes the only route exclusive to this size class")
+                    : issue);
+            }
+        }
+
+        private static ProfileRoutes CreateProfileRoutes(string id, bool reachesExit,
+            IEnumerable<string> mandatory, IEnumerable<string> optional) =>
+            new ProfileRoutes(id, reachesExit, mandatory, optional);
+
+        private static ValidationReport CreateReport(LayoutDescriptor layout, IEnumerable<ValidationIssue> issues,
+            IEnumerable<ProfileRoutes> profiles) =>
+            new ValidationReport(layout, issues, profiles, "validator_l2_v1");
+    }
+}
