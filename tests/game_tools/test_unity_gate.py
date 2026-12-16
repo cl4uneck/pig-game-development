@@ -341,6 +341,47 @@ class GateFlowTest(GateCase):
                 self.assertFalse(step["editor_log"]["project_verified"])
                 self.assertIn("Editor.log", step["messages"][0])
 
+    def test_recompile_fails_on_first_log_read_error_and_discards_unredacted_log(self):
+        log = self.report_dir / "Editor.log"
+        self.unity.open_log += "-accessToken\nSECRET-123\n"
+        read = Path.read_text
+        failed = False
+
+        def fail_once(path, *args, **kwargs):
+            nonlocal failed
+            if path == log and not failed:
+                failed = True
+                raise PermissionError("denied")
+            return read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", fail_once):
+            step = self.assert_recompile_stopped(self.unity)
+        self.assertTrue(failed)
+        self.assertFalse(log.exists())
+        self.assertIsNone(step["editor_log"]["path"])
+        self.assertFalse(step["editor_log"]["project_verified"])
+        self.assertIn("cannot read or redact Editor.log", step["messages"][0])
+        self.assertNotIn("SECRET-123", json.dumps(self.gate_json()))
+        self.assertEqual(self.slot.events, ["acquire", "release"])
+
+    def test_recompile_warns_if_unredacted_log_cannot_be_removed(self):
+        log = self.report_dir / "Editor.log"
+        self.unity.open_log += "-hubSessionId SESSION-456\n"
+        unlink = Path.unlink
+
+        def deny_removal(path, *args, **kwargs):
+            if path == log and path.exists():
+                raise PermissionError("denied")
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", deny_removal), \
+                mock.patch.object(unity_gate, "redact_log", side_effect=PermissionError("SESSION-456")):
+            step = self.assert_recompile_stopped(self.unity)
+        self.assertTrue(log.exists())
+        self.assertIsNone(step["editor_log"]["path"])
+        self.assertIn("do not share", step["messages"][0])
+        self.assertNotIn("SESSION-456", json.dumps(self.gate_json()))
+
     def test_recompile_unreadable_log_fails_even_with_verified_header(self):
         with mock.patch.object(unity_gate, "log_diagnostics", side_effect=PermissionError("denied")):
             step = self.assert_recompile_stopped(self.unity)

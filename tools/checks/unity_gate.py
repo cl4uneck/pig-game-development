@@ -250,15 +250,16 @@ def log_diagnostics(log: Path) -> list[str]:
     return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
-def redact_log(log: Path) -> None:
-    """Replace Hub access tokens and session ids in an Editor log the gate keeps in its report."""
+def redact_log(log: Path) -> bool:
+    """Redact Hub credentials and return whether the log was readable and nonempty."""
     try:
         text = log.read_text(encoding="utf-8", errors="surrogateescape")
     except OSError:
-        return
+        return False
     clean = SECRET_ARG_RE.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
     if clean != text:
         log.write_text(clean, encoding="utf-8", errors="surrogateescape")
+    return bool(text)
 
 
 def log_mentions_project(log: Path, project: Path) -> bool:
@@ -495,7 +496,19 @@ class Gate:
             step["editor_log"] = {"path": None, "project_verified": False,
                                   "note": f"Unity did not write {log.name}: Editor log not confirmed"}
             return False
-        redact_log(log)
+        try:
+            redacted = redact_log(log)
+        except OSError:
+            redacted = False
+        if not redacted:
+            # An unverified editor log can still contain Hub credentials.
+            note = f"cannot read or redact {log.name}: Editor log not confirmed"
+            try:
+                log.unlink(missing_ok=True)
+            except OSError:
+                note += "; unsafe log remains, do not share the report"
+            step["editor_log"] = {"path": None, "project_verified": False, "note": note}
+            return False
         verified = log_mentions_project(log, self.project)
         step["editor_log"] = {"path": log.name, "project_verified": verified}
         if not verified:
@@ -509,13 +522,9 @@ class Gate:
         try:
             self.recompile_with_log(step, log)
         finally:
-            # Every exit (open, eval or compile failure, needs-human, pass) leaves a redacted log; after
-            # `close`, so lines the editor printed while closing are covered too.
-            if step.get("status") == "pass":
-                if not self.check_editor_log(step, log):
-                    self.fail(step, step["editor_log"]["note"])
-            else:
-                redact_log(log)
+            # Redact on every exit, including lines printed during close. Preserve needs-human and failures.
+            if not self.check_editor_log(step, log) and step.get("status") == "pass":
+                self.fail(step, step["editor_log"]["note"])
         if step.get("status") == "pass":
             try:
                 logged = log_diagnostics(log)
