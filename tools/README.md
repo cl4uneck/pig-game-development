@@ -253,7 +253,7 @@ Codex читает хуки из двух слоёв: пользовательс
 
 ```sh
 python3 tools/harness/accept_check.py --repo <owner>/<name> --pr 123 --out .evidence/<id>/accept.json
-python3 tools/harness/accept_check.py --repo <owner>/<name> --pr 123 --require-role O   # юридические тексты
+python3 tools/harness/accept_check.py --repo <owner>/<name> --pr 123 --require-role O   # исторический аудит по роли
 ```
 
 Данные — `gh api`, только чтение: PR (автор, head sha), timeline (`labeled`, `unlabeled`, `committed`), reviews ([timeline](https://docs.github.com/en/rest/issues/timeline), [reviews](https://docs.github.com/en/rest/pulls/reviews)).
@@ -297,10 +297,10 @@ python3 tools/loc/check_strings.py content/loc --actions content/input/actions.j
 | `bad_origin` | ошибка | `origin_en`, `origin_ru` из списка: `human`, `ai_draft`, `ai_translated`, `ai_edited_by_human` |
 | `bad_status`, `not_accepted` | ошибка | `status` из `draft, review, accepted` (контракт C2); `--require-accepted` для сборки с M4 |
 | `glossary_forbidden` | ошибка | В тексте нет запрещённого слова из `--glossary` |
-| `legal_locked_changed`, `legal_locked_removed` | ошибка | Строка с пометкой `legal-locked` в `notes` не изменена и не удалена против `--baseline-ref` (или `--baseline`); снятая пометка — тоже изменение |
+| `legal_locked_changed`, `legal_locked_removed` | информация | В сравнении с базой изменился текст, снята метка `legal-locked` или удалён ключ. Даже с `--strict` эти сообщения не влияют на результат. См. [правило для агента](../.agents/skills/localization/SKILL.md#правила) |
 | `bom`, `bad_max_chars`, `missing_column`, `bad_glossary` | ошибка | Формат файла |
-| `legal_approval_claimed` | предупреждение | В `notes` есть `legal-approved:O`. Это только заявка: подтверждает `accept_check.py --require-role O` |
-| `no_glossary`, `no_baseline` | предупреждение | Нет файла глоссария или неизвестна база для сравнения |
+| `no_baseline` | ошибка | Не удалось прочитать базу `--baseline-ref` или `--baseline` |
+| `no_glossary` | предупреждение | Нет файла глоссария |
 | `plural_missing_other`, `plural_forms_identical` | предупреждение | `ru_other` для дробей; одинаковые формы подозрительны |
 | `pseudo_over_max`, `missing_context` | предупреждение | Псевдо длиннее `max_chars`: смотреть раскладку |
 

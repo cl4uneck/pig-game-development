@@ -396,6 +396,34 @@ class ProvenanceTest(TempRepo):
         self.assertTrue(self.registry(self.record(license="CC-BY-4.0")))
         self.assertEqual(self.registry(self.record(license="CC-BY-4.0", attribution="Jane Doe, freesound.org")), [])
 
+    def test_freesound_by_full_credit_and_idempotence(self):
+        for license_id in ("CC-BY-3.0", "CC-BY-4.0"):
+            with self.subTest(license=license_id):
+                record = self.record(tool="Freesound", license=license_id, title="Rain | roof",
+                                     creator="Jane Doe", source_url="https://freesound.org/s/123/",
+                                     attribution="Jane Doe")
+                self.assertEqual(self.registry(record), [])
+                credits = (self.root / provenance.CREDITS).read_text()
+                for part in ("Rain \\| roof", "Jane Doe", "https://freesound.org/s/123/", license_id):
+                    self.assertIn(part, credits)
+                notices = (self.root / provenance.NOTICES).read_text()
+                self.assertIn("Jane Doe", notices)
+                self.assertIn("https://freesound.org/s/123/", notices)
+                self.assertEqual(provenance.fix_credits(self.root), [])
+
+    def test_freesound_by_requires_each_field(self):
+        record = self.record(tool="Freesound", license="CC-BY-4.0", title="Rain",
+                             creator="Jane", source_url="https://freesound.org/s/123/", attribution="Jane")
+        for key in ("title", "creator", "source_url"):
+            with self.subTest(field=key):
+                found = self.registry({**record, key: "  "})
+                self.assertTrue(any("Freesound" in f["message"] and key in f["message"] for f in found), found)
+
+    def test_freesound_url_detected_and_cc0_unaffected(self):
+        record = self.record(license="CC-BY-3.0", attribution="Jane", source_url="https://freesound.org/s/123/")
+        self.assertTrue(any("title" in f["message"] for f in self.registry(record)))
+        self.assertEqual(self.registry(self.record(tool="Freesound", license="CC0-1.0")), [])
+
     def test_red_wrong_sha(self):
         found = self.registry(self.record(sha256="0" * 64))
         self.assertTrue(any("sha256 mismatch" in f["message"] for f in found), found)

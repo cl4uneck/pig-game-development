@@ -18,6 +18,7 @@ Decision (same for both vendors, both document decision/reason on Stop):
             (state in .evidence/<task>/stop_gate_state.json, needs_human=true)
 
 Blocks when, for the active task (PIG_TASK, .task.json or branch task/<id>-<slug>):
+  unknown_base    neither origin/main nor main is available, or the merge base is unknown
   no_manifest     the worktree has changes but .evidence/<task>/manifest.json is missing
   bad_manifest    manifest is not valid JSON or misses required fields
   no_task_json    --require-task-json and the worktree has changes but no task type: no .task.json with a type
@@ -63,7 +64,14 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
     exp = gl.expected_type(repo)
-    changed = gl.changed_files(repo, _base(repo))
+    base_error = None
+    try:
+        changed = gl.changed_files(repo, _base(repo), require_base=True)
+    except gl.ComparisonBaseError as exc:
+        # An unavailable comparison can never prove completion. Still honor a
+        # modal dialog for this task before asking the agent to do more work.
+        changed = None
+        base_error = str(exc)
     has_changes = bool(changed)
     if check_issue_label and has_changes:
         labels, err = gl.issue_label_types(repo, task)
@@ -79,6 +87,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     if require_task_json and not exp and has_changes:
         return False, "no_task_json", ("Нет .task.json с типом задачи. Укажи тип в метаданных задачи или метке issue.")
     if not os.path.isfile(mpath):
+        if base_error is not None:
+            return False, "unknown_base", base_error
         if not has_changes:
             return True, "no_changes", "task worktree has no changes"
         return False, "no_manifest", ("Нет манифеста доказательств %s. Запусти: python3 tools/harness/run_gate.py "
@@ -100,6 +110,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         return False, "needs_human", ("Unity CLI вернул код, который требует человека (%s; 18 = модальное окно в редакторе). "
                                       "Команду не повторяй. Человек закрывает окно, потом агент запускает run_gate.py снова."
                                       % ", ".join(m.get("needs_human", [])))
+    if base_error is not None:
+        return False, "unknown_base", base_error
     if m["overall"] == "red":
         failed = [c for c in m["checks"] if c.get("status") == "fail"]
         lines = ["- %s: exit %s, лог .evidence/%s/%s%s" % (c["id"], c.get("exit"), task, c.get("log", "?"),
@@ -171,7 +183,7 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
 
 
 def _base(repo):
-    for ref in ("origin/main", "main"):
+    for ref in ("refs/remotes/origin/main", "refs/heads/main"):
         if gl.git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
             return ref
     return None

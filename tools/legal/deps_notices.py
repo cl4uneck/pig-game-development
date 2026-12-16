@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -100,7 +101,48 @@ def check_licenses(packages: list[dict], records: dict) -> tuple[list[str], list
     return errors, sections
 
 
-def write_notices(output: Path, asset_notices: Path, sections: list[str], *, asset_required: bool) -> None:
+def ships_font(output_dir: Path, font_path: str, digest: str) -> bool:
+    """Match loose files by their actual bytes, including renamed copies."""
+    registered_name = Path(font_path).name.casefold()
+    found = False
+    for path in output_dir.rglob("*"):
+        named = path.name.casefold() == registered_name
+        if (found and not named) or not path.is_file():
+            continue
+        # Stream large build files. An LFS pointer's declared oid is not proof
+        # that the build contains the font. Still check every named copy.
+        with path.open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").hexdigest() == digest:
+                found = True
+            elif named:
+                raise ValueError(f"{path}: shipped font differs from the registered file")
+    return found
+
+
+def font_license(output_dir: Path) -> str:
+    """Include the registered terms only when the registered font is shipped."""
+    registry = REPO / "assets/provenance.jsonl"
+    records = [json.loads(line) for line in registry.read_text(encoding="utf-8").splitlines() if line.strip()]
+    font_path = "assets/fonts/ofl/SourceSans3-Regular.ttf"
+    license_path = "assets/fonts/ofl/OFL.txt"
+    font = next((record for record in records if record.get("path") == font_path), None)
+    if not font or not nonempty_text(font.get("sha256")):
+        raise ValueError(f"{font_path}: missing font provenance record or digest")
+    if not ships_font(output_dir, font_path, font["sha256"]):
+        return ""
+    license_record = next((record for record in records if record.get("path") == license_path), None)
+    terms_digest = font.get("terms_snapshot_sha256")
+    if not nonempty_text(terms_digest) or not license_record or terms_digest != license_record.get("sha256"):
+        raise ValueError(f"{license_path}: missing or inconsistent license provenance record")
+    content = (REPO / license_path).read_bytes()
+    if not content.strip() or hashlib.sha256(content).hexdigest() != terms_digest:
+        raise ValueError(f"{license_path}: missing or modified registered license text")
+    return content.decode("utf-8").rstrip("\n")
+
+
+def write_notices(
+    output: Path, asset_notices: Path, sections: list[str], *, asset_required: bool, font_terms: str = ""
+) -> None:
     if asset_notices.resolve() == output.resolve():
         raise ValueError(f"{output}: asset notices and build output must use different paths")
 
@@ -112,6 +154,8 @@ def write_notices(output: Path, asset_notices: Path, sections: list[str], *, ass
         assets = ""
     document = [assets or "# Third-party notices", "## Unity package notices"]
     document.extend(sections or ["No Unity packages."])
+    if font_terms:
+        document.extend(["## Source Sans 3 license", font_terms])
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -135,7 +179,9 @@ def main(argv: list[str] | None = None) -> int:
             "Add records only after confirming the terms for that package and version. "
             "Lock entries supply resolved versions and sources, including builtin. "
             "Embedded packages in manifest directory supply their own package.json name and version. "
-            "Manifest-only packages use the manifest version. The report is JSON on stdout."
+            "Manifest-only packages use the manifest version. Source Sans 3 is detected by SHA-256 "
+            "as a standalone file in the output tree. Packed Unity assets are not inspected. "
+            "The report is JSON on stdout."
         ),
     )
     parser.add_argument("--manifest", type=Path, default=REPO / "game" / "Packages" / "manifest.json",
@@ -154,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         if not errors:
             write_notices(
                 args.output_dir / NOTICES, args.asset_notices or REPO / NOTICES, sections,
-                asset_required=args.asset_notices is not None,
+                asset_required=args.asset_notices is not None, font_terms=font_license(args.output_dir),
             )
     except (OSError, ValueError) as exc:
         errors.append(str(exc))
