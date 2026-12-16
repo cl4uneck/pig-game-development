@@ -168,8 +168,9 @@ def process(source: Path, dest: Path, extra: list[str], *, prepare: bool) -> int
         # Parse the serialized copy again. Also block secrets outside known Unity fields.
         parts = identity_sources(name, clean) if name.endswith(".xml") else (clean,)
         if (clean_file(name, clean, identity) != clean
-                or any(identity.search(part) or EMAIL.search(part)
-                       or any(pattern.search(part) for _, pattern in PATTERNS) for part in parts)):
+                or any(identity.search(part) for part in parts)
+                or EMAIL.search(clean)
+                or any(pattern.search(clean) for _, pattern in PATTERNS)):
             raise Unsafe(f"Residual sensitive data in {name}.")
         expected[name] = clean.encode("utf-8")
     if prepare:
