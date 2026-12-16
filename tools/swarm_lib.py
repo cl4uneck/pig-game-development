@@ -926,7 +926,7 @@ def parse_http_response(raw: str) -> tuple[int, Any, dict]:
 
 
 HTTP_CACHE_ENV = "PIG_SWARM_HTTP_CACHE"  # путь к файлу кэша; `off` выключает кэш
-HTTP_CACHE_VERSION = 1
+HTTP_CACHE_VERSION = 2
 MAX_PAGES = 50
 # Неизменяемые ответы: объект Git адресуется своим SHA, повторный запрос не нужен.
 IMMUTABLE_GET_RE = re.compile(r"repos/[^/?]+/[^/?]+/git/commits/[0-9a-f]{40}")
@@ -945,7 +945,7 @@ class HttpCache:
 
     Свежесть подтверждает сервер: тело из кэша отдаётся только на ответ `304 Not Modified`
     к тому же URL. Ответ 304 не расходует основной лимит REST. Неизменяемые записи
-    (коммит Git по SHA, список коммитов PR для пары голова/база) не устаревают.
+    (коммит Git по SHA, список коммитов PR по паре голова SHA / ветка и SHA базы) не устаревают.
     Сетевой сбой, неполный ответ или 304 без сохранённого тела кэшем не подменяются.
     """
 
@@ -963,7 +963,8 @@ class HttpCache:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if (not isinstance(data, dict) or data.get("version") != HTTP_CACHE_VERSION
+        if (not isinstance(data, dict) or type(data.get("version")) is not int
+                or data.get("version") != HTTP_CACHE_VERSION
                 or not isinstance(data.get("etags"), dict) or not isinstance(data.get("immutable"), dict)):
             return
         self.etags = {k: v for k, v in data["etags"].items()

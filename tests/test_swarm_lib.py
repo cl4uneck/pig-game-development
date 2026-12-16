@@ -230,6 +230,11 @@ class TestConditionalGitHub(unittest.TestCase):
     def test_broken_cache_and_disable(self):
         self.path.write_text("{oops", encoding="utf-8")
         self.assertEqual(lib.HttpCache(self.path).etags, {})
+        for bad_version in (1, True, "2"):
+            self.path.write_text(json.dumps({"version": bad_version, "etags": {"k": {"etag": "e", "data": 1}},
+                                             "immutable": {"old": [1]}}), encoding="utf-8")
+            loaded = lib.HttpCache(self.path)
+            self.assertEqual((loaded.etags, loaded.immutable), ({}, {}))
         with mock.patch.dict(os.environ, {lib.HTTP_CACHE_ENV: "off"}):
             self.assertIsNone(lib.http_cache_from_env())
         self.assertIsNone(lib.http_cache_from_env(self.path, enabled=False))

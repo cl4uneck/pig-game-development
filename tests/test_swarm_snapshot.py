@@ -360,6 +360,7 @@ class GitHubSim:
                 pr = self.pulls[repo].get(int(n))
                 out[alias] = None if pr is None else {
                     "number": int(n), "headRefOid": pr["head"]["sha"], "baseRefName": pr["base"]["ref"],
+                    "baseRefOid": pr["base"]["sha"],
                     "mergeable": self.mergeable[(repo, int(n))],
                     "commits": {"totalCount": len(self.pr_commits[(repo, int(n))])}}
             return 0, json.dumps({"data": {"repository": out}}), ""
@@ -637,6 +638,188 @@ class RepresentativeBudgetTests(unittest.TestCase):
         code, cached = poll()
         self.assertEqual((code, cached["fresh"], cached["stale"]), (0, False, False))
         self.assertNotIn("api", cached)
+
+    def test_non_ff_base_sha_shift_invalidates_commit_cache_and_blocks_self_approval(self):
+        target = (DEV, 1406)
+        pr_obj = self.sim.pulls[DEV][1406]
+        author = pr_obj["user"]["login"]
+        reviewer = self.sim.reviews[target][0]["user"]["login"]
+        other = next(h for h in HOLDERS if h not in (author, reviewer))
+        self.sim.pr_commits[target] = [
+            {"oid": _sha("commit-a"), "authors": [{"login": other}], "committedDate": "2026-12-14T00:00:00Z"},
+            {"oid": pr_obj["head"]["sha"], "authors": [{"login": author}], "committedDate": "2026-12-15T00:00:00Z"},
+        ]
+        cold, _ = sim_collect(self.sim, self.cache)
+        pr_cold = next(p for p in cold["prs"] if (p["repo"], p["number"]) == target)
+        with mock.patch.object(queue, "_HUMANS", SIM_HUMANS):
+            self.assertEqual(rules.approved_by(pr_cold, SIM_HUMANS), [reviewer])
+
+        # Non-FF сдвиг base.sha при неизменном baseRefName, head и commits.totalCount == 2:
+        # состав авторов меняется на ревьюера, прежний кэш не должен допускать self-approval.
+        pr_obj["base"]["sha"] = _sha("main-rewritten-b2")
+        self.sim.pr_commits[target][0] = {
+            "oid": _sha("commit-b-by-reviewer"), "authors": [{"login": reviewer}],
+            "committedDate": "2026-12-14T01:00:00Z",
+        }
+        warm, _ = sim_collect(self.sim, self.cache)
+        full, _ = sim_collect(self.sim)
+        self.assertEqual(comparable(warm), comparable(full))
+        self.assertEqual(queue_views(warm), queue_views(full))
+        pr_warm = next(p for p in warm["prs"] if (p["repo"], p["number"]) == target)
+        self.assertIn(reviewer, pr_warm["commit_authors"])
+        with mock.patch.object(queue, "_HUMANS", SIM_HUMANS):
+            self.assertEqual(rules.approved_by(pr_warm, SIM_HUMANS), [])
+        mq_warm = [x["pr"] for x in queue_views(warm)[3][1]["prs"] if x["repo"] == DEV]
+        self.assertNotIn(1406, mq_warm)
+
+    def test_old_cache_entries_are_not_reused(self):
+        target = (DEV, 1406)
+        pr_obj = self.sim.pulls[DEV][1406]
+        reviewer = self.sim.reviews[target][0]["user"]["login"]
+        author = pr_obj["user"]["login"]
+        self.sim.pr_commits[target] = [
+            {"oid": _sha("c-rev"), "authors": [{"login": reviewer}], "committedDate": "2026-12-14T00:00:00Z"},
+            {"oid": pr_obj["head"]["sha"], "authors": [{"login": author}], "committedDate": "2026-12-15T00:00:00Z"},
+        ]
+        stale_commits = [
+            {"oid": _sha("stale"), "authors": [{"login": author}], "committedDate": "2026-12-14T00:00:00Z"},
+            {"oid": pr_obj["head"]["sha"], "authors": [{"login": author}], "committedDate": "2026-12-15T00:00:00Z"},
+        ]
+        legacy_key = f"pr-commits {DEV}#1406 {pr_obj['head']['sha']} {pr_obj['base']['ref']}"
+        # 1) Кэш старой версии (version=1) полностью игнорируется.
+        self.cache.write_text(json.dumps({
+            "version": 1, "etags": {}, "immutable": {legacy_key: stale_commits},
+        }), encoding="utf-8")
+        warm_v1, api_v1 = sim_collect(self.sim, self.cache)
+        full, _ = sim_collect(self.sim)
+        self.assertEqual(comparable(warm_v1), comparable(full))
+        self.assertEqual(api_v1["graphql"], 24)
+        # 2) Даже в кэше текущей версии запись старого формата без base_sha не переиспользуется.
+        saved = json.loads(self.cache.read_text(encoding="utf-8"))
+        current_key = queue._commits_key(DEV, 1406, pr_obj["head"]["sha"], pr_obj["base"]["ref"], pr_obj["base"]["sha"])
+        saved["immutable"].pop(current_key, None)
+        saved["immutable"][legacy_key] = stale_commits
+        self.cache.write_text(json.dumps(saved), encoding="utf-8")
+        warm_legacy, api_legacy = sim_collect(self.sim, self.cache)
+        self.assertEqual(comparable(warm_legacy), comparable(full))
+        self.assertGreater(api_legacy["graphql"], BUDGET_WARM["graphql"])
+        pr_warm = next(p for p in warm_legacy["prs"] if (p["repo"], p["number"]) == target)
+        self.assertIn(reviewer, pr_warm["commit_authors"])
+
+    def test_base_race_between_rest_and_graphql_fails_closed(self):
+        target = (DEV, 1406)
+        pr_obj = self.sim.pulls[DEV][1406]
+        reviewer = self.sim.reviews[target][0]["user"]["login"]
+        author = pr_obj["user"]["login"]
+        other = next(h for h in HOLDERS if h not in (author, reviewer))
+        b1 = pr_obj["base"]["sha"]
+        b2 = _sha("main-race-b2")
+        self.sim.pr_commits[target] = [
+            {"oid": _sha("c-other"), "authors": [{"login": other}], "committedDate": "2026-12-14T00:00:00Z"},
+            {"oid": pr_obj["head"]["sha"], "authors": [{"login": author}], "committedDate": "2026-12-15T00:00:00Z"},
+        ]
+        sim_collect(self.sim, self.cache)
+
+        # Гонка между REST /pulls (base.sha=b1) и GraphQL collect_mergeable (baseRefOid=b2).
+        orig_call = self.sim.__class__.__call__
+
+        def racing_call(sim, args, input_text=None, timeout=None):
+            if args[:2] == ["api", "graphql"]:
+                pr_obj["base"]["sha"] = b2
+                sim.pr_commits[target][0] = {
+                    "oid": _sha("c-rev"), "authors": [{"login": reviewer}], "committedDate": "2026-12-14T01:00:00Z",
+                }
+            return orig_call(sim, args, input_text, timeout)
+
+        out = Path(self.tmp.name) / "race.json"
+        gh_race = snap.lib.GitHub(DEV, runner=lambda a, i=None: racing_call(self.sim, a, i),
+                                  http_cache=snap.lib.HttpCache(self.cache))
+        code, res = queue.run(["snapshot", "--out", str(out)], gh=gh_race, cfg=SIM_CFG)
+        self.assertEqual(code, 2, res)
+        self.assertIn("база PR сменилась", res["error"])
+        self.assertFalse(out.exists())
+        # Кэш для b1 не был отравлен коммитами от b2, а в установившемся состоянии b2 сбор совпадает с --no-http-cache.
+        warm_b2, _ = sim_collect(self.sim, self.cache)
+        full_b2, _ = sim_collect(self.sim)
+        self.assertEqual(comparable(warm_b2), comparable(full_b2))
+        self.assertEqual(queue_views(warm_b2), queue_views(full_b2))
+        pr_b2 = next(p for p in warm_b2["prs"] if (p["repo"], p["number"]) == target)
+        self.assertIn(reviewer, pr_b2["commit_authors"])
+        # Гонка по baseRefName тоже завершается fail-closed (текущее состояние b2 уже прогрето в кэше).
+        def racing_ref_call(sim, args, input_text=None, timeout=None):
+            if args[:2] == ["api", "graphql"] and f"name={DEV.split('/')[1]}" in args:
+                pr_obj["base"]["ref"] = "release"
+            return orig_call(sim, args, input_text, timeout)
+
+        gh_ref_race = snap.lib.GitHub(DEV, runner=lambda a, i=None: racing_ref_call(self.sim, a, i),
+                                      http_cache=snap.lib.HttpCache(self.cache))
+        code, res = queue.run(["snapshot"], gh=gh_ref_race, cfg=SIM_CFG)
+        self.assertEqual(code, 2, res)
+        self.assertIn("база PR сменилась", res["error"])
+
+    def test_missing_base_fields_do_not_use_stale_cache(self):
+        target = (DEV, 1406)
+        pr_obj = self.sim.pulls[DEV][1406]
+        reviewer = self.sim.reviews[target][0]["user"]["login"]
+        author = pr_obj["user"]["login"]
+        other = next(h for h in HOLDERS if h not in (author, reviewer))
+        self.sim.pr_commits[target] = [
+            {"oid": _sha("c-other"), "authors": [{"login": other}], "committedDate": "2026-12-14T00:00:00Z"},
+            {"oid": pr_obj["head"]["sha"], "authors": [{"login": author}], "committedDate": "2026-12-15T00:00:00Z"},
+        ]
+        sim_collect(self.sim, self.cache)
+
+        # 1) Пропуск baseRefOid в GraphQL запрещает использование кэша и добирает свежие коммиты через gh pr view.
+        self.sim.pr_commits[target][0] = {
+            "oid": _sha("c-rev"), "authors": [{"login": reviewer}], "committedDate": "2026-12-14T01:00:00Z",
+        }
+        orig_call = self.sim.__class__.__call__
+
+        def graphql_without_base_oid(sim, args, input_text=None, timeout=None):
+            rc, out_s, err_s = orig_call(sim, args, input_text, timeout)
+            if args[:2] == ["api", "graphql"] and rc == 0:
+                payload = json.loads(out_s)
+                for node in payload["data"]["repository"].values():
+                    if isinstance(node, dict):
+                        node.pop("baseRefOid", None)
+                out_s = json.dumps(payload)
+            return rc, out_s, err_s
+
+        gh_no_oid = snap.lib.GitHub(DEV, runner=lambda a, i=None: graphql_without_base_oid(self.sim, a, i),
+                                    http_cache=snap.lib.HttpCache(self.cache))
+        snap_no_oid = queue.collect_live_snapshot(gh_no_oid, SIM_CFG, argparse.Namespace(http_cache=None, no_http_cache=False))
+        full, _ = sim_collect(self.sim)
+        self.assertEqual(comparable(snap_no_oid), comparable(full))
+        self.assertEqual(queue_views(snap_no_oid), queue_views(full))
+
+        # 2) Невалидный baseRefOid при наличии REST base.sha отклоняется fail-closed.
+        def graphql_bad_base_oid(sim, args, input_text=None, timeout=None):
+            rc, out_s, err_s = orig_call(sim, args, input_text, timeout)
+            if args[:2] == ["api", "graphql"] and rc == 0:
+                payload = json.loads(out_s)
+                for node in payload["data"]["repository"].values():
+                    if isinstance(node, dict):
+                        node["baseRefOid"] = "not-a-sha"
+                out_s = json.dumps(payload)
+            return rc, out_s, err_s
+
+        gh_bad_oid = snap.lib.GitHub(DEV, runner=lambda a, i=None: graphql_bad_base_oid(self.sim, a, i),
+                                     http_cache=snap.lib.HttpCache(self.cache))
+        code, res = queue.run(["snapshot"], gh=gh_bad_oid, cfg=SIM_CFG)
+        self.assertEqual(code, 2, res)
+        self.assertIn("база PR сменилась", res["error"])
+
+        # 3) Пропуск REST base.sha: не падает, не кэширует коммиты и совпадает с --no-http-cache.
+        saved_sha = pr_obj["base"].pop("sha")
+        try:
+            cache2 = Path(self.tmp.name) / "no_base_sha_cache.json"
+            warm_no_sha, _ = sim_collect(self.sim, cache2)
+            full_no_sha, _ = sim_collect(self.sim)
+            self.assertEqual(comparable(warm_no_sha), comparable(full_no_sha))
+            imm = json.loads(cache2.read_text(encoding="utf-8"))["immutable"]
+            self.assertFalse(any(f"{DEV}#1406" in k for k in imm))
+        finally:
+            pr_obj["base"]["sha"] = saved_sha
 
 
 if __name__ == "__main__":

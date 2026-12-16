@@ -13,7 +13,7 @@
 запрашиваются заново. Живой клиент хранит ETag в кэше (`--http-cache`, `PIG_SWARM_HTTP_CACHE`,
 по умолчанию `~/.cache/pig-game/swarm-http-cache.json`; `--no-http-cache` выключает) и шлёт
 `If-None-Match`. Ответ 304 не расходует основной лимит REST, тело берётся из кэша только по этому ответу.
-Коммиты клеймов (по SHA) и списки коммитов PR (голова + база, число сверяется со свежим `totalCount`)
+Коммиты клеймов (по SHA) и списки коммитов PR (голова, ветка и SHA базы, число сверяется со свежим `totalCount`)
 не устаревают. `mergeable` открытых PR читается одним запросом GraphQL на репозиторий. Сбой сети,
 неполная страница, 304 без сохранённого тела и неполный ответ GraphQL дают код 2 без снимка.
 Счётчики запросов — в поле `api` снимка и в ответе `snapshot --out`.
@@ -187,10 +187,12 @@ def _issue_row(issue: dict) -> dict:
 
 
 def _pr_row(repo: str, pr: dict) -> dict:
+    head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+    base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
     return {
         "repo": repo, "number": pr["number"], "title": pr.get("title", ""),
-        "author": _login(pr.get("user")), "branch": (pr.get("head") or {}).get("ref"),
-        "head": (pr.get("head") or {}).get("sha"), "base": (pr.get("base") or {}).get("ref"),
+        "author": _login(pr.get("user")), "branch": head.get("ref"),
+        "head": head.get("sha"), "base": base.get("ref"), "base_sha": base.get("sha"),
         "labels": _names(pr.get("labels")), "body": pr.get("body") or "", "draft": bool(pr.get("draft")),
         "created_at": pr.get("created_at"), "updated_at": pr.get("updated_at"),
         "merged_at": pr.get("merged_at"),
@@ -243,14 +245,23 @@ def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = Tr
     return data if want is None or isinstance(data, want) else None
 
 
-def _commits_key(repo: str, number: int, head: str | None, base_ref: str | None) -> str | None:
-    """Ключ списка коммитов PR: голова и ветка базы.
+SHA40_RE = re.compile(r"[0-9a-f]{40}")
 
-    При той же голове продвижение базы может только убрать коммиты из списка (они попали в базу),
-    поэтому запись годна, пока её длина равна свежему `commits.totalCount` из `collect_mergeable`."""
-    if not (isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head) and isinstance(base_ref, str) and base_ref):
+
+def _is_sha40(value: Any) -> bool:
+    return isinstance(value, str) and bool(SHA40_RE.fullmatch(value))
+
+
+def _commits_key(repo: str, number: int, head: str | None, base_ref: str | None,
+                 base_sha: str | None = None) -> str | None:
+    """Ключ списка коммитов PR: голова (SHA), SHA базы и ветка базы.
+
+    Смена SHA базы (в том числе не-FF сдвиг при неизменном числе коммитов) даёт новый ключ,
+    и старые записи кэша не переиспользуются. При пропуске любого идентификатора ключ не
+    строится и кэш коммитов не используется."""
+    if not (_is_sha40(head) and isinstance(base_ref, str) and base_ref and _is_sha40(base_sha)):
         return None
-    return f"pr-commits {repo}#{number} {head} {base_ref}"
+    return f"pr-commits:v2 {repo}#{number} {head} {base_sha} {base_ref}"
 
 
 def _http_cache(gh: Any) -> Any:
@@ -259,13 +270,16 @@ def _http_cache(gh: Any) -> Any:
 
 
 def collect_mergeable(gh: Any, repo: str, numbers: list[int]) -> dict[int, dict]:
-    """Свежие `headRefOid`, `baseRefName`, `mergeable` и число коммитов открытых PR: один запрос GraphQL
-    на 50 PR. Неполный ответ — ошибка снимка."""
+    """Свежие `headRefOid`, `baseRefName`, `baseRefOid`, `mergeable` и число коммитов открытых PR:
+    один запрос GraphQL на 50 PR. Неполный ответ — ошибка снимка."""
     owner, name = repo.split("/", 1)
     out: dict[int, dict] = {}
     for start in range(0, len(numbers), 50):
         chunk = numbers[start:start + 50]
-        fields = " ".join(f"p{n}: pullRequest(number: {int(n)}) {{ number headRefOid baseRefName mergeable commits {{ totalCount }} }}" for n in chunk)
+        fields = " ".join(
+            f"p{n}: pullRequest(number: {int(n)}) {{ number headRefOid baseRefName baseRefOid mergeable commits {{ totalCount }} }}"
+            for n in chunk
+        )
         query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
         try:
             data = json.loads(gh.cli("api", "graphql", "-f", f"query={query}",
@@ -277,12 +291,18 @@ def collect_mergeable(gh: Any, repo: str, numbers: list[int]) -> dict[int, dict]
             raise QueueError(f"{repo}: неполный ответ GraphQL по mergeable")
         for n in chunk:
             node = repo_data.get(f"p{n}")
-            total = (node.get("commits") or {}).get("totalCount") if isinstance(node, dict) else None
+            commits_node = node.get("commits") if isinstance(node, dict) else None
+            total = commits_node.get("totalCount") if isinstance(commits_node, dict) else None
             if (not isinstance(node, dict) or node.get("number") != n or not node.get("headRefOid")
                     or type(total) is not int):
                 raise QueueError(f"{repo}#{n}: неполный ответ GraphQL по mergeable")
-            out[n] = {"headRefOid": node["headRefOid"], "baseRefName": node.get("baseRefName"),
-                      "mergeable": node.get("mergeable"), "commits_total": total}
+            out[n] = {
+                "headRefOid": node["headRefOid"],
+                "baseRefName": node.get("baseRefName"),
+                "baseRefOid": node.get("baseRefOid"),
+                "mergeable": node.get("mergeable"),
+                "commits_total": total,
+            }
     return out
 
 
@@ -290,13 +310,32 @@ def collect_review_details(gh: Any, row: dict, live: dict | None = None) -> str 
     """Add authors and push timing, and return mergeability for the recorded PR head.
 
     `live` — свежие данные PR из `collect_mergeable`; тогда список коммитов берётся из кэша, если
-    голова, база и число коммитов совпадают, иначе читается заново (`gh pr view`)."""
+    голова, ветка и SHA базы, а также число коммитов совпадают, иначе читается заново (`gh pr view`)."""
     repo, number = row["repo"], row["number"]
     cache = _http_cache(gh)
-    key = _commits_key(repo, number, row.get("head"), row.get("base"))
+    base_sha = row.get("base_sha")
+    key = _commits_key(repo, number, row.get("head"), row.get("base"), base_sha)
     commits = cache.get_immutable(key) if cache is not None and key else None
-    if (live is not None and isinstance(commits, list) and live.get("baseRefName") == row.get("base")
-            and live.get("commits_total") == len(commits)):
+    if live is not None:
+        if live.get("headRefOid") != row.get("head"):
+            raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
+        live_base_ref = live.get("baseRefName")
+        if live_base_ref is not None and row.get("base") is not None and live_base_ref != row.get("base"):
+            raise QueueError(f"{repo}#{number}: база PR сменилась, пересоберите снимок")
+        live_base_oid = live.get("baseRefOid")
+        if live_base_oid is not None and base_sha is not None and live_base_oid != base_sha:
+            raise QueueError(f"{repo}#{number}: база PR сменилась, пересоберите снимок")
+    can_use_cache = (
+        live is not None
+        and isinstance(commits, list)
+        and live.get("headRefOid") == row.get("head")
+        and isinstance(live.get("baseRefName"), str)
+        and live.get("baseRefName") == row.get("base")
+        and _is_sha40(live.get("baseRefOid"))
+        and live.get("baseRefOid") == base_sha
+        and live.get("commits_total") == len(commits)
+    )
+    if can_use_cache:
         details = {"headRefOid": live["headRefOid"], "mergeable": live["mergeable"], "commits": commits}
     else:
         # авторы и соавторы коммитов (в том числе непривязанные email) и признак конфликта
@@ -307,7 +346,14 @@ def collect_review_details(gh: Any, row: dict, live: dict | None = None) -> str 
             raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
         if not isinstance(details, dict) or not isinstance(details.get("commits"), list):
             raise QueueError(f"{repo}#{number}: список коммитов не прочитан")
-        if cache is not None and key and details.get("headRefOid") == row["head"]:
+        # Не пишем в кэш, если `live` не подтвердил ветку и SHA базы (например, при пропуске поля в GraphQL).
+        live_base_ok = (
+            live is None
+            or (live.get("baseRefName") == row.get("base")
+                and _is_sha40(live.get("baseRefOid"))
+                and live.get("baseRefOid") == base_sha)
+        )
+        if cache is not None and key and details.get("headRefOid") == row["head"] and live_base_ok:
             cache.put_immutable(key, details["commits"])
     if details["headRefOid"] != row["head"]:
         raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
@@ -350,9 +396,14 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
         if len({pr.get("number") for pr in open_prs}) != len(open_prs):
             raise QueueError(f"{repo}: список открытых PR сместился во время чтения, пересоберите снимок")
         open_pr_counts[repo] = len(open_prs)
-        warm = [pr["number"] for pr in open_prs if cache is not None and isinstance(cache.get_immutable(
-            _commits_key(repo, pr["number"], (pr.get("head") or {}).get("sha"),
-                         (pr.get("base") or {}).get("ref")) or ""), list)]
+        warm = []
+        if cache is not None:
+            for pr in open_prs:
+                head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+                base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+                key = _commits_key(repo, pr["number"], head.get("sha"), base.get("ref"), base.get("sha"))
+                if key and isinstance(cache.get_immutable(key), list):
+                    warm.append(pr["number"])
         live = collect_mergeable(gh, repo, warm) if warm else {}
         for pr in open_prs:
             row = _pr_row(repo, pr)
