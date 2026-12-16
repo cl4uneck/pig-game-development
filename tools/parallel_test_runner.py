@@ -244,12 +244,17 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     try:
         temp_dir = tempfile.mkdtemp(prefix=f"pig-test-{prefix_name}-")
         try:
+            # A private log also prevents swarm_lib's active-session fallback from
+            # sending test events to a real session when the variable is absent.
+            session_log = Path(temp_dir) / "session.json"
+            session_log.write_text("{}", encoding="utf-8")
             env = dict(
                 os.environ,
                 TMPDIR=temp_dir,
                 TEMP=temp_dir,
                 TMP=temp_dir,
                 PYTHONDONTWRITEBYTECODE="1",
+                PIG_SESSION_LOG=str(session_log),
             )
             proc = subprocess.run(
                 cmd,
