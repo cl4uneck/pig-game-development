@@ -1,0 +1,8 @@
+{
+  "key": "herd.progress_epsilon_m",
+  "unit": "m",
+  "value": 0.05,
+  "min": 0.001,
+  "max": 1.0,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs)."
+}

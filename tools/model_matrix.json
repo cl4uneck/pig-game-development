@@ -1,0 +1,60 @@
+{
+  "sources": [
+    "AGENTS.md §5",
+    "subagents.md",
+    "tools/log_session.py"
+  ],
+  "notes": [
+    "Tier recommendations guide selection. 3d-artist requires codex/gpt-6.3-astra at high.",
+    "Canonical model IDs and aliases come from pricing.json."
+  ],
+  "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent", "default", "none", "n/a"],
+  "banned_subagent_efforts": ["persistent", "ultra", "max"],
+  "ultra_allowed_roles": ["orchestrator"],
+  "ultra_models": ["claude-fable", "gemini-4-neon"],
+  "tiers": {
+    "orchestrator": {
+      "claude-opus-5-5": ["medium", "high"],
+      "gemini-4-neon": ["high"],
+      "gpt-6.3-astra": ["medium", "high"]
+    },
+    "fast": {
+      "claude-haiku": ["low"],
+      "claude-sonnet-5-5": ["low"],
+      "gemini-4-hydrogen": ["low"],
+      "gpt-6-luna": ["low", "medium"],
+      "deepseek-v4.1-flash": ["high"]
+    },
+    "balanced": {
+      "claude-sonnet-5-5": ["low", "medium"],
+      "gemini-4-hydrogen": ["medium"],
+      "gpt-6.1-terra": ["low", "medium"],
+      "deepseek-v4.1-flash": ["high"]
+    },
+    "heavy": {
+      "claude-opus-5-5": ["medium", "high"],
+      "gemini-4-hydrogen": ["high"],
+      "gpt-6.3-astra": ["medium", "high"],
+      "deepseek-v4.1-reasoner": ["high"]
+    }
+  },
+  "role_tiers": {
+    "orchestrator": ["orchestrator"],
+    "library-supervisor": ["fast"],
+    "game-designer": ["balanced", "heavy"],
+    "researcher": ["fast", "balanced"],
+    "tech-writer": ["fast", "balanced"],
+    "gameplay-programmer": ["balanced", "heavy"],
+    "tool-engineer": ["balanced", "heavy"],
+    "netcode-programmer": ["heavy"],
+    "ui-ux-programmer": ["balanced"],
+    "tech-artist": ["balanced", "heavy"],
+    "audio-designer": ["balanced"],
+    "debugger": ["heavy"],
+    "qa-tester": ["fast", "balanced"],
+    "build-runner": ["fast"],
+    "code-reviewer": ["balanced", "heavy"],
+    "pr-reviewer": ["balanced", "heavy"],
+    "3d-artist": []
+  }
+}

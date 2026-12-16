@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://180-days.invalid/content/schemas/report.schema.json",
+  "title": "Game Test API report v1",
+  "description": "ADR-008 run and network evidence. A batch contains runs in seed order, with repeat_index starting at 1 for each seed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run", "network"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "contentVersion", "gameVersion", "seeds", "jobs", "repeat", "tick_hz",
+                   "clock_frequency_hz", "runs", "performance"],
+      "properties": {
+        "mode": { "enum": ["bench", "smoke", "game"] },
+        "contentVersion": { "$ref": "#/$defs/sha256" },
+        "gameVersion": { "type": "string", "minLength": 1 },
+        "seeds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/seed" } },
+        "jobs": { "$ref": "#/$defs/positiveInteger" },
+        "repeat": { "$ref": "#/$defs/positiveInteger" },
+        "tick_hz": { "type": "integer", "const": 30 },
+        "pig_count": { "$ref": "#/$defs/positiveInteger" },
+        "clock_frequency_hz": { "$ref": "#/$defs/positiveInteger" },
+        "runs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/run" } },
+        "performance": { "$ref": "#/$defs/optionalPerformance" }
+      },
+      "if": { "properties": { "mode": { "const": "bench" } } },
+      "then": { "required": ["pig_count"], "properties": { "pig_count": { "const": 100 } } }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "lobby_key", "metrics"],
+      "properties": {
+        "port": {
+          "description": "Requested port. Zero requests an OS-assigned port. Null means unspecified.",
+          "type": ["integer", "null"], "minimum": 0, "maximum": 65535
+        },
+        "bound_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "lobby_key": {
+          "description": "Lowercase SHA-256 of the UTF-8 admission key. Null means unspecified.",
+          "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }]
+        },
+        "metrics": { "anyOf": [{ "$ref": "#/$defs/networkMetrics" }, { "type": "null" }] },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/networkEvent" } }
+      }
+    }
+  },
+  "$defs": {
+    "seed": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+    "positiveInteger": { "type": "integer", "minimum": 1 },
+    "nonnegativeNumber": { "type": "number", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "repeat_index", "ticks", "outcome", "route", "state_hashes", "errors",
+                   "tick_clock_ticks", "elapsed_clock_ticks", "performance"],
+      "properties": {
+        "seed": { "$ref": "#/$defs/seed" },
+        "repeat_index": { "$ref": "#/$defs/positiveInteger" },
+        "ticks": { "type": "integer", "minimum": 0 },
+        "outcome": { "type": "string", "minLength": 1 },
+        "route": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "state_hashes": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["tick", "hash"],
+            "properties": {
+              "tick": { "type": "integer", "minimum": 0 },
+              "hash": { "type": "string", "pattern": "^[0-9a-f]+$", "maxLength": 64 }
+            }
+          }
+        },
+        "errors": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tick_clock_ticks": {
+          "description": "One monotonic-clock duration per simulation tick, in simulation order.",
+          "type": "array", "items": { "type": "integer", "minimum": 0 }
+        },
+        "elapsed_clock_ticks": {
+          "description": "Monotonic elapsed time of the measured loop, including timing overhead. Zero if no ticks were measured.",
+          "type": "integer", "minimum": 0
+        },
+        "performance": { "$ref": "#/$defs/optionalPerformance" }
+      },
+      "if": { "properties": { "ticks": { "const": 0 } } },
+      "then": {
+        "properties": {
+          "tick_clock_ticks": { "maxItems": 0 },
+          "elapsed_clock_ticks": { "const": 0 },
+          "performance": { "type": "null" }
+        }
+      },
+      "else": {
+        "properties": {
+          "tick_clock_ticks": { "minItems": 1 },
+          "elapsed_clock_ticks": { "minimum": 1 },
+          "performance": { "$ref": "#/$defs/performance" }
+        }
+      }
+    },
+    "optionalPerformance": { "anyOf": [{ "$ref": "#/$defs/performance" }, { "type": "null" }] },
+    "performance": {
+      "description": "Percentiles use nearest rank. Batch percentiles pool per-tick samples. Ticks per second uses total simulation ticks divided by summed per-run elapsed time. Realtime factor divides that rate by tick_hz.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["p50_ms", "p95_ms", "ticks_per_sec", "realtime_factor"],
+      "properties": {
+        "p50_ms": { "$ref": "#/$defs/nonnegativeNumber" },
+        "p95_ms": { "$ref": "#/$defs/nonnegativeNumber" },
+        "ticks_per_sec": { "type": "number", "exclusiveMinimum": 0 },
+        "realtime_factor": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "networkMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rtt_ms": { "$ref": "#/$defs/nonnegativeNumber" },
+        "packet_loss_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bytes_in_per_sec": { "$ref": "#/$defs/nonnegativeNumber" },
+        "bytes_out_per_sec": { "$ref": "#/$defs/nonnegativeNumber" },
+        "relay": { "type": "boolean" },
+        "divergence_p95_m": { "$ref": "#/$defs/nonnegativeNumber" },
+        "divergence_max_m": { "$ref": "#/$defs/nonnegativeNumber" },
+        "connect_ms": { "$ref": "#/$defs/nonnegativeNumber" },
+        "disconnect_ms": { "$ref": "#/$defs/nonnegativeNumber" },
+        "connect_attempts": { "type": "integer", "minimum": 0 },
+        "connect_outcome": { "$ref": "#/$defs/connectOutcome" },
+        "join_method": { "$ref": "#/$defs/joinMethod" },
+        "failure_reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "connectOutcome": { "enum": ["ok", "fail", "timeout", "cancel"] },
+    "joinMethod": { "enum": ["code", "ip", "overlay"] },
+    "networkEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "testSessionId", "testerSlot", "joinMode", "gameVersion", "tUtc"],
+      "properties": {
+        "event": { "enum": ["session_created", "players_joined", "connect_attempt", "connect_result", "net_play_started"] },
+        "testSessionId": { "type": "string", "minLength": 1 },
+        "testerSlot": { "type": "string", "minLength": 1 },
+        "joinMode": { "enum": ["relay", "direct"] },
+        "joinMethod": { "$ref": "#/$defs/joinMethod" },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "codeHash": { "type": "string", "pattern": "^[0-9a-f]{8}$", "maxLength": 8 },
+        "gameVersion": { "type": "string", "minLength": 1 },
+        "tUtc": { "type": "integer", "minimum": 0 },
+        "attemptId": { "type": "string", "minLength": 1 },
+        "tPressUtc": { "type": "integer", "minimum": 0 },
+        "outcome": { "$ref": "#/$defs/connectOutcome" },
+        "reason": { "type": "string", "minLength": 1 },
+        "connectMs": { "$ref": "#/$defs/nonnegativeNumber" },
+        "playersJoined": { "type": "integer", "minimum": 0 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "joinMode": { "const": "direct" } } },
+          "then": { "properties": { "sessionId": { "$ref": "#/$defs/sha256" } } }
+        },
+        {
+          "if": { "properties": { "event": { "const": "connect_attempt" } } },
+          "then": { "required": ["attemptId", "joinMethod", "tPressUtc"] }
+        },
+        {
+          "if": { "properties": { "event": { "const": "connect_result" } } },
+          "then": { "required": ["attemptId", "joinMethod", "outcome", "connectMs"] }
+        },
+        {
+          "if": { "properties": { "event": { "const": "session_created" } } },
+          "then": { "required": ["sessionId"] }
+        },
+        {
+          "if": { "properties": { "event": { "const": "players_joined" } } },
+          "then": { "required": ["sessionId", "playersJoined"] }
+        }
+      ]
+    }
+  }
+}

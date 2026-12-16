@@ -1,0 +1,47 @@
+{
+ "id": "breed.berkshire",
+ "name_ru": "Беркшир",
+ "source": "concepts/live-weight/research/03_six_breeds_dossier_and_art_brief.md §5",
+ "note": "Black with white lower legs, white snout blaze and tail tip; erect ears; short dished snout; compact body.",
+ "adult": {
+  "weight_kg": 105,
+  "length_m": 1.38
+ },
+ "piglet": {
+  "weight_kg": 11
+ },
+ "body": {
+  "height_ratio": 0.52,
+  "leg_ratio": 0.38,
+  "width_ratio": 0.396,
+  "belly_sag": 0.2,
+  "back_sway": 0.05,
+  "rump_round": 0.8
+ },
+ "head": {
+  "head_ratio": 0.25,
+  "snout_ratio": 0.36,
+  "snout_up": 0.25,
+  "dish": 0.6,
+  "jowl": 0.4
+ },
+ "ears": {
+  "type": "erect",
+  "size": 0.38
+ },
+ "tail": {
+  "curl": 0.8
+ },
+ "colors": {
+  "skin": "pig_black",
+  "snout": "steel_dark",
+  "hoof": "steel_dark",
+  "eye": "pig_black",
+  "ear_inner": "pig_black",
+  "legs_lower": "white_plastic",
+  "snout_band": "white_plastic",
+  "tail_tip": "white_plastic",
+  "belly": null,
+  "eye_ring": "white_plastic"
+ }
+}

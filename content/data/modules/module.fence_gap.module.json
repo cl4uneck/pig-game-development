@@ -1,0 +1,244 @@
+{
+  "$schema": "../../schemas/module.schema.json",
+  "schemaVersion": 1,
+  "id": "module.fence_gap",
+  "slotType": "transit",
+  "footprint": {
+    "minMm": [
+      0,
+      0,
+      -2000
+    ],
+    "maxMm": [
+      4000,
+      2000,
+      2000
+    ]
+  },
+  "sockets": [
+    {
+      "id": "east",
+      "type": "lane",
+      "positionMm": [
+        4000,
+        0,
+        0
+      ],
+      "direction": "east"
+    },
+    {
+      "id": "west",
+      "type": "lane",
+      "positionMm": [
+        0,
+        0,
+        0
+      ],
+      "direction": "west"
+    }
+  ],
+  "variations": [
+    {
+      "variationId": "greybox",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.fence_gap_mesh",
+      "collisionRef": "resource.fence_gap_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          },
+          {
+            "id": "gap",
+            "positionMm": [
+              2000,
+              0,
+              0
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "west_to_gap",
+            "from": "west",
+            "to": "gap",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.gap"
+            ]
+          },
+          {
+            "id": "gap_to_west",
+            "from": "gap",
+            "to": "west",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.gap"
+            ]
+          },
+          {
+            "id": "gap_to_east",
+            "from": "gap",
+            "to": "east",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.gap"
+            ]
+          },
+          {
+            "id": "east_to_gap",
+            "from": "east",
+            "to": "gap",
+            "requirements": [
+              {
+                "tagId": "tag.passage.narrow_gap"
+              }
+            ],
+            "clearanceMm": {
+              "width": 400,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.gap"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [
+        {
+          "id": "gap",
+          "nodeId": "gap",
+          "type": "hideout"
+        }
+      ],
+      "guardVisibility": []
+    },
+    {
+      "variationId": "welded_gap",
+      "allowedRotations": [
+        0
+      ],
+      "geometryRef": "resource.fence_gap_welded_mesh",
+      "collisionRef": "resource.fence_gap_welded_collision",
+      "graph": {
+        "nodes": [
+          {
+            "id": "east",
+            "positionMm": [
+              4000,
+              0,
+              0
+            ],
+            "socketId": "east"
+          },
+          {
+            "id": "west",
+            "positionMm": [
+              0,
+              0,
+              0
+            ],
+            "socketId": "west"
+          }
+        ],
+        "edges": [
+          {
+            "id": "west_to_east",
+            "from": "west",
+            "to": "east",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          },
+          {
+            "id": "east_to_west",
+            "from": "east",
+            "to": "west",
+            "requirements": [],
+            "clearanceMm": {
+              "width": 1200,
+              "height": 1000
+            },
+            "routeIds": [
+              "route.main"
+            ]
+          }
+        ]
+      },
+      "keyPoints": [],
+      "guardVisibility": []
+    }
+  ]
+}
