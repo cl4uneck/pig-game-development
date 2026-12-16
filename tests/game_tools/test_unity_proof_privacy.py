@@ -153,7 +153,7 @@ class UnityProofPrivacyTests(unittest.TestCase):
             b'opened "/opt/Team Work/PrivateClient" ok\nstatus fail exit 1')
         (self.source / "playmode.junit.xml").write_bytes(
             b'<testsuite tests="2" failures="1" file="file:///Team&#32;Work/PrivateClient&#10;Suffix.xml">'
-            b'<system-out><![CDATA[loaded: D:/Team Work/PrivateClient/game\nfailed 1]]></system-out></testsuite>')
+            b'<system-out><![CDATA[loaded: / Team Work/PrivateClient/game\nfailed 1]]></system-out></testsuite>')
         self.cli("prepare")
         self.assertEqual((self.dest / "build.log").read_bytes(),
                          b"project: ***\n-projectPath\n***\n-logFile=***\r\nopened *** ok\nstatus fail exit 1")

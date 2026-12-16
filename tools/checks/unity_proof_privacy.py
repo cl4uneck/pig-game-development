@@ -26,7 +26,8 @@ QUOTED_PATH = re.compile(r"""(["'])(?:[A-Za-z]:[\\/]|\\\\|/|~/|file:/)[^"'\r\n]*
 # Unquoted paths have no reliable end delimiter in log messages. Keep the next line intact.
 UNQUOTED_PATH = (
     r"""(?:file:/+ | [a-z]:[\\/] | \\\\ | /(?:Users|home|private|var|tmp|Volumes|Applications|Library)/ """
-    r"""| (?m:^[ \t]*/) | (?<![\w./\\])(?:~/|/(?=\S))) [^\r\n]*"""
+    # Allow a leading space in a directory, but keep separators like "passed / failed".
+    r"""| (?m:^[ \t]*/) | (?<![\w./\\])(?:~/|/(?=\S|[^/\r\n]*/\S))) [^\r\n]*"""
 )
 PATH = re.compile(UNQUOTED_PATH, re.I | re.X)
 LOCAL_IP = re.compile(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+\b")
