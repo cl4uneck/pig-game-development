@@ -3,6 +3,9 @@ using System.Collections.Generic;
 
 namespace Sim.Core.Bots
 {
+    /// <summary>Scenario labels for T0 key points. Unlabelled points have no climate or obstacle effect.</summary>
+    public enum T0ActionContext { Ordinary, Latch, NarrowGap, HighThreshold, Cold, Hot }
+
     /// <summary>One immutable corpus assignment (balance_corpus.py, generation 3, full progression).</summary>
     public sealed class BotSlot
     {
@@ -11,6 +14,7 @@ namespace Sim.Core.Bots
         public IReadOnlyList<string> TraitSet { get; }
         public string Ability { get; }
         internal int Speed { get; }
+        internal double ScoreMult { get; }
         internal int PauseQuarters { get; }
         private readonly TraitDefinition[] _traits;
         private readonly AbilityDefinition _ability;
@@ -18,11 +22,12 @@ namespace Sim.Core.Bots
         public BotSlot(string breedId, IReadOnlyList<string> traitSet, string ability, string role)
         {
             // Base speed from content/data/breeds.json, relative to landrace (5).
-            Speed = breedId switch
+            (Speed, ScoreMult) = breedId switch
             {
-                "breed.landrace" => 5,
-                "breed.large_white" or "breed.mangalica" => 4,
-                "breed.pot_bellied" => 6,
+                "breed.landrace" => (5, 1.0),
+                "breed.large_white" => (4, 1.0),
+                "breed.mangalica" => (4, 1.2),
+                "breed.pot_bellied" => (6, 1.0),
                 _ => throw new ArgumentException("Unknown breed: " + breedId)
             };
             // T0 models formation spacing as additional observation time after an action.
@@ -57,12 +62,10 @@ namespace Sim.Core.Bots
                 throw new ArgumentException("Conflicting traits.");
         }
 
-        // T0 uses a generic key-point action as a proxy for the breed-specific obstacle.
         private TraitDefinition Trait(string id) => id switch
         {
             "neutral" => TraitDefinition.Neutral(id),
-            "T1" => new TraitDefinition(id, "tempo", durationMultiplier: 0.8f,
-                noiseMultiplier: 1.25f, bonusCenti: 10),
+            "T1" => new TraitDefinition(id, "tempo", bonusCenti: 10),
             "T2" => new TraitDefinition(id, "tempo", durationMultiplier: 1.25f,
                 noiseMultiplier: 0.8f, bonusCenti: 10),
             "T3" => new TraitDefinition(id, "stamina", staminaCostMultiplier: 0.8f,
@@ -70,8 +73,52 @@ namespace Sim.Core.Bots
             _ => throw new ArgumentException("Unknown trait: " + id)
         };
 
-        internal ResolvedLoadout Resolve(Pcg32 rng)
+        internal bool CanActivate(T0ActionContext context) => Ability != "A" || context switch
         {
+            T0ActionContext.HighThreshold => false,
+            T0ActionContext.NarrowGap => BreedId == "breed.pot_bellied",
+            T0ActionContext.Latch => BreedId == "breed.large_white",
+            _ => true
+        };
+
+        // A represents lever/squeeze at a generic point. B and C are separate actions,
+        // so only climate can modify them. On cooldown the labelled obstacle is used instead.
+        internal ResolvedLoadout ForAction(ResolvedLoadout basis, T0ActionContext context, bool useAbility)
+        {
+            if (_traits[0].Id != "T1") return basis;
+            if (useAbility && BreedId != "breed.mangalica")
+            {
+                context = (BreedId, Ability) switch
+                {
+                    ("breed.large_white", "A") => T0ActionContext.Latch,
+                    ("breed.pot_bellied", "A") => T0ActionContext.NarrowGap,
+                    _ => T0ActionContext.Ordinary
+                };
+            }
+            TraitDefinition? effect = (BreedId, context) switch
+            {
+                ("breed.large_white", T0ActionContext.Latch) =>
+                    new TraitDefinition("T1", "tempo", durationMultiplier: 0.8f, noiseMultiplier: 1.25f, bonusCenti: 10),
+                ("breed.mangalica", T0ActionContext.Cold) =>
+                    new TraitDefinition("T1", "tempo", staminaCostMultiplier: 0.8f, bonusCenti: 10),
+                ("breed.mangalica", T0ActionContext.Hot) =>
+                    new TraitDefinition("T1", "tempo", staminaCostMultiplier: 1.25f, bonusCenti: 10),
+                ("breed.pot_bellied", T0ActionContext.NarrowGap) =>
+                    new TraitDefinition("T1", "tempo", durationMultiplier: 0.8f, bonusCenti: 10),
+                ("breed.pot_bellied", T0ActionContext.HighThreshold) =>
+                    new TraitDefinition("T1", "tempo", durationMultiplier: 1.25f, bonusCenti: 10),
+                _ => null
+            };
+            if (effect == null) return basis;
+            var traits = (TraitDefinition[])_traits.Clone();
+            traits[0] = effect;
+            return new ResolvedLoadout(BreedId, basis.Generation, basis.Mode, Array.AsReadOnly(traits),
+                basis.ActiveAbility, basis.InheritedAncestorTrait);
+        }
+
+        internal ResolvedLoadout Resolve(ulong seed, int slot)
+        {
+            var rng = RngStreams.Create(seed, "t0.loadout/" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
             var resolved = BreedLoadoutEvaluator.ResolveLoadout(BreedId, 3, MetaProgressionMode.Full,
                 _traits[0], null, _ability, rng);
             // Corpus pairs already specify the inherited trait. Do not roll inheritance a second time.
@@ -102,8 +149,12 @@ namespace Sim.Core.Bots
                 throw new ArgumentException("Expected 1..4 player assignments.");
             _slots = (BotSlot[])slots.Clone();
             foreach (var slot in _slots)
+            {
                 if (slot == null || (slot.Role == "primary") != (Count == 1))
                     throw new ArgumentException("Only a solo player uses primary.");
+                if (slot.BreedId != _slots[0].BreedId || slot.Ability != _slots[0].Ability)
+                    throw new ArgumentException("A corpus litter shares one breed and generation ability.");
+            }
         }
 
         internal void Validate(int players)

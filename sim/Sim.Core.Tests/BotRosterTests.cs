@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
 using Sim.Core.Bots;
 using Xunit;
 
@@ -21,6 +24,123 @@ public class BotRosterTests
     }
 
     private const string White = "breed.large_white";
+
+    [Fact]
+    public void CollectionIsPureAndCapturedCommandsReplayWithoutABot()
+    {
+        var roster = new BotRoster(new BotSlot("breed.mangalica", new[] { "T1" }, "B", "primary"));
+        var session = T0Content.Session(17, new T0Config(roster: roster));
+        var world = session.Load(T0Content.StageId);
+        var bot = new T0Bot(world, 1, T0Bot.Route, null);
+        var queue = new CommandQueue();
+        var pig = world.Pigs[0];
+        float start = pig.WeightKg;
+        for (int tick = 1; tick <= 2; tick++)
+        {
+            ulong before = world.StateHash();
+            bot.CollectCommands(tick, queue);
+            Assert.Equal(before, world.StateHash());
+            var commands = new List<SimCommand>();
+            Assert.Equal(1, queue.DrainThrough(tick, commands));
+            var command = Assert.Single(commands);
+            Assert.True(world.TryEnqueueInput(1, tick, command.Kind, command.Arg0, command.Arg1));
+            Assert.Equal((start, 100f, 0f, 0L), (pig.WeightKg, pig.Stamina, pig.ActionNoise, pig.NextAbilityTick));
+            world.Step();
+        }
+        Assert.Null(world.GetController(1));
+        Assert.Equal(0, world.RejectedCommands);
+        Assert.Equal((start - 0.5f, 80f, 40f, 2L + 30 * SimTick.Hz),
+            (pig.WeightKg, pig.Stamina, pig.ActionNoise, pig.NextAbilityTick));
+        world.Step();
+        Assert.Equal(start - 0.5f, pig.WeightKg);
+        Assert.Equal(80f, pig.Stamina);
+    }
+
+    [Theory]
+    [InlineData(White, "A", 31.25f)]
+    [InlineData(White, "B", 40f)]
+    [InlineData("breed.mangalica", "A", 25f)]
+    [InlineData("breed.mangalica", "B", 40f)]
+    [InlineData("breed.pot_bellied", "A", 10f)]
+    [InlineData("breed.pot_bellied", "B", 40f)]
+    public void T1OnlyAmplifiesLatchNoise(string breed, string ability, float expected)
+    {
+        var roster = new BotRoster(new BotSlot(breed, new[] { "T1" }, ability, "primary"));
+        Assert.Equal(expected, Run(roster, 2).Pigs[0].ActionNoise);
+    }
+
+    [Fact]
+    public void CorpusLitterSharesBreedAndGenerationAbility()
+    {
+        BotSlot Slot(string breed, string ability) => new BotSlot(breed, new[] { "neutral" }, ability, "shared_generalist");
+        Assert.Throws<ArgumentException>(() => new BotRoster(Slot(White, "A"), Slot("breed.mangalica", "A")));
+        Assert.Throws<ArgumentException>(() => new BotRoster(Slot(White, "A"), Slot(White, "C")));
+    }
+
+    private static T0World AtSpawn(string breed, T0ActionContext context, string ability = "B")
+    {
+        var roster = new BotRoster(new BotSlot(breed, new[] { "T1" }, ability, "primary"));
+        var map = Run(roster, 0).Map;
+        var labels = new Dictionary<string, T0ActionContext> { [map.Spawn.Id] = context };
+        var world = new T0World(map, 17, new T0Config(roster: roster, actionContexts: labels));
+        Assert.True(world.TryEnqueueInput(1, 1, T0CommandKind.Interact));
+        world.Step();
+        return world;
+    }
+
+    [Theory]
+    [InlineData(T0ActionContext.Cold, 84f)]
+    [InlineData(T0ActionContext.Hot, 75f)]
+    [InlineData(T0ActionContext.Ordinary, 80f)]
+    public void MangalicaClimateOnlyChangesStamina(T0ActionContext context, float stamina)
+    {
+        var pig = AtSpawn("breed.mangalica", context).Pigs[0];
+        Assert.Equal(stamina, pig.Stamina);
+        Assert.Equal(40f, pig.ActionNoise);
+        Assert.Equal(1 + 2 * SimTick.Hz, pig.ActionEndTick);
+    }
+
+    [Theory]
+    [InlineData(White, T0ActionContext.Latch, 9.6f, 25f)]
+    [InlineData(White, T0ActionContext.NarrowGap, 12f, 20f)]
+    [InlineData("breed.pot_bellied", T0ActionContext.NarrowGap, 9.6f, 20f)]
+    [InlineData("breed.pot_bellied", T0ActionContext.HighThreshold, 15f, 20f)]
+    [InlineData("breed.pot_bellied", T0ActionContext.Latch, 12f, 20f)]
+    public void OrdinaryActionDuringCooldownUsesObstacle(string breed, T0ActionContext context,
+        float seconds, float noise)
+    {
+        var world = AtSpawn(breed, context);
+        var pig = world.Pigs[0];
+        Assert.Equal(40f, pig.ActionNoise);
+        long end = pig.ActionEndTick;
+        Assert.True(world.TryEnqueueInput(1, end, T0CommandKind.Interact));
+        world.Step((int)(end - world.Tick));
+        Assert.Equal(end + (long)Math.Ceiling(seconds * SimTick.Hz), pig.ActionEndTick);
+        Assert.Equal(noise, pig.ActionNoise);
+        Assert.Equal(80f, pig.Stamina);
+        Assert.Equal(0, world.RejectedCommands);
+    }
+
+    [Fact]
+    public void SqueezeCannotBypassHighThreshold()
+    {
+        var world = AtSpawn("breed.pot_bellied", T0ActionContext.HighThreshold, "A");
+        var pig = world.Pigs[0];
+        Assert.Equal(1 + 15 * SimTick.Hz, pig.ActionEndTick);
+        Assert.Equal((100f, 20f, 0L), (pig.Stamina, pig.ActionNoise, pig.NextAbilityTick));
+    }
+
+    [Fact]
+    public void BreedScoreMatchesContent()
+    {
+        using var data = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(RepoPaths.Content, "data", "breeds.json")));
+        foreach (var breed in data.RootElement.GetProperty("items").EnumerateArray())
+        {
+            var slot = new BotSlot(breed.GetProperty("id").GetString()!, new[] { "neutral" }, "A", "primary");
+            var bot = Assert.IsType<T0Bot>(Run(new BotRoster(slot), 0).GetController(1));
+            Assert.Equal(breed.GetProperty("scoreMult").GetDouble(), bot.Score(RunOutcome.Escape, 1).BreedMultiplier);
+        }
+    }
 
     private static T0World Run(BotRoster roster, int ticks, bool viaSession = false)
     {

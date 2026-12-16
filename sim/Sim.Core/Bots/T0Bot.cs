@@ -94,8 +94,7 @@ namespace Sim.Core.Bots
             {
                 roster.Validate(world.Config.Players);
                 Assignment = roster[slot];
-                _loadout = Assignment.Resolve(RngStreams.Create(world.Seed,
-                    "t0.loadout/" + slot.ToString(CultureInfo.InvariantCulture)));
+                _loadout = Assignment.Resolve(world.Seed, slot);
             }
             Policy = policy;
             PlayerSlot = slot;
@@ -118,16 +117,20 @@ namespace Sim.Core.Bots
         {
             if (Policy == Idle) return;
             T0Pig pig = _world.GetPigBySlot(PlayerSlot)!;
-            if (pig.IsMoving) return;
+            if (pig.IsMoving || tick < pig.ActionEndTick) return;
+            if (Assignment != null && pig.ActionEndTick > 0 &&
+                tick < pig.ActionEndTick + _dwellTicks * Assignment.PauseQuarters / 4) return;
 
             if (_travelling)
             {
                 _travelling = false;
                 T0KeyPoint? at = _world.Map.KeyPointAt(pig.X, pig.Z);
-                _waitUntil = tick + (_loadout == null || at?.Type == "exit"
-                    ? _dwellTicks : Act(pig, tick, _loadout));
+                bool interact = Assignment != null && at != null && at.Type != "exit";
+                if (interact) Send(queue, tick, T0CommandKind.Interact, 0, 0);
+                else _waitUntil = tick + _dwellTicks;
                 if (at != null && at.Type == "objective" && tick >= pig.NextEatTick && Policy != Wander)
                     Send(queue, tick, T0CommandKind.Eat, 0, 0);
+                if (interact) return;
             }
             if (tick < _waitUntil) return;
 
@@ -141,26 +144,8 @@ namespace Sim.Core.Bots
         /// <summary>Apply the same assignment to the caller's final outcome (M4 corpus runner).</summary>
         public RunScoreBreakdown Score(RunOutcome outcome, int stage, double generationMult = 1.0) =>
             new RunScoringCalculator().CalculateScore(outcome, stage,
-                Assignment?.BreedId == "breed.mangalica" ? 1.2 : 1.0, generationMult,
+                Assignment?.ScoreMult ?? 1.0, generationMult,
                 (_loadout?.TraitMultCenti ?? 100) / 100.0);
-
-        // Key-point interaction: use an available ability, otherwise perform the ordinary 12 s action.
-        private long Act(T0Pig pig, long tick, ResolvedLoadout loadout)
-        {
-            var resources = new PigResourceState(pig.WeightKg, pig.Stamina);
-            bool activated = tick >= pig.NextAbilityTick &&
-                BreedLoadoutEvaluator.TryActivateAbility(loadout, resources).Succeeded;
-            if (activated)
-            {
-                pig.WeightKg = resources.WeightKg;
-                pig.Stamina = resources.Stamina;
-                pig.NextAbilityTick = tick + (long)Math.Ceiling(resources.CooldownRemainingSeconds * SimTick.Hz);
-            }
-            var action = BreedLoadoutEvaluator.EvaluateAction(loadout, 12f, 20f, activated);
-            pig.ActionNoise = action.Noise;
-            return (long)Math.Ceiling(action.DurationSeconds * SimTick.Hz) +
-                _dwellTicks * Assignment!.PauseQuarters / 4;
-        }
 
         private T0KeyPoint? NextTarget(T0Pig pig, long tick)
         {
