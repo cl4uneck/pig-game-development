@@ -230,7 +230,7 @@ class TestExclusiveRule(unittest.TestCase):
         self.assertEqual(lib.in_review_grace_minutes(legacy), lib.DEFAULT_IN_REVIEW_GRACE_MINUTES)
         self.assertTrue(lib.zones_conflict(["a/B.unity"], ["a/*.unity"], legacy))
         self.assertFalse(lib.zones_conflict(["game/**"], ["game/Assets/Net/**"], legacy))
-        self.assertEqual(CFG["limits"]["queue_min_ready"], 12)
+        self.assertEqual(CFG["limits"]["queue_min_ready"], 50)
 
     def test_broad_ready_zone_not_blocked_by_narrow_active(self):
         # Снимок 14.12.2026: `game/**` и `tools/**` у ready-задач против узких зон задач в работе

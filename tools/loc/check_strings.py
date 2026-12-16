@@ -16,11 +16,10 @@ Key: <table>.<area>.<name>, table = the CSV file name (ui.csv -> ui.*).
 origin_en/origin_ru: human, ai_draft, ai_translated, ai_edited_by_human (AI disclosure, NR-09).
 status: draft, review, accepted (one enum for every tool and card).
 Glossary: CSV term,ru,en,forbidden_ru,forbidden_en,notes; forbidden variants split by '|'.
-Legal-locked: a row whose notes (now or in the baseline) contain 'legal-locked' may not change its text, lose
-the mark or disappear unless notes has 'legal-approved:O'. The baseline is the same tables at --baseline-ref
-(git) or in --baseline DIR. 'legal-approved:O' is a claim an agent can type: every use is listed as the
-warning legal_approval_claimed, and the PR then needs acceptance by O (tools/harness/accept_check.py
---require-role O).
+Legal-locked: a protected baseline row cannot disappear. A change to protected text or removal of
+the mark requires 'legal-approved:O' in notes. This only raises legal_approval_claimed instead of an
+import error. CI blocks the claim until O's personal sign-off can be verified (PROD-L2).
+Compare against --baseline-ref (git) or --baseline DIR.
 A row is a plural row when any *_one/_few/_many/_other column is filled; then en_one, en_other, ru_one, ru_few,
 ru_many are required (CLDR: ru one/few/many/other, en one/other) and the base en/ru may be empty.
 
@@ -28,12 +27,13 @@ Errors (exit 1):
   bom, missing_column, bad_key, duplicate_key, missing_en, missing_ru, bad_max_chars, over_max_chars,
   placeholder_mismatch, input_token_mismatch, bad_input_token, unknown_input_action, plural_missing_form,
   plural_count_missing, literal_key_name, bad_status, not_accepted (--require-accepted),
-  key_table_mismatch, bad_origin, glossary_forbidden, legal_locked_changed, legal_locked_removed, bad_glossary
+  key_table_mismatch, bad_origin, glossary_forbidden, legal_locked_changed, legal_locked_removed, bad_glossary,
+  no_baseline (--baseline-ref cannot be read)
   bad_input_token also covers tokens that never become a placeholder: a truncated `{input:ui_submit`,
   a stray `}`, a typo such as `{Input:ui_submit}` or `{input:ui submit}`. Each damaged form gets its own
   finding with the key, the column and the line, even when en and ru repeat the same defect.
 Warnings (exit 0 unless --strict):
-  legal_approval_claimed, no_glossary (the --glossary file does not exist yet), no_baseline (--baseline-ref unknown),
+  legal_approval_claimed, no_glossary (the --glossary file does not exist yet),
   missing_context, plural_missing_other (ru_other is used for fractions such as 0,5), pseudo_over_max,
   plural_forms_identical (ru one/few/many equal: fine for units like 'кг', suspicious elsewhere)
 Length: placeholders count as --ph-len characters (default 4), {input:...} tokens as 2 (a button glyph).
@@ -50,6 +50,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 from collections import Counter
 
@@ -161,28 +162,39 @@ def read_rows(text):
     return list(csv.DictReader(io.StringIO(text, newline="")))
 
 
+def is_legacy_strings(table, cols):
+    return table == "strings" and not any(c in cols for c in EXTENDED_META)
+
+
 def baseline_from_ref(dirs, ref):
-    """{key: (table, row)} of every CSV under dirs at git ref; None when the ref is unknown."""
-    import subprocess
+    """Read every baseline table or fail the whole comparison, never a partial one."""
     base = {}
-    for d in sorted(dirs):
-        top = subprocess.run(["git", "-C", d, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-        if top.returncode != 0:
-            return None
-        if subprocess.run(["git", "-C", d, "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
-                          capture_output=True).returncode != 0:
-            return None
-        rel = os.path.relpath(os.path.realpath(d), os.path.realpath(top.stdout.strip())).replace(os.sep, "/")
-        ls = subprocess.run(["git", "-C", d, "ls-tree", "--name-only", "--full-tree", ref] + ([rel + "/"] if rel != "." else []),
-                            capture_output=True, text=True)
-        for name in ls.stdout.splitlines():
-            fn = os.path.basename(name)
+    for d in sorted({os.path.realpath(path) for path in dirs}):
+        def git(*args):
+            return subprocess.check_output(["git", "-C", d, *args], stderr=subprocess.PIPE).decode("utf-8")
+
+        sha = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
+        prefix = git("rev-parse", "--show-prefix").rstrip("\n")
+        tree = f"{sha}:{prefix}"
+        # Address the tree itself: a missing directory must not look like zero matches.
+        names = git("ls-tree", "-z", "--name-only", "--full-tree", tree)
+        for fn in names.split("\0"):
             if not fn.endswith(".csv") or fn == "glossary.csv" or fn.endswith(".pseudo.csv"):
                 continue
-            p = subprocess.run(["git", "-C", d, "show", "%s:%s" % (ref, name)], capture_output=True, text=True)
-            if p.returncode == 0:
-                for r in read_rows(p.stdout.lstrip("\ufeff")):
-                    base[(r.get("key") or "").strip()] = (fn, r)
+            try:
+                text = git("show", tree + fn).removeprefix("\ufeff")
+                reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
+                cols = reader.fieldnames or []
+                req = LEGACY_STRINGS_REQUIRED if is_legacy_strings(fn[:-4], cols) else REQUIRED
+                if len(set(cols)) != len(cols) or not set(req).issubset(cols):
+                    raise ValueError("invalid CSV header")
+                for row in reader:
+                    key = (row.get("key") or "").strip()
+                    if not key or key in base or None in row or None in row.values():
+                        raise ValueError(f"invalid row or duplicate key at line {reader.line_num}")
+                    base[key] = (fn, row)
+            except (ValueError, csv.Error) as exc:
+                raise ValueError(f"{prefix}{fn}: {exc}") from exc
     return base
 
 
@@ -206,7 +218,7 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
     reader = csv.DictReader(io.StringIO(text, newline=""))
     cols = reader.fieldnames or []
     table = os.path.basename(path)[:-4]
-    legacy_strings = table == "strings" and not any(c in cols for c in EXTENDED_META)
+    legacy_strings = is_legacy_strings(table, cols)
     req = LEGACY_STRINGS_REQUIRED if legacy_strings else REQUIRED
     missing = [c for c in req if c not in cols]
     if missing:
@@ -387,11 +399,12 @@ def main():
     baseline = None
     if a.baseline:
         baseline = baseline_from_dir(a.baseline)
-    elif a.baseline_ref:
-        baseline = baseline_from_ref(dirs, a.baseline_ref)
-        if baseline is None:
-            rep.add("warning", "no_baseline", None, None, None, None,
-                    "baseline ref %r not found: legal-locked rows not compared" % a.baseline_ref)
+    elif a.baseline_ref is not None:
+        try:
+            baseline = baseline_from_ref(dirs, a.baseline_ref)
+        except (OSError, subprocess.CalledProcessError, ValueError, csv.Error) as exc:
+            rep.add("error", "no_baseline", None, None, None, None,
+                    f"cannot read baseline ref {a.baseline_ref!r}: {exc}")
     current = {}
     stats_all = {"rows": 0, "plural_rows": 0, "en": 0, "ru": 0}
     per_file = []

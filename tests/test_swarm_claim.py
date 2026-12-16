@@ -134,7 +134,9 @@ class TestMarkers(unittest.TestCase):
 
 class TestClaim(SwarmTestCase):
     def test_claim_rejects_invalid_task_metadata_before_writes(self):
+        wrong = {'id': 'A1', 'files': ['x'], 'depends_on': [], 'deps': ['NEW']}
         for body, fields in [('', ['id', 'files']),
+                             (lib.render_marker('task', wrong), ['deps']),
                              (lib.render_marker('task', {'task_id': 'A1', 'files': ['x']}), ['id']),
                              (lib.render_marker('task', {'id': 'A1', 'files': []}), ['files']),
                              (lib.render_marker('task', {'id': 'A1', 'files': 'x'}), ['files'])]:
