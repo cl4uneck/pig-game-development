@@ -99,16 +99,6 @@ namespace Pig.LevelValidation
                 issues.Add(new ValidationIssue("context.no_profiles", null, "context", "profile matrix is empty"));
             if (issues.Count > 0) return CreateReport(layout, issues, Array.Empty<ProfileRoutes>());
 
-            using var world = BuildWorld(placed, context, overrides);
-
-            // Guard visibility via 3D Physics.Raycast against assembled slot/obstacle colliders.
-            CheckGuardsRaycast(placed, issues);
-            if (issues.Count > 0 && placed.Any(p => p.Variation.KeyPoints.Any(k => k.Type == GuardPost)) == false &&
-                issues.Any(i => i.Code == "keypoint.unguarded"))
-            {
-                // Continue running NavMesh checks too so partial diagnostics are complete.
-            }
-
             var closed = new HashSet<string>(context.ClosedEdges, StringComparer.Ordinal);
             var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
             var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
@@ -117,78 +107,96 @@ namespace Pig.LevelValidation
             var everReachedSlots = new HashSet<string>(StringComparer.Ordinal);
             var reachedExits = new HashSet<string>(StringComparer.Ordinal);
             var results = new List<ProfileRoutes>();
+            bool checkedGuards = false;
 
-            foreach (var profile in context.Profiles)
+            var sizeGroups = context.Profiles
+                .GroupBy(p => p.SizeClass, StringComparer.Ordinal)
+                .OrderBy(g => g.Key, StringComparer.Ordinal);
+
+            foreach (var group in sizeGroups)
             {
-                Vector3 origin = world.Origins[profile.SizeClass];
-                int mandatoryMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: false);
-                int optionalMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: true);
+                string sizeClass = group.Key;
+                float agentRadius = group.Max(p => p.WidthMm) * 0.0005f;
+                using var world = BuildWorldForSizeClass(placed, context, sizeClass, agentRadius, overrides);
 
+                if (!checkedGuards)
+                {
+                    CheckGuardsRaycast(placed, issues);
+                    checkedGuards = true;
+                }
+
+                Vector3 origin = world.Origins[sizeClass];
                 var entryPositions = entries.Select(e => e.WorldPos).ToArray();
                 var exitPositions = exits.Select(e => e.WorldPos).ToArray();
 
-                var reachCache = new Dictionary<(Vector3 Pos, int Mask, bool Forward), bool>();
-                bool CanReachFromEntry(Vector3 pos, int mask)
+                foreach (var profile in group)
                 {
-                    var key = (pos, mask, true);
-                    if (reachCache.TryGetValue(key, out bool cached)) return cached;
-                    bool ok = entryPositions.Any(entry => PathComplete(origin, entry, pos, mask));
-                    reachCache[key] = ok;
-                    return ok;
-                }
-                bool CanReachExit(Vector3 pos, int mask)
-                {
-                    var key = (pos, mask, false);
-                    if (reachCache.TryGetValue(key, out bool cached)) return cached;
-                    bool ok = exitPositions.Any(exit => PathComplete(origin, pos, exit, mask));
-                    reachCache[key] = ok;
-                    return ok;
-                }
+                    int mandatoryMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: false);
+                    int optionalMask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: true);
 
-                bool reachesExit = entryPositions.Any(entry => exitPositions.Any(exit => PathComplete(origin, entry, exit, mandatoryMask)));
-                var mandatoryRoutes = CollectTraversableRoutes(placed, origin, mandatoryMask, CanReachFromEntry, CanReachExit);
-                var optionalRoutes = CollectTraversableRoutes(placed, origin, optionalMask, CanReachFromEntry, CanReachExit);
-
-                foreach (var p in placed)
-                    if (p.NodeWorld.Values.Any(pos => CanReachFromEntry(pos, optionalMask)))
-                        everReachedSlots.Add(p.Slot.SlotId);
-
-                foreach (var exitKp in exits)
-                    if (CanReachFromEntry(exitKp.WorldPos, optionalMask))
-                        reachedExits.Add(exitKp.KeyPointId);
-
-                results.Add(CreateProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRoutes));
-
-                if (!reachesExit)
-                {
-                    issues.Add(new ValidationIssue("profile.no_exit", null, profile.Id, "no mandatory path from entry to exit"));
-                    continue;
-                }
-
-                if (mandatoryRoutes.Count < _rules.MinRoutesPerProfile)
-                    issues.Add(new ValidationIssue("profile.routes_below_min", null, profile.Id,
-                        $"{mandatoryRoutes.Count} < {_rules.MinRoutesPerProfile}"));
-
-                // Trap check on mandatory and optional passes: any reachable node must still have a path to exit.
-                foreach (var p in placed)
-                {
-                    foreach (var kv in p.NodeWorld)
+                    var reachCache = new Dictionary<(Vector3 Pos, int Mask, bool Forward), bool>();
+                    bool CanReachFromEntry(Vector3 pos, int mask)
                     {
-                        bool trapMandatory = CanReachFromEntry(kv.Value, mandatoryMask) && !CanReachExit(kv.Value, mandatoryMask);
-                        bool trapOptional = CanReachFromEntry(kv.Value, optionalMask) && !CanReachExit(kv.Value, optionalMask);
-                        if (trapMandatory || trapOptional)
-                            issues.Add(new ValidationIssue("profile.trap", p.Slot.SlotId,
-                                profile.Id + "@" + p.Slot.SlotId + "/" + kv.Key, "reachable node has no path to exit"));
+                        var key = (pos, mask, true);
+                        if (reachCache.TryGetValue(key, out bool cached)) return cached;
+                        bool ok = entryPositions.Any(entry => PathComplete(origin, entry, pos, mask));
+                        reachCache[key] = ok;
+                        return ok;
                     }
-                }
+                    bool CanReachExit(Vector3 pos, int mask)
+                    {
+                        var key = (pos, mask, false);
+                        if (reachCache.TryGetValue(key, out bool cached)) return cached;
+                        bool ok = exitPositions.Any(exit => PathComplete(origin, pos, exit, mask));
+                        reachCache[key] = ok;
+                        return ok;
+                    }
 
-                foreach (var p in placed)
-                foreach (var kp in p.Variation.KeyPoints)
-                {
-                    if (kp.Type != Objective || !p.NodeWorld.TryGetValue(kp.NodeId, out var objPos)) continue;
-                    if (!CanReachFromEntry(objPos, mandatoryMask) || !CanReachExit(objPos, mandatoryMask))
-                        issues.Add(new ValidationIssue("objective.unreachable", p.Slot.SlotId,
-                            profile.Id + "@" + p.Slot.SlotId + "/" + kp.Id, "objective not on a mandatory entry-exit path"));
+                    bool reachesExit = entryPositions.Any(entry => exitPositions.Any(exit => PathComplete(origin, entry, exit, mandatoryMask)));
+                    var mandatoryRoutes = CollectTraversableRoutes(placed, origin, mandatoryMask, CanReachFromEntry, CanReachExit);
+                    var optionalRoutes = CollectTraversableRoutes(placed, origin, optionalMask, CanReachFromEntry, CanReachExit);
+
+                    foreach (var p in placed)
+                        if (p.NodeWorld.Values.Any(pos => CanReachFromEntry(pos, optionalMask)))
+                            everReachedSlots.Add(p.Slot.SlotId);
+
+                    foreach (var exitKp in exits)
+                        if (CanReachFromEntry(exitKp.WorldPos, optionalMask))
+                            reachedExits.Add(exitKp.KeyPointId);
+
+                    results.Add(CreateProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRoutes));
+
+                    if (!reachesExit)
+                    {
+                        issues.Add(new ValidationIssue("profile.no_exit", null, profile.Id, "no mandatory path from entry to exit"));
+                        continue;
+                    }
+
+                    if (mandatoryRoutes.Count < _rules.MinRoutesPerProfile)
+                        issues.Add(new ValidationIssue("profile.routes_below_min", null, profile.Id,
+                            $"{mandatoryRoutes.Count} < {_rules.MinRoutesPerProfile}"));
+
+                    // Trap check on mandatory and optional passes: any reachable node must still have a path to exit.
+                    foreach (var p in placed)
+                    {
+                        foreach (var kv in p.NodeWorld)
+                        {
+                            bool trapMandatory = CanReachFromEntry(kv.Value, mandatoryMask) && !CanReachExit(kv.Value, mandatoryMask);
+                            bool trapOptional = CanReachFromEntry(kv.Value, optionalMask) && !CanReachExit(kv.Value, optionalMask);
+                            if (trapMandatory || trapOptional)
+                                issues.Add(new ValidationIssue("profile.trap", p.Slot.SlotId,
+                                    profile.Id + "@" + p.Slot.SlotId + "/" + kv.Key, "reachable node has no path to exit"));
+                        }
+                    }
+
+                    foreach (var p in placed)
+                    foreach (var kp in p.Variation.KeyPoints)
+                    {
+                        if (kp.Type != Objective || !p.NodeWorld.TryGetValue(kp.NodeId, out var objPos)) continue;
+                        if (!CanReachFromEntry(objPos, mandatoryMask) || !CanReachExit(objPos, mandatoryMask))
+                            issues.Add(new ValidationIssue("objective.unreachable", p.Slot.SlotId,
+                                profile.Id + "@" + p.Slot.SlotId + "/" + kp.Id, "objective not on a mandatory entry-exit path"));
+                    }
                 }
             }
 
@@ -217,7 +225,8 @@ namespace Pig.LevelValidation
             return CreateReport(layout, issues, results);
         }
 
-        private BuiltWorld BuildWorld(List<PlacedSlot> placed, ValidationContext context, L2GeometryOverrides overrides)
+        private BuiltWorld BuildWorldForSizeClass(List<PlacedSlot> placed, ValidationContext context,
+            string sizeClass, float agentRadius, L2GeometryOverrides overrides)
         {
             var world = new BuiltWorld
             {
@@ -242,7 +251,10 @@ namespace Pig.LevelValidation
 
             foreach (var p in placed)
             {
-                // Map all local nodes to world space first.
+                p.NodeWorld.Clear();
+                p.EdgeMidWorld.Clear();
+                p.EdgeEndpointsWorld.Clear();
+
                 foreach (var node in p.Variation.Nodes)
                 {
                     var w = ToWorldMeters(p, node.Position);
@@ -250,7 +262,6 @@ namespace Pig.LevelValidation
                     Expand(w);
                 }
 
-                // Determine node pad widths from incident edges so narrow-only hubs do not widen narrow gaps.
                 foreach (var node in p.Variation.Nodes)
                 {
                     float padWidth = 0.8f;
@@ -276,7 +287,6 @@ namespace Pig.LevelValidation
                     });
                 }
 
-                // Group edges into undirected pairs and detect overlapping parallel corridors in the slot.
                 var directedPairs = new HashSet<(string, string)>();
                 foreach (var e in p.Variation.Edges) directedPairs.Add((e.From, e.To));
 
@@ -298,8 +308,7 @@ namespace Pig.LevelValidation
                                              (overrides != null && overrides.BlockedEdges.Contains(edgeKey)) ||
                                              e.Requirements.Any(r => blocked.Contains(r.TagId));
 
-                    // Compute parallel offset lane for overlapping branches (fence_gap, mud_crossing, pen_gate, barn loft).
-                    Vector3 laneOffset = ComputeParallelLaneOffset(p, e, hasDirectBypass);
+                    Vector3 laneOffset = ComputeParallelLaneOffset(p, e, hasDirectBypass, aId, bId);
                     Vector3 midPos = (fromPos + toPos) * 0.5f + laneOffset;
                     p.EdgeMidWorld[e.Id] = midPos;
                     p.EdgeEndpointsWorld[e.Id] = (fromPos, toPos);
@@ -310,7 +319,6 @@ namespace Pig.LevelValidation
 
                     if (isClosedOrBlocked)
                     {
-                        // Explicit Not Walkable blocker across the corridor midpoint.
                         var blockBox = new GameObject($"Block_{p.Slot.SlotId}_{e.Id}")
                         {
                             hideFlags = HideFlags.HideAndDontSave
@@ -325,37 +333,35 @@ namespace Pig.LevelValidation
                             shape = NavMeshBuildSourceShape.Box,
                             size = new Vector3(Mathf.Max(widthM + 0.4f, 1.2f), 2.0f, 0.6f),
                             transform = Matrix4x4.Translate(midPos + Vector3.up * 0.5f),
-                            area = 1 // Not Walkable
+                            area = 1
                         });
                         continue;
                     }
 
                     int[] areaSegments = ResolveEdgeAreas(e, conditional, verifiedMandatory);
+                    Vector3 geomFrom = hasReverse ? p.NodeWorld[aId] : fromPos;
+                    Vector3 geomTo = hasReverse ? p.NodeWorld[bId] : toPos;
                     if (!hasReverse)
                     {
-                        // One-way edge: keep local strip walkable near target & source and connect via one-way NavMeshLink
-                        // when endpoints aren't exits, OR build walkable ramp when heading to an exit node.
                         bool toIsExit = p.Variation.KeyPoints.Any(k => k.NodeId == e.To && k.Type == Exit);
                         if (toIsExit)
                         {
-                            AddCorridorSegments(sources, fromPos, toPos, laneOffset, widthM, areaSegments);
+                            AddCorridorSegments(sources, geomFrom, geomTo, laneOffset, widthM, areaSegments);
                         }
                         else
                         {
-                            // True one-way trap link: separate endpoints slightly and add unidirectional NavMeshLink.
-                            Vector3 dir = (toPos - fromPos).normalized;
-                            Vector3 approachEnd = fromPos + dir * Mathf.Min(0.6f, Vector3.Distance(fromPos, toPos) * 0.35f);
-                            AddCorridorSegments(sources, fromPos, approachEnd, laneOffset, widthM, areaSegments);
-                            pendingLinks.Add((approachEnd, toPos, widthM, areaSegments[0]));
+                            Vector3 dir = (geomTo - geomFrom).normalized;
+                            Vector3 approachEnd = geomFrom + dir * Mathf.Min(0.6f, Vector3.Distance(geomFrom, geomTo) * 0.35f);
+                            AddCorridorSegments(sources, geomFrom, approachEnd, laneOffset, widthM, areaSegments);
+                            pendingLinks.Add((approachEnd, geomTo, widthM, areaSegments[0]));
                         }
                     }
                     else
                     {
-                        AddCorridorSegments(sources, fromPos, toPos, laneOffset, widthM, areaSegments);
+                        AddCorridorSegments(sources, geomFrom, geomTo, laneOffset, widthM, areaSegments);
                     }
                 }
 
-                // Spawn any synthetic occluders for guard raycast testing.
                 if (overrides != null)
                 {
                     foreach (var occ in overrides.Occluders)
@@ -379,51 +385,38 @@ namespace Pig.LevelValidation
             var boundsSize = (maxBounds - minBounds) + new Vector3(6f, 8f, 6f);
             var localBounds = new Bounds(boundsCenter, boundsSize);
 
-            var sizeClasses = context.Profiles
-                .GroupBy(p => p.SizeClass, StringComparer.Ordinal)
-                .OrderBy(g => g.Key, StringComparer.Ordinal)
-                .ToArray();
+            world.Origins[sizeClass] = Vector3.zero;
+            var settings = NavMesh.GetSettingsByID(0);
+            settings.agentRadius = agentRadius;
+            settings.agentHeight = 0.6f;
+            settings.agentSlope = 55f;
+            settings.agentClimb = 0.5f;
+            settings.minRegionArea = 0f;
+            settings.overrideVoxelSize = true;
+            settings.voxelSize = VoxelSizeM;
 
-            for (int i = 0; i < sizeClasses.Length; i++)
+            var data = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, Vector3.zero, Quaternion.identity);
+            var instance = NavMesh.AddNavMeshData(data, Vector3.zero, Quaternion.identity);
+            if (!instance.valid)
+                throw new InvalidOperationException("Failed to add NavMeshData for size class " + sizeClass);
+
+            world.Meshes[sizeClass] = data;
+            world.Instances[sizeClass] = instance;
+
+            foreach (var link in pendingLinks)
             {
-                string sizeClass = sizeClasses[i].Key;
-                int maxWidthMm = sizeClasses[i].Max(p => p.WidthMm);
-                float agentRadius = maxWidthMm * 0.0005f;
-                Vector3 origin = new Vector3(0f, 100f + 20f * i, 0f);
-                world.Origins[sizeClass] = origin;
-
-                var settings = NavMesh.GetSettingsByID(0);
-                settings.agentRadius = agentRadius;
-                settings.agentHeight = 0.6f;
-                settings.agentSlope = 50f;
-                settings.agentClimb = 0.5f;
-                settings.minRegionArea = 0f;
-                settings.overrideVoxelSize = true;
-                settings.voxelSize = VoxelSizeM;
-
-                var data = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, Vector3.zero, Quaternion.identity);
-                var instance = NavMesh.AddNavMeshData(data, origin, Quaternion.identity);
-                if (!instance.valid)
-                    throw new InvalidOperationException("Failed to add NavMeshData for size class " + sizeClass);
-
-                world.Meshes[sizeClass] = data;
-                world.Instances[sizeClass] = instance;
-
-                foreach (var link in pendingLinks)
+                var linkData = new NavMeshLinkData
                 {
-                    var linkData = new NavMeshLinkData
-                    {
-                        startPosition = origin + link.Start,
-                        endPosition = origin + link.End,
-                        width = link.Width,
-                        costModifier = -1f,
-                        bidirectional = false,
-                        area = link.Area,
-                        agentTypeID = settings.agentTypeID
-                    };
-                    var linkInstance = NavMesh.AddLink(linkData);
-                    if (NavMesh.IsLinkValid(linkInstance)) world.Links.Add(linkInstance);
-                }
+                    startPosition = link.Start,
+                    endPosition = link.End,
+                    width = link.Width,
+                    costModifier = -1f,
+                    bidirectional = false,
+                    area = link.Area,
+                    agentTypeID = settings.agentTypeID
+                };
+                var linkInstance = NavMesh.AddLink(linkData);
+                if (NavMesh.IsLinkValid(linkInstance)) world.Links.Add(linkInstance);
             }
 
             return world;
@@ -449,12 +442,16 @@ namespace Pig.LevelValidation
             return cross < 0.15f && dot > 0.1f && dot < len - 0.1f;
         }
 
-        private static Vector3 ComputeParallelLaneOffset(PlacedSlot p, EdgeDef e, bool hasDirectBypass)
+        private static Vector3 ComputeParallelLaneOffset(PlacedSlot p, EdgeDef e, bool hasDirectBypass,
+            string canonicalFrom, string canonicalTo)
         {
+            Vector3 cFrom = p.NodeWorld[canonicalFrom];
+            Vector3 cTo = p.NodeWorld[canonicalTo];
+
             // Keep loft ramp separate in X from the flat north corridor in module.barn.
-            if (Mathf.Abs(p.NodeWorld[e.From].y - p.NodeWorld[e.To].y) > 0.25f)
+            if (Mathf.Abs(cFrom.y - cTo.y) > 0.25f)
             {
-                Vector3 dir = p.NodeWorld[e.To] - p.NodeWorld[e.From];
+                Vector3 dir = cTo - cFrom;
                 dir.y = 0f;
                 Vector3 perp = dir.sqrMagnitude > 0.001f
                     ? new Vector3(dir.z, 0f, -dir.x).normalized
@@ -470,12 +467,11 @@ namespace Pig.LevelValidation
                                || (e.RouteIds.Count == 0 && (e.From == "latch" || e.To == "latch"));
             if (!isSecondary) return Vector3.zero;
 
-            Vector3 seg = p.NodeWorld[e.To] - p.NodeWorld[e.From];
+            Vector3 seg = cTo - cFrom;
             seg.y = 0f;
             Vector3 normal = seg.sqrMagnitude > 0.001f
                 ? new Vector3(-seg.z, 0f, seg.x).normalized
                 : Vector3.forward;
-            // Deterministic direction based on slot rotation so both forward/reverse match.
             return normal * CorridorSplitOffsetM;
         }
 
