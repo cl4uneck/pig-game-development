@@ -23,10 +23,12 @@ MASK = "***"
 HOME = re.compile(r"""(?i)[\\/]+(?:users|home)[\\/]+([^\\/"'\r\n]+)""")
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 QUOTED_PATH = re.compile(r"""(["'])(?:[A-Za-z]:[\\/]|\\\\|/|~/|file:/)[^"'\r\n]*\1""", re.I)
-PATH = re.compile(
-    r"""(?ix)(?:file:/+ | [a-z]:[\\/] | \\\\ | /(?:Users|home|private|var|tmp|Volumes|Applications|Library)/ """
-    r"""| (?<![\w./\\])(?:~/|/(?!/))) [^\s"'<>,;]*"""
+# Unquoted paths have no reliable end delimiter in log messages. Keep the next line intact.
+UNQUOTED_PATH = (
+    r"""(?:file:/+ | [a-z]:[\\/] | \\\\ | /(?:Users|home|private|var|tmp|Volumes|Applications|Library)/ """
+    r"""| (?m:^[ \t]*/) | (?<![\w./\\])(?:~/|/(?=\S))) [^\r\n]*"""
 )
+PATH = re.compile(UNQUOTED_PATH, re.I | re.X)
 LOCAL_IP = re.compile(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+\b")
 KEY = (r"(?:(?:access|refresh|auth|id|bearer)?[-_]?token|hub[-_]?session[-_]?id|"
        r"(?:unity[-_]?)?(?:password|serial|license)|passwd|user(?:name)?|email|api[-_]?key|secret|client[-_]?secret|"
@@ -39,7 +41,7 @@ ASSIGNED = re.compile(r"(--?" + KEY + r"[:=]).*", re.I | re.S)
 LINE_SECRET = re.compile(rf"^([ \t]*--?{KEY}[ \t]*\r?\n)[^\r\n]+", re.I | re.M)
 SECRET = re.compile(
     rf"""(?ix)(--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+ | \bAuthorization:\s*Basic\s+)"""
-    r"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
+    rf"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|{UNQUOTED_PATH}|\S+)"""
 )
 FACTS = {"head", "status", "exit_code", "error_code", "result", "total", "passed", "failed",
          "skipped", "inconclusive", "tests", "errors", "failures", "testcasecount", "asserts"}
@@ -85,18 +87,18 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
             return MASK
         value = LINE_SECRET.sub(lambda m: m[1] + MASK, text)
         value = SECRET.sub(lambda m: m[1] + MASK, value)
-        value = EMAIL.sub(MASK, value)
-        value = identity.sub(MASK, value)
         value = QUOTED_PATH.sub(MASK, value)
         value = PATH.sub(MASK, value)
+        value = EMAIL.sub(MASK, value)
+        value = identity.sub(MASK, value)
         value = LOCAL_IP.sub(MASK, value)
         if key in FACTS and text != value:
             raise Unsafe("A privacy rule conflicts with a gate result.")
         return value
 
-    def json_string(text: str, key: str = "") -> str:
-        # JSON already delimits a path, including spaces in any component.
-        if PATH.match(text):
+    def clean_value(text: str, key: str = "") -> str:
+        # JSON strings and XML attributes delimit the entire value, even across line breaks.
+        if PATH.match(text.lstrip()):
             if key in FACTS:
                 raise Unsafe("A privacy rule conflicts with a gate result.")
             return MASK
@@ -123,9 +125,9 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
                     if sep and option.startswith("-") and PATH.match(arg):
                         result.append(clean(option) + "=" + MASK)
                     else:
-                        result.append(json_string(item))
+                        result.append(clean_value(item))
             return result
-        return json_string(value, key) if isinstance(value, str) else value
+        return clean_value(value, key) if isinstance(value, str) else value
 
     if name == "gate.json":
         gate = json.loads(raw)
@@ -137,7 +139,7 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
         for node in root.iter():
             prop = node.get("name", "") if node.tag == "property" else ""
             for key, value in node.items():
-                node.set(key, clean(value, prop if key == "value" else key))
+                node.set(key, clean_value(value, prop if key == "value" else key))
             if node.text:
                 node.text = clean(node.text, node.tag)
             if node.tail:

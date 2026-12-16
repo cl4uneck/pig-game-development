@@ -119,15 +119,63 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.assertNotIn(b"fake", (self.dest / "editmode.xml").read_bytes().lower())
         self.cli("check")
 
-    def test_json_absolute_paths_with_spaces_are_single_values(self):
+    def test_same_spaced_path_is_hidden_across_the_entire_bundle(self):
         path = r"D:\Team Work\PrivateClient\game"
         gate = dict(GATE, project=path, argv=["test", "-projectPath", path, "--out=" + path, "--strict"])
         (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        log = "editmode-Editor.log"
+        (self.source / log).write_bytes(
+            f"-projectPath\n{path}\n-logFile\r\n{path}\\Editor.log\r\n-batchmode\n".encode())
+        (self.source / "editmode.xml").write_text(
+            f'<test-suite type="Assembly" fullname="{path}\\Library\\ScriptAssemblies\\Tests.dll" '
+            'result="Failed" failed="1"/>', encoding="utf-8")
         self.cli("prepare")
+        for file in self.dest.iterdir():
+            with self.subTest(file=file.name):
+                self.assertNotIn(b"PrivateClient", file.read_bytes())
         copy = json.loads((self.dest / "gate.json").read_bytes())
         self.assertEqual(copy["project"], "***")
         self.assertEqual(copy["argv"], ["test", "-projectPath", "***", "--out=***", "--strict"])
+        self.assertEqual((self.dest / log).read_bytes(), b"-projectPath\n***\n-logFile\r\n***\r\n-batchmode\n")
+        suite = ET.parse(self.dest / "editmode.xml").getroot()
+        self.assertEqual(suite.attrib, {"type": "Assembly", "fullname": "***", "result": "Failed", "failed": "1"})
         self.cli("check")
+        # A copy produced by the old sanitizer must no longer pass verification.
+        old_copy = (self.dest / log).read_bytes().replace(b"***", rb"*** Work\PrivateClient\game", 1)
+        (self.dest / log).write_bytes(old_copy)
+        self.cli("check", 1)
+
+    def test_spaced_paths_in_log_messages_and_decoded_xml(self):
+        (self.source / "build.log").write_bytes(
+            b"project: /opt/Team Work/PrivateClient/game\n"
+            b"-projectPath\n/ Team Work/PrivateClient\n"
+            b"-logFile=\\\\share\\Team Work\\PrivateClient\\build.log\r\n"
+            b'opened "/opt/Team Work/PrivateClient" ok\nstatus fail exit 1')
+        (self.source / "playmode.junit.xml").write_bytes(
+            b'<testsuite tests="2" failures="1" file="file:///Team&#32;Work/PrivateClient&#10;Suffix.xml">'
+            b'<system-out><![CDATA[loaded: D:/Team Work/PrivateClient/game\nfailed 1]]></system-out></testsuite>')
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(),
+                         b"project: ***\n-projectPath\n***\n-logFile=***\r\nopened *** ok\nstatus fail exit 1")
+        suite = ET.parse(self.dest / "playmode.junit.xml").getroot()
+        self.assertEqual(suite.attrib, {"tests": "2", "failures": "1", "file": "***"})
+        self.assertEqual(suite.findtext("system-out"), "loaded: ***\nfailed 1")
+        self.cli("check")
+
+    def test_path_masking_preserves_secret_boundaries(self):
+        (self.source / "Editor.log").write_bytes(
+            b'-password "fake Suffix /opt/Team Work" -batchmode\n'
+            b"-license D:\\Team Work\\PrivateClient\n"
+            b"-logFile\n//share/Team Work/PrivateClient\npassed / failed: 1 / 1")
+        self.cli("prepare")
+        self.assertEqual((self.dest / "Editor.log").read_bytes(),
+                         b"-password *** -batchmode\n-license ***\n-logFile\n***\npassed / failed: 1 / 1")
+        self.cli("check")
+
+    def test_xml_path_in_result_fails_before_write(self):
+        (self.source / "editmode.xml").write_bytes(b'<test-run result="D:/Team Work/PrivateClient"/>')
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
 
     def test_xml_identity_conflicting_with_gate_fact_fails_before_write(self):
         (self.source / "editmode.xml").write_bytes(b"<test-run><output>/Users/fail</output></test-run>")
