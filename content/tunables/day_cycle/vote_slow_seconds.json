@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.vote.slow_seconds",
+  "unit": "seconds",
+  "value": 10,
+  "min": 1,
+  "max": 30,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); strict-majority countdown of the shared sleep vote (R15); the source of truth for the countdown values is voting in netcode-contract-v1.json, this key references it; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

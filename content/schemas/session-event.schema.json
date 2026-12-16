@@ -1,0 +1,916 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "session-event.schema.json",
+  "title": "Событие журнала сессии (К-журнал v0, ADR-008, блок «Сеть»): одна JSONL-строка готового экспорта",
+  "description": "Разрешающий список полей по типу события. Готовый экспорт не содержит diagnostics, sessionId, codeHash (их удаляет адаптер до проверки). Первичный ключ клиентской попытки: testSessionId + testerSlot + attemptId (проверка уникальности - tools/telemetry/validate_session_log.py). Перечни reason и joinMethod - предложение, см. tools/telemetry/README.md. Игровые события §9 kill-теста (2.17.5): fork_branch_chosen, countermeasure_applied, memory_observed, pig_died, run_score_tag, run_started, control_granted; общие поля testSessionId, testerSlot (host или tester-NN), gameVersion, tUtc; имена - принято агентом.",
+  "type": "object",
+  "required": [
+    "event"
+  ],
+  "propertyNames": {
+    "maxLength": 32
+  },
+  "properties": {
+    "event": {
+      "enum": [
+        "session_created",
+        "players_joined",
+        "connect_attempt",
+        "connect_result",
+        "net_play_started",
+        "fork_branch_chosen",
+        "countermeasure_applied",
+        "memory_observed",
+        "pig_died",
+        "run_score_tag",
+        "run_started",
+        "control_granted"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "session_created"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod"
+        ],
+        "properties": {
+          "event": {
+            "const": "session_created"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotHost"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "players_joined"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "playerCount"
+        ],
+        "properties": {
+          "event": {
+            "const": "players_joined"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotHost"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "playerCount": {
+            "$ref": "#/$defs/playerCount"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "connect_attempt"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "tPressUtc"
+        ],
+        "properties": {
+          "event": {
+            "const": "connect_attempt"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotClient"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "tPressUtc": {
+            "$ref": "#/$defs/utcMs"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "connect_result"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "outcome",
+          "reason",
+          "connectMs"
+        ],
+        "properties": {
+          "event": {
+            "const": "connect_result"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotClient"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "outcome": {
+            "$ref": "#/$defs/outcome"
+          },
+          "reason": {
+            "$ref": "#/$defs/reason"
+          },
+          "connectMs": {
+            "$ref": "#/$defs/connectMs"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "net_play_started"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "joinMode",
+          "joinMethod",
+          "attemptId",
+          "tick"
+        ],
+        "properties": {
+          "event": {
+            "const": "net_play_started"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "joinMode": {
+            "$ref": "#/$defs/joinMode"
+          },
+          "joinMethod": {
+            "$ref": "#/$defs/joinMethod"
+          },
+          "attemptId": {
+            "$ref": "#/$defs/attemptId"
+          },
+          "tick": {
+            "$ref": "#/$defs/tick"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "fork_branch_chosen"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "seed",
+          "layoutId",
+          "profileId",
+          "farmMemoryId",
+          "contentVersion",
+          "branchId",
+          "routeIds",
+          "distanceMeters",
+          "guardExposureSeconds",
+          "outcome",
+          "errors"
+        ],
+        "properties": {
+          "event": {
+            "const": "fork_branch_chosen"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "seed": {
+            "$ref": "#/$defs/seed"
+          },
+          "layoutId": {
+            "$ref": "#/$defs/identifier"
+          },
+          "profileId": {
+            "$ref": "#/$defs/identifier"
+          },
+          "farmMemoryId": {
+            "$ref": "#/$defs/identifier"
+          },
+          "contentVersion": {
+            "$ref": "#/$defs/identifier"
+          },
+          "branchId": {
+            "$ref": "#/$defs/forkBranch"
+          },
+          "routeIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "distanceMeters": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "guardExposureSeconds": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "outcome": {
+            "$ref": "#/$defs/forkOutcome"
+          },
+          "errors": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "countermeasure_applied"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "runSeed",
+          "contentVersion",
+          "stageId",
+          "slots",
+          "conditions"
+        ],
+        "properties": {
+          "event": {
+            "const": "countermeasure_applied"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "runSeed": {
+            "$ref": "#/$defs/seed"
+          },
+          "contentVersion": {
+            "$ref": "#/$defs/identifier"
+          },
+          "stageId": {
+            "$ref": "#/$defs/identifier"
+          },
+          "slots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "required": [
+                "slotId",
+                "variationId"
+              ],
+              "properties": {
+                "slotId": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "variationId": {
+                  "$ref": "#/$defs/identifier"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "params"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "params": {
+                  "type": "object",
+                  "required": [
+                    "slotId"
+                  ],
+                  "properties": {
+                    "slotId": {
+                      "$ref": "#/$defs/identifier"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "memory_observed"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "escape_tag",
+          "runNumber"
+        ],
+        "properties": {
+          "event": {
+            "const": "memory_observed"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "escape_tag": {
+            "$ref": "#/$defs/memoryTag"
+          },
+          "runNumber": {
+            "$ref": "#/$defs/runNumber"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "pig_died"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "runNumber",
+          "deathReason",
+          "stage",
+          "deathScore"
+        ],
+        "properties": {
+          "event": {
+            "const": "pig_died"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "runNumber": {
+            "$ref": "#/$defs/runNumber"
+          },
+          "deathReason": {
+            "$ref": "#/$defs/identifier"
+          },
+          "stage": {
+            "$ref": "#/$defs/stage"
+          },
+          "deathScore": {
+            "$ref": "#/$defs/nonNegNumber"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "run_score_tag"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "seed",
+          "breed",
+          "outcome",
+          "stage",
+          "raw_score",
+          "tag"
+        ],
+        "properties": {
+          "event": {
+            "const": "run_score_tag"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "seed": {
+            "$ref": "#/$defs/seed"
+          },
+          "breed": {
+            "$ref": "#/$defs/identifier"
+          },
+          "outcome": {
+            "$ref": "#/$defs/runOutcome"
+          },
+          "stage": {
+            "$ref": "#/$defs/stage"
+          },
+          "raw_score": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "tag": {
+            "type": "object",
+            "required": [
+              "stage",
+              "outcome",
+              "base_escape_score",
+              "stage_mult",
+              "outcome_factor",
+              "breed_mult",
+              "generation_mult",
+              "trait_mult",
+              "total_player_mult",
+              "stage_clear_bonus",
+              "full_path_bonus",
+              "raw_score"
+            ],
+            "properties": {
+              "stage": {
+                "$ref": "#/$defs/stage"
+              },
+              "outcome": {
+                "$ref": "#/$defs/runOutcome"
+              },
+              "base_escape_score": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "stage_mult": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "outcome_factor": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "breed_mult": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "generation_mult": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "trait_mult": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "total_player_mult": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "stage_clear_bonus": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "full_path_bonus": {
+                "$ref": "#/$defs/nonNegNumber"
+              },
+              "raw_score": {
+                "$ref": "#/$defs/nonNegNumber"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "run_started"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "runNumber"
+        ],
+        "properties": {
+          "event": {
+            "const": "run_started"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "runNumber": {
+            "$ref": "#/$defs/runNumber"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "control_granted"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "runNumber"
+        ],
+        "properties": {
+          "event": {
+            "const": "control_granted"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "runNumber": {
+            "$ref": "#/$defs/runNumber"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
+  "$defs": {
+    "testSessionId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "slotHost": {
+      "const": "host"
+    },
+    "slotClient": {
+      "type": "string",
+      "pattern": "^tester-[0-9]{2,3}$"
+    },
+    "slotAny": {
+      "type": "string",
+      "pattern": "^(host|tester-[0-9]{2,3})$"
+    },
+    "gameVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+    },
+    "utcMs": {
+      "description": "Календарно допустимая дата и время UTC (месяц, число с учётом високосного года, часы 00-23, минуты и секунды 00-59, без секунды координации); проверка в самой схеме, чтобы схема и CLI совпадали.",
+      "type": "string",
+      "pattern": "^(([0-9]{4}-(((01|03|05|07|08|10|12)-(0[1-9]|[12][0-9]|3[01]))|((04|06|09|11)-(0[1-9]|[12][0-9]|30))|(02-(0[1-9]|1[0-9]|2[0-8]))))|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "joinMode": {
+      "enum": [
+        "direct",
+        "relay"
+      ]
+    },
+    "joinMethod": {
+      "enum": [
+        "code",
+        "ip",
+        "overlay"
+      ]
+    },
+    "attemptId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "outcome": {
+      "enum": [
+        "ok",
+        "fail",
+        "timeout",
+        "cancel"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "connected",
+        "transport_timeout"
+      ]
+    },
+    "connectMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "playerCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "memoryTag": {
+      "type": "string",
+      "pattern": "^tag\\.[a-z0-9_]+(\\.[a-z0-9_]+){0,3}$"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "runNumber": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "stage": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "nonNegNumber": {
+      "type": "number",
+      "minimum": 0
+    },
+    "forkBranch": {
+      "enum": [
+        "service",
+        "yard"
+      ]
+    },
+    "forkOutcome": {
+      "enum": [
+        "pass",
+        "fail",
+        "timeout",
+        "error"
+      ]
+    },
+    "runOutcome": {
+      "enum": [
+        "escape",
+        "death"
+      ]
+    }
+  }
+}

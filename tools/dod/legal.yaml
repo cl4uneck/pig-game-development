@@ -1,0 +1,75 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "legal",
+  "version": 1,
+  "title": "Лицензии, происхождение, раскрытие ИИ",
+  "dod_owner": "O",
+  "applies_to": [
+    "assets/provenance.jsonl",
+    "CREDITS.md",
+    "THIRD_PARTY_NOTICES*",
+    "docs/legal/**",
+    "game/Packages/manifest.json",
+    "assets/licenses/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «Юридическое и лицензии»",
+    "ADR-005",
+    "steam-release.md (раскрытие ИИ)"
+  ],
+  "checks": [
+    {
+      "id": "legal.provenance_all",
+      "title": "100% ассетов в provenance.jsonl, снимок условий с sha256",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.13"
+    },
+    {
+      "id": "legal.license_denylist",
+      "title": "Красный прогон на CC BY-NC и QAL",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.13"
+    },
+    {
+      "id": "legal.deps_notices",
+      "title": "deps_notices.py: у каждой зависимости кода есть лицензия в THIRD_PARTY_NOTICES",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.13 / 1.18"
+    },
+    {
+      "id": "legal.credits_generated",
+      "title": "CREDITS.md сгенерирован из реестра, не правлен руками",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.13"
+    },
+    {
+      "id": "legal.secrets_scan",
+      "title": "В диффе нет токенов, config.vdf, лицензий Unity",
+      "impl": "planned",
+      "lane": "any",
+      "planned_in": "M1b 1.11"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "disclosure.md",
+      "title": "Текст раскрытия ИИ из реестра (stats.py --disclosure)",
+      "who": "agent",
+      "required": false
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "O"
+    ],
+    "checklist": [
+      "O подписал раскрытие ИИ",
+      "O подписал приватность и согласия (до M3)",
+      "Юридические тексты en/ru не переписаны агентом"
+    ]
+  }
+}

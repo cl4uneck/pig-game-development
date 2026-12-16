@@ -1,0 +1,8 @@
+{
+  "key": "body.move_speed_mps",
+  "unit": "m/s",
+  "value": 1.0,
+  "min": 0.5,
+  "max": 2.0,
+  "source": "ZR-12 (killtest-spec section 6, default column); min and max are a tuning range (hypothesis), not a team decision: the range is not set by any source, Q12."
+}
