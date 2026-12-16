@@ -17,6 +17,7 @@ if _HERE not in sys.path:
 import gate_contract as contract
 import gatelib as gl
 import run_gate as rg
+import stop_gate as sg
 
 
 def write_json(path, data):
@@ -42,6 +43,9 @@ def expect(report, name, result, rc, field, value, stderr_contains=""):
 
 def exercise(report, repo):
     def git(*args):
+        # Each scenario can set its own comparison point in this disposable repo.
+        if args == ("branch", "main"):
+            args = ("branch", "-f", "main")
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def commit(message):
@@ -72,6 +76,7 @@ def exercise(report, repo):
         "-c", "core.hooksPath=" + str(repo / "no-hooks"), "-c", "commit.gpgsign=false",
         "commit", "--quiet", "-m", "Fixture")
 
+    git("branch", "main")  # Stop compares the fixture branch against this initial commit.
     run = ("run_gate.py", "--type", "tooling", "--task", "fixture", "--dod-dir", dod.parent, "--base", "HEAD")
     verify = ("stop_gate.py", "--task", "fixture", "--verify")
     hook = ("stop_gate.py", "--task", "fixture", "--vendor", "codex")
@@ -156,6 +161,41 @@ def exercise(report, repo):
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
 
+    # Start a new scenario on the rebuilt HEAD. Losing the comparison point
+    # must block even this fresh green manifest.
+    git("branch", "main")
+    expect(report, "green_before_base_loss", invoke(*verify, cwd=repo), 0, "code", "green")
+    git("branch", "-d", "main")
+    expect(report, "green_without_base_verify", invoke(*verify, cwd=repo), 1, "code", "unknown_base")
+    expect(report, "green_without_base_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+
+    modal = {"id": "unity.modal", "title": "Modal dialog", "impl": "ready", "lane": "unity-batch",
+             "cmd": ["{python}", "-c", "raise SystemExit(18)"], "on_error_code": {"18": "needs_human"},
+             "red_test": "editor blocked"}
+    write_json(dod, {**definition, "checks": [modal]})
+    git("add", "dod")
+    commit("Simulate a blocked editor")
+    git("branch", "main")
+    expect(report, "modal_run", invoke(*run, cwd=repo), 4, "overall", "needs_human")
+    blocked = read_manifest()
+    expect(report, "modal_before_base_loss", invoke(*verify, cwd=repo), 1, "code", "needs_human", "unity.modal")
+    git("branch", "-d", "main")
+    expect(report, "modal_without_base_verify", invoke(*verify, cwd=repo), 1, "code", "needs_human", "unity.modal")
+    for vendor in ("codex", "claude"):
+        stop = invoke("stop_gate.py", "--task", "fixture", "--vendor", vendor, cwd=repo)
+        expect(report, "modal_without_base_" + vendor, stop, 0, "continue", False)
+        result = json.loads(stop["stdout"])
+        state = gl.load_json(evidence / sg.STATE_FILE)
+        if ("decision" in result or "[needs_human]" not in result["stopReason"]
+                or not state["needs_human"] or state["last_code"] != "needs_human" or state["consecutive_blocks"]):
+            raise ValueError(f"{vendor}: lost the modal dialog or requested a retry")
+
+    for name, invalid in (("foreign", {**blocked, "task": "other"}), ("invalid", {"overall": "needs_human"})):
+        write_json(manifest, invalid)
+        expect(report, name + "_modal_verify", invoke(*verify, cwd=repo), 1, "code", "bad_manifest")
+        expect(report, name + "_modal_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+
+    git("branch", "main")
     # Two checks refer to different lists in the same report. The optional one failed,
     # so its custom list still carries required evidence, just as in run_gate.
     summary = "models/summary.json"
@@ -268,6 +308,55 @@ def exercise_reports(report, repo, run, verify, hook, evidence, summary):
         expect(report, "red_report_" + name, invoke(*verify, cwd=repo), 1, "code", "bad_manifest", summary)
 
 
+def exercise_comparison(report, repo):
+    """Compare both Stop interfaces on the same clean task branch without a manifest."""
+    env = dict(os.environ, PIG_TASK="", PYTHONIOENCODING="utf-8")
+    hook = ("stop_gate.py", "--vendor", "codex")
+
+    def git(*args):
+        return gl.git(str(repo), *args)
+
+    def compare(name, code):
+        if git("status", "--porcelain"):
+            raise ValueError(f"{name}: expected a clean tree")
+        verify = invoke("stop_gate.py", "--verify", cwd=repo, env=env)
+        expect(report, name + "_verify", verify, 1, "code", code or "no_manifest")
+        stop = invoke(*hook, cwd=repo, env=env)
+        expect(report, name + "_hook", stop, 0, "decision", "block" if code else None)
+        if code and not json.loads(stop["stdout"])["reason"].startswith(f"[stop_gate:{code}]"):
+            raise ValueError(f"{name}: wrong Stop reason")
+
+    expect(report, "outside_git", invoke(*hook, cwd=repo.parent, env=env), 0, "decision", None)
+    git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    git("config", "user.name", "Harness test")
+    git("config", "user.email", "harness@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    git("config", "core.hooksPath", str(repo / "no-hooks"))
+    (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
+    git("add", ".gitignore")
+    git("commit", "--quiet", "-m", "Initial")
+    git("checkout", "-qb", "task/1392-test")
+    if sg.evaluate(str(repo), "1392", False)[:2] != (True, "no_changes"):
+        raise ValueError("empty comparison should allow Stop with no_changes")
+    compare("empty_diff", None)  # --verify always requires a manifest, even when Stop allows.
+    (repo / "change.txt").write_text("changed\n", encoding="utf-8")
+    git("add", "change.txt")
+    git("commit", "--quiet", "-m", "Task change")
+    compare("local_main", "no_manifest")
+    git("branch", "-m", "main", "trunk")
+    compare("missing_base", "unknown_base")
+    git("update-ref", "refs/tags/main", "HEAD")
+    compare("tag_only", "unknown_base")
+    git("update-ref", "refs/remotes/origin/main", "trunk")
+    compare("remote_main", "no_manifest")
+    unrelated = git("commit-tree", "HEAD^{tree}", "-m", "Unrelated root")
+    git("update-ref", "refs/remotes/origin/main", unrelated)
+    compare("unrelated_history", "unknown_base")
+    git("checkout", "-q", "trunk")
+    expect(report, "non_task", invoke(*hook, cwd=repo, env=env), 0, "decision", None)
+
+
 def exercise_acceptance(report, repo):
     people = repo / "people.json"
     recorded = repo / "recorded.json"
@@ -301,8 +390,11 @@ def main():
             repo.mkdir()
             exercise(report, repo)
             exercise_acceptance(report, repo)
+            comparison = Path(directory) / "comparison"
+            comparison.mkdir()
+            exercise_comparison(report, comparison)
         report["ok"] = True
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         report["error"] = str(exc)
         print(exc, file=sys.stderr)
     if args.report:

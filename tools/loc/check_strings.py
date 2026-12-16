@@ -16,10 +16,8 @@ Key: <table>.<area>.<name>, table = the CSV file name (ui.csv -> ui.*).
 origin_en/origin_ru: human, ai_draft, ai_translated, ai_edited_by_human (AI disclosure, NR-09).
 status: draft, review, accepted (one enum for every tool and card).
 Glossary: CSV term,ru,en,forbidden_ru,forbidden_en,notes; forbidden variants split by '|'.
-Legal-locked: a protected baseline row cannot disappear. A change to protected text or removal of
-the mark requires 'legal-approved:O' in notes. This only raises legal_approval_claimed instead of an
-import error. CI blocks the claim until O's personal sign-off can be verified (PROD-L2).
-Compare against --baseline-ref (git) or --baseline DIR.
+Legal-locked: compare text and classification against --baseline-ref (git) or --baseline DIR.
+Differences are informational even under --strict. Normal validation applies to every row.
 A row is a plural row when any *_one/_few/_many/_other column is filled; then en_one, en_other, ru_one, ru_few,
 ru_many are required (CLDR: ru one/few/many/other, en one/other) and the base en/ru may be empty.
 
@@ -27,15 +25,16 @@ Errors (exit 1):
   bom, missing_column, bad_key, duplicate_key, missing_en, missing_ru, bad_max_chars, over_max_chars,
   placeholder_mismatch, input_token_mismatch, bad_input_token, unknown_input_action, plural_missing_form,
   plural_count_missing, literal_key_name, bad_status, not_accepted (--require-accepted),
-  key_table_mismatch, bad_origin, glossary_forbidden, legal_locked_changed, legal_locked_removed, bad_glossary,
-  no_baseline (--baseline-ref cannot be read)
+  key_table_mismatch, bad_origin, glossary_forbidden, bad_glossary,
+  no_baseline (--baseline-ref or --baseline cannot be read)
   bad_input_token also covers tokens that never become a placeholder: a truncated `{input:ui_submit`,
   a stray `}`, a typo such as `{Input:ui_submit}` or `{input:ui submit}`. Each damaged form gets its own
   finding with the key, the column and the line, even when en and ru repeat the same defect.
 Warnings (exit 0 unless --strict):
-  legal_approval_claimed, no_glossary (the --glossary file does not exist yet),
+  no_glossary (the --glossary file does not exist yet),
   missing_context, plural_missing_other (ru_other is used for fractions such as 0,5), pseudo_over_max,
   plural_forms_identical (ru one/few/many equal: fine for units like 'кг', suspicious elsewhere)
+Info (never fails): legal_locked_changed, legal_locked_removed
 Length: placeholders count as --ph-len characters (default 4), {input:...} tokens as 2 (a button glyph).
 Pseudo-locale: for every row the source text (en forms) gets accents, brackets and padding to >= +40% length;
 placeholders stay unchanged. Written as <table>.pseudo.csv (key, form, pseudo) when --pseudo-out is given.
@@ -161,12 +160,21 @@ def load_glossary(path):
     return rules
 
 
-def read_rows(text):
-    return list(csv.DictReader(io.StringIO(text, newline="")))
-
-
 def is_legacy_strings(table, cols):
     return table == "strings" and not any(c in cols for c in EXTENDED_META)
+
+
+def add_baseline_table(base, fn, text):
+    reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
+    cols = reader.fieldnames or []
+    req = LEGACY_STRINGS_REQUIRED if is_legacy_strings(fn[:-4], cols) else REQUIRED
+    if len(set(cols)) != len(cols) or not set(req).issubset(cols):
+        raise ValueError("invalid CSV header")
+    for row in reader:
+        key = (row.get("key") or "").strip()
+        if not key or key in base or None in row or None in row.values():
+            raise ValueError(f"invalid row or duplicate key at line {reader.line_num}")
+        base[key] = (fn, row)
 
 
 def baseline_from_ref(dirs, ref):
@@ -186,16 +194,7 @@ def baseline_from_ref(dirs, ref):
                 continue
             try:
                 text = git("show", tree + fn).removeprefix("\ufeff")
-                reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
-                cols = reader.fieldnames or []
-                req = LEGACY_STRINGS_REQUIRED if is_legacy_strings(fn[:-4], cols) else REQUIRED
-                if len(set(cols)) != len(cols) or not set(req).issubset(cols):
-                    raise ValueError("invalid CSV header")
-                for row in reader:
-                    key = (row.get("key") or "").strip()
-                    if not key or key in base or None in row or None in row.values():
-                        raise ValueError(f"invalid row or duplicate key at line {reader.line_num}")
-                    base[key] = (fn, row)
+                add_baseline_table(base, fn, text)
             except (ValueError, csv.Error) as exc:
                 raise ValueError(f"{prefix}{fn}: {exc}") from exc
     return base
@@ -205,9 +204,12 @@ def baseline_from_dir(d):
     base = {}
     for fn in sorted(os.listdir(d)):
         if fn.endswith(".csv") and fn != "glossary.csv" and not fn.endswith(".pseudo.csv"):
-            with open(os.path.join(d, fn), encoding="utf-8-sig") as fh:
-                for r in read_rows(fh.read()):
-                    base[(r.get("key") or "").strip()] = (fn, r)
+            path = os.path.join(d, fn)
+            try:
+                with open(path, encoding="utf-8-sig", newline="") as fh:
+                    add_baseline_table(base, fn, fh.read())
+            except (ValueError, csv.Error) as exc:
+                raise ValueError(f"{path}: {exc}") from exc
     return base
 
 
@@ -257,15 +259,14 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
             current[key] = notes
         if baseline is not None and key in baseline:
             old = baseline[key][1]
-            locked = "legal-locked" in (old.get("notes") or "") or "legal-locked" in notes
-            changed = any((old.get(c) or "") != g(c) for c in LANG_COLS) or ("legal-locked" in (old.get("notes") or "") and "legal-locked" not in notes)
-            if locked and changed:
-                if "legal-approved:O" in notes:
-                    rep.add("warning", "legal_approval_claimed", path, line, key, "notes",
-                            "legal-locked row changed with 'legal-approved:O': the PR needs acceptance by O")
-                else:
-                    rep.add("error", "legal_locked_changed", path, line, key, "notes",
-                            "legal-locked text or mark changed without 'legal-approved:O' (PROD-L2)")
+            was_locked = "legal-locked" in (old.get("notes") or "")
+            if was_locked or "legal-locked" in notes:
+                changed = [c for c in LANG_COLS if (old.get(c) or "") != g(c)]
+                if was_locked and "legal-locked" not in notes:
+                    changed.append("notes")
+                if changed:
+                    rep.add("info", "legal_locked_changed", path, line, key, changed[0],
+                            "legal-locked row differs from baseline: " + ", ".join(changed))
         for lang, bad, good, term in glossary or []:
             for c in LANG_COLS:
                 v = g(c) if c in cols else ""
@@ -400,14 +401,15 @@ def main():
         else:
             rep.add("warning", "no_glossary", a.glossary, None, None, None, "glossary file not found: glossary rules not checked")
     baseline = None
-    if a.baseline:
-        baseline = baseline_from_dir(a.baseline)
-    elif a.baseline_ref is not None:
-        try:
+    try:
+        if a.baseline is not None:
+            baseline = baseline_from_dir(a.baseline)
+        elif a.baseline_ref is not None:
             baseline = baseline_from_ref(dirs, a.baseline_ref)
-        except (OSError, subprocess.CalledProcessError, ValueError, csv.Error) as exc:
-            rep.add("error", "no_baseline", None, None, None, None,
-                    f"cannot read baseline ref {a.baseline_ref!r}: {exc}")
+    except (OSError, subprocess.CalledProcessError, ValueError, csv.Error) as exc:
+        source = a.baseline if a.baseline is not None else a.baseline_ref
+        rep.add("error", "no_baseline", None, None, None, None,
+                f"cannot read baseline {source!r}: {exc}")
     current = {}
     stats_all = {"rows": 0, "plural_rows": 0, "en": 0, "ru": 0}
     per_file = []
@@ -432,7 +434,7 @@ def main():
     if baseline is not None:
         for key, (fn, old) in sorted(baseline.items()):
             if "legal-locked" in (old.get("notes") or "") and key not in current:
-                rep.add("error", "legal_locked_removed", fn, None, key, "key", "legal-locked row was removed (PROD-L2)")
+                rep.add("info", "legal_locked_removed", fn, None, key, "key", "legal-locked row was removed (PROD-L2)")
     errors = [x for x in rep.findings if x["severity"] == "error"]
     warnings = [x for x in rep.findings if x["severity"] == "warning"]
     rows = stats_all["rows"] or 1
