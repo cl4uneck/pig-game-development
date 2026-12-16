@@ -135,6 +135,47 @@ class SnapshotTests(unittest.TestCase):
             code, result = queue.run(args, cfg=CFG)
             self.assertEqual(code, 0, (cmd, result))
 
+    def test_poll_fast_accepts_unknown_and_rejects_invalid_or_missing_mergeable(self):
+        orig_call = self.runner.__class__.__call__
+        mode = ["UNKNOWN"]
+
+        def custom_call(runner, args, input_text, timeout):
+            rc, out_s, err_s = orig_call(runner, args, input_text, timeout)
+            if args[:2] == ["pr", "view"] and rc == 0:
+                data = json.loads(out_s)
+                if mode[0] == "MISSING":
+                    data.pop("mergeable", None)
+                else:
+                    data["mergeable"] = mode[0]
+                out_s = json.dumps(data)
+            return rc, out_s, err_s
+
+        with mock.patch.object(self.runner.__class__, "__call__", custom_call):
+            # 1) Cold: UNKNOWN допустим.
+            code, cold = self.poll()
+            self.assertEqual((code, cold["fresh"], cold["prs"][0]["mergeable"]), (0, True, "UNKNOWN"))
+
+            # 2) Warm (TTL истёк): UNKNOWN допустим.
+            self.now += timedelta(seconds=31)
+            code, warm = self.poll()
+            self.assertEqual((code, warm["fresh"], warm["prs"][0]["mergeable"]), (0, True, "UNKNOWN"))
+
+            # 3) Warm (TTL истёк): отсутствующий или невалидный mergeable не перезаписывает кэш.
+            for bad in ("MISSING", None, "BOGUS"):
+                mode[0] = bad
+                self.now += timedelta(seconds=31)
+                code, stale = self.poll()
+                self.assertEqual((code, stale["fresh"], stale["stale"]), (0, False, True))
+                self.assertEqual(stale["prs"][0]["mergeable"], "UNKNOWN")
+
+            # 4) Cold (без кэша): отсутствующий или невалидный mergeable даёт код 2 без создания кэша.
+            self.path.unlink()
+            for bad in ("MISSING", None, "BOGUS"):
+                mode[0] = bad
+                code, err = self.poll()
+                self.assertEqual(code, 2, err)
+                self.assertFalse(self.path.exists())
+
 
 # =========================================================================== представительная фикстура
 # Сервер GitHub на уровне `gh`: REST `gh api -i` с ETag и `304 Not Modified`, пагинация с `Link`,
@@ -820,6 +861,119 @@ class RepresentativeBudgetTests(unittest.TestCase):
             self.assertFalse(any(f"{DEV}#1406" in k for k in imm))
         finally:
             pr_obj["base"]["sha"] = saved_sha
+
+    def test_warm_graphql_missing_or_invalid_mergeable_fails_closed(self):
+        sim_collect(self.sim, self.cache)
+        orig_call = self.sim.__class__.__call__
+        out = Path(self.tmp.name) / "bad_mergeable.json"
+
+        for bad in ("MISSING", None, "", "INVALID", True):
+            def bad_graphql(sim, args, input_text=None, timeout=None, bad=bad):
+                rc, out_s, err_s = orig_call(sim, args, input_text, timeout)
+                if args[:2] == ["api", "graphql"] and rc == 0:
+                    payload = json.loads(out_s)
+                    node = payload["data"]["repository"].get("p1406")
+                    if isinstance(node, dict):
+                        if bad == "MISSING":
+                            node.pop("mergeable", None)
+                        else:
+                            node["mergeable"] = bad
+                    out_s = json.dumps(payload)
+                return rc, out_s, err_s
+
+            gh = snap.lib.GitHub(DEV, runner=lambda a, i=None, fn=bad_graphql: fn(self.sim, a, i),
+                                 http_cache=snap.lib.HttpCache(self.cache))
+            code, res = queue.run(["snapshot", "--out", str(out)], gh=gh, cfg=SIM_CFG)
+            self.assertEqual(code, 2, (bad, res))
+            self.assertIn("mergeable", res["error"])
+            self.assertFalse(out.exists())
+
+            gh_mq = snap.lib.GitHub(DEV, runner=lambda a, i=None, fn=bad_graphql: fn(self.sim, a, i),
+                                    http_cache=snap.lib.HttpCache(self.cache))
+            code_mq, res_mq = queue.run(["merge-queue", "--handle", HOLDERS[0]], gh=gh_mq, cfg=SIM_CFG)
+            self.assertEqual(code_mq, 2, (bad, res_mq))
+
+    def test_warm_graphql_and_fallback_accept_unknown_mergeable(self):
+        sim_collect(self.sim, self.cache)
+        self.sim.mergeable[(DEV, 1406)] = "UNKNOWN"
+        warm, api_warm = sim_collect(self.sim, self.cache)
+        full, _ = sim_collect(self.sim)
+        self.assertEqual(comparable(warm), comparable(full))
+        self.assertEqual(queue_views(warm), queue_views(full))
+        self.assert_budget(api_warm, BUDGET_WARM)
+        pr_warm = next(p for p in warm["prs"] if (p["repo"], p["number"]) == (DEV, 1406))
+        pr_full = next(p for p in full["prs"] if (p["repo"], p["number"]) == (DEV, 1406))
+        self.assertEqual(pr_warm["mergeable"], "UNKNOWN")
+        self.assertEqual(pr_full["mergeable"], "UNKNOWN")
+
+    def test_gh_pr_view_fallback_validates_mergeable(self):
+        orig_call = self.sim.__class__.__call__
+        out = Path(self.tmp.name) / "bad_pr_view.json"
+        cold_cache = Path(self.tmp.name) / "cold_pr_view_cache.json"
+
+        # 1) Холодный сбор: пропуск/невалидный mergeable в gh pr view -> код 2 без снимка и без записи в кэш.
+        for bad in ("MISSING", None, "BOGUS"):
+            def bad_pr_view(sim, args, input_text=None, timeout=None, bad=bad):
+                rc, out_s, err_s = orig_call(sim, args, input_text, timeout)
+                if args[:2] == ["pr", "view"] and args[2] == "1406" and rc == 0:
+                    data = json.loads(out_s)
+                    if bad == "MISSING":
+                        data.pop("mergeable", None)
+                    else:
+                        data["mergeable"] = bad
+                    out_s = json.dumps(data)
+                return rc, out_s, err_s
+
+            gh = snap.lib.GitHub(DEV, runner=lambda a, i=None, fn=bad_pr_view: fn(self.sim, a, i),
+                                 http_cache=snap.lib.HttpCache(cold_cache))
+            code, res = queue.run(["snapshot", "--out", str(out)], gh=gh, cfg=SIM_CFG)
+            self.assertEqual(code, 2, (bad, res))
+            self.assertIn("mergeable", res["error"])
+            self.assertFalse(out.exists())
+            if cold_cache.exists():
+                imm = json.loads(cold_cache.read_text(encoding="utf-8"))["immutable"]
+                self.assertFalse(any(f"{DEV}#1406" in k for k in imm))
+
+        # 2) Прогретый кэш + прямой вызов collect_review_details с неполным live (без валидного mergeable):
+        # кэш не используется, выполняется полный дозапрос gh pr view.
+        sim_collect(self.sim, self.cache)
+        pr_obj = self.sim.pulls[DEV][1406]
+        row = queue._pr_row(DEV, pr_obj)
+        self.sim.mergeable[(DEV, 1406)] = "CONFLICTING"
+        for bad_live in (
+            {"headRefOid": row["head"], "baseRefName": row["base"], "baseRefOid": row["base_sha"],
+             "commits_total": len(self.sim.pr_commits[(DEV, 1406)])},
+            {"headRefOid": row["head"], "baseRefName": row["base"], "baseRefOid": row["base_sha"],
+             "commits_total": len(self.sim.pr_commits[(DEV, 1406)]), "mergeable": None},
+            {"headRefOid": row["head"], "baseRefName": row["base"], "baseRefOid": row["base_sha"],
+             "commits_total": len(self.sim.pr_commits[(DEV, 1406)]), "mergeable": "INVALID"},
+        ):
+            gh = sim_github(self.sim, self.cache)
+            got = queue.collect_review_details(gh, dict(row), bad_live)
+            self.assertEqual(got, "CONFLICTING")
+            self.assertEqual(gh.stats["graphql"], 1)
+
+        # 3) Прогретый кэш + fallback из-за отсутствующего baseRefOid при битом gh pr view -> код 2 без снимка.
+        def fallback_bad_pr_view(sim, args, input_text=None, timeout=None):
+            rc, out_s, err_s = orig_call(sim, args, input_text, timeout)
+            if args[:2] == ["api", "graphql"] and rc == 0:
+                payload = json.loads(out_s)
+                for node in payload["data"]["repository"].values():
+                    if isinstance(node, dict):
+                        node.pop("baseRefOid", None)
+                out_s = json.dumps(payload)
+            elif args[:2] == ["pr", "view"] and args[2] == "1406" and rc == 0:
+                data = json.loads(out_s)
+                data.pop("mergeable", None)
+                out_s = json.dumps(data)
+            return rc, out_s, err_s
+
+        gh_fb = snap.lib.GitHub(DEV, runner=lambda a, i=None: fallback_bad_pr_view(self.sim, a, i),
+                                http_cache=snap.lib.HttpCache(self.cache))
+        code_fb, res_fb = queue.run(["snapshot", "--out", str(out)], gh=gh_fb, cfg=SIM_CFG)
+        self.assertEqual(code_fb, 2, res_fb)
+        self.assertIn("mergeable", res_fb["error"])
+        self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

@@ -87,7 +87,7 @@ class CachedGitHub(lib.GitHub):
                     details = json.loads(raw)
                 except json.JSONDecodeError as exc:
                     raise FetchError("invalid gh pr view json") from exc
-                if not isinstance(details, dict):
+                if not isinstance(details, dict) or not queue.valid_mergeable(details.get("mergeable")):
                     raise FetchError("invalid gh pr view response")
                 details["commits"] = old["commits"]
                 self.hits += 1
@@ -98,7 +98,7 @@ class CachedGitHub(lib.GitHub):
                 details = json.loads(raw)
             except json.JSONDecodeError as exc:
                 raise FetchError("invalid gh pr view json") from exc
-            if not isinstance(details, dict):
+            if not isinstance(details, dict) or not queue.valid_mergeable(details.get("mergeable")):
                 raise FetchError("invalid gh pr view response")
             if details.get("headRefOid") == current.get("head") and isinstance(details.get("commits"), list):
                 current["commits"] = details["commits"]

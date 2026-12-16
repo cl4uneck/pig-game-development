@@ -246,10 +246,15 @@ def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = Tr
 
 
 SHA40_RE = re.compile(r"[0-9a-f]{40}")
+VALID_MERGEABLE = frozenset({"MERGEABLE", "CONFLICTING", "UNKNOWN"})
 
 
 def _is_sha40(value: Any) -> bool:
     return isinstance(value, str) and bool(SHA40_RE.fullmatch(value))
+
+
+def valid_mergeable(value: Any) -> bool:
+    return isinstance(value, str) and value in VALID_MERGEABLE
 
 
 def _commits_key(repo: str, number: int, head: str | None, base_ref: str | None,
@@ -293,20 +298,22 @@ def collect_mergeable(gh: Any, repo: str, numbers: list[int]) -> dict[int, dict]
             node = repo_data.get(f"p{n}")
             commits_node = node.get("commits") if isinstance(node, dict) else None
             total = commits_node.get("totalCount") if isinstance(commits_node, dict) else None
+            mergeable = node.get("mergeable") if isinstance(node, dict) else None
             if (not isinstance(node, dict) or node.get("number") != n or not node.get("headRefOid")
-                    or type(total) is not int):
+                    or type(total) is not int or not valid_mergeable(mergeable)):
                 raise QueueError(f"{repo}#{n}: неполный ответ GraphQL по mergeable")
             out[n] = {
                 "headRefOid": node["headRefOid"],
                 "baseRefName": node.get("baseRefName"),
                 "baseRefOid": node.get("baseRefOid"),
-                "mergeable": node.get("mergeable"),
+                "mergeable": mergeable,
                 "commits_total": total,
             }
     return out
 
 
-def collect_review_details(gh: Any, row: dict, live: dict | None = None) -> str | None:
+def collect_review_details(gh: Any, row: dict, live: dict | None = None, *,
+                           require_mergeable: bool = False) -> str | None:
     """Add authors and push timing, and return mergeability for the recorded PR head.
 
     `live` — свежие данные PR из `collect_mergeable`; тогда список коммитов берётся из кэша, если
@@ -334,6 +341,7 @@ def collect_review_details(gh: Any, row: dict, live: dict | None = None) -> str 
         and _is_sha40(live.get("baseRefOid"))
         and live.get("baseRefOid") == base_sha
         and live.get("commits_total") == len(commits)
+        and valid_mergeable(live.get("mergeable"))
     )
     if can_use_cache:
         details = {"headRefOid": live["headRefOid"], "mergeable": live["mergeable"], "commits": commits}
@@ -346,6 +354,10 @@ def collect_review_details(gh: Any, row: dict, live: dict | None = None) -> str 
             raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
         if not isinstance(details, dict) or not isinstance(details.get("commits"), list):
             raise QueueError(f"{repo}#{number}: список коммитов не прочитан")
+        if not details.get("headRefOid"):
+            raise QueueError(f"{repo}#{number}: список коммитов не прочитан")
+        if (require_mergeable or live is not None or cache is not None) and not valid_mergeable(details.get("mergeable")):
+            raise QueueError(f"{repo}#{number}: неполный ответ gh pr view по mergeable")
         # Не пишем в кэш, если `live` не подтвердил ветку и SHA базы (например, при пропуске поля в GraphQL).
         live_base_ok = (
             live is None
@@ -414,7 +426,7 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             row["reviews"] = [{"user": _login(r.get("user")), "state": r.get("state"),
                                "commit_id": r.get("commit_id"), "body": r.get("body") or "",
                                "submitted_at": r.get("submitted_at")} for r in reviews]
-            row["mergeable"] = collect_review_details(gh, row, live.get(number))
+            row["mergeable"] = collect_review_details(gh, row, live.get(number), require_mergeable=True)
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
             status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
