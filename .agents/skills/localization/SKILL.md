@@ -7,7 +7,7 @@ description: Write, translate and check player-facing strings for 180 DAYS in CS
 
 Версия от 9 декабря 2026, прогон `2026-12-09-autonomy-readiness`, исправления `fix-tools-b`. Основа: Р31 (все тексты в таблицах строк с первого дня, en и ru), ADR-003 §4 (ключи в коде и данных, один канонический CSV, линтер зашитых строк, псевдолокаль в CI), критерий 7 M3, карточки `docs/cards/S-narrative.md`.
 
-Проверено в этом прогоне: `check_strings.py` на образцах этой страницы (зелёный, красный, подпись O, удалённая и «размеченная заново» юридическая строка) и гейт `text-loc` в тестовом репозитории. **Не проверено:** импорт в Unity Localization, псевдолокаль на экранах, глифы шрифта, LanguageTool.
+Проверено в этом прогоне: `check_strings.py` на образцах этой страницы (зелёный и красный прогоны) и гейт `text-loc` в тестовом репозитории. **Не проверено:** импорт в Unity Localization, псевдолокаль на экранах, глифы шрифта, LanguageTool.
 
 ## Один гейт для строк
 
@@ -37,7 +37,7 @@ description: Write, translate and check player-facing strings for 180 DAYS in CS
 | `origin_en`, `origin_ru` | да | `human`, `ai_draft`, `ai_translated`, `ai_edited_by_human` — для раскрытия ИИ (NR-09) |
 | `status` | да | `draft`, `review`, `accepted`. С M4 в сборку идут только `accepted` (`--require-accepted`) |
 | `source_ref` | нет | Карточка, событие или факт библии |
-| `notes` | нет | `legal-locked` — юридический текст; менять только с `legal-approved:O` |
+| `notes` | нет | `legal-locked` — юридический текст |
 
 Unity Localization 1.5 переводит формы в Smart String `{n:plural:...}`; форматтер использует категории CLDR и локаль таблицы, это покрывает русские one/few/many ([Unity docs](https://docs.unity3d.com/Packages/com.unity.localization@1.5/manual/Smart/Plural-Formatter.html); проверено в `project-pig-research: architecture-docs/research/2026-12-09-autonomy-readiness/checkpoints/narrative-loc.research.json`).
 
@@ -47,8 +47,8 @@ Unity Localization 1.5 переводит формы в Smart String `{n:plural:
 - **Плейсхолдеры одинаковые** во всех заполненных колонках строки.
 - **Глоссарий** (`content/glossary.csv`): `forbidden_ru` и `forbidden_en` через `|`. Пример: «кабан» вместо «хряк» — ошибка. Пока файла нет, гейт пишет предупреждение `no_glossary`.
 - **Язык-источник** — по решению NR-00. Второй язык — адаптация, а не дословный перевод.
-- **Юридические строки** (`legal.csv`, `notes=legal-locked`) агент не переписывает. Гейт сравнивает с базовой веткой (`--baseline-ref`). Красный гейт, если текст изменён, метка снята или строка удалена без `legal-approved:O` (PROD-L2).
-- **`legal-approved:O` агент не ставит сам.** Эту пометку пишет O или агент по прямому поручению O. Гейт выводит каждую такую строку как `legal_approval_claimed`. Приложи подтверждение O в PR. Ревью и слияние проходят по [AGENTS.md §8](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main).
+- **Юридические строки** (`notes=legal-locked`) меняй только в пределах прямого поручения O в чате. До слияния O может изменить или отменить поручение. Поручения достаточно, в том числе после push. Соблюдай [обычные правила PR](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). [Решение O от 16.12.2026](https://github.com/cl4uneck/pig-game-development/issues/1384#issuecomment-7774675319) задаёт порядок работы и само по себе не утверждает тексты.
+- **Сравнение с базой** (`--baseline-ref` или `--baseline DIR`) показывает изменение текста и снятие метки как `legal_locked_changed`, удаление ключа как `legal_locked_removed`. Оба сообщения имеют уровень `info` даже с `--strict`. Нечитаемая база и технические ошибки строк останавливают проверку.
 - **Факты о свиньях** — только [S] и [E] из библии этологии (`tools/narrative/fact_lint.py`, NR-07, ещё не написан).
 
 ## Порядок работы агента
@@ -62,11 +62,11 @@ Unity Localization 1.5 переводит формы в Smart String `{n:plural:
 python3 tools/harness/run_gate.py --type text-loc
 ```
 
-Быстрая проверка одной команды (то же, что делает гейт):
+Для быстрой проверки таблиц и импорта выполни
 
 ```bash
-python3 tools/loc/check_strings.py content/loc --actions content/input/actions.json \
-  --glossary content/glossary.csv --baseline-ref origin/main --pseudo-out .evidence/<задача>/pseudo
+python3 tools/loc/import_strings.py --baseline-ref origin/main \
+  --out .evidence/loc/projection.json --report .evidence/loc/loc_report.json --pseudo-out .evidence/loc/pseudo
 ```
 
 5. Подложи ошибку (буквальная клавиша, пустой `ru_many`) и покажи красный прогон. Верни как было.

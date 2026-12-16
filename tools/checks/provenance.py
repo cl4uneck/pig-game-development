@@ -4,9 +4,11 @@ Also checks that CREDITS.md and THIRD_PARTY_NOTICES.md equal what 'tools/check -
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import defaultdict
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import minischema
 from .common import candidate_paths, content_sha256, finding
@@ -28,6 +30,7 @@ EXEMPT_DOC_PREFIXES = ("assets/licenses/", "assets/terms-snapshots/")
 DOC_SUFFIXES = {".md", ".txt", ".json", ".html", ".htm", ".pdf"}
 # Unity imports art from game/Assets, so binary assets there need a record too.
 GAME_ASSETS = "game/Assets"
+FREESOUND_BY = {"CC-BY-3.0", "CC-BY-4.0"}
 GAME_ASSET_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".psd", ".exr", ".hdr", ".webp", ".gif", ".bmp",
     ".fbx", ".obj", ".blend", ".glb", ".gltf", ".wav", ".mp3", ".ogg", ".aif", ".aiff", ".flac",
@@ -73,6 +76,19 @@ def load_allowlist(repo: Path) -> dict[str, dict]:
     return {entry["id"]: entry for entry in data["licenses"]}
 
 
+def _freesound_by(record: dict) -> bool:
+    tool = record.get("tool")
+    source = record.get("source_url")
+    try:
+        host = (urlsplit(source).hostname or "").lower() if isinstance(source, str) else ""
+    except ValueError:
+        host = ""
+    license_id = record.get("license")
+    return (isinstance(license_id, str) and license_id in FREESOUND_BY and
+            ((isinstance(tool, str) and "freesound" in tool.lower()) or
+             host == "freesound.org" or host.endswith(".freesound.org")))
+
+
 def render(records: list[dict], allowlist: dict[str, dict]) -> tuple[str, str]:
     """Deterministic CREDITS.md and THIRD_PARTY_NOTICES.md from the registry."""
     records = sorted((r for r in records if isinstance(r, dict)), key=lambda r: str(r.get("path", "")))
@@ -91,6 +107,9 @@ def render(records: list[dict], allowlist: dict[str, dict]) -> tuple[str, str]:
         credits += ["| Asset | License | Tool | Attribution |", "|---|---|---|---|"]
         for r in records:
             attribution = (r.get("attribution") or "").replace("|", "\\|")
+            if _freesound_by(r):
+                attribution = "; ".join(str(r.get(key) or "").replace("|", "\\|")
+                                        for key in ("title", "creator", "source_url", "attribution"))
             credits.append(f"| `{r.get('path')}` | {r.get('license')} | {r.get('tool')} | {attribution} |")
         credits.append("")
 
@@ -117,7 +136,10 @@ def render(records: list[dict], allowlist: dict[str, dict]) -> tuple[str, str]:
             notices += [entry["notice"], ""]
         for r in by_license[license_id]:
             source = f" ({r['source_url']})" if r.get("source_url") else ""
-            notices.append(f"- `{r.get('path')}`: {r.get('attribution') or ''}{source}")
+            details = r.get('attribution') or ''
+            if _freesound_by(r):
+                details = f"{r.get('title') or ''}; {r.get('creator') or ''}; {details}"
+            notices.append(f"- `{r.get('path')}`: {details}{source}")
         notices.append("")
     return "\n".join(credits), "\n".join(notices)
 
@@ -136,6 +158,15 @@ def fix_credits(repo: Path) -> list[str]:
     return changed
 
 
+def _snapshot_hashes(path: Path) -> set[str]:
+    """Hash local bytes, also accepting Git's CRLF checkout of an LF text snapshot."""
+    data = path.read_bytes()
+    hashes = {hashlib.sha256(data).hexdigest()}
+    if b"\r\n" in data and b"\x00" not in data:
+        hashes.add(hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest())
+    return hashes
+
+
 def run(repo: Path, ci: bool) -> list[dict]:
     for required in (SCHEMA, ALLOWLIST):
         if not (repo / required).is_file():
@@ -152,6 +183,20 @@ def run(repo: Path, ci: bool) -> list[dict]:
         if isinstance(record.get("path"), str):
             by_path[record["path"]].append((number, record))
         license_id = record.get("license")
+        model = record.get("path")
+        if (license_id == "project-owned" and isinstance(model, str)
+                and model.lower().endswith((".glb", ".fbx"))):
+            script = record.get("script")
+            valid = False
+            if isinstance(script, str) and script.strip() and "\\" not in script:
+                try:
+                    root = repo.resolve()
+                    candidate = (root / script).resolve()
+                    valid = not Path(script).is_absolute() and candidate.is_relative_to(root) and candidate.is_file()
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            if not valid:
+                findings.append(finding("error", f"model {model}: script must name an existing file inside the repository", where))
         entry = allowlist.get(license_id) if isinstance(license_id, str) else None
         if not isinstance(license_id, str):
             pass  # the schema error above explains it; an allowlist lookup would only crash
@@ -162,7 +207,24 @@ def run(repo: Path, ci: bool) -> list[dict]:
         elif entry["verdict"] == "conditional" and not (record.get("attribution") or "").strip():
             findings.append(finding("error", f"license '{license_id}' is conditional and needs a non-empty attribution", where))
 
+        if _freesound_by(record):
+            for key in ("title", "creator", "source_url"):
+                value = record.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    findings.append(finding("error", f"Freesound {license_id} needs a non-empty {key}", where))
+
     assets = asset_paths(repo)
+    # Only local, candidate files are eligible; do not trust a snapshot's own registry hash.
+    candidates = candidate_paths(repo, "assets/terms-snapshots")
+    candidates += assets
+    candidates += candidate_paths(repo, GAME_ASSETS)
+    snapshots: dict[str, set[str]] = defaultdict(set)
+    for rel in set(candidates):
+        path = repo / rel
+        if path.suffix.lower() not in DOC_SUFFIXES or path.is_symlink() or not path.is_file():
+            continue
+        for digest in _snapshot_hashes(path):
+            snapshots[digest].add(rel)
     for rel in assets:
         path = repo / rel
         if path.is_symlink():
@@ -179,6 +241,13 @@ def run(repo: Path, ci: bool) -> list[dict]:
             findings.append(finding("error", f"asset has {len(matches)} records (lines {lines}), expected one", rel))
         actual = content_sha256(repo / rel)
         for number, record in matches:
+            terms = record.get("terms_snapshot_sha256")
+            if isinstance(terms, str) and terms:
+                eligible = snapshots.get(terms, set())
+                if not any(snapshot != rel and (
+                        snapshot.startswith("assets/terms-snapshots/") or
+                        Path(snapshot).parent == Path(rel).parent) for snapshot in eligible):
+                    findings.append(finding("error", "terms_snapshot_sha256 has no matching local snapshot", rel))
             if record.get("sha256") != actual:
                 findings.append(finding("error", f"sha256 mismatch: registry {record.get('sha256')}, file {actual}",
                                         f"{REGISTRY}:{number}"))

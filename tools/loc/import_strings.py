@@ -144,7 +144,7 @@ def main():
         scene = check_content(args.content, records, findings)
     summary = report["summary"]
     summary["errors"] = sum(item["severity"] == "error" for item in findings)
-    summary["warnings"] = len(findings) - summary["errors"]
+    summary["warnings"] = sum(item["severity"] == "warning" for item in findings)
     summary["codes"] = dict(Counter(item["code"] for item in findings))
     report["status"] = "fail" if summary["errors"] else "pass"
     if scene is not None and not summary["errors"]:

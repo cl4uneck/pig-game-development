@@ -24,6 +24,12 @@ import unity_slot  # noqa: E402
 
 
 class UnitySlotLauncherTests(unittest.TestCase):
+    def test_editor_discovery_allows_windows_cold_start(self):
+        result = subprocess.CompletedProcess([], 0, '{"data": {"instances": []}}', '')
+        with patch.object(unity_slot.subprocess, "run", return_value=result) as run:
+            self.assertEqual(unity_slot.read_editors(["fake-status"], status=True), [])
+        self.assertGreaterEqual(run.call_args.kwargs["timeout"], 30)
+
     def test_uses_versioned_python_when_python3_is_too_old(self):
         shell = shutil.which("sh")
         if shell is None and os.name == "nt":

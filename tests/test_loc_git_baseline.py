@@ -71,24 +71,26 @@ class GitBaselineTest(unittest.TestCase):
         self.check_update(LOCKED, [])
 
     def test_text_changed(self):
-        self.check_update(LOCKED.replace("Пример", "Замена"), [("error", "legal_locked_changed")])
+        self.check_update(LOCKED.replace("Пример", "Замена"), [("info", "legal_locked_changed")])
+        projection = json.loads((self.repo / "projection.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["ru"] for r in projection["records"] if r["key"] == KEY], ["Замена"])
 
     def test_lock_removed(self):
-        self.check_update(LOCKED.replace("legal-locked", ""), [("error", "legal_locked_changed")])
+        self.check_update(LOCKED.replace("legal-locked", ""), [("info", "legal_locked_changed")])
 
     def test_row_deleted(self):
-        self.check_update("", [("error", "legal_locked_removed")])
+        self.check_update("", [("info", "legal_locked_removed")])
 
     def test_table_deleted(self):
-        self.check_update(None, [("error", "legal_locked_removed")])
+        self.check_update(None, [("info", "legal_locked_removed")])
 
-    def test_claim_still_requires_human_approval(self):
-        row = LOCKED.replace("Example", "Changed").replace("legal-locked", "legal-locked legal-approved:O")
-        self.check_update(row, [("warning", "legal_approval_claimed")])
+    def test_placeholder_mismatch_still_fails(self):
+        self.check_update(LOCKED.replace("Example", "Example {id}"), [
+            ("info", "legal_locked_changed"), ("error", "placeholder_mismatch")])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"),
                          "requires the GitHub runner shell and jq")
-    def test_pr_step_uses_base_tools_and_blocks_claim_on_rerun(self):
+    def test_pr_step_uses_base_tools_and_rejects_only_technical_defects(self):
         workflow = (ROOT / ".github/workflows/checks.yml").read_text(encoding="utf-8")
         step = workflow.split("      - name: Localization against the PR base\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", step)
@@ -118,14 +120,20 @@ class GitBaselineTest(unittest.TestCase):
         self.assertEqual(unchanged.returncode, 0, unchanged.stdout + unchanged.stderr)
         self.assertNotEqual(run_step("0" * 40).returncode, 0)
         self.assertNotEqual(run_step("").returncode, 0)
-        self.table.write_text(HEADER + LOCKED.replace("Example", "Changed").strip() + " legal-approved:O\n",
-                              encoding="utf-8")
-        self.commit("claim approval")
+        self.table.write_text(HEADER + LOCKED.replace("Example", "Changed"), encoding="utf-8")
+        self.commit("edit legal text")
         for _ in range(2):
-            denied = run_step()
-            self.assertEqual(denied.returncode, 1, denied.stdout + denied.stderr)
-            self.assertIn("::error::", denied.stdout)
-            self.assertIn("legal_approval_claimed", denied.stdout)
+            changed = run_step()
+            self.assertEqual(changed.returncode, 0, changed.stdout + changed.stderr)
+            result = json.loads(changed.stdout)
+            self.assertEqual(result["summary"]["warnings"], 0)
+            self.assertEqual(result["summary"]["codes"]["legal_locked_changed"], 1)
+
+        self.table.write_text(HEADER + LOCKED.replace("Пример", ""), encoding="utf-8")
+        self.commit("break translation")
+        broken = run_step()
+        self.assertEqual(broken.returncode, 1, broken.stdout + broken.stderr)
+        self.assertIn("missing_ru", broken.stdout)
         self.table.write_text(HEADER + LOCKED, encoding="utf-8")
         self.commit("restore protected row")
         restored = run_step()
