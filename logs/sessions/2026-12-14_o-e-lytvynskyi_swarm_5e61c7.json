@@ -1,0 +1,391 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_swarm_5e61c7",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [],
+  "machine": "o-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:00:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/36-a6b1-unity-gate-script",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:01:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/59-c5-1-ngo-host-client-one-process",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:02:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "via": "claim"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:06:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:13:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:14:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:14:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:16:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/51-b4-4-test-api-t0-bots",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:16:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/138-palette-hlsl-shader",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:17:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "via": "claim"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:23:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:34:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:36:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:36:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:39:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/51-b4-4-test-api-t0-bots",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:39:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/138-2-5-plus-hlsl-palette-shader",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:39:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/36-a6b1-unity-gate-script",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T13:40:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/59-c51-ngo-host-client",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:48:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:48:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:49:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": null,
+      "task_id": "A6b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:50:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 59,
+      "pr": null,
+      "task_id": "C5.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:51:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:51:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 51,
+      "pr": null,
+      "task_id": "B4.4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T13:51:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T13:51:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": null,
+      "task_id": "2.5+",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T13:54:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 52,
+      "pr": null,
+      "task_id": "B4",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T13:54:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 526,
+      "pr": null,
+      "task_id": "ЗР-15.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "key": "fork.m3.service.length_m",
+  "unit": "meters",
+  "value": 30,
+  "min": 15,
+  "max": 60,
+  "source": "killtest-spec ?6, ??-15: default value; min and max are hypothetical tuning bounds, not a decision (Q12)."
+}

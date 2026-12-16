@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "python",
+      "expected": "99.0",
+      "match": "min",
+      "required_for": ["all", "ci"],
+      "detect": { "cmd": ["{python}", "--version"], "regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+    }
+  ]
+}

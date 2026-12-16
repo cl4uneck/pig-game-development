@@ -1,0 +1,79 @@
+# Опись машин команды (задача 0.7 M0, ADR-007).
+# Каждый участник запускает на каждой своей машине:
+#   скилл machine-inventory (.agents/skills/machine-inventory/SKILL.md) делает это сам, один раз на машину.
+#   Вручную, macOS / Linux:  bash .agents/skills/machine-inventory/scripts/machine-inventory.sh <метка> <S|O|C>
+#   Вручную, Windows:        powershell -ExecutionPolicy Bypass -File .agents\skills\machine-inventory\scripts\machine-inventory.ps1 -Label <метка> -Owner <S|O|C>
+# Скилл сам дописывает запись в список machines ниже и спрашивает у человека поля с null.
+# Имена хостов, серийные номера, логины и имена аккаунтов Steam сюда не пишем.
+#
+# Эталонный ПК для замеров (минимальные требования игры): Windows 11, 6–8 ядер, 16 ГБ, GPU класса RTX 3060.
+# Вопросы, на которые таблица должна ответить к концу M0:
+#   1. Есть ли хотя бы одна машина не мощнее эталона (at_or_below_reference_pc: true)?
+#   2. Кто даёт вторую машину со вторым аккаунтом Steam (second_steam_account: true)?
+
+reference_pc:
+  os: "Windows 11"
+  cores: "6-8"
+  ram_gb: 16
+  gpu_class: "RTX 3060"
+
+decisions:
+  second_steam_machine: null    # метка машины со вторым аккаунтом Steam
+  low_end_test_machine: null    # метка машины не мощнее эталона, или "нет — ищем"
+  steam_deck: "есть"            # встреча 2026-12-09; метку владельца вписать при описи
+  coop_gate_b: "4 машины и 4 аккаунта Steam есть"   # встреча 2026-12-09, шлюз B в M4
+
+machines:
+- label: "o-mac"
+  owner: "O"
+  collected_by: machine-inventory.sh
+  collected_on: "2026-12-09"
+  os: "macOS 27.0.1 (26A434)"
+  arch: "arm64"
+  cpu: "Apple M4 Pro"
+  physical_cores: 12
+  performance_cores: "8"
+  ram_gb: 24
+  gpu: "Apple M4 Pro, 16 GPU cores"
+  vram: "unified memory"
+  disk_free_gb: 168
+  has_display: true
+  at_or_below_reference_pc: false   # Mac, не Windows: для замера минимальных требований не годится
+  second_steam_account: null
+  notes: "Основная машина Oleksandr. Unity Editor, Blender, SF3D на CPU"
+- label: "s-mac"
+  owner: "S"
+  collected_by: machine-inventory.sh
+  collected_on: "2026-12-11"
+  os: "macOS 27.0.1 (26A434)"
+  arch: "arm64"
+  cpu: "Apple M4 Pro"
+  physical_cores: 12
+  performance_cores: "8"
+  ram_gb: 24
+  gpu: "Apple M4 Pro, 16 GPU cores"
+  vram: "unified memory"
+  disk_free_gb: 77
+  has_display: true
+  # Заполняет человек:
+  at_or_below_reference_pc: null   # true, если не мощнее эталона (Windows 11, 6–8 ядер, 16 ГБ, класс RTX 3060)
+  second_steam_account: false       # true, если на этой машине можно войти вторым аккаунтом Steam для кооп-тестов
+  notes: "Владелец подтвердил пригодность для замеров. Эталон в роадмапе задан для Windows 11, сравнительного замера на этом Mac пока нет."
+- label: "c-win"
+  owner: "C"
+  collected_by: machine-inventory.ps1
+  collected_on: "2026-12-13"
+  os: "Майкрософт Windows 10 Домашняя build 19045.6466"
+  arch: "AMD64"
+  cpu: "Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz"
+  physical_cores: 6
+  performance_cores: "n/a"
+  ram_gb: 16
+  gpu: "NVIDIA GeForce GTX 1060 6GB"
+  vram: "6 GB"
+  disk_free_gb: 14
+  has_display: true
+  # Заполняет человек:
+  at_or_below_reference_pc: null   # true, если не мощнее эталона (Windows 11, 6–8 ядер, 16 ГБ, класс RTX 3060)
+  second_steam_account: null       # true, если на этой машине можно войти вторым аккаунтом Steam для кооп-тестов
+  notes: "Три поля пока не отвечены участником C. Предварительно at_or_below_reference_pc: вероятно true (Windows 10, 6 ядер, 16 ГБ, GTX 1060 слабее RTX 3060); просим C подтвердить."

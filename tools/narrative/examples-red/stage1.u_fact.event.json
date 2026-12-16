@@ -1,0 +1,58 @@
+{
+  "id": "stage1.u_fact",
+  "stage": "stage1",
+  "kind": "random",
+  "trigger": {
+    "type": "system_state",
+    "when": "night_phase_start"
+  },
+  "conditions": [
+    {
+      "var": "farm.alert_level",
+      "op": "<=",
+      "value": 1
+    }
+  ],
+  "weight": 0.6,
+  "cooldownRuns": 2,
+  "maxPerRun": 1,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "ambience_off",
+      "target": "fans",
+      "value": 45
+    },
+    {
+      "type": "herd_move_to",
+      "target": "zone.air_inlet"
+    },
+    {
+      "type": "unlock_passage",
+      "value": "tag.passage.narrow_gap",
+      "target": "vent_flap_east"
+    }
+  ],
+  "cutsceneId": "cutscene.stage1.fans_stop",
+  "cutscene": {
+    "format": "fp_no_takeover",
+    "durationS": 4.0,
+    "skippable": true,
+    "coopVisibility": "all"
+  },
+  "textKeys": [
+    "events.ventilation_silence.caption"
+  ],
+  "lore": {
+    "seed": "ventilation_silence",
+    "evidence": [
+      "U"
+    ],
+    "sourceIds": []
+  },
+  "humorSource": "The whole herd crowds the one flap the player needed to sneak through; the 'escape window' is a pig traffic jam.",
+  "notes": "RED: u_evidence"
+}

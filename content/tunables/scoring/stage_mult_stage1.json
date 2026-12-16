@@ -1,0 +1,8 @@
+{
+  "key": "scoring.stage_mult.stage1",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 1.0,
+  "max": 3.0,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); stage multiplier is monotonic from stage1 to stage4 and never below 1 (R16); the M3 kill-test uses stage1; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

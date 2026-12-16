@@ -1,0 +1,8 @@
+{
+  "key": "lineage.generation_mult_centi_0",
+  "unit": "centi multiplier",
+  "value": 100,
+  "min": 100,
+  "max": 100,
+  "source": "§14 of m4-economy-progression-invariants.md (design, Q1 accepted at base#174): best_escape_stage 0 -> generation_mult 1.00, no confirmed escape"
+}
