@@ -156,5 +156,113 @@ class TestExclusiveZones(unittest.TestCase):
                 self.assertEqual(got and (got["candidate_path"], got["active_path"]), want)
 
 
+class TestConditionalGitHub(unittest.TestCase):
+    """Кэш условных запросов (`If-None-Match`/304), счётчики REST и GraphQL, полнота пагинации."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "cache.json"
+        self.calls = []
+        self.pages = {1: [{"n": i} for i in range(100)], 2: [{"n": 100}]}
+        self.etag_ok = True
+
+    def runner(self, args, input_text=None):
+        self.calls.append(list(args))
+        if args[0] != "api":
+            return 0, "{}", ""
+        url = args[-1]
+        inm = args[args.index("-H") + 1].split(": ", 1)[1] if "-H" in args else None
+        if "/git/commits/" in url:
+            return 0, 'HTTP/2.0 200 OK\r\nDate: Wed, 16 Dec 2026 12:00:00 GMT\r\n\r\n{"message": "m"}', ""
+        page = int(url.rsplit("page=", 1)[1]) if "page=" in url else 1
+        data = self.pages.get(page, [])
+        etag = f'W/"{page}-{len(data)}"'
+        if inm == etag and self.etag_ok:
+            return 1, "HTTP/2.0 304 Not Modified\r\nDate: Wed, 16 Dec 2026 12:00:01 GMT\r\n\r\n", "gh: HTTP 304"
+        return 0, f"HTTP/2.0 200 OK\r\nETag: {etag}\r\n\r\n" + json.dumps(data), ""
+
+    def gh(self):
+        return lib.GitHub("o/r", runner=self.runner, http_cache=lib.HttpCache(self.path))
+
+    def test_304_reuses_body_and_is_not_billable(self):
+        gh = self.gh()
+        self.assertEqual(len(gh.api("GET", "repos/o/r/issues", None, True)[1]), 101)
+        gh.http_cache.save(prune=True)
+        warm = self.gh()
+        status, data, _ = warm.api("GET", "repos/o/r/issues", None, True)
+        self.assertEqual((status, len(data)), (200, 101))
+        self.assertEqual(lib.api_budget(warm.stats)["rest_billable"], 0)
+        self.assertEqual(warm.stats["rest_not_modified"], 2)
+        self.assertEqual(warm.now().second, 1)  # время сервера берётся из ответа 304
+        self.pages[2] = [{"n": 100}, {"n": 101}]  # новая запись: изменившаяся страница читается заново
+        status, data, _ = warm.api("GET", "repos/o/r/issues", None, True)
+        self.assertEqual(len(data), 102)
+        self.assertEqual(lib.api_budget(warm.stats)["rest_billable"], 1)
+
+    def test_full_last_page_from_304_still_checks_next_page(self):
+        self.pages = {1: [{"n": i} for i in range(100)]}
+        gh = self.gh()
+        gh.api("GET", "repos/o/r/issues", None, True)
+        self.pages[2] = [{"n": 100}]  # новая запись открыла вторую страницу, первая не изменилась
+        status, data, _ = gh.api("GET", "repos/o/r/issues", None, True)
+        self.assertEqual(len(data), 101)
+
+    def test_unsolicited_304_and_page_overflow_fail(self):
+        gh = lib.GitHub("o/r", runner=lambda a, i=None: (1, "HTTP/2.0 304 Not Modified\r\n\r\n", ""),
+                        http_cache=lib.HttpCache(self.path))
+        with self.assertRaises(lib.GitHubError):
+            gh.api("GET", "repos/o/r/pulls/1/reviews")
+        full = lambda a, i=None: (0, "HTTP/2.0 200 OK\r\n\r\n" + json.dumps([{}] * 100), "")  # noqa: E731
+        with self.assertRaises(lib.GitHubError):
+            lib.GitHub("o/r", runner=full).api("GET", "repos/o/r/issues", None, True)
+
+    def test_immutable_commit_cached_and_counters(self):
+        gh = self.gh()
+        sha = "a" * 40
+        gh.api("GET", f"repos/o/r/git/commits/{sha}")
+        gh.api("GET", f"repos/o/r/git/commits/{sha}")
+        gh.cli("pr", "view", "1", "-R", "o/r", "--json", "mergeable")
+        gh.cli("api", "graphql", "-f", "query=q")
+        gh.cli("label", "list")
+        self.assertEqual(gh.stats, {"rest": 1, "rest_not_modified": 0, "rest_cache_hits": 1, "graphql": 2, "cli": 1})
+
+    def test_broken_cache_and_disable(self):
+        self.path.write_text("{oops", encoding="utf-8")
+        self.assertEqual(lib.HttpCache(self.path).etags, {})
+        with mock.patch.dict(os.environ, {lib.HTTP_CACHE_ENV: "off"}):
+            self.assertIsNone(lib.http_cache_from_env())
+        self.assertIsNone(lib.http_cache_from_env(self.path, enabled=False))
+        self.assertEqual(lib.http_cache_from_env(self.path).path, self.path)
+
+    def test_prune_keeps_only_used_entries(self):
+        gh = self.gh()
+        gh.api("GET", "repos/o/r/issues", None, True)
+        gh.http_cache.save()
+        other = self.gh()
+        other.api("GET", "repos/o/r/issues", {"state": "all"}, True)
+        other.http_cache.save(prune=True)
+        keys = set(json.loads(self.path.read_text(encoding="utf-8"))["etags"])
+        self.assertTrue(keys and all("state=all" in k for k in keys))
+
+    def test_truncated_200_and_nonzero_rc_fail_without_caching(self):
+        gh_bad_json = lib.GitHub(
+            "o/r",
+            runner=lambda a, i=None: (0, 'HTTP/2.0 200 OK\r\nETag: W/"bad"\r\n\r\n{"incomplete":', ""),
+            http_cache=lib.HttpCache(self.path),
+        )
+        with self.assertRaises(lib.GitHubError):
+            gh_bad_json.api("GET", "repos/o/r/issues")
+        self.assertEqual(gh_bad_json.http_cache.etags, {})
+        gh_bad_rc = lib.GitHub(
+            "o/r",
+            runner=lambda a, i=None: (1, 'HTTP/2.0 200 OK\r\nETag: W/"rc1"\r\n\r\n[]', "stream reset"),
+            http_cache=lib.HttpCache(self.path),
+        )
+        with self.assertRaises(lib.GitHubError):
+            gh_bad_rc.api("GET", "repos/o/r/issues")
+        self.assertEqual(gh_bad_rc.http_cache.etags, {})
+
+
 if __name__ == "__main__":
     unittest.main()
