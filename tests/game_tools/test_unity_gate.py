@@ -700,6 +700,48 @@ class EditorLogTest(GateCase):
                     else:
                         self.assertIn("Fresh", junit.read_text(encoding="utf-8"))
 
+    def test_retry_xml_cleanup_failure_redacts_log_and_finishes_report(self):
+        unlink = Path.unlink
+        for mode, code, suffix in (("editmode", 17, ".xml"), ("playmode", 12, ".junit.xml")):
+            with self.subTest(mode=mode, suffix=suffix):
+                fake = FakeUnity(self.project)
+                fake.test_attempts = [(code, NUNIT_PASSED, "<testsuite/>", fake.test_log)]
+                target = self.report_dir / (mode + suffix)
+
+                def deny_cleanup(path, *args, **kwargs):
+                    if path == target and path.exists():
+                        raise PermissionError(f"cannot remove {path.name}")
+                    return unlink(path, *args, **kwargs)
+
+                with mock.patch.object(Path, "unlink", deny_cleanup):
+                    record = self.gate(steps=(mode,), cli=fake).run()
+                report = self.gate_json()
+                self.assertEqual(report, record)
+                self.assertEqual((report["status"], report["exit_code"]), ("fail", 1))
+                step = report["steps"][0]
+                self.assertEqual(step["status"], "fail")
+                self.assertIn(target.name, step["messages"][0])
+                self.assertNotIn("reports", step)
+                self.assertNotIn("tests", step)
+                self.assertEqual([c["argv"][1] for c in step["commands"]], ["test", "status"])
+                self.assertEqual(fake.subcommands().count("test"), 1)
+                log = (self.report_dir / f"{mode}-Editor.log").read_text(encoding="utf-8")
+                self.assertNotIn("SECRET-TOKEN-123", log)
+                self.assertNotIn("SESSION-456", log)
+                self.assertIn(unity_gate.REDACTED, log)
+
+    def test_initial_cleanup_failure_does_not_claim_a_previous_log(self):
+        self.report_dir.mkdir(parents=True)
+        (self.report_dir / "editmode.xml").mkdir()
+        log = self.report_dir / "editmode-Editor.log"
+        log.write_text("previous run", encoding="utf-8")
+        self.gate(steps=("editmode",)).run()
+        report = self.gate_json()
+        self.assertEqual((report["status"], report["exit_code"]), ("fail", 1))
+        self.assertEqual(report["steps"][0]["commands"], [])
+        self.assertNotIn("editor_log", report["steps"][0])
+        self.assertEqual(log.read_text(encoding="utf-8"), "previous run")
+
     def test_retry_stops_at_dialog_or_limit_and_redacts_last_log(self):
         for codes, status in (([17, 18], "needs-human"), ([12] * (unity_gate.RETRY_MAX + 1), "fail")):
             with self.subTest(codes=codes):
