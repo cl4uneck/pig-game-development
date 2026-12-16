@@ -489,9 +489,9 @@ namespace Pig.LevelValidation
             Vector3 horizDir = new Vector3(elevated.x - flat.x, 0f, elevated.z - flat.z);
             float hLen = horizDir.magnitude;
             Vector3 fwd = hLen > 0.01f ? horizDir / hLen : RotateVector(Vector3.forward, rotation);
-            // Start ramp 0.7m ahead along fwd (clear of main corridor) and climb over 1.6m (~32 deg slope).
+            // Start ramp 0.7m ahead along fwd (clear of main corridor) and climb over 1.2m (~39.8 deg slope).
             Vector3 rampStart = flat + side + fwd * 0.7f;
-            Vector3 rampEnd = new Vector3(rampStart.x, elevated.y, rampStart.z) + fwd * 1.6f;
+            Vector3 rampEnd = new Vector3(rampStart.x, elevated.y, rampStart.z) + fwd * 1.2f;
             return (rampStart, rampEnd);
         }
 
@@ -538,14 +538,12 @@ namespace Pig.LevelValidation
                 Vector3 high = fromLow ? toPos : fromPos;
                 var (rStart, rEnd) = SlopedRampEnds(low, high, rotation);
                 Vector3 corner = new Vector3(rStart.x, low.y, low.z);
-                Vector3 topCorner = new Vector3(rEnd.x, high.y, high.z);
                 EmitSubSegments(sources, low, corner, widthM, areaSegments);
                 EmitSubSegments(sources, corner, rStart, widthM, areaSegments);
                 EmitPad(sources, rStart, widthM, areaSegments[0]);
                 EmitSubSegments(sources, rStart, rEnd, widthM, areaSegments);
                 EmitPad(sources, rEnd, widthM, areaSegments[areaSegments.Length - 1]);
-                EmitSubSegments(sources, rEnd, topCorner, widthM, areaSegments);
-                EmitSubSegments(sources, topCorner, high, widthM, areaSegments);
+                EmitSubSegments(sources, rEnd, high, widthM, areaSegments);
                 return;
             }
 
