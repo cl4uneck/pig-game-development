@@ -1,0 +1,41 @@
+{
+  "id": "stage1.feed_yard_choice",
+  "stage": "stage1",
+  "kind": "fork",
+  "trigger": {
+    "type": "system_state",
+    "when": "feed_yard_choice_gathered"
+  },
+  "conditions": [],
+  "weight": 1.0,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "fork_choice",
+      "target": "fork.m3.feed_yard"
+    }
+  ],
+  "cutsceneId": "cutscene.stage1.feed_yard_choice",
+  "cutscene": {
+    "format": "freeze_caption",
+    "durationS": 3.0,
+    "skippable": true,
+    "coopVisibility": "all"
+  },
+  "textKeys": [
+    "fork.feed_yard.caption",
+    "fork.feed_yard.service",
+    "fork.feed_yard.yard"
+  ],
+  "lore": {
+    "seed": null,
+    "evidence": [
+      "D"
+    ]
+  },
+  "humorSource": "Formal fork vote meets herd instinct: the first pig to walk has already decided, the rest follow, and the countdown only confirms which gate it was.",
+  "notes": "M3 fork per killtest-spec 3.7 (R28, ЗР-15): opens when all active players gather in the safe zone of node feed_yard.choice; branch picked by the vote irreversible_fork; branches service (30 m, guard exposure x0.5) and yard (18 m, x1.0) share one exit; after confirmation the other entrance stays closed for the stage. No ability or joint action required, nobody is locked out, farm memory never closes the last exit. Zone admission and applying the chosen branch belong to the simulation."
+}

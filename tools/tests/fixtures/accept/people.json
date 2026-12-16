@@ -1,0 +1,31 @@
+{
+  "about": "test people for tools/tests/test_accept.py",
+  "humans": [
+    {
+      "role": "S",
+      "login": "s-human",
+      "confirmed": true
+    },
+    {
+      "role": "O",
+      "login": "l-human",
+      "confirmed": true
+    },
+    {
+      "role": "C",
+      "login": "c-human",
+      "confirmed": true
+    }
+  ],
+  "agents": [
+    {
+      "kind": "machine-user",
+      "login": "pig-agent",
+      "confirmed": true
+    },
+    {
+      "kind": "bot",
+      "login": "github-actions[bot]"
+    }
+  ]
+}

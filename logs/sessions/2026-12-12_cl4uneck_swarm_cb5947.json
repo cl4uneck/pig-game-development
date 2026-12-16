@@ -1,0 +1,251 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-12_cl4uneck_swarm_cb5947",
+  "date": "2026-12-12",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "task/212-pr-review-models-k3",
+  "worktree": true,
+  "base_sha": "9d644e3c9abd32a5038f35c2de4e2dacc8601100",
+  "orchestrator_model": "openai/gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-212-START",
+      "title": "Check prerequisites for 212",
+      "summary": "No interval available. First attempt stopped before edits, local LFS restored by lead.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-247-2",
+      "title": "PR review 247",
+      "summary": "Initial review edits and docs checks, lead integrating second COUNTER. No time reported.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "openai/gpt-6-luna",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-212-3",
+      "title": "PR review 212",
+      "summary": "ReviewPolicyTest passed. Test_merge hit 300 seconds, repeat with project timeout. No measured interval.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-212-4",
+      "title": "PR review 212",
+      "summary": "No run. Branch name was read as part of path. No measured interval.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "openai/gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-229-1",
+      "title": "PR review 229",
+      "summary": "158 merge and 11 runner tests passed in parallel. Two-suite benchmark. No measured active interval.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "build-runner",
+          "model": "openai/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REV-212-5",
+      "title": "Verify review policy and queue",
+      "summary": "Measured 971.516 s wall, workers=3 timeout=1200, all three suites passed.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "openai/gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 972,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 3,
+        "suites_passed": 3,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "swarm_events": [
+    {
+      "type": "friction",
+      "at": "2026-12-12T00:40:19Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": null,
+      "details": {
+        "kind": "env",
+        "where": "tools/install-agent-guards",
+        "what": "Old checkout passed while the current PR worktree required local LFS filters.",
+        "cost_min": 1,
+        "fix": "Check guards in the up-to-date worktree before dispatching."
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 100.0,
+      "end_left_pct": 77.0
+    }
+  }
+}

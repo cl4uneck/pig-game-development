@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "handle": "cl4uneck",
+  "display_name": "cl4uneck",
+  "created_at": "2026-12-09",
+  "updated_at": "2026-12-15",
+  "sessions_count": 23,
+  "tasks_completed": 72,
+  "milestones": [
+    "M0",
+    "audit",
+    "feedback-proposal",
+    "skills-roles",
+    "swarm"
+  ],
+  "active_time_sec": 19327,
+  "top_model": "gpt-6.2-sol",
+  "top_effort": "high",
+  "estimated_api_cost_usd": 0.0,
+  "models_breakdown": {
+    "gpt-6.1-terra (medium)": 20,
+    "gpt-6.2-sol (high)": 17,
+    "gpt-6.2-sol (medium)": 10,
+    "gpt-6.3-astra (high)": 5,
+    "deepseek-v4.1-flash-1017 (high)": 4,
+    "claude-sonnet-5.5 (medium)": 3,
+    "gpt-6-luna (low)": 3,
+    "gemini-4-hydrogen (high)": 3,
+    "gpt-6.1-sol (high)": 3,
+    "gpt-6.2-astra (high)": 2,
+    "gemini-4-hydrogen (low)": 1,
+    "openrouter/meta/muse-ember-1.1:free (default)": 1,
+    "gemini-4-hydrogen (medium)": 1,
+    "gpt-6-luna (medium)": 1,
+    "deepseek-v4.1-flash-1017 (low)": 1,
+    "gemini-4-neon (high)": 1
+  },
+  "tokens": {
+    "input": 0,
+    "cached_input": 0,
+    "output": 0,
+    "total": 0,
+    "accuracy": "n/a"
+  },
+  "tasks_attempted": 76,
+  "runs_total": 76,
+  "runs_cost_known": 0,
+  "tasks_unique_completed": 72
+}

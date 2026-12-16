@@ -1,0 +1,215 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_fd2dfa",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "task/159-no-roles",
+  "worktree": true,
+  "base_sha": "d6305d9",
+  "orchestrator_model": "anthropic/claude-fable-5-2",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "TEAM-01-dev-rename",
+      "title": "Поля лога orchestrator_*, буква участника O",
+      "summary": "dev#160 d6305d9, dev#161 115b7ef; совместимость со старыми ключами, флагами и буквой L; тесты 533 и 524 OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-base-rename",
+      "title": "Поле карточек «Ведёт», буква O в живых документах базы",
+      "summary": "base#10 1273c38; проверка карточек toolkit не запущена: хук блокирует скрипт",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "TEAM-01-toolkit-letter",
+      "title": "Буква O в значениях полей toolkit",
+      "summary": "base#10 7662a0b; 42 файла; скрипты и тесты toolkit не запускались из-за хука",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Read",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "H-SI-02-prep",
+      "title": "Одно одобрение для K3: задача человеку #167, формулировки в dev#165, dev#166, base#11; задача SI-03 #168",
+      "summary": "Файлы защиты не тронуты: хук; слияние ждёт сессии в режиме обслуживания",
+      "status": "done",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "anthropic/claude-fable-5-2",
+          "effort": "high",
+          "active_time_sec": 1200,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        },
+        {
+          "name": "Edit",
+          "origin": "external"
+        },
+        {
+          "name": "Write",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "oleksandr-mac",
+  "vendor": "anthropic",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 83.0,
+      "end_left_pct": 74.0
+    }
+  }
+}

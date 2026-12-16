@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.fatigue_tiers.tier1.cost",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 1.0,
+  "max": 2.0,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0); stamina cost multiplier once F reaches tier tier1; at F below 40 both multipliers are 1.0 (R11); Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}
