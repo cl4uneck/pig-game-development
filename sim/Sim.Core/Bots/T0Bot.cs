@@ -80,13 +80,23 @@ namespace Sim.Core.Bots
         public ControllerKind Kind { get; }
         public int PlayerSlot { get; }
         public string Policy { get; }
+        public BotSlot? Assignment { get; }
+        private readonly ResolvedLoadout? _loadout;
 
         public T0Bot(T0World world, int slot, string policy, IReadOnlyDictionary<string, string>? parameters,
-            ControllerKind kind = ControllerKind.Bot)
+            ControllerKind kind = ControllerKind.Bot, BotRoster? roster = null)
         {
             _world = world ?? throw new ArgumentNullException(nameof(world));
             if (Array.IndexOf(Policies, policy) < 0) throw new ArgumentException("Unknown bot policy: " + policy);
             if (world.GetPigBySlot(slot) == null) throw new ArgumentException("Unknown controller slot " + slot);
+            roster ??= world.Config.Roster;
+            if (roster != null && world.GetPigBySlot(slot)!.IsPlayer)
+            {
+                roster.Validate(world.Config.Players);
+                Assignment = roster[slot];
+                _loadout = Assignment.Resolve(RngStreams.Create(world.Seed,
+                    "t0.loadout/" + slot.ToString(CultureInfo.InvariantCulture)));
+            }
             Policy = policy;
             PlayerSlot = slot;
             Kind = kind;
@@ -113,8 +123,9 @@ namespace Sim.Core.Bots
             if (_travelling)
             {
                 _travelling = false;
-                _waitUntil = tick + _dwellTicks;
                 T0KeyPoint? at = _world.Map.KeyPointAt(pig.X, pig.Z);
+                _waitUntil = tick + (_loadout == null || at?.Type == "exit"
+                    ? _dwellTicks : Act(pig, tick, _loadout));
                 if (at != null && at.Type == "objective" && tick >= pig.NextEatTick && Policy != Wander)
                     Send(queue, tick, T0CommandKind.Eat, 0, 0);
             }
@@ -125,6 +136,30 @@ namespace Sim.Core.Bots
             _target = next.Id;
             _travelling = true;
             Send(queue, tick, T0CommandKind.MoveTo, next.X, next.Z);
+        }
+
+        /// <summary>Apply the same assignment to the caller's final outcome (M4 corpus runner).</summary>
+        public RunScoreBreakdown Score(RunOutcome outcome, int stage, double generationMult = 1.0) =>
+            new RunScoringCalculator().CalculateScore(outcome, stage,
+                Assignment?.BreedId == "breed.mangalica" ? 1.2 : 1.0, generationMult,
+                (_loadout?.TraitMultCenti ?? 100) / 100.0);
+
+        // Key-point interaction: use an available ability, otherwise perform the ordinary 12 s action.
+        private long Act(T0Pig pig, long tick, ResolvedLoadout loadout)
+        {
+            var resources = new PigResourceState(pig.WeightKg, pig.Stamina);
+            bool activated = tick >= pig.NextAbilityTick &&
+                BreedLoadoutEvaluator.TryActivateAbility(loadout, resources).Succeeded;
+            if (activated)
+            {
+                pig.WeightKg = resources.WeightKg;
+                pig.Stamina = resources.Stamina;
+                pig.NextAbilityTick = tick + (long)Math.Ceiling(resources.CooldownRemainingSeconds * SimTick.Hz);
+            }
+            var action = BreedLoadoutEvaluator.EvaluateAction(loadout, 12f, 20f, activated);
+            pig.ActionNoise = action.Noise;
+            return (long)Math.Ceiling(action.DurationSeconds * SimTick.Hz) +
+                _dwellTicks * Assignment!.PauseQuarters / 4;
         }
 
         private T0KeyPoint? NextTarget(T0Pig pig, long tick)
@@ -163,6 +198,7 @@ namespace Sim.Core.Bots
             writer.Write(_travelling ? 1 : 0);
             writer.Write(_routeStep);
             writer.Write(_target);
+            Assignment?.WriteState(writer);
         }
     }
 }

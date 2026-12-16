@@ -53,6 +53,7 @@ namespace Sim.Core.Bots
     {
         public const int MaxPlayers = 4;
 
+        public BotRoster? Roster { get; }
         public int Players { get; }
         public int Siblings { get; }
         public SiblingModel Model { get; }
@@ -68,7 +69,7 @@ namespace Sim.Core.Bots
 
         public T0Config(int players = 1, int siblings = 7, SiblingModel model = SiblingModel.Accumulator,
             float moveSpeedMps = 1.0f, float feedGainKg = 1.0f, float offscreenGrowthFactor = LitterRelayState.DefaultOffscreenGrowthFactor,
-            long eatCooldownTicks = 30L * SimTick.Hz, float startWeightKg = 10f)
+            long eatCooldownTicks = 30L * SimTick.Hz, float startWeightKg = 10f, BotRoster? roster = null)
         {
             if (players < 1 || players > MaxPlayers) throw new ArgumentOutOfRangeException(nameof(players));
             if (siblings < 0 || siblings > 1000) throw new ArgumentOutOfRangeException(nameof(siblings));
@@ -80,6 +81,8 @@ namespace Sim.Core.Bots
                 throw new ArgumentOutOfRangeException(nameof(offscreenGrowthFactor));
             if (eatCooldownTicks < 1) throw new ArgumentOutOfRangeException(nameof(eatCooldownTicks));
             if (!(startWeightKg > 0f) || float.IsInfinity(startWeightKg)) throw new ArgumentOutOfRangeException(nameof(startWeightKg));
+            roster?.Validate(players);
+            Roster = roster;
             Players = players;
             Siblings = siblings;
             Model = model;
@@ -92,7 +95,7 @@ namespace Sim.Core.Bots
 
         public T0Config With(int? players = null, int? siblings = null, SiblingModel? model = null) =>
             new T0Config(players ?? Players, siblings ?? Siblings, model ?? Model, MoveSpeedMmPerTick * SimTick.Hz / 1000f,
-                FeedGainKg, OffscreenGrowthFactor, EatCooldownTicks, StartWeightKg);
+                FeedGainKg, OffscreenGrowthFactor, EatCooldownTicks, StartWeightKg, Roster);
     }
 
     /// <summary>One pig of the litter. Players hold slots 1..Players, NPC siblings slots 100 + index.</summary>
@@ -107,6 +110,9 @@ namespace Sim.Core.Bots
         public int X { get; internal set; }
         public int Z { get; internal set; }
         public float WeightKg { get; internal set; }
+        public float Stamina { get; internal set; } = 100f;
+        public float ActionNoise { get; internal set; }
+        public long NextAbilityTick { get; internal set; }
         public long NextEatTick { get; internal set; }
         public long MovedMm { get; internal set; }
         public int Meals { get; internal set; }
@@ -353,6 +359,8 @@ namespace Sim.Core.Bots
         private void Move(T0Pig pig)
         {
             long budget = Config.MoveSpeedMmPerTick;
+            if (GetController(pig.Slot) is T0Bot bot && bot.Assignment != null)
+                budget = Math.Max(1L, budget * bot.Assignment.Speed / 5);
             while (budget > 0 && pig.IsMoving)
             {
                 var target = pig.Path[pig.PathIndex];
@@ -453,6 +461,13 @@ namespace Sim.Core.Bots
             w.Write(pig.Slot);
             w.Write(pig.WeightKg);
             w.Write(pig.Meals);
+            if (pig.NextAbilityTick != 0 || pig.ActionNoise != 0)
+            {
+                w.Write("resources");
+                w.Write(pig.Stamina);
+                w.Write(pig.ActionNoise);
+                w.Write(pig.NextAbilityTick);
+            }
             // Off-screen accumulator siblings never move or eat: position and timers are constants of the run.
             if (IsOffscreen(pig)) return;
             w.Write(pig.X);
