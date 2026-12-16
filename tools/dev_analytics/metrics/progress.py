@@ -169,15 +169,19 @@ def _milestone(tasks, cutoff, tz):
     daily = _daily(tasks, cutoff, tz, True)
     current = [t for t in tasks if not t.get("milestone_removed_at")]
     done = [t for t in current if t.get("status") in DONE]
-    n, c = len(current), len(done)
+    unknown = any(t.get("unknown_at_cutoff") for t in current)
+    n, c = len(current), None if unknown else len(done)
+    remaining = None if unknown else n - c
     def effort(rows):
         return total(t.get("estimated_effort", t.get("estimate")) for t in rows)
     estimates = effort(current)
     completed_effort = effort(done) if done else (0 if estimates is not None else None)
+    if unknown:
+        completed_effort = None
     velocity = ratio(c, len(daily))
     # Rolling seven-day windows keep zero-throughput days in the sample.
     rates = [(b["completed"] - a["completed"]) / 7 for a, b in zip(daily, daily[7:])]
-    enough = len(rates) >= 7 and c >= 5 and nearest_rank(rates, 10) > 0
+    enough = not unknown and len(rates) >= 7 and c >= 5 and nearest_rank(rates, 10) > 0
     forecast = dict(method="remaining / rolling 7-day throughput (p90, p50, p10)", unit="days",
                     sample_size=len(rates), sufficient_data=enough,
                     **{k: (n-c) / nearest_rank(rates, p) if enough else None
@@ -190,10 +194,10 @@ def _milestone(tasks, cutoff, tz):
         baseline = sum(parse_utc(at)<=parse_utc(stamp) for at in joined) if all(joined) else None
     critical = _critical_path(current)
     removed = len(tasks)-n
-    missing_history = any(t.get("timeline_status") == "unavailable" for t in tasks)
-    return dict(total=n, completed=c, remaining=n-c, progress=ratio(c, n), estimated_effort=estimates,
+    missing_history = unknown or any(t.get("timeline_status") == "unavailable" for t in tasks)
+    return dict(total=n, completed=c, remaining=remaining, progress=ratio(c, n), estimated_effort=estimates,
                 completed_effort=completed_effort, weighted_progress=ratio(completed_effort, estimates),
-                remaining_effort=estimates-completed_effort if estimates is not None else None,
+                remaining_effort=estimates-completed_effort if estimates is not None and completed_effort is not None else None,
                 scope_change=n-baseline if baseline is not None else None, added=len(tasks)-baseline if baseline is not None else None,
                 removed=removed, critical=critical, velocity=velocity,
                 blockers=sum(t.get("status") == "blocked" for t in current),
@@ -266,7 +270,7 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
                  completed=completed, active=sum(statuses[s] for s in ("started", "active", "in_progress")),
                  blocked=statuses["blocked"], cancelled=statuses["cancelled"]+statuses["canceled"],
                  reopened=sum(any(state == "reopened" for _, state in t["history"]) for t in tasks),
-                 abandoned=statuses["abandoned"], backlog=backlog,
+                 abandoned=statuses["abandoned"], backlog=backlog if completed is not None else None,
                  distribution={k: counts(tasks, k) for k in ("task_type", "complexity", "area", "module")},
                  age=dict(ages), overdue_dependencies=overdue,
                  requirements_changes=sum(e.get("action") in ("requirements_changed", "requirement_change") for e in records),
@@ -281,7 +285,7 @@ def compute_progress(events, effective_start=None, cutoff=None, tz_name="Europe/
     names = list(PAIRS) + "effort waiting elapsed main_verification lead_time cycle_time".split()
     names += [a+"_to_"+b for a, b in zip(STAGES, STAGES[1:])]
     times = {k: distribution(t["times"][k] for t in tasks) for k in names}
-    times.update(throughput=ratio(completed, len(backlog)) if completed is not None else None, wip=sum(bool(t.get("started_at")) for t in open_tasks) if tasks else None)
+    times.update(throughput=ratio(completed, len(backlog)), wip=sum(bool(t.get("started_at")) for t in open_tasks) if tasks else None)
     work = [(e.get("started_at"), e.get("finished_at")) for e in runs]
     merged = merge_intervals(work)
     times.update(active_time_sec=duration(work), parallel_sum_sec=total(seconds(a,b) for a,b in work),

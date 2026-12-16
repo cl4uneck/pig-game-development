@@ -262,6 +262,8 @@ def compute_snapshot(events_or_store, paths, *, registry=None, activation_state=
             value = values.get(suffix)
         sample = value.get("sample_size", n) if isinstance(value, dict) else n
         availability = m.get("accuracy","exact") if sample and value is not None else "unavailable"
+        if cat == "milestone" and value and all(v is None for v in value.values()):
+            availability = "unavailable"
         if name in ("tasks.reopened", "tasks.backlog", "milestone.burnup", "milestone.burndown",
                     "milestone.forecast"):
             states = {e.get("timeline_status") for e in eligible_rows[window]}

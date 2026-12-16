@@ -334,6 +334,13 @@ class CollectorTests(Sandbox):
                             snap = self.timeline_snapshot(store, "2026-03-05")
                             series = snap["activation"]["series"]["tasks.completed:v1"]
                             self.assertEqual(snap["progress"]["tasks"]["completed"], expected)
+                            milestone = snap["progress"]["milestones"]["M2"]
+                            self.assertEqual(milestone["completed"], expected)
+                            self.assertEqual(milestone["remaining"], 0 if expected else None)
+                            self.assertEqual(milestone["progress"], expected)
+                            if expected is None:
+                                self.assertIsNone(milestone["burnup"])
+                                self.assertIsNone(snap["progress"]["tasks"]["backlog"])
                             self.assertEqual(series["value"], expected)
                             self.assertEqual(series["availability"], "exact" if expected else "unavailable")
 
