@@ -1,0 +1,46 @@
+{
+ "id": "breed.yorkshire",
+ "name_ru": "Йоркшир / крупная белая",
+ "source": "concepts/live-weight/research/03_six_breeds_dossier_and_art_brief.md §1",
+ "note": "Game proportions for a stylized low-poly pig, not biology. Weights are the GDD market band (100-120 kg), see the dossier caveats.",
+ "adult": {
+  "weight_kg": 110,
+  "length_m": 1.55
+ },
+ "piglet": {
+  "weight_kg": 12
+ },
+ "body": {
+  "height_ratio": 0.5,
+  "leg_ratio": 0.4,
+  "width_ratio": 0.375,
+  "belly_sag": 0.15,
+  "back_sway": 0.0,
+  "rump_round": 0.6
+ },
+ "head": {
+  "head_ratio": 0.27,
+  "snout_ratio": 0.42,
+  "snout_up": 0.15,
+  "dish": 0.35,
+  "jowl": 0.3
+ },
+ "ears": {
+  "type": "erect",
+  "size": 0.42
+ },
+ "tail": {
+  "curl": 1.0
+ },
+ "colors": {
+  "skin": "pig_pink",
+  "snout": "pig_snout",
+  "hoof": "pig_snout",
+  "eye": "pig_black",
+  "ear_inner": "pig_snout",
+  "legs_lower": null,
+  "snout_band": null,
+  "tail_tip": null,
+  "belly": null
+ }
+}

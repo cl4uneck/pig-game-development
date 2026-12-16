@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_SW_80b42d",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T14:45:35.233598+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "SW",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T14:46:37.351571+00:00",
+      "task_id": "2.20.13",
+      "title": "Решение O и остаток legal-locked",
+      "summary": "Зафиксировано решение O в #1384; #1332 разблокирована и уточнена, технический остаток сохранён.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_SW_80b42d:0:0",
+          "at": "2026-12-16T14:46:37.351571+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T14:46:43.397845+00:00"
+}

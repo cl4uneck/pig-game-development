@@ -1,0 +1,21 @@
+{
+  "$schema": "../../schemas/countermeasure.schema.json",
+  "schemaVersion": 1,
+  "id": "countermeasure.latch_splint_v1",
+  "trigger": {
+    "escape_tag": "tag.passage.latch"
+  },
+  "target": {
+    "stageId": "stage.farm_1",
+    "moduleId": "module.pen_gate",
+    "variationId": "greybox",
+    "passageEdgeIds": [
+      "latch_to_east",
+      "east_to_latch"
+    ]
+  },
+  "effect": {
+    "replacementVariationId": "latch_splint"
+  },
+  "durationRuns": 1
+}
