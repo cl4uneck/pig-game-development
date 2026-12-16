@@ -437,6 +437,98 @@ public class MouthItemOwnershipTests
     }
 
     [Fact]
+    public void ExplicitTargetPig_FromForeignSlot_CannotReleaseOrTakeThroughAnotherPigsMouth()
+    {
+        var ownership = CreateTwoPigWorld(out _);
+        ownership.RegisterItem("PROP-A", PosA);
+        ownership.RegisterItem("PROP-B", PosB);
+        Assert.True(ownership.Apply(MouthItemCommand.Take(1, playerSlot: 0, sequence: 0, "PROP-A", hasConfirmedContact: true)).Applied);
+        AssertInMouth(ownership, "PROP-A", pigId: 1);
+
+        // Slot 1 steers pig 2 but names pig 1 explicitly through the canonical queue.
+        Assert.True(ownership.TryEnqueue(MouthItemCommand.Release(2, playerSlot: 1, sequence: 0, DropPos, expectedItemId: "PROP-A", targetPigId: 1)));
+        Assert.True(ownership.TryEnqueue(MouthItemCommand.Release(2, playerSlot: 1, sequence: 1, DropPos, targetPigId: 1)));
+        Assert.True(ownership.TryEnqueue(MouthItemCommand.Take(2, playerSlot: 1, sequence: 2, "PROP-B", hasConfirmedContact: true, targetPigId: 1)));
+        var queued = ownership.StepThrough(2);
+        Assert.Equal(3, queued.Count);
+        foreach (var outcome in queued)
+        {
+            Assert.False(outcome.Applied);
+            Assert.Equal(MouthItemRejectionReason.TargetPigMismatch, outcome.RejectionReason);
+        }
+
+        AssertInMouth(ownership, "PROP-A", pigId: 1);
+        AssertInWorld(ownership, "PROP-B", PosB);
+        Assert.True(ownership.IsMouthEmpty(2));
+        ownership.VerifyInvariants();
+
+        // Same foreign target through an external queue drained by the host.
+        var external = new CommandQueue();
+        var payload = MouthItemCommand.Release(3, playerSlot: 1, sequence: 0, DropPos, expectedItemId: "PROP-A", targetPigId: 1);
+        Assert.True(external.TryEnqueue(payload.QueueCommand));
+        var drained = new List<SimCommand>();
+        external.DrainThrough(3, drained);
+        var drainedOutcomes = ownership.ApplyDrained(drained, _ => payload);
+        Assert.Single(drainedOutcomes);
+        Assert.Equal(MouthItemRejectionReason.TargetPigMismatch, drainedOutcomes[0].RejectionReason);
+        AssertInMouth(ownership, "PROP-A", pigId: 1);
+        ownership.VerifyInvariants();
+
+        // Owner slot with a matching explicit target is still allowed to release and take.
+        var ownerRelease = ownership.Apply(MouthItemCommand.Release(4, playerSlot: 0, sequence: 1, DropPos, expectedItemId: "PROP-A", targetPigId: 1));
+        Assert.True(ownerRelease.Applied);
+        Assert.Equal(1, ownerRelease.PigId);
+        AssertInWorld(ownership, "PROP-A", DropPos);
+
+        var ownerTake = ownership.Apply(MouthItemCommand.Take(5, playerSlot: 0, sequence: 2, "PROP-B", hasConfirmedContact: true, targetPigId: 1));
+        Assert.True(ownerTake.Applied);
+        AssertInMouth(ownership, "PROP-B", pigId: 1);
+
+        // Slot 1 may still act on its own pig with or without an explicit target.
+        var ownTake = ownership.Apply(MouthItemCommand.Take(6, playerSlot: 1, sequence: 3, "PROP-A", hasConfirmedContact: true, targetPigId: 2));
+        Assert.True(ownTake.Applied);
+        AssertInMouth(ownership, "PROP-A", pigId: 2);
+        var ownRelease = ownership.Apply(MouthItemCommand.Release(7, playerSlot: 1, sequence: 4, PosA));
+        Assert.True(ownRelease.Applied);
+        AssertInWorld(ownership, "PROP-A", PosA);
+        ownership.VerifyInvariants();
+    }
+
+    [Fact]
+    public void ExplicitTargetPig_FromUnboundSlot_IsRejectedAndItemStaysWithOwner()
+    {
+        var ownership = CreateTwoPigWorld(out _);
+        ownership.RegisterItem("PROP-A", PosA);
+        Assert.True(ownership.Apply(MouthItemCommand.Take(1, playerSlot: 0, sequence: 0, "PROP-A", hasConfirmedContact: true)).Applied);
+
+        // Slot 0 loses its binding; commands that still carry an explicit target must not act.
+        Assert.True(ownership.UnbindPlayerSlot(0));
+        var staleRelease = ownership.Apply(MouthItemCommand.Release(2, playerSlot: 0, sequence: 1, DropPos, expectedItemId: "PROP-A", targetPigId: 1));
+        Assert.False(staleRelease.Applied);
+        Assert.Equal(MouthItemRejectionReason.UnknownPlayerSlot, staleRelease.RejectionReason);
+
+        var unknownTarget = ownership.Apply(MouthItemCommand.Release(3, playerSlot: 0, sequence: 2, DropPos, targetPigId: 777));
+        Assert.False(unknownTarget.Applied);
+        Assert.Equal(MouthItemRejectionReason.UnknownPlayerSlot, unknownTarget.RejectionReason);
+
+        var neverBound = ownership.Apply(MouthItemCommand.Release(4, playerSlot: 42, sequence: 0, DropPos, targetPigId: 1));
+        Assert.False(neverBound.Applied);
+        Assert.Equal(MouthItemRejectionReason.UnknownPlayerSlot, neverBound.RejectionReason);
+
+        AssertInMouth(ownership, "PROP-A", pigId: 1);
+        ownership.VerifyInvariants();
+
+        // Moving pig 1 to slot 1 transfers control: slot 1 may now release it with a matching target.
+        ownership.BindPlayerSlot(1, pigId: 1);
+        Assert.False(ownership.TryGetBoundPig(0, out _));
+        var reboundRelease = ownership.Apply(MouthItemCommand.Release(5, playerSlot: 1, sequence: 0, DropPos, expectedItemId: "PROP-A", targetPigId: 1));
+        Assert.True(reboundRelease.Applied);
+        Assert.Equal(1, reboundRelease.PigId);
+        AssertInWorld(ownership, "PROP-A", DropPos);
+        ownership.VerifyInvariants();
+    }
+
+    [Fact]
     public void RegistrationValidation_AndApplyDrainedOrderValidation()
     {
         var ownership = CreateTwoPigWorld(out _);

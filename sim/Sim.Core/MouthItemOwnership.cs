@@ -44,6 +44,7 @@ namespace Sim.Core
         NotItemOwner = 10,
         PlacementRejected = 11,
         UnsupportedCommandKind = 12,
+        TargetPigMismatch = 13,
     }
 
     /// <summary>Read-only authoritative snapshot of one item tracked by <see cref="MouthItemOwnership"/>.</summary>
@@ -572,28 +573,36 @@ namespace Sim.Core
             };
         }
 
+        /// <summary>
+        /// Resolves the pig a command acts on. The issuing <see cref="SimCommand.PlayerSlot"/> must be
+        /// bound first; an explicit <see cref="MouthItemCommand.TargetPigId"/> may only restate that bound pig,
+        /// so a slot can never take or release through another pig's mouth.
+        /// </summary>
         private bool TryResolvePigId(
             in MouthItemCommand command,
             out int pigId,
             out MouthItemRejectionReason rejectionReason)
         {
+            if (!_playerSlotToPig.TryGetValue(command.QueueCommand.PlayerSlot, out pigId))
+            {
+                rejectionReason = MouthItemRejectionReason.UnknownPlayerSlot;
+                return false;
+            }
+
             if (command.TargetPigId.HasValue)
             {
-                pigId = command.TargetPigId.Value;
-                if (!_slots.ContainsKey(pigId))
+                int targetPigId = command.TargetPigId.Value;
+                if (!_slots.ContainsKey(targetPigId))
                 {
                     rejectionReason = MouthItemRejectionReason.UnknownPig;
                     return false;
                 }
 
-                rejectionReason = MouthItemRejectionReason.None;
-                return true;
-            }
-
-            if (!_playerSlotToPig.TryGetValue(command.QueueCommand.PlayerSlot, out pigId))
-            {
-                rejectionReason = MouthItemRejectionReason.UnknownPlayerSlot;
-                return false;
+                if (targetPigId != pigId)
+                {
+                    rejectionReason = MouthItemRejectionReason.TargetPigMismatch;
+                    return false;
+                }
             }
 
             if (!_slots.ContainsKey(pigId))
