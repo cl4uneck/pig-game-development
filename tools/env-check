@@ -1,0 +1,10 @@
+#!/bin/sh
+# Thin wrapper: the logic lives in env-check.py (Python 3.12+ stdlib only, see tools/versions.json).
+here=$(cd "$(dirname "$0")" && pwd)
+for py in python3 python3.14 python3.13 python3.12 python; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
+    exec "$py" "$here/env-check.py" "$@"
+  fi
+done
+echo "env-check: Python 3.12+ required, none found on PATH (macOS /usr/bin/python3 is too old: brew install python@3.13)" >&2
+exit 127

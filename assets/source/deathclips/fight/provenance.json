@@ -1,0 +1,70 @@
+{
+  "clip": "pig.death_fight_knockdown",
+  "source": {
+    "path": "assets/source/pig/pig.blend",
+    "sha256": "dbf674fc8c74320498e80257547d43729364eacb94738a0bea7f32c5c468ee27"
+  },
+  "sequence": "content/deathclips/fight.none.json",
+  "records": [
+    {
+      "path": "assets/source/deathclips/fight/build.py",
+      "sha256": "5adad5fdad20f7aa134a6a824e93859382176feba0afa0752deb04ed2eadd042",
+      "tool": "Codex",
+      "tool_version": null,
+      "script": null,
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:51:58Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/fight/clips.json",
+      "sha256": "ea3b4679df494f00839316a0ebd17330ac941df067a9e6c239a0f701fd65e462",
+      "tool": "Codex",
+      "tool_version": null,
+      "script": null,
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:49:47Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/fight/pig.death_fight_knockdown.glb",
+      "sha256": "b7e6553111cf0ceab41e16e42eaf125b298a6f26a84dbace79e6f5017979295e",
+      "tool": "Blender bpy",
+      "tool_version": "5.2.5",
+      "script": "assets/source/deathclips/fight/build.py",
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:51:59Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/fight/preview.py",
+      "sha256": "49c584a8a2aedb176944d563dcc1f9bb876fae48668ca881045204da0f33717d",
+      "tool": "Codex",
+      "tool_version": null,
+      "script": null,
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:51:09Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/fight/sheet.png",
+      "sha256": "1c9b9343c7b83c9cfc90565d741436ef6a3aa0579bb15d7d446cc8e870c11686",
+      "tool": "Blender bpy",
+      "tool_version": "5.2.5",
+      "script": "assets/source/deathclips/fight/build.py",
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:51:59Z",
+      "author_agent": "codex"
+    }
+  ]
+}

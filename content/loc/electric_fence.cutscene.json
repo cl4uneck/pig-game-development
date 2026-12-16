@@ -1,0 +1,13 @@
+{
+  "id": "cutscene.death.electric_fence",
+  "player": "DeathClipSequencePlayer",
+  "clip": "electric_fence.none",
+  "format": "deathclip.v1",
+  "lateJoin": "in_world_only",
+  "skip": "local_only",
+  "parameters": ["number"],
+  "captions": {
+    "tag": "death.electric_fence.title",
+    "card": "death.electric_fence.card"
+  }
+}

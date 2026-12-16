@@ -1,0 +1,99 @@
+name: "Задача роя"
+description: "Задача для очереди роя агентов. Агенты создают такие issues скриптом; человек может завести вручную."
+title: "<ID роадмапы>: <название>"
+labels:
+  - "type:task"
+  - "status:blocked"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Задачи очереди создаёт агент скриптом `tools/swarm_seed.py`; форма — для человека, агент допишет машинный блок при следующей нарезке.
+
+        Первой строкой тела issue у агентов идёт машинный блок:
+        `<!-- swarm:task {"id":"A1","depends_on":[],"files":[],"unity_editor":false,"repo":"development","role":"","size":"M","for":null} -->`
+        Если задачу создаёт человек вручную, блок можно не писать: его допишет агент при нарезке.
+        Заголовок: `[ID] название`, где ID из роадмапы (A1, B2a, ЗР-08, 2.12) или SW-<n>.
+  - type: input
+    id: roadmap_id
+    attributes:
+      label: "ID роадмапы"
+      description: "Например A1, B2a, ЗР-08, 2.12 или SW-<n>, если в роадмапе ID нет."
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Цель"
+      description: "Что должно стать true после выполнения задачи."
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: "Источник"
+      description: "Ссылка на раздел роадмапы или карточку ЗР в pig-game-base."
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: "Зависимости"
+      description: "ID роадмапы и номера issues (#N), от которых зависит задача."
+  - type: textarea
+    id: files
+    attributes:
+      label: "Зона файлов"
+      description: "Какие файлы и каталоги можно менять (маски, например sim/**)."
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Критерии приёмки"
+      description: "Чекбоксы: - [ ] критерий."
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Доказательства"
+      description: "Что приложить к PR: логи, отчёты, скриншоты."
+  - type: dropdown
+    id: unity_editor
+    attributes:
+      label: "Редактор Unity"
+      description: "Нужен ли запущенный редактор Unity."
+      options:
+        - "нет"
+        - "да"
+      default: 0
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: "Размер"
+      description: "S, M или L. Предел задачи: 10-15 файлов или 500-700 строк."
+      options:
+        - "S"
+        - "M"
+        - "L"
+      default: 1
+    validations:
+      required: true
+  - type: dropdown
+    id: target_repo
+    attributes:
+      label: "Целевой репозиторий"
+      options:
+        - "development"
+        - "base"
+      default: 0
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: "Заметки"
