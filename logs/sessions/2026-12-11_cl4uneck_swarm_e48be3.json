@@ -1,0 +1,172 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-11_cl4uneck_swarm_e48be3",
+  "date": "2026-12-11",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "a7dfdce53f62ce4e683c3aa5ff7c492f5ca7583f",
+  "orchestrator_model": "google/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "ЗР-01-review-base-7",
+      "title": "Повторное ревью pig-game-base#7 (ЗР-01)",
+      "summary": "Независимое повторное ревью pig-game-base#7 (ACCEPT / RECOMMEND MERGE, supersedes=Serafym-lab)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 360,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-03-review-base-9",
+      "title": "Повторное ревью pig-game-base#9 (ЗР-03)",
+      "summary": "Независимое повторное ревью pig-game-base#9 (ACCEPT / RECOMMEND MERGE)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "openai/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 335,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "friction",
+      "at": "2026-12-11T20:21:43Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "env",
+        "where": "tools/t3_limits.py",
+        "what": "На Windows кеш T3 Code лежит в D:\\т3коде\\caches, а antigravity не пишет usageLimits windows — лимит остаётся unknown",
+        "cost_min": 3,
+        "fix": "Поддерживать кастомный каталог T3 Code через конфиг/автопоиск и корректный fallback при отсутствии windows"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-11T20:27:34Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 19,
+      "pr": 7,
+      "task_id": "ЗР-01",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "eadfb2491212642cbfb2c987905d2af0363e76b4",
+        "reviewer_model": "openai/gpt-6.2-sol",
+        "reviewer_vendor": "openai",
+        "supersedes": "Serafym-lab"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-11T20:28:42Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 69,
+      "pr": 9,
+      "task_id": "ЗР-03",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "RECOMMEND_MERGE",
+        "sha": "faaddd2e7855ae7db25a8a7372fce2579d51c06b",
+        "reviewer_model": "openai/gpt-6.2-sol",
+        "reviewer_vendor": "openai"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

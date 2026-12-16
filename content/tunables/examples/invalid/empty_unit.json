@@ -1,0 +1,8 @@
+{
+  "key": "example.wait_seconds",
+  "unit": " ",
+  "value": 5,
+  "min": 1,
+  "max": 10,
+  "source": "Example hypothesis; not an approved game balance value"
+}

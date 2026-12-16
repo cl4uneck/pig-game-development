@@ -1,0 +1,8 @@
+{
+  "key": "fork.m3.yard.guard_exposure_mult",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 0,
+  "max": 2,
+  "source": "killtest-spec ?6, ??-15: default value; min and max are hypothetical tuning bounds, not a decision (Q12)."
+}

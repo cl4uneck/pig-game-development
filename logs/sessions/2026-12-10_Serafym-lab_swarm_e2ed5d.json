@@ -1,0 +1,286 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_Serafym-lab_swarm_e2ed5d",
+  "date": "2026-12-10",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "task/188-t3-model-routing",
+  "worktree": true,
+  "base_sha": "90ca68404f3f559ee341d00aa2b354e8cc0cbc2b",
+  "orchestrator_model": "codex/gpt-6.2-sol",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-T3-ROUTING-impl",
+      "title": "Селектор и профиль T3",
+      "summary": "",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "debugger",
+          "model": "codex/gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 220,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        },
+        {
+          "name": "task-delegation",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "debugger",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "functions.exec",
+          "origin": "external"
+        },
+        {
+          "name": "exec_command",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-T3-ROUTING-review",
+      "title": "Независимое внутреннее ревью",
+      "summary": "Четыре P1 воспроизведены и исправлены, добавлены регрессионные тесты.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "codex/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 180,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "jq",
+          "origin": "external"
+        },
+        {
+          "name": "Python",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-T3-ROUTING-recheck",
+      "title": "Повторное ревью маршрутизации",
+      "summary": "Обнаружена подмена ключа квот. Исправлена привязка к каноническому пулу и проверена регрессия для трёх провайдеров.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "code-reviewer",
+          "model": "codex/gpt-6.2-sol",
+          "effort": "high",
+          "active_time_sec": 55,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "code-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "jq",
+          "origin": "external"
+        },
+        {
+          "name": "Python",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:52:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "id": "SW-T3-ROUTING",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-10T23:52:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T23:52:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/188-t3-model-routing",
+        "result": "won"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T23:54:56Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "tool",
+        "where": "orchestration/route_policy.py",
+        "link": true,
+        "issue": 188
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-11T00:06:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-11T00:06:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 191,
+      "task_id": null,
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "issue": 188
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-11T00:06:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 188,
+      "pr": null,
+      "task_id": "SW-T3-ROUTING",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 28.0,
+      "end_left_pct": 26.0
+    }
+  }
+}

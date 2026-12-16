@@ -1,0 +1,1021 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-15_o-e-lytvynskyi_swarm_561471",
+  "date": "2026-12-15",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-START",
+      "title": "Идентификация и старт сессии",
+      "summary": "Проверены идентичность и профиль, создан журнал, запрошены лимиты и профиль маршрутизации.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "whoami",
+          "origin": "external"
+        },
+        {
+          "name": "contributor",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-1",
+      "title": "Операционная проверка очереди, прогон 1",
+      "summary": "reap и unblock выполнены; snapshot, очередь, CI и лимиты проверены; клеймы, ревью и слияния не выполнялись",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-GUARDS",
+      "title": "Проверка агентских защит",
+      "summary": "Проверка завершилась успешно.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-MACHINE",
+      "title": "Проверка описи машины",
+      "summary": "Проверка завершилась успешно.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-ANALYTICS",
+      "title": "Проверка статуса аналитики",
+      "summary": "Проверен статус; активация не подтверждена.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-RESUME",
+      "title": "Возобновление работы",
+      "summary": "Выполнен heartbeat для dev#74.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-PLAN",
+      "title": "Проверка доступности и зависимостей",
+      "summary": "Проверены доступность и зависимости работы.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-NEXT",
+      "title": "Проверка следующей работы",
+      "summary": "Проверены доступность и зависимости следующей работы.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-FIX-MAIN",
+      "title": "Диагностика main и клейм",
+      "summary": "Выполнена диагностика и получен клейм dev#1233.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-1210",
+      "title": "Ревью dev#1210",
+      "summary": "Вердикт REQUEST_CHANGES опубликован O.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-REVIEW-1224",
+      "title": "Ревью dev#1224",
+      "summary": "Вердикт REQUEST_CHANGES опубликован O.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "#1233",
+      "title": "QA #1233",
+      "summary": "qa-tester Terra medium; PR #1234 head 7e7d3da; no-secrets 1632, 20/20; полный gate 58/58; diff-check успешно.",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-QUEUE-2",
+      "title": "Второй проход очереди",
+      "summary": "Операционный воркер Terra medium; проверка очереди без клеймов, нарезки и публикации.",
+      "status": "in-progress",
+      "runs": [
+        {
+          "role": "operations",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE-AUDIT",
+      "title": "Аудит нарезки задач",
+      "summary": "SW-SLICE-AUDIT, операционная проверка.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-07-QA",
+      "title": "Замеры и QA ЗР-07",
+      "summary": "qa-tester Astra medium: 986 с, полный gate 58/58; три успешных тёплых Unity-gate, медиана 167,479 с.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "Astra",
+          "effort": "medium",
+          "active_time_sec": 986,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 58,
+        "suites_passed": 58,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "ЗР-07-PR",
+      "title": "Публикация PR ЗР-07",
+      "summary": "Опубликованы development#1235 и base#180.",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "Terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-UNBLOCK",
+      "title": "Результат unblock",
+      "summary": "В журнале SW-QUEUE-1 указано выполнение unblock; подробный результат отсутствует, повторный unblock в этом поручении не запускался.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-NEXT-2",
+      "title": "Клеймы и проверка расчёта Actions",
+      "summary": "По журналу получены клеймы dev#124 (2.17) и dev#61 (C5.3); heartbeat обоих записан. Прогоны checks 49627629710 и 49624800067 дают по 4 минуты при округлении каждого job: 1+2+1 и 1+1+2. Допущение 3 минуты не подтверждено, PR #1235 не изменён; 600 попыток по 4 минуты означают 2400 минут плюс другие workflow, фактический биллинг владельца недоступен.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-15T19:03:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 60,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1030,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1160,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1161,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1174,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1178,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1179,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1180,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1181,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1182,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1183,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1195,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1196,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1197,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1198,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1199,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1200,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1201,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1202,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1204,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1211,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1212,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1213,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1214,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1216,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1218,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1220,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:08:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-15_o-e-lytvynskyi_swarm_ffaa6a",
+        "reason": "idle",
+        "epoch": 3
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T19:08:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T19:10:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1233,
+      "pr": null,
+      "task_id": "SW-FIX-ANALYTICS-SECRET-FIXTURES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "SW-FIX-ANALYTICS-SECRET-FIXTURES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-15T19:10:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T19:10:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T19:10:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1233,
+      "pr": null,
+      "task_id": "SW-FIX-ANALYTICS-SECRET-FIXTURES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1233-analytics-secret-fixtures",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:12:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1233,
+      "pr": null,
+      "task_id": "SW-FIX-ANALYTICS-SECRET-FIXTURES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T19:15:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1233,
+      "pr": null,
+      "task_id": "SW-FIX-ANALYTICS-SECRET-FIXTURES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:26:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T19:30:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/124-journal-integration",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T19:31:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 74,
+      "pr": null,
+      "task_id": "ЗР-07",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T19:31:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/61-network-session",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:34:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 61,
+      "pr": null,
+      "task_id": "C5.3",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T19:34:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}
