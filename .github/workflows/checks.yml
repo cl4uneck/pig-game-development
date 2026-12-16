@@ -45,7 +45,30 @@ jobs:
         with:
           python-version: "3.x"
 
+      # Run the base's reader before any PR code. A normal review can be
+      # submitted by an agent using O's account (ADR-007, ADR-017).
+      - name: Localization against the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || -L content || -L content/loc ]]; then
+            echo "::error::Invalid PR base SHA or redirected localization directory."
+            exit 1
+          fi
+          gate=$(mktemp -d "$RUNNER_TEMP/loc.XXXXXXXX")
+          for tool in import_strings.py check_strings.py; do
+            git show "$BASE_SHA:tools/loc/$tool" > "$gate/$tool"
+          done
+          python3 -Es "$gate/import_strings.py" --baseline-ref "$BASE_SHA" \
+            --out "$gate/projection.json" --report "$gate/report.json"
+          if ! jq -e '.status == "pass" and (.findings | type == "array" and all(.code != "legal_approval_claimed"))' "$gate/report.json" >/dev/null; then
+            echo "::error::Invalid localization report or unverified legal_approval_claimed. O must sign off on legal changes (PROD-L2). CI cannot verify that signature yet."
+            exit 1
+          fi
+
       - name: Python tests (full gate)
+        if: ${{ !cancelled() }}
         run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
 
       # provenance is also part of main-checks (tools/check --ci); without it here a PR with an
