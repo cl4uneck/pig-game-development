@@ -10,8 +10,9 @@ Rules (each can be made red, see checks/asset-checks.md):
   size        world AABB size per glTF axis inside classes.<class>.size_m
   pivot       min Y of the AABB within global.pivot_ground_tolerance_m of 0 (stands on the ground)
   palette     every COLOR_0 value within global.max_delta_e2000 (CIEDE2000) of a palette entry
+  vertex_colors unique 8-bit sRGB COLOR_0 colors <= global.max_vertex_colors
   color_attr  every primitive has COLOR_0
-  materials   material count <= global.max_materials, no textures or images
+  materials   material count within global.min_materials..global.max_materials (default 1), no textures or images
   mode        triangles only (primitive mode 4)
   nodes       classes.<class>.required_nodes exist (pivots for interactable parts)
   morph       default morph target weights are 0 (base shape ships as built)
@@ -265,8 +266,13 @@ def lint(path, cls, budgets, palette, require_morphs=()):
     rule("pivot_ground", abs(mins[1]) <= g["pivot_ground_tolerance_m"], round(mins[1], 4), g["pivot_ground_tolerance_m"])
     rule("color_attr", prims_no_color == 0, prims_no_color, 0)
     rule("palette", not off and bool(color_hist), round(worst, 3), g["max_delta_e2000"])
+    max_colors = g.get("max_vertex_colors", 16)
+    rule("vertex_colors", len(color_hist) <= max_colors, len(color_hist), max_colors)
     nmat = len(js.get("materials", []))
-    rule("materials", nmat <= g["max_materials"], nmat, g["max_materials"])
+    min_mat = g.get("min_materials", 1)
+    max_mat = g["max_materials"]
+    mat_limit = max_mat if min_mat == max_mat else [min_mat, max_mat]
+    rule("materials", min_mat <= nmat <= max_mat, nmat, mat_limit)
     rule("no_textures", not js.get("textures") and not js.get("images"), len(js.get("images", [])), 0)
     rule("mode_triangles", bad_modes == 0, bad_modes, 0)
     rule("morph_default_zero", not morph_nonzero, morph_nonzero[:4], 0)
@@ -279,7 +285,7 @@ def lint(path, cls, budgets, palette, require_morphs=()):
 
     return {
         "file": path, "class": cls, "pass": all(c["pass"] for c in checks), "checks": checks,
-        "tris": tris, "size_m": [round(v, 4) for v in size],
+        "tris": tris, "materials": nmat, "size_m": [round(v, 4) for v in size],
         "aabb_min": [round(v, 4) for v in mins], "aabb_max": [round(v, 4) for v in maxs],
         "nodes": node_names, "morph_targets": sorted(morph_names),
         "palette": {"id": palette["id"], "max_dE2000": round(worst, 3), "unique_colors": len(color_hist),
