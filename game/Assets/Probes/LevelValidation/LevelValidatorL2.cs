@@ -540,9 +540,30 @@ namespace Pig.LevelValidation
                 Vector3 corner = new Vector3(rStart.x, low.y, low.z);
                 EmitSubSegments(sources, low, corner, widthM, areaSegments);
                 EmitSubSegments(sources, corner, rStart, widthM, areaSegments);
-                EmitPad(sources, rStart, widthM, areaSegments[0]);
-                EmitSubSegments(sources, rStart, rEnd, widthM, areaSegments);
-                EmitPad(sources, rEnd, widthM, areaSegments[areaSegments.Length - 1]);
+
+                // Build stepped horizontal landings (each rise <= 0.17m < agentClimb 0.5m) so Recast connects
+                // the vertical transition reliably without relying on tilted-box slope quantization.
+                const int steps = 6;
+                Vector3 stepHoriz = new Vector3(rEnd.x - rStart.x, 0f, rEnd.z - rStart.z);
+                Quaternion stepRot = Quaternion.LookRotation(stepHoriz.normalized, Vector3.up);
+                float treadLen = (stepHoriz.magnitude / steps) + 0.20f;
+                float rise = (rEnd.y - rStart.y) / steps;
+                for (int s = 0; s <= steps; s++)
+                {
+                    float t = (float)s / steps;
+                    Vector3 topCenter = new Vector3(
+                        Mathf.Lerp(rStart.x, rEnd.x, t),
+                        rStart.y + rise * s,
+                        Mathf.Lerp(rStart.z, rEnd.z, t));
+                    sources.Add(new NavMeshBuildSource
+                    {
+                        shape = NavMeshBuildSourceShape.Box,
+                        size = new Vector3(widthM, 0.2f, treadLen),
+                        transform = Matrix4x4.TRS(topCenter - new Vector3(0f, 0.1f, 0f), stepRot, Vector3.one),
+                        area = areaSegments[Mathf.Min(s * areaSegments.Length / (steps + 1), areaSegments.Length - 1)]
+                    });
+                }
+
                 EmitSubSegments(sources, rEnd, high, widthM, areaSegments);
                 return;
             }
