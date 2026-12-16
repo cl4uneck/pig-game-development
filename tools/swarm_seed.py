@@ -893,6 +893,8 @@ class Seeder:
                 return
 
         to_create = [o for o in in_scope if o["id"] not in index]
+        if self.limit is not None:  # --limit 0: создавать нечего, обновления существующих разрешены
+            to_create = to_create[:max(0, self.limit)]
         if frozen and not self.allow_while_frozen and to_create:
             suffix = f": {reason}" if reason else ""
             if self.apply:

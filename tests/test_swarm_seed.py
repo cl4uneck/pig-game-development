@@ -982,6 +982,36 @@ class TestSlicingFreeze(SeedTestCase):
         self.assertEqual([u["id"] for u in res["updated"]], ["A0"])
         self.assertEqual([z["id"] for z in res["zone_updated"]], ["A1"])
 
+    def test_limit_zero_mixed_seed_updates_existing_without_freeze_block(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/x/**"])])
+        a1, _ = self.by_id("A1")
+        self.gh.issues[a1]["labels"] = [l for l in self.gh.issues[a1]["labels"] if l != "status:ready"] + ["status:claimed"]
+        proposed = [obj("A0", goal="Обновлённая цель"), obj("A1", files=["sim/x/core/Foo.cs"]), obj("A2")]
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                self.gh.calls.clear()
+                code, res = self.run_cmd(cmd, proposed, "--config", str(self.frozen_cfg),
+                                         "--limit", "0", "--narrow-active", "A1")
+                self.assertEqual(code, 0, res)
+                self.assertEqual(res["created"], [])
+                self.assertEqual(res["deferred"], 1)
+                self.assertFalse(any("slicing_frozen" in w for w in res["warnings"]), res["warnings"])
+                self.assertFalse([c for c in self.gh.calls if c[0] == "POST"])
+                self.assertEqual([u["id"] for u in res["updated"]], ["A0"])
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A1"])
+        with self.assertRaises(KeyError):
+            self.by_id("A2")
+        self.assertIn("Обновлённая цель", self.gh.issues[self.by_id("A0")[0]]["body"])
+
+    def test_positive_limit_with_new_task_still_blocks_before_post(self):
+        self.run_cmd("apply", [obj("A0")])
+        self.gh.calls.clear()
+        code, res = self.run_cmd("apply", [obj("A0", goal="Обновлённая цель"), obj("A2")],
+                                 "--config", str(self.frozen_cfg), "--limit", "1")
+        self.assertEqual(code, ss.EXIT_INVALID, res)
+        self.assertIn("slicing_frozen", res["errors"][0])
+        self.assertFalse([c for c in self.gh.calls if c[0] != "GET"])
+
     def test_plan_when_frozen_returns_status_and_warning_only_for_new_tasks(self):
         code, res = self.run_cmd("plan", [obj("A0")], "--config", str(self.frozen_cfg))
         self.assertEqual(code, 0, res)
