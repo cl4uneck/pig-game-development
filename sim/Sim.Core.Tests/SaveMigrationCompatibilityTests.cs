@@ -39,6 +39,27 @@ public sealed class SaveMigrationCompatibilityTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(AllSaveKinds))]
+    public void DiskRoundtrip_PreservesPayloadTextAndChecksumAcrossKinds(SaveKind kind)
+    {
+        using var slot = new TemporarySaveSlot();
+        const string payload = " \n{ \"nested\": [null,true,false,{},[],{\"id\":\"18446744073709551615\"}],"
+            + "\"escaped\":\"\\u0444\\/\\\"}\\\\\", \"number\":-1.20e+03 }\t";
+        var source = MakeEnvelope(kind, 1, ContentV1, payload, "version-\"\\\nферма");
+        var write = SaveFileStore.Write(slot.Path, source);
+        Assert.True(write.IsSuccess, write.ErrorMessage);
+        using var file = JsonDocument.Parse(File.ReadAllBytes(slot.Path));
+        Assert.Equal(kind.ToString(), file.RootElement.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Object, file.RootElement.GetProperty("payload").ValueKind);
+        var loaded = SaveFileStore.Read(slot.Path);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(source.GameVersion, loaded.Value.GameVersion);
+        Assert.Equal(source.Kind, loaded.Value.Kind);
+        Assert.Equal(source.Payload, loaded.Value.Payload);
+        Assert.Equal(source.Checksum, loaded.Value.Checksum);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllSaveKinds))]
     public void Matrix_SameSupportedSchemaAndContent_LoadsWithoutInvokingMigrationSteps(SaveKind kind)
     {
         int stepCalls = 0;
