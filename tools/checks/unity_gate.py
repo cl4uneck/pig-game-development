@@ -24,11 +24,12 @@ shared per-user Editor.log. Hub access tokens in those logs are redacted on ever
 Report: <repo>/Reports/runs/<HEAD sha>/unity/ (gate.json, NUnit/JUnit XML, Editor logs, build log).
 
 Result (gate.json "status" and the exit code):
-  pass         0  every selected step passed
+  pass         0  every selected step passed; a full run also requires a clean start and a stable HEAD
   fail         1  compilation (warnings count, CS0618 included), a test, the build or a CLI call failed
   usage        2  bad arguments
   blocked      3  the gate cannot run here: no Unity CLI, editor version not installed, the project is
-                  already open in another editor, another gate run holds the project, no free Unity slot.
+                  already open in another editor, another gate run holds the project, no free Unity slot,
+                  or the full run cannot be attributed to one clean starting revision.
                   Not "skipped": nothing was proved.
   needs-human  4  exit 18 (modal dialog), exit 3/4 (Unity login or licence), OPEN_BLOCKED_BY_DIALOG*.
                   The command is not repeated; call the machine owner (label needs-human).
@@ -450,7 +451,7 @@ class Slot:
 class Gate:
     repo: Path
     project: Path
-    report_dir: Path
+    report_dir: Path | None
     cli: Cli
     steps: tuple[str, ...] = STEPS
     build_target: str = field(default_factory=default_build_target)
@@ -509,6 +510,7 @@ class Gate:
 
     # -- steps ---------------------------------------------------------------------------------------------------
     def step_recompile(self, step: dict) -> None:
+        assert self.report_dir is not None
         log = self.report_dir / "Editor.log"
         log.unlink(missing_ok=True)
         try:
@@ -621,6 +623,7 @@ class Gate:
                             + "; ".join(closed.error_messages))
 
     def step_tests(self, step: dict, mode: str) -> None:
+        assert self.report_dir is not None
         stem = mode.lower()
         nunit = self.report_dir / f"{stem}.xml"
         junit = self.report_dir / f"{stem}.junit.xml"
@@ -668,6 +671,7 @@ class Gate:
             step.setdefault("messages", []).append(f"{mode}: no tests in the project yet")
 
     def step_build(self, step: dict) -> None:
+        assert self.report_dir is not None
         name = BUILD_TARGETS.get(self.build_target, "Game")
         output = self.report_dir / "build" / self.build_target / name
         log = self.report_dir / "build.log"
@@ -724,13 +728,31 @@ class Gate:
         return None
 
     # -- main ------------------------------------------------------------------------------------------------------
+    @property
+    def full_run(self) -> bool:
+        # --steps may list the whole gate in any order, even with repeated names.
+        return set(STEPS).issubset(self.steps)
+
+    def revision_problem(self, state: dict, when: str, *, require_clean: bool = False) -> str | None:
+        if not state["head"]:
+            return f"{when}: unknown HEAD"
+        if state["head"] != self.record["head"]:
+            return f"{when}: HEAD changed from {self.record['head']} to {state['head']}"
+        if require_clean and state["dirty"] is not False:
+            return f"{when}: worktree is dirty" if state["dirty"] else f"{when}: unknown worktree status"
+        return None
+
     def run(self) -> dict:
+        initial = repo_state(self.repo)
+        if self.report_dir is None:
+            # Name and lock the default report directory from the same snapshot as gate.json.
+            self.report_dir = (self.repo / "Reports" / "runs" / (initial["head"] or "nogit") / "unity").resolve()
         self.record.update({
+            **initial,
             "schema": 1, "gate": "unity-gate", "status": None, "project": str(self.project),
             "report_dir": str(self.report_dir), "steps_selected": list(self.steps),
             "started_utc": utc_now(), "preflight": [], "steps": [], "needs_human": None, "blocked": None,
         })
-        self.record.update(repo_state(self.repo))
         # One gate run per project and per report directory, from before the preflight until gate.json is written.
         locks = [PathLock(self.project, self.lock_dir), PathLock(self.report_dir, self.lock_dir)]
         busy = acquire_locks(locks, self.lock_timeout)
@@ -746,11 +768,19 @@ class Gate:
                 lock.release()
 
     def run_locked(self) -> dict:
+        assert self.report_dir is not None
         self.report_dir.mkdir(parents=True, exist_ok=True)
         self.record["locks"] = [canonical(self.project), canonical(self.report_dir)]
         changes_before = project_changes(self.repo, self.project)
         started = time.monotonic()
         try:
+            if self.full_run:
+                locked = repo_state(self.repo)
+                reason = (self.revision_problem(self.record, "at start", require_clean=True)
+                          or self.revision_problem(locked, "after acquiring locks", require_clean=True))
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
+                    return self.record
             blocked = self.preflight()
             if blocked is None and self.slot is not None:
                 ok, message = self.slot.acquire()
@@ -771,10 +801,15 @@ class Gate:
                 self.slot.release()
             self.record["finished_utc"] = utc_now()
             self.record["duration_s"] = round(time.monotonic() - started, 3)
-            self.record["dirty_after"] = repo_state(self.repo)["dirty"]
             # Unity rewrites some tracked files on open/build (URP prefiltering, batching, scene templates).
             # The gate reports them; it never reverts the worktree itself.
             self.record["changed_by_unity"] = sorted(project_changes(self.repo, self.project) - changes_before)
+            final = repo_state(self.repo)
+            self.record.update(head_after=final["head"], dirty_after=final["dirty"])
+            if self.full_run and self.record["status"] == "pass":
+                reason = self.revision_problem(final, "at completion")
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
             self.write()
         return self.record
 
@@ -783,6 +818,12 @@ class Gate:
         for name in STEPS:
             if name not in self.steps:
                 continue
+            if self.full_run and not stop:
+                # The slot wait can outlast the preflight. Unity itself may dirty the tree after we start.
+                reason = self.revision_problem(repo_state(self.repo), f"before {name}", require_clean=name == STEPS[0])
+                if reason:
+                    self.record.update(status="blocked", blocked=reason)
+                    return
             step = {"name": name, "status": "not-run", "commands": []}
             self.record["steps"].append(step)
             if stop:
@@ -807,6 +848,7 @@ class Gate:
             self.record["status"] = "pass"
 
     def write(self) -> None:
+        assert self.report_dir is not None
         self.record["exit_code"] = EXIT[self.record["status"] or "fail"]
         self.record["report_written"] = True
         (self.report_dir / "gate.json").write_text(json.dumps(self.record, indent=2, ensure_ascii=False) + "\n",
@@ -819,13 +861,14 @@ def utc_now() -> str:
 
 def repo_state(repo: Path) -> dict:
     try:
-        head = git(repo, "rev-parse", "--verify", "HEAD").decode().strip()
-    except (OSError, RuntimeError):
-        head = None
-    try:
         dirty = bool(git(repo, "status", "--porcelain=v1", "--untracked-files=normal"))
     except (OSError, RuntimeError):
         dirty = None
+    # Read HEAD last, especially on exit where status may take time to scan a Unity worktree.
+    try:
+        head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    except (OSError, RuntimeError):
+        head = None
     return {"head": head, "dirty": dirty}
 
 
@@ -836,11 +879,6 @@ def project_changes(repo: Path, project: Path) -> set[str]:
     except (OSError, RuntimeError):
         return set()
     return {entry.decode("utf-8", errors="replace") for entry in out.split(b"\0") if entry}
-
-
-def default_report_dir(repo: Path) -> Path:
-    head = repo_state(repo)["head"] or "nogit"
-    return repo / "Reports" / "runs" / head / "unity"
 
 
 def missing_cli(reason: str) -> Cli:
@@ -858,7 +896,6 @@ def build_gate(repo: Path, project: Path, *, steps=STEPS, report_dir: Path | Non
     """A Gate wired to the real Unity CLI. Without the CLI the Gate still runs: it takes the project and
     report-directory locks and writes "blocked" from the preflight, never past another run's lock."""
     unity = unity or shutil.which("unity")
-    report_dir = report_dir or default_report_dir(repo)
     cli = make_cli(unity) if unity else missing_cli(
         "Unity CLI `unity` not found on PATH (architecture/unity/toolchain.md, setup)")
     slot = Slot(TOOLS / "unity_slot.py", project, slot_timeout) if use_slot else None
@@ -957,7 +994,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT["usage"]
     repo = args.repo.resolve()
     project = (args.project or repo / "game").resolve()
-    report_dir = (args.report_dir or default_report_dir(repo)).resolve()
+    report_dir = args.report_dir.resolve() if args.report_dir else None
     gate = build_gate(repo, project, steps=steps, report_dir=report_dir, build_target=args.build_target,
                       unity=args.unity, use_slot=not args.no_slot, slot_timeout=args.slot_timeout,
                       lock_timeout=args.lock_timeout)
