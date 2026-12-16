@@ -1,0 +1,5 @@
+{
+    "name": "Pig.Telemetry",
+    "rootNamespace": "Pig.Game.Telemetry",
+    "references": ["Pig.Net", "Sim.Core", "Unity.Netcode.Runtime"]
+}

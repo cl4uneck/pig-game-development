@@ -1,0 +1,8 @@
+key,en,ru,context,slot,max_chars,origin_en,origin_ru,status
+t1_journal.action.record,Allow local session logging,Разрешаю локальную запись журнала,Выбор тестера до входа в T1,button,52,ai_translated,ai_draft,draft
+t1_journal.action.host,Create T1 session,Создать сессию T1,Запуск хоста на этой машине,button,40,ai_translated,ai_draft,draft
+t1_journal.action.connect,Connect to T1,Подключиться к T1,Вход гостя по адресу на этой машине,button,40,ai_translated,ai_draft,draft
+t1_journal.status.port,Host port {port},Порт хоста {port},Назначенный транспортом порт,caption,40,ai_translated,ai_draft,draft
+t1_journal.status.playing,Network play started,Сетевая игра началась,Гость получил игровой снимок,caption,40,ai_translated,ai_draft,draft
+t1_journal.status.waiting,Waiting for the first snapshot,Ожидание первого снимка,Состояние гостя до первого снимка,caption,48,ai_translated,ai_draft,draft
+t1_journal.action.stop,Stop logging,Остановить запись,Остановить локальную запись без разрыва соединения,button,32,ai_translated,ai_draft,draft
