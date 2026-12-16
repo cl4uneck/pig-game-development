@@ -238,7 +238,9 @@ namespace Pig.LevelValidation
             var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
             var verifiedMandatory = new HashSet<string>(_rules.VerifiedMandatoryTags, StringComparer.Ordinal);
 
-            var sources = new List<NavMeshBuildSource>();
+            var secondarySources = new List<NavMeshBuildSource>();
+            var primarySources = new List<NavMeshBuildSource>();
+            var blockerSources = new List<NavMeshBuildSource>();
             var pendingLinks = new List<(Vector3 Start, Vector3 End, float Width, int Area)>();
 
             var minBounds = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
@@ -262,10 +264,30 @@ namespace Pig.LevelValidation
                     Expand(w);
                 }
 
+                bool hasDirectBypass = DetectParallelDirectEdges(p);
+                Vector3 slotSecondaryShift = RotateVector(new Vector3(0f, 0f, -CorridorSplitOffsetM), p.Slot.Rotation);
+
+                // Shift non-socket nodes that belong solely to secondary branches onto the parallel lane.
+                if (hasDirectBypass)
+                {
+                    foreach (var node in p.Variation.Nodes)
+                    {
+                        if (!string.IsNullOrEmpty(node.SocketId)) continue;
+                        var incident = p.Variation.Edges.Where(e => e.From == node.Id || e.To == node.Id).ToArray();
+                        if (incident.Length > 0 && incident.All(IsSecondaryBranchEdge))
+                        {
+                            p.NodeWorld[node.Id] += slotSecondaryShift;
+                            Expand(p.NodeWorld[node.Id]);
+                        }
+                    }
+                }
+
                 foreach (var node in p.Variation.Nodes)
                 {
                     float padWidth = 0.8f;
                     var incident = p.Variation.Edges.Where(e => e.From == node.Id || e.To == node.Id).ToArray();
+                    bool isSecondaryNode = hasDirectBypass && string.IsNullOrEmpty(node.SocketId) &&
+                                           incident.Length > 0 && incident.All(IsSecondaryBranchEdge);
                     if (incident.Length > 0 && string.IsNullOrEmpty(node.SocketId))
                     {
                         int minW = incident.Min(e => ResolveEdgeWidthMm(p.Slot.SlotId, e, overrides));
@@ -278,7 +300,8 @@ namespace Pig.LevelValidation
                     }
 
                     Vector3 np = p.NodeWorld[node.Id];
-                    sources.Add(new NavMeshBuildSource
+                    var padTarget = isSecondaryNode ? secondarySources : primarySources;
+                    padTarget.Add(new NavMeshBuildSource
                     {
                         shape = NavMeshBuildSourceShape.Box,
                         size = new Vector3(padWidth, 0.2f, padWidth),
@@ -291,7 +314,6 @@ namespace Pig.LevelValidation
                 foreach (var e in p.Variation.Edges) directedPairs.Add((e.From, e.To));
 
                 var emittedUndirected = new HashSet<(string, string)>();
-                bool hasDirectBypass = DetectParallelDirectEdges(p);
 
                 foreach (var e in p.Variation.Edges)
                 {
@@ -308,8 +330,9 @@ namespace Pig.LevelValidation
                                              (overrides != null && overrides.BlockedEdges.Contains(edgeKey)) ||
                                              e.Requirements.Any(r => blocked.Contains(r.TagId));
 
-                    Vector3 laneOffset = ComputeParallelLaneOffset(p, e, hasDirectBypass, aId, bId);
-                    Vector3 midPos = (fromPos + toPos) * 0.5f + laneOffset;
+                    bool secondary = hasDirectBypass && IsSecondaryBranchEdge(e);
+                    bool sloped = Mathf.Abs(fromPos.y - toPos.y) > 0.25f;
+                    Vector3 midPos = ComputeEdgeMidpoint(fromPos, toPos, secondary, sloped, slotSecondaryShift, p.Slot.Rotation);
                     p.EdgeMidWorld[e.Id] = midPos;
                     p.EdgeEndpointsWorld[e.Id] = (fromPos, toPos);
                     Expand(midPos);
@@ -328,7 +351,7 @@ namespace Pig.LevelValidation
                         var bc = blockBox.AddComponent<BoxCollider>();
                         bc.size = new Vector3(Mathf.Max(widthM + 0.3f, 1.0f), 1.5f, 0.5f);
 
-                        sources.Add(new NavMeshBuildSource
+                        blockerSources.Add(new NavMeshBuildSource
                         {
                             shape = NavMeshBuildSourceShape.Box,
                             size = new Vector3(Mathf.Max(widthM + 0.4f, 1.2f), 2.0f, 0.6f),
@@ -339,6 +362,7 @@ namespace Pig.LevelValidation
                     }
 
                     int[] areaSegments = ResolveEdgeAreas(e, conditional, verifiedMandatory);
+                    var targetList = secondary ? secondarySources : primarySources;
                     Vector3 geomFrom = hasReverse ? p.NodeWorld[aId] : fromPos;
                     Vector3 geomTo = hasReverse ? p.NodeWorld[bId] : toPos;
                     if (!hasReverse)
@@ -346,19 +370,19 @@ namespace Pig.LevelValidation
                         bool toIsExit = p.Variation.KeyPoints.Any(k => k.NodeId == e.To && k.Type == Exit);
                         if (toIsExit)
                         {
-                            AddCorridorSegments(sources, geomFrom, geomTo, laneOffset, widthM, areaSegments);
+                            AddCorridorGeometry(targetList, geomFrom, geomTo, secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
                         }
                         else
                         {
                             Vector3 dir = (geomTo - geomFrom).normalized;
                             Vector3 approachEnd = geomFrom + dir * Mathf.Min(0.6f, Vector3.Distance(geomFrom, geomTo) * 0.35f);
-                            AddCorridorSegments(sources, geomFrom, approachEnd, laneOffset, widthM, areaSegments);
+                            AddCorridorGeometry(targetList, geomFrom, approachEnd, secondary, false, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
                             pendingLinks.Add((approachEnd, geomTo, widthM, areaSegments[0]));
                         }
                     }
                     else
                     {
-                        AddCorridorSegments(sources, geomFrom, geomTo, laneOffset, widthM, areaSegments);
+                        AddCorridorGeometry(targetList, geomFrom, geomTo, secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
                     }
                 }
 
@@ -394,6 +418,11 @@ namespace Pig.LevelValidation
             settings.minRegionArea = 0f;
             settings.overrideVoxelSize = true;
             settings.voxelSize = VoxelSizeM;
+
+            var sources = new List<NavMeshBuildSource>(secondarySources.Count + primarySources.Count + blockerSources.Count);
+            sources.AddRange(secondarySources);
+            sources.AddRange(primarySources);
+            sources.AddRange(blockerSources);
 
             var data = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, Vector3.zero, Quaternion.identity);
             var instance = NavMesh.AddNavMeshData(data, Vector3.zero, Quaternion.identity);
@@ -442,79 +471,131 @@ namespace Pig.LevelValidation
             return cross < 0.15f && dot > 0.1f && dot < len - 0.1f;
         }
 
-        private static Vector3 ComputeParallelLaneOffset(PlacedSlot p, EdgeDef e, bool hasDirectBypass,
-            string canonicalFrom, string canonicalTo)
+        private static Vector3 RotateVector(Vector3 v, int quarterTurns)
         {
-            Vector3 cFrom = p.NodeWorld[canonicalFrom];
-            Vector3 cTo = p.NodeWorld[canonicalTo];
-
-            // Keep loft ramp separate in X from the flat north corridor in module.barn.
-            if (Mathf.Abs(cFrom.y - cTo.y) > 0.25f)
-            {
-                Vector3 dir = cTo - cFrom;
-                dir.y = 0f;
-                Vector3 perp = dir.sqrMagnitude > 0.001f
-                    ? new Vector3(dir.z, 0f, -dir.x).normalized
-                    : Vector3.right;
-                return perp * 1.1f;
-            }
-
-            if (!hasDirectBypass) return Vector3.zero;
-
-            // Offset whichever branch carries narrow_gap or non-main named route (route.gap, route.dry, route.latch).
-            bool isSecondary = e.Requirements.Any(r => r.TagId == "tag.passage.narrow_gap" || r.TagId == "tag.passage.latch")
-                               || e.RouteIds.Any(r => r == "route.gap" || r == "route.dry" || r == "route.latch")
-                               || (e.RouteIds.Count == 0 && (e.From == "latch" || e.To == "latch"));
-            if (!isSecondary) return Vector3.zero;
-
-            Vector3 seg = cTo - cFrom;
-            seg.y = 0f;
-            Vector3 normal = seg.sqrMagnitude > 0.001f
-                ? new Vector3(-seg.z, 0f, seg.x).normalized
-                : Vector3.forward;
-            return normal * CorridorSplitOffsetM;
+            float x = v.x, z = v.z;
+            for (int i = 0; i < quarterTurns; i++) (x, z) = (-z, x);
+            return new Vector3(x, v.y, z);
         }
 
-        private static void AddCorridorSegments(List<NavMeshBuildSource> sources, Vector3 fromPos, Vector3 toPos,
-            Vector3 laneOffset, float widthM, int[] areaSegments)
+        private static bool IsSecondaryBranchEdge(EdgeDef e) =>
+            e.Requirements.Any(r => r.TagId == "tag.passage.narrow_gap" || r.TagId == "tag.passage.latch")
+            || e.RouteIds.Any(r => r == "route.gap" || r == "route.dry" || r == "route.latch")
+            || (e.RouteIds.Count == 0 && (e.From == "latch" || e.To == "latch"));
+
+        private static (Vector3 RampStart, Vector3 RampEnd) SlopedRampEnds(Vector3 flat, Vector3 elevated, int rotation)
         {
-            if (laneOffset.sqrMagnitude < 0.001f)
+            Vector3 side = RotateVector(new Vector3(-1.6f, 0f, 0f), rotation);
+            Vector3 horizDir = new Vector3(elevated.x - flat.x, 0f, elevated.z - flat.z);
+            float hLen = horizDir.magnitude;
+            Vector3 fwd = hLen > 0.01f ? horizDir / hLen : RotateVector(Vector3.forward, rotation);
+            // Start ramp 0.9m ahead along fwd (outside the 1.2m wide main corridor) and climb over 1.0m.
+            Vector3 rampStart = flat + side + fwd * 0.9f;
+            Vector3 rampEnd = new Vector3(rampStart.x, elevated.y, rampStart.z) + fwd * 1.0f;
+            return (rampStart, rampEnd);
+        }
+
+        private static Vector3 ComputeEdgeMidpoint(Vector3 fromPos, Vector3 toPos, bool secondary, bool sloped,
+            Vector3 slotSecondaryShift, int rotation)
+        {
+            if (sloped)
+            {
+                bool fromLow = fromPos.y < toPos.y;
+                var (rStart, rEnd) = SlopedRampEnds(fromLow ? fromPos : toPos, fromLow ? toPos : fromPos, rotation);
+                return (rStart + rEnd) * 0.5f;
+            }
+            if (secondary)
+            {
+                Vector3 delta = toPos - fromPos;
+                float shiftProj = Vector3.Dot(delta, slotSecondaryShift.normalized);
+                if (Mathf.Abs(shiftProj) < 0.25f)
+                {
+                    Vector3 aFlat = new Vector3(fromPos.x, 0f, fromPos.z);
+                    Vector3 bFlat = new Vector3(toPos.x, 0f, toPos.z);
+                    return (aFlat + bFlat) * 0.5f + slotSecondaryShift;
+                }
+
+                bool fromIsSocket = shiftProj > 0f;
+                Vector3 socket = fromIsSocket ? fromPos : toPos;
+                Vector3 secondaryNode = fromIsSocket ? toPos : fromPos;
+                Vector3 along = secondaryNode - socket - slotSecondaryShift;
+                if (along.magnitude >= 0.8f)
+                {
+                    Vector3 elbow = socket + along.normalized * 0.75f + slotSecondaryShift;
+                    return (elbow + secondaryNode) * 0.5f;
+                }
+            }
+            return (fromPos + toPos) * 0.5f;
+        }
+
+        private static void AddCorridorGeometry(List<NavMeshBuildSource> sources, Vector3 fromPos, Vector3 toPos,
+            bool secondary, bool sloped, Vector3 slotSecondaryShift, int rotation, float widthM, int[] areaSegments)
+        {
+            if (sloped)
+            {
+                bool fromLow = fromPos.y < toPos.y;
+                Vector3 low = fromLow ? fromPos : toPos;
+                Vector3 high = fromLow ? toPos : fromPos;
+                var (rStart, rEnd) = SlopedRampEnds(low, high, rotation);
+                Vector3 corner = new Vector3(rStart.x, low.y, low.z);
+                EmitSubSegments(sources, low, corner, widthM, areaSegments);
+                EmitSubSegments(sources, corner, rStart, widthM, areaSegments);
+                EmitSubSegments(sources, rStart, rEnd, widthM, areaSegments);
+                EmitSubSegments(sources, rEnd, high, widthM, areaSegments);
+                return;
+            }
+
+            if (!secondary)
             {
                 EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
                 return;
             }
 
-            Vector3 dir = toPos - fromPos;
-            float dist = dir.magnitude;
+            // Secondary edge: if both endpoints sit on primary line (direct bypass), elbow out and back.
+            // If one endpoint is already shifted onto the secondary lane, elbow diagonally out from the socket.
+            Vector3 delta = toPos - fromPos;
+            float dist = delta.magnitude;
             if (dist < 0.8f)
             {
                 EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
                 return;
             }
 
-            Vector3 unit = dir / dist;
-            Vector3 p1 = fromPos + unit * Mathf.Min(SpurInsetM, dist * 0.25f);
-            Vector3 p2 = p1 + laneOffset;
-            Vector3 p4 = toPos - unit * Mathf.Min(SpurInsetM, dist * 0.25f);
-            Vector3 p3 = p4 + laneOffset;
-
-            // If fromPos or toPos is an internal offset node (midway), keep it aligned on the offset lane.
-            if (Mathf.Abs(fromPos.y - toPos.y) > 0.25f)
+            float shiftProj = Vector3.Dot(delta, slotSecondaryShift.normalized);
+            if (Mathf.Abs(shiftProj) < 0.25f)
             {
-                // For sloped loft, start from fromPos, shift horizontally, climb to offset target, and return.
-                Vector3 baseFlat = fromPos + laneOffset;
-                Vector3 topOffset = toPos + laneOffset;
-                EmitSubSegments(sources, fromPos, baseFlat, widthM, areaSegments);
-                EmitSubSegments(sources, baseFlat, topOffset, widthM, areaSegments);
-                EmitSubSegments(sources, topOffset, toPos, widthM, areaSegments);
-                return;
+                Vector3 unit = delta / dist;
+                Vector3 elbow1 = fromPos + unit * 0.75f + slotSecondaryShift;
+                Vector3 elbow2 = toPos - unit * 0.75f + slotSecondaryShift;
+                EmitSubSegments(sources, fromPos, elbow1, widthM, areaSegments);
+                EmitSubSegments(sources, elbow1, elbow2, widthM, areaSegments);
+                EmitSubSegments(sources, elbow2, toPos, widthM, areaSegments);
             }
-
-            EmitSubSegments(sources, fromPos, p1, widthM, areaSegments);
-            EmitSubSegments(sources, p1, p2, widthM, areaSegments);
-            EmitSubSegments(sources, p2, p3, widthM, areaSegments);
-            EmitSubSegments(sources, p3, p4, widthM, areaSegments);
-            EmitSubSegments(sources, p4, toPos, widthM, areaSegments);
+            else
+            {
+                // One endpoint is socket (shiftProj > 0 means fromPos->toPos moves toward secondary lane).
+                bool fromIsSocket = shiftProj > 0f;
+                Vector3 socket = fromIsSocket ? fromPos : toPos;
+                Vector3 secondaryNode = fromIsSocket ? toPos : fromPos;
+                Vector3 along = secondaryNode - socket - slotSecondaryShift;
+                float alongLen = along.magnitude;
+                if (alongLen < 0.8f)
+                {
+                    EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
+                    return;
+                }
+                Vector3 elbow = socket + along.normalized * 0.75f + slotSecondaryShift;
+                if (fromIsSocket)
+                {
+                    EmitSubSegments(sources, socket, elbow, widthM, areaSegments);
+                    EmitSubSegments(sources, elbow, secondaryNode, widthM, areaSegments);
+                }
+                else
+                {
+                    EmitSubSegments(sources, secondaryNode, elbow, widthM, areaSegments);
+                    EmitSubSegments(sources, elbow, socket, widthM, areaSegments);
+                }
+            }
         }
 
         private static void EmitSubSegments(List<NavMeshBuildSource> sources, Vector3 a, Vector3 b,
