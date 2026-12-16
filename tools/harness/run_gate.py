@@ -26,7 +26,8 @@ errors[0].code of its JSON answer (a trailing * = prefix). A string match wins. 
 (unity status --until-ready ...), then rerun, at most retry_max times; out of retries = red. If until_ready_cmd
 itself maps to needs_human, the check is needs_human.
 Scope (gate.scope): every changed file must match the applies_to of one of the chosen types, or be one of
-progress.md and .task.json. Several types: --type asset-3d,animation (all their checks run).
+progress.md and .task.json. Code also covers paired .meta files of changed Unity sources and their folders.
+Several types: --type asset-3d,animation (all their checks run).
 Ownership (wf3 fix-residual-tools, against "gate shopping"): a DoD may list "owns" globs. A changed file matched by
 some type's "owns" belongs to the type whose matching glob has the longest literal prefix (text before the first
 wildcard); if none of the chosen types is among those owners, gate.scope is red. Model specs (tools/assets/data/**)
@@ -80,6 +81,22 @@ def match_glob(path, pattern):
         return i < len(parts) and fnmatchcase(parts[i], patterns[j]) and matches(i + 1, j + 1)
 
     return matches(0, 0)
+
+
+def code_meta_paths(changed, patterns):
+    """Use Git paths on both sides of a move, including folders no longer on disk."""
+    assets = pathlib.PurePosixPath("game/Assets")
+    paired = set()
+    for source in changed:
+        if not source.startswith("game/Assets/") or not source.endswith((".cs", ".asmdef")):
+            continue
+        if not any(match_glob(source, pattern) for pattern in patterns):
+            continue
+        path = pathlib.PurePosixPath(source)
+        while path != assets:
+            paired.add(path.as_posix() + ".meta")
+            path = path.parent
+    return paired.intersection(changed)
 
 
 def dod_ref(path, dod, repo):
@@ -274,7 +291,9 @@ def main():
     checks_out, red, planned, needs_human = [], [], [], []
     # scope: every changed file must belong to one of the chosen types (no "gate shopping" with an empty type)
     scope = sorted({g for _p, d in dods for g in d.get("applies_to", [])})
-    outside = [f for f in changed if f not in ALWAYS_ALLOWED and not any(match_glob(f, g) for g in scope)]
+    paired = code_meta_paths(changed, all_dods["code"]["applies_to"]) if "code" in types else set()
+    outside = [f for f in changed if f not in ALWAYS_ALLOWED and f not in paired
+               and not any(match_glob(f, g) for g in scope)]
     owned_elsewhere = []
     for f in changed:
         own = owners_of(f, all_dods)
@@ -285,6 +304,7 @@ def main():
                  "impl": "ready", "required": True, "lane": "any", "status": "fail" if bad_scope else "pass",
                  "exit": 1 if bad_scope else 0, "started_utc": gl.utc_now(), "duration_s": 0.0, "log": "logs/gate.scope.log",
                  "detail": {"applies_to": scope, "always_allowed": list(ALWAYS_ALLOWED), "outside": outside,
+                            "paired_meta": sorted(paired),
                             "owned_elsewhere": owned_elsewhere}}
     with open(os.path.join(ev, "logs", "gate.scope.log"), "w", encoding="utf-8") as f:
         json.dump(scope_rec["detail"], f, ensure_ascii=False, indent=2)
