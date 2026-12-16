@@ -152,6 +152,20 @@ def run(repo: Path, ci: bool) -> list[dict]:
         if isinstance(record.get("path"), str):
             by_path[record["path"]].append((number, record))
         license_id = record.get("license")
+        model = record.get("path")
+        if (license_id == "project-owned" and isinstance(model, str)
+                and model.lower().endswith((".glb", ".fbx"))):
+            script = record.get("script")
+            valid = False
+            if isinstance(script, str) and script.strip() and "\\" not in script:
+                try:
+                    root = repo.resolve()
+                    candidate = (root / script).resolve()
+                    valid = not Path(script).is_absolute() and candidate.is_relative_to(root) and candidate.is_file()
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            if not valid:
+                findings.append(finding("error", f"model {model}: script must name an existing file inside the repository", where))
         entry = allowlist.get(license_id) if isinstance(license_id, str) else None
         if not isinstance(license_id, str):
             pass  # the schema error above explains it; an allowlist lookup would only crash
