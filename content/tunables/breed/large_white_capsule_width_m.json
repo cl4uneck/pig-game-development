@@ -1,0 +1,8 @@
+{
+  "key": "breed.large_white.capsule_width_m",
+  "unit": "meters",
+  "value": 0.60,
+  "min": 0.40,
+  "max": 1.00,
+  "source": "killtest-spec section 6 and R7, ZR-12; min and max are a tuning range (hypothesis, Q12), not a team decision."
+}

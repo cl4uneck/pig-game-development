@@ -1,0 +1,152 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "tooling",
+  "version": 1,
+  "title": "Инструменты и харнесс (tools/, DoD, хуки, скиллы, схемы контента, .gitignore)",
+  "dod_owner": "C",
+  "applies_to": [
+    "tools/**",
+    "docs/**",
+    ".github/**",
+    ".claude/**",
+    ".agents/**",
+    ".codex/**",
+    "content/schemas/**",
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "tests/**"
+  ],
+  "owns": [
+    "tools/**",
+    "tools/assets/data/budgets.json",
+    "tools/assets/data/palettes/**",
+    "content/schemas/**",
+    ".github/**",
+    ".claude/**",
+    ".agents/**",
+    ".codex/**",
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md"
+  ],
+  "sources": [
+    "pig-game-base/research/architecture/2026-12-09-autonomy-readiness/checkpoints/verify-tools.verify.json (must_fix: gate shopping, bootstrap)",
+    "ADR-007",
+    "ADR-008"
+  ],
+  "checks": [
+    {
+      "id": "tooling.tests",
+      "title": "Полный набор тестов репозитория",
+      "impl": "ready",
+      "lane": "any",
+      "red_test": "Намеренно падающие тесты раннера в tests/test_parallel_test_runner.py",
+      "cmd": [
+        "{tools_python}",
+        "{tools}/parallel_test_runner.py",
+        "--full-gate",
+        "--tests-dir",
+        "{repo}/tests",
+        "--workers",
+        "4",
+        "--json-out",
+        "{evidence}/tests/full_gate.json"
+      ],
+      "evidence": [
+        "tests/full_gate.json"
+      ],
+      "timeout_s": 1200
+    },
+    {
+      "id": "tooling.harness",
+      "title": "Валидация всех DoD и красный и зелёный прогоны харнесса",
+      "impl": "ready",
+      "lane": "any",
+      "red_test": "Убрано обязательное подтверждение и повреждён манифест во временном репозитории",
+      "cmd": [
+        "{python}",
+        "{tools}/harness/test_gate.py",
+        "--report",
+        "{evidence}/tests/harness.json"
+      ],
+      "evidence": [
+        "tests/harness.json"
+      ],
+      "timeout_s": 180
+    },
+    {
+      "id": "tooling.assets_suite",
+      "title": "Изменён код tools/assets: полный красный и зелёный прогон build_models.py (все зелёные задачи и все заложенные дефекты)",
+      "impl": "ready",
+      "lane": "blender",
+      "red_test": "в самом наборе: 14 заложенных дефектов jobs.models.json (--min-red 14 в asset-3d)",
+      "source": "tools/assets/build_models.py",
+      "cmd": [
+        "{python}",
+        "{tools}/assets/build_models.py",
+        "--jobs",
+        "{tools}/assets/data/jobs.models.json",
+        "--out",
+        "{evidence}/tooling/models",
+        "--validator",
+        "{tools}/node_modules/gltf-validator"
+      ],
+      "inputs": {
+        "globs": [
+          "tools/assets/*.py",
+          "tools/assets/lib/**",
+          "tools/assets/checks/**",
+          "tools/assets/data/budgets.json",
+          "tools/assets/data/palettes/**",
+          "tools/assets/data/jobs.models.json"
+        ],
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "tooling/models/summary.json"
+      ],
+      "timeout_s": 1800
+    },
+    {
+      "id": "tooling.anim_suite",
+      "title": "Изменён код tools/anim или тело gen_pig: полный красный и зелёный прогон run_all.sh (тело gen_pig, заложенные дефекты и падения)",
+      "impl": "ready",
+      "lane": "blender",
+      "red_test": "в самом наборе: заложенные дефекты и падения run_all.sh (run-summary.tsv)",
+      "source": "tools/anim/run_all.sh",
+      "cmd": [
+        "env",
+        "BODY_BREED={tools}/assets/data/breeds/yorkshire.json",
+        "bash",
+        "{tools}/anim/run_all.sh",
+        "{evidence}/tooling/anim",
+        "{tools}/node_modules/gltf-validator"
+      ],
+      "inputs": {
+        "globs": [
+          "tools/anim/*",
+          "tools/assets/gen_pig.py",
+          "tools/assets/lib/**",
+          "tools/assets/checks/**"
+        ],
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "tooling/anim/run-summary.tsv"
+      ],
+      "timeout_s": 2400
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "none"
+    ],
+    "checklist": [
+      "Красные прогоны остались красными (отчёты tests/full_gate.json и tests/harness.json)",
+      "Пороги и списки проверок изменены по решению команды"
+    ]
+  },
+  "notes": "Файлы, которые задают гейт, принадлежат tooling. Спеки моделей и наборы анимации сверяются по owns. Ревью PR проходит по ADR-017."
+}

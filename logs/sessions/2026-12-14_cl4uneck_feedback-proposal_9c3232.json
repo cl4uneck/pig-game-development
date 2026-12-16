@@ -1,0 +1,132 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_cl4uneck_feedback-proposal_9c3232",
+  "date": "2026-12-14",
+  "contributor": "cl4uneck",
+  "milestone": "feedback-proposal",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-REVIEW-RACE-DESIGN",
+      "title": "Предложения агентов и сериализация review/merge",
+      "summary": "Предложена, но не принята ADR-019 о сохранении всех предложений агентов и сериализации review/merge. PR cl4uneck/pig-game-base#163 head f0f9896fb8f3792c153d41cfd09139b404ccca48; issue dev#978 in-review. Проверки документации и ссылок пройдены, изменений кода нет. Время не измерялось, 0 — значение инструмента по умолчанию.",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "orchestrator",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "t3-delegation",
+          "origin": "external"
+        },
+        {
+          "name": "t3-hand-in-pr",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "worker",
+          "origin": "external"
+        },
+        {
+          "name": "researcher",
+          "origin": "home"
+        },
+        {
+          "name": "build-runner",
+          "origin": "home"
+        },
+        {
+          "name": "recorder",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:36:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 978,
+      "pr": null,
+      "task_id": "SW-REVIEW-RACE-DESIGN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/978-review-race-design",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:36:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 978,
+      "pr": null,
+      "task_id": "SW-REVIEW-RACE-DESIGN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:49:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 978,
+      "pr": null,
+      "task_id": "SW-REVIEW-RACE-DESIGN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:50:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 978,
+      "pr": null,
+      "task_id": "SW-REVIEW-RACE-DESIGN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

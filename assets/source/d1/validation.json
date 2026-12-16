@@ -1,0 +1,430 @@
+[
+  {
+    "id": "prop_feeder_trough",
+    "class": "prop.trough",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/feeder_trough.json"
+    ],
+    "glb": "glb/prop_feeder_trough.glb",
+    "gen_seconds": 0.86,
+    "gen_exit": 0,
+    "bytes": 50712,
+    "sha256": "3f037c8415e60bd90f7a88dd74e5f92f6acf56446c2fb89450be06550624bfbe",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 676,
+      "size_m_xyz": [
+        1.6,
+        0.5276,
+        0.504
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "steel_dark",
+        "steel_galv",
+        "straw_shadow"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "prop_feeder_trough"
+      ],
+      "geo_hash": "48f7408096926007279f96d96774e268971b84d8c2099350073bf4a98854868f"
+    },
+    "sheet_seconds": 2.12,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_feeder_trough.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": true
+    },
+    "pass": true
+  },
+  {
+    "id": "prop_gate_latch",
+    "class": "prop.gate",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/gate_latch.json"
+    ],
+    "glb": "glb/prop_gate_latch.glb",
+    "gen_seconds": 0.64,
+    "gen_exit": 0,
+    "bytes": 47560,
+    "sha256": "4b107e4a9d635df5d3ec96ef535ba836ab77a37516edc68c050cdcb63ffdcbe1",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 644,
+      "size_m_xyz": [
+        2.235,
+        1.22,
+        0.175
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "safety_yellow",
+        "steel_dark",
+        "steel_galv"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "gate_leaf",
+        "latch_bolt",
+        "gate_posts"
+      ],
+      "geo_hash": "adb349d5b245b10d5e02642bdd1e552e09d76bde356cf7a759ca60d67ec1e280"
+    },
+    "sheet_seconds": 1.95,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_gate_latch.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": true
+    },
+    "pass": true
+  },
+  {
+    "id": "prop_straw_bale",
+    "class": "prop.bale",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/straw_bale.json"
+    ],
+    "glb": "glb/prop_straw_bale.glb",
+    "gen_seconds": 0.64,
+    "gen_exit": 0,
+    "bytes": 45988,
+    "sha256": "f09eb480258bf76a18690ccc039a999ac2a1ca0509b04998667c4a000fddcad2",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 592,
+      "size_m_xyz": [
+        1.0662,
+        0.4079,
+        0.4736
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "heat_red",
+        "straw",
+        "straw_shadow"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "prop_straw_bale"
+      ],
+      "geo_hash": "3c8506100f59f998769bb4b1dadb66eff84c7e37e711dfb79d8c551f39b182ac"
+    },
+    "sheet_seconds": 1.97,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_straw_bale.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": true
+    },
+    "pass": true
+  },
+  {
+    "id": "prop_feed_cart",
+    "class": "prop.feed_cart",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/feed_cart.json"
+    ],
+    "glb": "glb/prop_feed_cart.glb",
+    "gen_seconds": 0.65,
+    "gen_exit": 0,
+    "bytes": 53600,
+    "sha256": "04c8759532e276ae7dad1226214ba4338caa9678e7f88a34a81b54d2235ce4b1",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 776,
+      "size_m_xyz": [
+        1.171,
+        0.93,
+        0.6664
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "overall_blue",
+        "pig_black",
+        "steel_dark",
+        "steel_galv",
+        "straw_shadow"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "prop_feed_cart"
+      ],
+      "geo_hash": "d543213cd76b67b25b63a109e0e6ca665918cc27c207843021eff671d431eb0a"
+    },
+    "sheet_seconds": 1.93,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_feed_cart.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": true
+    },
+    "pass": true
+  },
+  {
+    "id": "prop_heat_lamp",
+    "class": "prop.heat_lamp",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/heat_lamp.json"
+    ],
+    "glb": "glb/prop_heat_lamp.glb",
+    "gen_seconds": 0.63,
+    "gen_exit": 0,
+    "bytes": 39296,
+    "sha256": "eac247c3463b4e8d38a66ce92f66510207897796e3b4a2d1c70e1a08b9c9dc02",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 568,
+      "size_m_xyz": [
+        0.984,
+        1.504,
+        0.515
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "heat_red",
+        "pig_black",
+        "pig_ginger",
+        "steel_dark",
+        "steel_galv"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "prop_heat_lamp"
+      ],
+      "geo_hash": "aedea5b008c347d2218542be7d702ccdb85f50d43db4cec45eb052a2e53b831a"
+    },
+    "sheet_seconds": 1.89,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_heat_lamp.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": false
+    },
+    "pass": true
+  },
+  {
+    "id": "prop_drum",
+    "class": "prop.drum",
+    "generator": "gen_prop.py",
+    "args": [
+      "--spec",
+      "data/props/drum.json"
+    ],
+    "glb": "glb/prop_drum.glb",
+    "gen_seconds": 0.69,
+    "gen_exit": 0,
+    "bytes": 33988,
+    "sha256": "2afb9ac481f71a641c8b008b7e1b9f5dbfa8d04664e3fcad8037039657c07748",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.03,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 520,
+      "size_m_xyz": [
+        0.604,
+        0.882,
+        0.604
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "heat_red",
+        "overall_blue",
+        "steel_dark",
+        "steel_galv",
+        "white_plastic"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "prop_drum"
+      ],
+      "geo_hash": "3a2dbc5a4649452c92f8dcd89dab252d05b5855eaddd5aa0ff258d845fa577f1"
+    },
+    "sheet_seconds": 2.3,
+    "sheet_exit": 0,
+    "sheet": "sheets/prop_drum.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": true
+    },
+    "pass": true
+  },
+  {
+    "id": "pig_landrace_piglet",
+    "class": "pig.piglet",
+    "generator": "gen_pig.py",
+    "args": [
+      "--breed",
+      "data/breeds/landrace.json",
+      "--stage",
+      "piglet",
+      "--condition",
+      "0.5",
+      "--loft-sides",
+      "10"
+    ],
+    "glb": "glb/pig_landrace_piglet.glb",
+    "gen_seconds": 0.68,
+    "gen_exit": 0,
+    "bytes": 101004,
+    "sha256": "bff2b525fa24bb9d685e24d3286adec25668b2b45eac3d7c2307a679645ce7a8",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.04,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 760,
+      "size_m_xyz": [
+        0.3063,
+        0.3555,
+        0.703
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "pig_black",
+        "pig_pink",
+        "pig_snout"
+      ],
+      "morph_targets": [
+        "fat",
+        "thin"
+      ],
+      "nodes": [
+        "pig_body"
+      ],
+      "geo_hash": "7a64993db883bb4c49e4686600dd7ee192ba50801ecbb59ce93c3d38c8a66552"
+    },
+    "sheet_seconds": 1.97,
+    "sheet_exit": 0,
+    "sheet": "sheets/pig_landrace_piglet.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": false
+    },
+    "pass": true
+  },
+  {
+    "id": "char_worker",
+    "class": "human",
+    "generator": "gen_character.py",
+    "args": [
+      "--spec",
+      "data/characters/worker.json"
+    ],
+    "glb": "glb/char_worker.glb",
+    "gen_seconds": 0.68,
+    "gen_exit": 0,
+    "bytes": 84528,
+    "sha256": "23ac710af89b6c5a90b13b898ef7c13020e09f23e60dc7d20f110a6a8593cb9b",
+    "validator_seconds": 0.05,
+    "validator": {
+      "exit": 0,
+      "errors": 0,
+      "warnings": 0,
+      "generator": "Khronos glTF Blender I/O v5.2.42"
+    },
+    "lint_seconds": 0.04,
+    "lint": {
+      "exit": 0,
+      "failed": [],
+      "tris": 1124,
+      "size_m_xyz": [
+        1.3209,
+        1.7788,
+        0.2947
+      ],
+      "palette_max_dE2000": 0.0,
+      "palette_used": [
+        "heat_red",
+        "human_skin",
+        "overall_blue",
+        "steel_dark",
+        "steel_galv",
+        "white_plastic"
+      ],
+      "morph_targets": [],
+      "nodes": [
+        "char_worker"
+      ],
+      "geo_hash": "b6a2821fdfb389f6f7671cb4b7942e80511366725c44577f8a22db167317650b"
+    },
+    "sheet_seconds": 1.9,
+    "sheet_exit": 0,
+    "sheet": "sheets/char_worker.png",
+    "determinism": {
+      "geo_hash_equal": true,
+      "bytes_equal": false
+    },
+    "pass": true
+  }
+]

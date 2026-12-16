@@ -1,0 +1,8 @@
+key,context,max_chars,en,ru
+traits.runt.name,Trait name,24,Runt,Заморыш
+traits.runt.desc,Trait description,120,Small and quick. Fits through narrow gaps.,Мелкий и быстрый. Пролезает в узкие щели.
+traits.big_ears.name,Trait name,24,Big Ears,Большие уши
+traits.big_ears.desc,Trait description,120,Hears workers early but is easy to spot.,"Слышит работников заранее, но заметен издалека."
+events.feeding_spill.title,Event title,40,Spilled feed,Рассыпанный корм
+events.feeding_spill.caption,Event caption,80,The trough tips over.,Кормушка переворачивается.
+modules.stage1.feeder_corridor.name,Module name for debug UI,40,Feeder corridor,Коридор с кормушкой

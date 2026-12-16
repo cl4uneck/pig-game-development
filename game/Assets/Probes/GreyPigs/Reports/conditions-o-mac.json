@@ -1,0 +1,27 @@
+{
+  "task": "2.3.2",
+  "machine": "o-mac",
+  "build_sha": "8292ce3b800ea75017e839890d51d71b8f6f1c6c",
+  "perf_json": "perf-o-mac.json",
+  "measured_utc": "2026-12-14T20:16:15Z",
+  "unity": "6000.3.30f1",
+  "mode": "editor-playmode",
+  "device": "Mac16,8 | Apple M4 Pro | Apple M4 Pro (Metal) | 24576 MB | Mac OS X 27.0.1",
+  "quality_level": "PC",
+  "vsync_count": 0,
+  "resolution": {"width":1920,"height":1080},
+  "pigs": 60,
+  "seed": 232,
+  "clip_mix": {"idle":12,"walk":8,"trot":11,"eat":21,"sniff":8},
+  "window_s": {"start":10,"end":70},
+  "percentile": "nearest_rank q=95 over frames fully inside the window",
+  "budget_ms": 16.7,
+  "runs": [
+    {"frames_total":45540,"frames_in_window":38619,"p95_ms":1.938,"mean_ms":1.554,"max_ms":442.191,"budget_ok":true},
+    {"frames_total":36867,"frames_in_window":31117,"p95_ms":5.262,"mean_ms":1.928,"max_ms":31.296,"budget_ok":true},
+    {"frames_total":35938,"frames_in_window":29150,"p95_ms":6.447,"mean_ms":2.058,"max_ms":24.672,"budget_ok":true}
+  ],
+  "spread_fraction": 2.326625,
+  "budget_ok": true,
+  "verdict": "FAIL"
+}

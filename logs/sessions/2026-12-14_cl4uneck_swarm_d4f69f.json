@@ -1,0 +1,703 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_cl4uneck_swarm_d4f69f",
+  "date": "2026-12-14",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:09:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 129,
+      "pr": null,
+      "task_id": "2.20",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "revision",
+        "branch": "task/129-texts-cutscene-loc-gate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:13:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/82-1-8-2-setup-env-check-c",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:13:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:15:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 711,
+      "pr": null,
+      "task_id": "M3-CONTENT-MODULE-VARIATIONS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/711-m3-content-module-variations",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:17:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/82-1-8-2-setup-env-check-c",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:19:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:19:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 129,
+      "pr": null,
+      "task_id": "2.20",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:20:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 711,
+      "pr": null,
+      "task_id": "M3-CONTENT-MODULE-VARIATIONS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:24:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:25:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:25:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 129,
+      "pr": null,
+      "task_id": "2.20",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:29:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 711,
+      "pr": null,
+      "task_id": "M3-CONTENT-MODULE-VARIATIONS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-14T22:29:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "actions": [
+          {
+            "issue": 129,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 526,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1032,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1052,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1096,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1097,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1103,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1127,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1129,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1132,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1137,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:33:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 18,
+      "pr": null,
+      "task_id": "SW-SYNC",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/18-sw-sync",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:35:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 18,
+      "pr": null,
+      "task_id": "SW-SYNC",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-14T22:48:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "actions": [
+          {
+            "issue": 711,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:51:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1107-m3-content-latch-splint",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:52:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1102-fu-sim-trait-mult-loadout",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:55:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:01:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T23:08:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 88,
+      "pr": null,
+      "task_id": "1.11",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/88-1-11-local-unity-gate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:13:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:27:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 88,
+      "pr": null,
+      "task_id": "1.11",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:28:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:29:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:35:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T23:39:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1102,
+      "pr": null,
+      "task_id": "FU-SIM-TRAIT-MULT-LOADOUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T00:05:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 88,
+      "pr": null,
+      "task_id": "1.11",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T00:06:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 88,
+      "pr": null,
+      "task_id": "1.11",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T00:56:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {}
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-15T12:02:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:04:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1165,
+      "pr": null,
+      "task_id": "M4-BASE-Q3-EVENT-ID-COMMIT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1165-m4-base-q3-event-id-commit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:04:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1163,
+      "pr": null,
+      "task_id": "M4-CONTENT-SCORETAG-MULTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1163-m4-content-scoretag-mults",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:05:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1164,
+      "pr": null,
+      "task_id": "M4-CONTENT-ESCAPE-RECORD",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1164-m4-content-escape-record",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:05:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1167,
+      "pr": null,
+      "task_id": "M3-BASE-CARDS-Q5-Q7-Q8-STATUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1167-m3-base-cards-q5-q7-q8-status",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:06:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1165,
+      "pr": null,
+      "task_id": "M4-BASE-Q3-EVENT-ID-COMMIT",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:07:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1163,
+      "pr": null,
+      "task_id": "M4-CONTENT-SCORETAG-MULTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T12:07:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1165,
+      "pr": null,
+      "task_id": "M4-BASE-Q3-EVENT-ID-COMMIT",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T12:07:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1163,
+      "pr": null,
+      "task_id": "M4-CONTENT-SCORETAG-MULTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:08:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1167,
+      "pr": null,
+      "task_id": "M3-BASE-CARDS-Q5-Q7-Q8-STATUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "via": "claim"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:08:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1166,
+      "pr": null,
+      "task_id": "M4-BASE-Q2-BALANCE-CORPUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1166-m4-base-q2-balance-corpus",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-15T12:10:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1168,
+      "pr": null,
+      "task_id": "M3-BASE-CARDS-Q13-STATUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1168-m3-base-cards-q13-status",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:10:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1166,
+      "pr": null,
+      "task_id": "M4-BASE-Q2-BALANCE-CORPUS",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T12:11:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1166,
+      "pr": null,
+      "task_id": "M4-BASE-Q2-BALANCE-CORPUS",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:12:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1168,
+      "pr": null,
+      "task_id": "M3-BASE-CARDS-Q13-STATUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T12:13:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1168,
+      "pr": null,
+      "task_id": "M3-BASE-CARDS-Q13-STATUS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-15T12:15:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1164,
+      "pr": null,
+      "task_id": "M4-CONTENT-ESCAPE-RECORD",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-15T12:15:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1164,
+      "pr": null,
+      "task_id": "M4-CONTENT-ESCAPE-RECORD",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

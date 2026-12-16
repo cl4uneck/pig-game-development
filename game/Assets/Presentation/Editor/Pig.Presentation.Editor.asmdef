@@ -1,0 +1,19 @@
+{
+    "name": "Pig.Presentation.Editor",
+    "rootNamespace": "Pig.Presentation.Editor",
+    "references": [
+        "Pig.Presentation",
+        "Sim.Core"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,58 @@
+{
+  "id": "ragdoll.crush_v1",
+  "issue": 833,
+  "stage": "M2 greybox",
+  "license": "project-owned",
+  "author_agent": "codex",
+  "ai_generated": true,
+  "tool": "Blender bpy",
+  "tool_version": "5.2.5 LTS",
+  "created_utc": "2026-12-14T14:57:02Z",
+  "script": "assets/source/deathclips/crush/crush.py",
+  "seed": 7,
+  "note": "Поза D2 на основе getup, реакция на звук и сжатие по crush.none. Seed относится к DeathClipSpec. Проба без случайности и без физики. Unity ragdoll остаётся в #128.",
+  "inputs": [
+    {
+      "path": "assets/source/pig/pig.blend",
+      "sha256": "dbf674fc8c74320498e80257547d43729364eacb94738a0bea7f32c5c468ee27"
+    },
+    {
+      "path": "assets/source/pig/rig.json",
+      "sha256": "78ad03a97a526f2020be529d72c7d7c1080d04088d2c379ea2cab138a2fa6a07"
+    },
+    {
+      "path": "content/deathclips/crush.none.json",
+      "sha256": "59288729d725066f6725ba6e9248b540efb9a1ed4a4fe91f345829bc37c3d9e5"
+    },
+    {
+      "path": "tools/anim/animlib.py",
+      "sha256": "f5149c7241b9961adfff895a68e8d6862d7f56fa7a9c7120702e73df1cd39d8f"
+    },
+    {
+      "path": "tools/assets/lib/pg_toon.py",
+      "sha256": "fcf10ec4006c28929a2241634d90fd8020a9d215580583fbd0b47fe610b92fff"
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/source/deathclips/crush/crush.py",
+      "sha256": "0b0b647c7c0b684847d06fb88ab8c614fb969ed76ac18e76931446a72b9c7aeb"
+    },
+    {
+      "path": "assets/source/deathclips/crush/clips.json",
+      "sha256": "49b8f2531c3e03986217e5ac58a716c958a411fac427321e18f81d8be7abb5a9"
+    },
+    {
+      "path": "assets/source/deathclips/crush/ragdoll.crush_v1.glb",
+      "sha256": "3dd83a8104a3c4023fac02581f7b1419fc52c2c66f5dc82e158c3d973d325a34"
+    },
+    {
+      "path": "assets/source/deathclips/crush/sheet.png",
+      "sha256": "e32f4d92d9015efe85f6baa8aed45e233ddba8f39f53ffebcd5426421bfc9d32"
+    },
+    {
+      "path": "assets/source/deathclips/crush/validation.txt",
+      "sha256": "e03cbf18335af1ac6dafd6b1bd112839ba4dfb9db640af1e2d66bc67d2e4fb91"
+    }
+  ]
+}

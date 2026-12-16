@@ -1,0 +1,80 @@
+{
+  "$schema": "../../../content/schemas/audio-bank.schema.json",
+  "event-map": {
+    "worker.alarm": {
+      "sound_id": "sfx.worker.alarm",
+      "class": "alarm",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": true,
+      "distress": false,
+      "caption": {
+        "key": "a11y.sub.sfx.worker.alarm"
+      }
+    },
+    "worker.near": {
+      "sound_id": "sfx.worker.near",
+      "class": "worker_near",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": true,
+      "distress": false,
+      "caption": {
+        "key": "a11y.sub.sfx.worker.near"
+      }
+    },
+    "vote.open": {
+      "sound_id": "sfx.vote.open",
+      "class": "vote_open",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": true,
+      "distress": false,
+      "caption": {
+        "key": "a11y.sub.sfx.vote.open"
+      }
+    },
+    "vote.result": {
+      "sound_id": "sfx.vote.result",
+      "class": "vote_result",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": true,
+      "distress": false,
+      "caption": {
+        "key": "a11y.sub.sfx.vote.result.res"
+      }
+    },
+    "death_clip.electric_fence": {
+      "sound_id": "death_clip.electric_fence",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": false,
+      "distress": false
+    },
+    "death_clip.stampede": {
+      "sound_id": "death_clip.stampede",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": false,
+      "distress": false
+    },
+    "death_clip.fight": {
+      "sound_id": "death_clip.fight",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": false,
+      "distress": false
+    },
+    "example.outside_scope": {
+      "sound_id": "sfx.example.outside_scope",
+      "clip": "placeholder.wav",
+      "provenance": "assets/audio/synthetic/placeholder.wav",
+      "gameplay_critical": true,
+      "distress": false,
+      "caption": {
+        "key": "a11y.sub.sfx.example.outside_scope"
+      }
+    }
+  }
+}
