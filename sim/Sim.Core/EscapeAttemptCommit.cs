@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Sim.Core.Snapshot;
 
 namespace Sim.Core
 {
@@ -39,6 +40,34 @@ namespace Sim.Core
         {
             _streams = streams ?? throw new ArgumentNullException(nameof(streams));
             _scoring = scoring ?? new RunScoringCalculator();
+        }
+
+        private EscapeAttemptCommit(RngStreams streams, RunScoringCalculator? scoring,
+            IEnumerable<long> committedAttempts) : this(streams, scoring)
+        {
+            foreach (long attemptId in committedAttempts) _committedAttempts.Add(attemptId);
+        }
+
+        /// <summary>Accepted attempt IDs in ascending order, matching the set saved in <see cref="EscapeRunSnapshot"/>.</summary>
+        public IReadOnlyList<long> CommittedAttemptIds
+        {
+            get
+            {
+                var ids = new List<long>(_committedAttempts);
+                ids.Sort();
+                return ids.AsReadOnly();
+            }
+        }
+
+        /// <summary>Binds a commit to the restored world's RNG streams with the saved attempt IDs.</summary>
+        public static EscapeAttemptCommit Restore(SimWorldState world, EscapeRunSnapshot snapshot,
+            RunScoringCalculator? scoring = null)
+        {
+            if (world == null) throw new ArgumentNullException(nameof(world));
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (world.Rng == null)
+                throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
+            return new EscapeAttemptCommit(world.Rng, scoring, snapshot.CommittedAttemptIds);
         }
 
         /// <summary>Use the same attempt ID for redelivery and a fresh ID for each new crossing.</summary>
