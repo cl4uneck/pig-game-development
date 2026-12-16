@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://180-days.invalid/assets/provenance.schema.json",
+  "title": "Asset provenance record",
+  "description": "One line of assets/provenance.jsonl per tracked asset under assets/ or game/Assets/ (ADR-005 section 7). Checked by tools/check provenance (stdlib subset: type, required, properties, additionalProperties, enum, pattern, minLength).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["path", "sha256", "tool", "license", "ai_generated", "created_utc", "author_agent"],
+  "properties": {
+    "path": { "type": "string", "pattern": "^(?:assets|game/Assets)/(?!\\.{1,2}(?:/|$))[^/\\\\\\r\\n]+(?:/(?!\\.{1,2}(?:/|$))[^/\\\\\\r\\n]+)*$", "description": "Repo-relative, '/' separators" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Of the real content (equals the LFS oid)" },
+    "tool": { "type": "string", "minLength": 1, "description": "Script, program or source that produced the file" },
+    "tool_version": { "type": ["string", "null"] },
+    "model_hash": { "type": ["string", "null"], "description": "sha256 of the model weights for AI tools" },
+    "prompt": { "type": ["string", "null"] },
+    "seed": { "type": ["integer", "string", "null"] },
+    "script": { "type": ["string", "null"], "description": "Committed script that rebuilds the file" },
+    "source_url": { "type": ["string", "null"], "description": "Source link; required for Freesound CC BY" },
+    "title": { "type": ["string", "null"], "description": "Original title; required for Freesound CC BY" },
+    "creator": { "type": ["string", "null"], "description": "Original author; required for Freesound CC BY" },
+    "license": { "type": "string", "minLength": 1, "description": "An id from assets/licenses/allowlist.json" },
+    "attribution": { "type": ["string", "null"], "description": "Required for conditional licenses" },
+    "ai_generated": { "type": "boolean", "description": "Feeds the Steam AI disclosure" },
+    "terms_snapshot_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "created_utc": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
+    "author_agent": { "type": "string", "minLength": 1, "description": "claude, codex or human:<initial>" }
+  }
+}

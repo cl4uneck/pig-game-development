@@ -1,0 +1,17 @@
+{
+  "id": "trait.fat",
+  "nameKey": "traits.fat.name",
+  "descKey": "traits.fat.desc",
+  "polarity": "evil",
+  "statMods": {
+    "speed": -0.2,
+    "charisma": 0.3
+  },
+  "grantsTags": [
+    "tag.passage.wide_door"
+  ],
+  "revokesTags": [],
+  "scoreMult": 0.7,
+  "inheritWeight": 0.5,
+  "exclusiveGroup": "size"
+}

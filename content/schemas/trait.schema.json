@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "trait.schema.json",
+  "title": "Trait (ADR-003 §3): {id, polarity, statMods, grantsTags[], revokesTags[], scoreMult, inheritWeight, exclusiveGroup}",
+  "description": "Sample schema for the toolkit. Ranges are proposals for M2 (GD cards decide the real ones).",
+  "type": "object",
+  "required": ["id", "nameKey", "descKey", "polarity", "statMods", "grantsTags", "revokesTags", "scoreMult", "inheritWeight", "exclusiveGroup"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "id": {"type": "string", "pattern": "^trait\\.[a-z0-9_]+$"},
+    "nameKey": {"type": "string", "pattern": "^traits\\.[a-z0-9_]+\\.name$", "x-loc": true},
+    "descKey": {"type": "string", "pattern": "^traits\\.[a-z0-9_]+\\.desc$", "x-loc": true},
+    "polarity": {"enum": ["positive", "negative", "neutral"]},
+    "statMods": {
+      "type": "object",
+      "propertyNames": {"enum": ["speed", "noise", "stamina", "appetite", "strength", "fearResistance", "digPower"]},
+      "additionalProperties": {"type": "number", "minimum": -0.5, "maximum": 0.5},
+      "description": "relative modifiers, +0.1 = +10%"
+    },
+    "grantsTags": {"type": "array", "uniqueItems": true, "items": {"type": "string", "x-ref": "tag.passage"}},
+    "revokesTags": {"type": "array", "uniqueItems": true, "items": {"type": "string", "x-ref": "tag.passage"}},
+    "scoreMult": {"type": "number", "minimum": 0.5, "maximum": 3.0, "description": "Р16: bad traits raise the score multiplier"},
+    "inheritWeight": {"type": "number", "minimum": 0, "maximum": 1},
+    "exclusiveGroup": {"type": ["string", "null"], "pattern": "^[a-z0-9_]+$"}
+  },
+  "allOf": [
+    {"if": {"properties": {"polarity": {"const": "negative"}}}, "then": {"properties": {"scoreMult": {"minimum": 1.0}}}}
+  ]
+}

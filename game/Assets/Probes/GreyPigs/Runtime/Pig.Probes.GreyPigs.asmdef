@@ -1,0 +1,14 @@
+{
+    "name": "Pig.Probes.GreyPigs",
+    "rootNamespace": "Pig.Probes.GreyPigs",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
