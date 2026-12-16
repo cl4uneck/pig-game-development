@@ -1,0 +1,57 @@
+{
+  "_about": "Thresholds per sound category for audio_analyze.py. Status: PROPOSAL from audio-ui.research.json (2026-12-09); S and C confirm in 2.18. null = not checked.",
+  "_sources": [
+    "ITU-R BS.1770-4 (integrated loudness, true peak via 4x oversampling): https://www.itu.int/rec/R-REC-BS.1770",
+    "EBU R 128 (loudness normalisation, -1 dBTP max true peak for distribution): https://tech.ebu.ch/publications/r128"
+  ],
+  "defaults": {
+    "silence_dbfs": -60.0,
+    "clip_level": 0.999,
+    "clip_run_min": 3
+  },
+  "profiles": {
+    "oneshot": {
+      "match": ["/sfx/", "_sfx", "/oneshot/"],
+      "duration_s": [0.15, 4.0],
+      "true_peak_dbtp_max": -1.0,
+      "clipped_runs_max": 0,
+      "leading_silence_ms_max": 20,
+      "trailing_silence_ms_max": 300,
+      "integrated_lufs": null,
+      "loop": false
+    },
+    "ui": {
+      "match": ["/ui/", "_ui"],
+      "duration_s": [0.03, 1.5],
+      "true_peak_dbtp_max": -1.0,
+      "clipped_runs_max": 0,
+      "leading_silence_ms_max": 10,
+      "trailing_silence_ms_max": 200,
+      "integrated_lufs": null,
+      "loop": false
+    },
+    "loop": {
+      "match": ["/amb/", "/loops/", "_loop"],
+      "duration_s": [20.0, 600.0],
+      "true_peak_dbtp_max": -1.0,
+      "clipped_runs_max": 0,
+      "leading_silence_ms_max": 10,
+      "trailing_silence_ms_max": 10,
+      "integrated_lufs": null,
+      "loop": true,
+      "seam_ratio_max": 4.0,
+      "seam_abs_dbfs_max": -40.0,
+      "edge_rms_diff_db_max": 3.0
+    },
+    "music": {
+      "match": ["/music/", "_music"],
+      "duration_s": [30.0, 900.0],
+      "true_peak_dbtp_max": -1.0,
+      "clipped_runs_max": 0,
+      "leading_silence_ms_max": 50,
+      "trailing_silence_ms_max": 3000,
+      "integrated_lufs": [-20.0, 1.0],
+      "loop": false
+    }
+  }
+}

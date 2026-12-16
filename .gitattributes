@@ -1,0 +1,92 @@
+# Перенос из 180-days (ЗР-01): правила Unity и LFS и построчные eol=crlf для перенесённых .cmd. Глобальные eol-правила не переносились: они перенормализовали бы охранные .cmd (см. docs/migration/180-days-merge-map.md).
+
+*.cs                 text eol=lf diff=csharp
+*.asmdef             text eol=lf
+*.asmref             text eol=lf
+*.shader             text eol=lf
+*.hlsl               text eol=lf
+*.cginc              text eol=lf
+*.compute            text eol=lf
+*.uss                text eol=lf
+*.uxml               text eol=lf
+*.inputactions       text eol=lf
+*.unity              text eol=lf
+*.prefab             text eol=lf
+*.meta               text eol=lf
+*.mat                text eol=lf
+*.anim               text eol=lf
+*.controller         text eol=lf
+*.overrideController text eol=lf
+*.physicMaterial     text eol=lf
+*.playable           text eol=lf
+*.mask               text eol=lf
+*.shadergraph        text eol=lf
+*.shadersubgraph     text eol=lf
+# *.asset is detected automatically: some (e.g. LightingData.asset) are binary even with Force Text.
+LightingData.asset   filter=lfs diff=lfs merge=lfs -text
+
+# Git LFS: binary sources. tools/check (lfs-pointers) enforces that these are pointers in the index.
+# Patterns are case-insensitive by spelling ([pP][nN][gG]) so the verdict does not depend on core.ignorecase:
+# Linux CI (ignorecase=false) and macOS/Windows (ignorecase=true) must route Z.PNG the same way.
+*.[pP][nN][gG]                                     filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][gG]                                     filter=lfs diff=lfs merge=lfs -text
+*.[jJ][pP][eE][gG]                                 filter=lfs diff=lfs merge=lfs -text
+*.[tT][gG][aA]                                     filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[tT][iI][fF][fF]                                 filter=lfs diff=lfs merge=lfs -text
+*.[pP][sS][dD]                                     filter=lfs diff=lfs merge=lfs -text
+*.[pP][sS][bB]                                     filter=lfs diff=lfs merge=lfs -text
+*.[eE][xX][rR]                                     filter=lfs diff=lfs merge=lfs -text
+*.[hH][dD][rR]                                     filter=lfs diff=lfs merge=lfs -text
+*.[wW][eE][bB][pP]                                 filter=lfs diff=lfs merge=lfs -text
+*.[gG][iI][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[bB][mM][pP]                                     filter=lfs diff=lfs merge=lfs -text
+*.[iI][cC][oO]                                     filter=lfs diff=lfs merge=lfs -text
+*.[dD][dD][sS]                                     filter=lfs diff=lfs merge=lfs -text
+*.[kK][tT][xX]2                                    filter=lfs diff=lfs merge=lfs -text
+*.[kK][rR][aA]                                     filter=lfs diff=lfs merge=lfs -text
+*.[xX][cC][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[fF][bB][xX]                                     filter=lfs diff=lfs merge=lfs -text
+*.[oO][bB][jJ]                                     filter=lfs diff=lfs merge=lfs -text
+*.[bB][lL][eE][nN][dD]                             filter=lfs diff=lfs merge=lfs -text
+*.[gG][lL][bB]                                     filter=lfs diff=lfs merge=lfs -text
+*.[gG][lL][tT][fF]                                 filter=lfs diff=lfs merge=lfs -text
+*.[aA][bB][cC]                                     filter=lfs diff=lfs merge=lfs -text
+*.[wW][aA][vV]                                     filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]3                                        filter=lfs diff=lfs merge=lfs -text
+*.[oO][gG][gG]                                     filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[aA][iI][fF][fF]                                 filter=lfs diff=lfs merge=lfs -text
+*.[fF][lL][aA][cC]                                 filter=lfs diff=lfs merge=lfs -text
+*.[mM]4[aA]                                        filter=lfs diff=lfs merge=lfs -text
+*.[mM][pP]4                                        filter=lfs diff=lfs merge=lfs -text
+*.[mM][oO][vV]                                     filter=lfs diff=lfs merge=lfs -text
+*.[wW][eE][bB][mM]                                 filter=lfs diff=lfs merge=lfs -text
+*.[aA][vV][iI]                                     filter=lfs diff=lfs merge=lfs -text
+*.[mM][kK][vV]                                     filter=lfs diff=lfs merge=lfs -text
+*.[tT][tT][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[oO][tT][fF]                                     filter=lfs diff=lfs merge=lfs -text
+*.[dD][lL][lL]                                     filter=lfs diff=lfs merge=lfs -text
+*.[sS][oO]                                         filter=lfs diff=lfs merge=lfs -text
+*.[dD][yY][lL][iI][bB]                             filter=lfs diff=lfs merge=lfs -text
+*.[aA]                                             filter=lfs diff=lfs merge=lfs -text
+*.[lL][iI][bB]                                     filter=lfs diff=lfs merge=lfs -text
+*.[uU][nN][iI][tT][yY][pP][aA][cC][kK][aA][gG][eE] filter=lfs diff=lfs merge=lfs -text
+*.[zZ][iI][pP]                                     filter=lfs diff=lfs merge=lfs -text
+*.7[zZ]                                            filter=lfs diff=lfs merge=lfs -text
+*.[rR][aA][rR]                                     filter=lfs diff=lfs merge=lfs -text
+*.[gG][zZ]                                         filter=lfs diff=lfs merge=lfs -text
+*.[tT][aA][rR]                                     filter=lfs diff=lfs merge=lfs -text
+tools/check.cmd text eol=crlf
+tools/env-check.cmd text eol=crlf
+tools/github-bootstrap.cmd text eol=crlf
+tools/lfs-usage.cmd text eol=crlf
+
+# Unity writes YAML with trailing spaces ("key: ") in serialized files; git diff --check must not flag them (C1).
+*.asset              whitespace=-trailing-space
+*.unity              whitespace=-trailing-space
+*.prefab             whitespace=-trailing-space
+*.mat                whitespace=-trailing-space
+*.wlt                whitespace=-trailing-space
+*.inputactions       whitespace=-trailing-space
+*.meta               whitespace=-trailing-space

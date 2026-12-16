@@ -1,0 +1,164 @@
+{
+  "samples": [
+    {
+      "at": "2026-12-14T20:16:21+0200",
+      "swap": {
+        "total_mb": 5120.0,
+        "used_mb": 3742.38,
+        "free_mb": 1377.62
+      },
+      "pageouts": 780790,
+      "free_pct": 46,
+      "categories": {
+        "agent_cli": {
+          "count": 1,
+          "footprint_mb": 110.0,
+          "max_mb": 110.0
+        },
+        "unity_editor": {
+          "count": 1,
+          "footprint_mb": 2630.0,
+          "max_mb": 2630.0
+        },
+        "unity_helpers": {
+          "count": 22,
+          "footprint_mb": 980.8,
+          "max_mb": 297.0
+        },
+        "unity_import_workers": {
+          "count": 3,
+          "footprint_mb": 1182.6,
+          "max_mb": 594.0
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T20:16:42+0200",
+      "swap": {
+        "total_mb": 5120.0,
+        "used_mb": 3742.38,
+        "free_mb": 1377.62
+      },
+      "pageouts": 780790,
+      "free_pct": 46,
+      "categories": {
+        "agent_cli": {
+          "count": 1,
+          "footprint_mb": 108.0,
+          "max_mb": 108.0
+        },
+        "unity_editor": {
+          "count": 1,
+          "footprint_mb": 2630.0,
+          "max_mb": 2630.0
+        },
+        "unity_helpers": {
+          "count": 22,
+          "footprint_mb": 980.8,
+          "max_mb": 297.0
+        },
+        "unity_import_workers": {
+          "count": 3,
+          "footprint_mb": 1182.6,
+          "max_mb": 594.0
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T20:17:03+0200",
+      "swap": {
+        "total_mb": 5120.0,
+        "used_mb": 3734.38,
+        "free_mb": 1385.62
+      },
+      "pageouts": 780792,
+      "free_pct": 45,
+      "categories": {
+        "agent_cli": {
+          "count": 1,
+          "footprint_mb": 110.0,
+          "max_mb": 110.0
+        },
+        "unity_editor": {
+          "count": 1,
+          "footprint_mb": 2630.0,
+          "max_mb": 2630.0
+        },
+        "unity_helpers": {
+          "count": 22,
+          "footprint_mb": 980.8,
+          "max_mb": 297.0
+        },
+        "unity_import_workers": {
+          "count": 3,
+          "footprint_mb": 1182.6,
+          "max_mb": 594.0
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T20:17:24+0200",
+      "swap": {
+        "total_mb": 5120.0,
+        "used_mb": 3710.38,
+        "free_mb": 1409.62
+      },
+      "pageouts": 780792,
+      "free_pct": 44,
+      "categories": {
+        "agent_cli": {
+          "count": 1,
+          "footprint_mb": 111.0,
+          "max_mb": 111.0
+        },
+        "unity_editor": {
+          "count": 1,
+          "footprint_mb": 2661.0,
+          "max_mb": 2661.0
+        },
+        "unity_helpers": {
+          "count": 24,
+          "footprint_mb": 1063.0,
+          "max_mb": 305.0
+        },
+        "unity_import_workers": {
+          "count": 4,
+          "footprint_mb": 1544.6,
+          "max_mb": 537.0
+        }
+      }
+    },
+    {
+      "at": "2026-12-14T20:17:45+0200",
+      "swap": {
+        "total_mb": 5120.0,
+        "used_mb": 3710.38,
+        "free_mb": 1409.62
+      },
+      "pageouts": 780792,
+      "free_pct": 43,
+      "categories": {
+        "agent_cli": {
+          "count": 1,
+          "footprint_mb": 112.0,
+          "max_mb": 112.0
+        },
+        "unity_editor": {
+          "count": 1,
+          "footprint_mb": 2678.0,
+          "max_mb": 2678.0
+        },
+        "unity_helpers": {
+          "count": 24,
+          "footprint_mb": 1175.0,
+          "max_mb": 299.0
+        },
+        "unity_import_workers": {
+          "count": 4,
+          "footprint_mb": 1544.6,
+          "max_mb": 537.0
+        }
+      }
+    }
+  ]
+}

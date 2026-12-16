@@ -1,0 +1,77 @@
+{
+  "$schema": "./dod.schema.json",
+  "type": "level-module",
+  "version": 1,
+  "title": "Модуль уровня (Р15, ADR-004)",
+  "dod_owner": "C",
+  "applies_to": [
+    "content/modules/**",
+    "content/levels/**"
+  ],
+  "sources": [
+    "readiness-review.md 6а «Геймдизайн и уровни»",
+    "game-direction Р15, Р16",
+    "ADR-004"
+  ],
+  "checks": [
+    {
+      "id": "content.lint_modules",
+      "title": "JSON Schema модуля + ссылки на теги проходов и ключи строк + сокеты внутри модуля",
+      "impl": "planned",
+      "lane": "content",
+      "red_test": "tools/tests/cases.json: lint_content red",
+      "inputs": {
+        "globs": [
+          "content/modules/**/*.json"
+        ],
+        "if_empty": "skip"
+      },
+      "evidence": [
+        "lint_content.json"
+      ],
+      "planned_in": "Перенос или реализация инструмента в pig-game-development"
+    },
+    {
+      "id": "level.structure_check",
+      "title": "Граф проходов: ≥ 2 маршрута на породу, нет тупиков (structure_check.py)",
+      "impl": "planned",
+      "lane": "content",
+      "planned_in": "M2 2.12a"
+    },
+    {
+      "id": "level.validator_t1_t3",
+      "title": "Валидатор 1–3 уровней ADR-004 по сидам",
+      "impl": "planned",
+      "lane": "t0-dotnet",
+      "planned_in": "M2 2.2"
+    },
+    {
+      "id": "level.graph_vs_navmesh",
+      "title": "Граф модуля совпадает с NavMesh префаба ModuleAssembler",
+      "impl": "planned",
+      "lane": "unity-batch",
+      "planned_in": "M2 2.2"
+    }
+  ],
+  "attachments": [
+    {
+      "path": "module_sheet.png",
+      "title": "Лист модулей сверху и от первого лица",
+      "who": "agent",
+      "required": true,
+      "lane": "unity-gui"
+    }
+  ],
+  "human_acceptance": {
+    "who": [
+      "S"
+    ],
+    "checklist": [
+      "Маршрут читается без HUD",
+      "Модуль не повторяет соседний",
+      "Теги проходов видны глазами"
+    ],
+    "batch": "пачками по 10",
+    "label": "human-gate"
+  }
+}

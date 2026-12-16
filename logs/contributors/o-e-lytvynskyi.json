@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "handle": "o-e-lytvynskyi",
+  "display_name": "o-e-lytvynskyi",
+  "created_at": "2026-12-09",
+  "updated_at": "2026-12-15",
+  "sessions_count": 37,
+  "tasks_completed": 256,
+  "milestones": [
+    "M0",
+    "M1b",
+    "M2",
+    "swarm"
+  ],
+  "active_time_sec": 84135,
+  "top_model": "claude-sonnet-5.5",
+  "top_effort": "medium",
+  "estimated_api_cost_usd": 338.293974,
+  "models_breakdown": {
+    "claude-sonnet-5.5 (medium)": 82,
+    "claude-opus-5.5 (high)": 43,
+    "gpt-6.3-astra (medium)": 34,
+    "gpt-6.3-astra (high)": 30,
+    "gpt-6.1-terra (medium)": 25,
+    "claude-opus-5.5 (medium)": 19,
+    "claude-opus-5.5 (default)": 16,
+    "claude-sonnet-5.5 (low)": 9,
+    "gpt-6-luna (medium)": 9,
+    "gpt-6-luna (low)": 8,
+    "claude-sonnet-5.5 (high)": 4,
+    "gpt-6.2-sol (medium)": 3,
+    "claude-haiku-5.5 (low)": 2,
+    "claude-fable-5.2 (high)": 2,
+    "claude-fable-5.2 (medium)": 1,
+    "claude-sonnet-5.5 (default)": 1
+  },
+  "tokens": {
+    "input": 69089711,
+    "cached_input": 60210118,
+    "output": 2593176,
+    "total": 71682887,
+    "accuracy": "mixed (exact+est.)"
+  },
+  "tasks_attempted": 288,
+  "runs_total": 288,
+  "runs_cost_known": 100,
+  "tasks_unique_completed": 208
+}
