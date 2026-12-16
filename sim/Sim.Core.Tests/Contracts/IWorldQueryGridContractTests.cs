@@ -1,3 +1,4 @@
+using static Sim.Core.Validator.WorldQueryContract;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
