@@ -1,0 +1,4 @@
+key,context,slot,max_chars,en,ru,origin_en,origin_ru,status,source_ref,notes
+save.night.waiting,Overlay while the host writes the night save (R16): the day is not over yet and the transition is not confirmed until the save succeeds,body,40,The night is being saved…,Идёт сохранение ночи…,ai_draft,ai_translated,draft,killtest-spec R16,
+save.night.failed,"Error overlay after the night save failed (R16): the transition is not confirmed, the day is not over and nothing was saved yet — retry is still possible",body,140,"The night save failed. Nothing was saved and the day is not over. You can try again.","Не удалось сохранить ночь. Записи нет, день не завершён. Можно попробовать ещё раз.",ai_draft,ai_translated,draft,killtest-spec R16,
+save.night.retry,Button on the night save error overlay to retry the save (R16),button,24,Try again,Повторить,ai_draft,ai_translated,draft,killtest-spec R16,

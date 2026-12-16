@@ -1,0 +1,271 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_cf37e0",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "logs/2026-12-10-l-run2",
+  "worktree": true,
+  "base_sha": "unknown",
+  "lead_model": "anthropic/claude-fable-5-2",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "PRE-A",
+      "title": "Список исключений аудита main и issue-доска [SW-BOARD] вместо Projects",
+      "summary": "dev 94fead4, 9af693a; база ef863a9; 524 теста OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "main_audit.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "PRE-B",
+      "title": "Дизайн и очередь без Projects, запись о разовом исключении (база)",
+      "summary": "база d83b986; очередь 144 объекта",
+      "status": "done",
+      "runs": [
+        {
+          "role": "technical-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 420,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "technical-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "ЗР-08",
+      "title": "«Толпа», тег crowd: предложение определения и правила валидатора",
+      "summary": "pig-game-base task/47-crowd-tag @ adc3cc8; ревью и PR не сделаны (лимит)",
+      "status": "in_progress",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "WebSearch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-10T01:38:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 11,
+      "pr": null,
+      "task_id": "SW-2-L",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/11-local-workspace",
+        "result": "won"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-10T01:38:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 11,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-10T01:40:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/47-crowd-tag",
+        "result": "won"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-10T01:42:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 7,
+      "pr": 152,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "manual": true,
+        "via": "gh pr merge",
+        "reason": "one-time exception by lead 2026-12-10",
+        "audit_exception": "docs/team/audit-exceptions.txt"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-10T01:42:32Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 5,
+      "pr": 3,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "manual": true,
+        "via": "gh pr merge",
+        "reason": "one-time exception by lead 2026-12-10",
+        "audit_exception": "docs/team/audit-exceptions.txt"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-10T01:42:32Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 6,
+      "pr": 4,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "manual": true,
+        "via": "gh pr merge",
+        "reason": "one-time exception by lead 2026-12-10",
+        "audit_exception": "docs/team/audit-exceptions.txt"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-10T01:42:32Z",
+      "repo": "cl4uneck/pig-game-base",
+      "issue": 9,
+      "pr": 5,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "manual": true,
+        "via": "gh pr merge",
+        "reason": "one-time exception by lead 2026-12-10",
+        "audit_exception": "docs/team/audit-exceptions.txt"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-10T01:44:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 47,
+      "pr": null,
+      "task_id": "ЗР-08",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "branch": "task/47-crowd-tag",
+        "head_sha": "adc3cc8aeadbb6388a61c1233c764fe906caad45"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "quota",
+    "limits": {
+      "start_left_pct": 27.0,
+      "end_left_pct": 21.0
+    }
+  }
+}

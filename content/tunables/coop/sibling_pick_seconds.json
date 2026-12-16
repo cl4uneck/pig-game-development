@@ -1,0 +1,8 @@
+{
+  "key": "coop.sibling_pick_seconds",
+  "unit": "seconds",
+  "value": 20,
+  "min": 5,
+  "max": 60,
+  "source": "RA-9, item 1, paragraph on the connecting player choosing a sibling; min and max are a tuning range (hypothesis), not a team decision."
+}

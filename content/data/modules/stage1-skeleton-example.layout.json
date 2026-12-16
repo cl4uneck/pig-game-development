@@ -1,0 +1,72 @@
+{
+  "$schema": "../../schemas/layout.schema.json",
+  "schemaVersion": 1,
+  "generatorVersion": "skeleton_v1",
+  "runSeed": "0",
+  "contentVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "generationContextHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "stageId": "stage.farm_1",
+  "slots": [
+    {
+      "slotId": "start",
+      "moduleId": "module.start",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "lane_a",
+      "moduleId": "module.lane",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "barn",
+      "moduleId": "module.barn",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "pen_gate",
+      "moduleId": "module.pen_gate",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "mud",
+      "moduleId": "module.mud_crossing",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "junction",
+      "moduleId": "module.junction",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "fence_gap",
+      "moduleId": "module.fence_gap",
+      "variationId": "greybox",
+      "rotation": 0
+    },
+    {
+      "slotId": "guard",
+      "moduleId": "module.guard_yard",
+      "variationId": "greybox",
+      "rotation": 1
+    },
+    {
+      "slotId": "feeder",
+      "moduleId": "module.feeder_room",
+      "variationId": "greybox",
+      "rotation": 1
+    },
+    {
+      "slotId": "yard",
+      "moduleId": "module.yard",
+      "variationId": "greybox",
+      "rotation": 0
+    }
+  ],
+  "conditions": []
+}

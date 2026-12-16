@@ -1,0 +1,279 @@
+"""Offline regression tests with synthetic gate output only."""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from checks import unity_proof_privacy as privacy  # noqa: E402
+
+SHA = "ab12" * 10
+GATE = {
+    "head": SHA, "dirty": False, "status": "fail", "exit_code": 1,
+    "home": "/Users/Nébula",
+    "project": r"D:\Users\Pixel Pilot\Work\game",
+    "steps": [{"name": "editmode", "status": "fail", "tests": {"result": "Failed", "failed": 1},
+               "commands": [{"argv": ["test", "-accessToken", "fake value", "--hubSessionId=hidden fake-hub",
+                                      "--password", "fake-phrase", "--strict"],
+                             "exit_code": 18, "error_code": "OPEN_BLOCKED_BY_DIALOG"}]}],
+}
+NUNIT = """<test-run total="2" passed="1" failed="1" result="Failed">
+  <environment user="fake-account" machine-name="fake-device"/>
+  <test-case name="Pig.Fails" result="Failed">
+    <failure><message><![CDATA[Error <x> & /Users/MoonFox/work]]></message></failure>
+    <output>MOONFOX &amp; pilot&#64;example.invalid</output>
+  </test-case>
+  <test-case name="Pig.Passes" result="Passed"/>
+</test-run>"""
+LOG = r"""Channel-LIC-MoOnFoX-35 | NÉBULA | PIXEL PILOT | cli_cloudcub | LIMEHOST | flightdeck
+file:///Users/MoonFox/work C:\Users\Pixel Pilot\Work D:/Users/StarCat/Project
+/home/SkyAnt/Work  \\sample-share\team\work
+-ACCESStoken
+fake-access
+-hubSessionId <redacted by unity-gate>
+--password="fake phrase" -serial 'fake serial' -username fake-login
+"--accessToken", "fake-secret"
+-password hidden,fake-suffix
+Authorization: Bearer fake-auth
+"D:\Local Directory\fake-project\game" '/scratch/tmp folder/fake-path'
+Machine ID: fake-machine
+Session Id: fake-session
+contact pilot+qa@example.invalid
+status fail exit 1
+"""
+
+
+class UnityProofPrivacyTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source = Path(tmp.name) / "MoonFox"
+        self.source.mkdir()
+        self.dest = Path(tmp.name) / "public"
+        for name in privacy.REQUIRED:
+            data = json.dumps(GATE) if name == "gate.json" else NUNIT if name.endswith(".xml") else LOG
+            (self.source / name).write_text(data, encoding="utf-8")
+        self.enterContext(mock.patch.object(privacy.getpass, "getuser", return_value="CloudCub"))
+        self.enterContext(mock.patch.object(privacy.socket, "gethostname", return_value="LimeHost.local"))
+
+    def cli(self, action, code=0):
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output):
+            actual = privacy.main([action, str(self.source), str(self.dest), "--name", "FlightDeck"])
+        self.assertEqual(actual, code, output.getvalue())
+        self.assertNotRegex(output.getvalue().lower(), r"moonfox|fake|example|flightdeck|traceback|pixel|private")
+
+    def test_full_bundle_preserves_facts_and_source(self):
+        (self.source / "editmode.junit.xml").write_text(
+            '<testsuite tests="2" failures="1"><system-out>starcat SKYANT</system-out></testsuite>',
+            encoding="utf-8")
+        (self.source / "build").mkdir()
+        (self.source / "build" / "private.log").write_bytes(b"private")
+        (self.source / "extra.log").write_bytes(b"private")
+        before = {p: p.read_bytes() for p in self.source.rglob("*") if p.is_file()}
+        self.cli("prepare")
+        self.cli("check")
+        self.assertEqual(before, {p: p.read_bytes() for p in self.source.rglob("*") if p.is_file()})
+        self.assertEqual({p.name for p in self.dest.iterdir()}, privacy.REQUIRED | {"editmode.junit.xml"})
+        for path in self.dest.iterdir():
+            self.assertNotRegex(path.read_text(encoding="utf-8").lower(),
+                                r"moonfox|nébula|pixel|pilot|starcat|skyant|cloudcub|limehost|flightdeck|fake|"
+                                r"users|/home|sample-share|example|[cd]:[\\/]")
+        gate = json.loads((self.dest / "gate.json").read_bytes())
+        for key in ("head", "dirty", "status", "exit_code"):
+            self.assertEqual(gate[key], GATE[key])
+        step = gate["steps"][0]
+        self.assertEqual(step["status"], "fail")
+        self.assertEqual(step["tests"], GATE["steps"][0]["tests"])
+        command = step["commands"][0]
+        self.assertEqual((command["exit_code"], command["error_code"]), (18, "OPEN_BLOCKED_BY_DIALOG"))
+        self.assertEqual(command["argv"][-1], "--strict")
+        root = ET.parse(self.dest / "editmode.xml").getroot()
+        self.assertEqual(root.attrib, ET.fromstring(NUNIT).attrib)
+        self.assertEqual([case.get("result") for case in root.iter("test-case")], ["Failed", "Passed"])
+        self.assertIn("Error <x> &", root.findtext(".//message"))
+        self.assertEqual(ET.parse(self.dest / "editmode.junit.xml").getroot().get("failures"), "1")
+        self.assertIn(b"status fail exit 1", (self.dest / "Editor.log").read_bytes())
+
+    def test_one_argument_per_line_masks_entire_value(self):
+        log = self.source / "Editor.log"
+        log.write_bytes(b"-password\nsynthetic SuffixMarker\n-batchmode\n--TOKEN\r\nfake value\r\n")
+        self.cli("prepare")
+        self.assertEqual((self.dest / log.name).read_bytes(), b"-password\n***\n-batchmode\n--TOKEN\r\n***\r\n")
+        self.cli("check")
+
+    def test_xml_only_home_names_are_removed_across_files(self):
+        (self.source / "editmode.xml").write_text(
+            '<test-run dir="D:\\Users\\Fake Pilot"><output>/Users/Fake&#70;ox</output>'
+            '<output><![CDATA[/home/FakeCub]]></output>/Users/FakeTail</test-run>', encoding="utf-8")
+        (self.source / "build.log").write_bytes(b"Channel-LIC-FaKeFoX-35 | FAKE PILOT | FakeCub | faketail")
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), b"Channel-LIC-***-35 | *** | *** | ***")
+        self.assertNotIn(b"fake", (self.dest / "editmode.xml").read_bytes().lower())
+        self.cli("check")
+
+    def test_xml_user_attribute_name_is_not_an_identity_leak(self):
+        with (mock.patch.object(privacy.Path, "home", return_value=Path("C:/Users/user")),
+              mock.patch.object(privacy.getpass, "getuser", return_value="user")):
+            (self.source / "playmode.xml").write_text('<environment user="***"/>', encoding="utf-8")
+            self.cli("prepare")
+            self.cli("check")
+            copy = self.dest / "playmode.xml"
+            for leaked in ('<environment user="user"/>', '<environment note="user"/>',
+                           '<environment>user</environment>'):
+                with self.subTest(leaked=leaked):
+                    copy.write_text(leaked, encoding="utf-8")
+                    self.cli("check", 1)
+
+    def test_xml_secret_patterns_in_names_are_rejected(self):
+        path = self.source / "playmode.xml"
+        original = path.read_text(encoding="utf-8")
+        self.cli("prepare")
+        # Split so no-secrets does not flag this file; the runtime strings are unchanged.
+        for xml in ('<environment STEAM_' + 'PASSWORD="synthetic-example"/>',
+                    '<Developer' + 'Data Value="synthetic-example"/>'):
+            with self.subTest(xml=xml):
+                path.write_text(xml, encoding="utf-8")
+                self.cli("check", 1)
+                other = self.dest
+                self.dest = other.parent / "new-copy"
+                self.cli("prepare", 1)
+                self.assertFalse(self.dest.exists())
+                self.dest = other
+        path.write_text(original, encoding="utf-8")
+
+    def test_same_spaced_path_is_hidden_across_the_entire_bundle(self):
+        path = r"D:\Team Work\PrivateClient\game"
+        gate = dict(GATE, project=path, argv=["test", "-projectPath", path, "--out=" + path, "--strict"])
+        (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        log = "editmode-Editor.log"
+        (self.source / log).write_bytes(
+            f"-projectPath\n{path}\n-logFile\r\n{path}\\Editor.log\r\n-batchmode\n".encode())
+        (self.source / "editmode.xml").write_text(
+            f'<test-suite type="Assembly" fullname="{path}\\Library\\ScriptAssemblies\\Tests.dll" '
+            'result="Failed" failed="1"/>', encoding="utf-8")
+        self.cli("prepare")
+        for file in self.dest.iterdir():
+            with self.subTest(file=file.name):
+                self.assertNotIn(b"PrivateClient", file.read_bytes())
+        copy = json.loads((self.dest / "gate.json").read_bytes())
+        self.assertEqual(copy["project"], "***")
+        self.assertEqual(copy["argv"], ["test", "-projectPath", "***", "--out=***", "--strict"])
+        self.assertEqual((self.dest / log).read_bytes(), b"-projectPath\n***\n-logFile\r\n***\r\n-batchmode\n")
+        suite = ET.parse(self.dest / "editmode.xml").getroot()
+        self.assertEqual(suite.attrib, {"type": "Assembly", "fullname": "***", "result": "Failed", "failed": "1"})
+        self.cli("check")
+        # A copy produced by the old sanitizer must no longer pass verification.
+        old_copy = (self.dest / log).read_bytes().replace(b"***", rb"*** Work\PrivateClient\game", 1)
+        (self.dest / log).write_bytes(old_copy)
+        self.cli("check", 1)
+
+    def test_spaced_paths_in_log_messages_and_decoded_xml(self):
+        (self.source / "build.log").write_bytes(
+            b"project: /opt/Team Work/PrivateClient/game\n"
+            b"-projectPath\n/ Team Work/PrivateClient\n"
+            b"-logFile=\\\\share\\Team Work\\PrivateClient\\build.log\r\n"
+            b'opened "/opt/Team Work/PrivateClient" ok\nstatus fail exit 1')
+        (self.source / "playmode.junit.xml").write_bytes(
+            b'<testsuite tests="2" failures="1" file="file:///Team&#32;Work/PrivateClient&#10;Suffix.xml">'
+            b'<system-out><![CDATA[loaded: / Team Work/PrivateClient/game\nfailed 1]]></system-out></testsuite>')
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(),
+                         b"project: ***\n-projectPath\n***\n-logFile=***\r\nopened *** ok\nstatus fail exit 1")
+        suite = ET.parse(self.dest / "playmode.junit.xml").getroot()
+        self.assertEqual(suite.attrib, {"tests": "2", "failures": "1", "file": "***"})
+        self.assertEqual(suite.findtext("system-out"), "loaded: ***\nfailed 1")
+        self.cli("check")
+
+    def test_path_masking_preserves_secret_boundaries(self):
+        (self.source / "Editor.log").write_bytes(
+            b'-password "fake Suffix /opt/Team Work" -batchmode\n'
+            b"-license D:\\Team Work\\PrivateClient\n"
+            b"-logFile\n//share/Team Work/PrivateClient\npassed / failed: 1 / 1")
+        self.cli("prepare")
+        self.assertEqual((self.dest / "Editor.log").read_bytes(),
+                         b"-password *** -batchmode\n-license ***\n-logFile\n***\npassed / failed: 1 / 1")
+        self.cli("check")
+
+    def test_xml_path_in_result_fails_before_write(self):
+        (self.source / "editmode.xml").write_bytes(b'<test-run result="D:/Team Work/PrivateClient"/>')
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
+
+    def test_xml_identity_conflicting_with_gate_fact_fails_before_write(self):
+        (self.source / "editmode.xml").write_bytes(b"<test-run><output>/Users/fail</output></test-run>")
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
+
+    def test_check_rejects_each_leak_and_any_changed_fact_without_echoing(self):
+        self.cli("prepare")
+        log = self.dest / "build.log"
+        original = log.read_bytes()
+        for leak in [b"mOoNfoX", b"Pixel PILOT", b"/Users/MoonFox", b"fake@example.invalid", b"-serial fake"]:
+            with self.subTest(leak=leak):
+                log.write_bytes(original + leak)
+                self.cli("check", 1)
+                self.assertEqual(log.read_bytes(), original + leak)
+        log.write_bytes(original)
+        gate = self.dest / "gate.json"
+        data = gate.read_bytes()
+        for old, new in [(SHA.encode(), b"0" * 40), (b'"fail"', b'"pass"'), (b'"exit_code": 1', b'"exit_code": 0')]:
+            gate.write_bytes(data.replace(old, new))
+            self.cli("check", 1)
+        gate.write_bytes(data)
+        extra = self.dest / "private.log"
+        extra.touch()
+        self.cli("check", 1)
+        extra.unlink()
+        log.unlink()
+        self.cli("check", 1)
+
+    def test_invalid_input_fails_before_writing(self):
+        malformed = json.dumps(dict(GATE, argv=["-password", {"fake": "private"}])).encode()
+        for name, bad in [("gate.json", malformed), ("gate.json", b'{"private":fake}'), ("editmode.xml", b"<private>"),
+                          ("build.log", b"\xff"), ("Editor.log", b"gh" + b"p_" + b"x" * 35)]:
+            with self.subTest(name=name):
+                path = self.source / name
+                old = path.read_bytes()
+                path.write_bytes(bad)
+                self.cli("prepare", 1)
+                self.assertFalse(self.dest.exists())
+                path.write_bytes(old)
+        (self.source / "playmode.xml").unlink()
+        self.cli("prepare", 1)
+
+    def test_no_overwrite_or_nested_output(self):
+        self.dest.mkdir()
+        (self.dest / "private").write_bytes(b"keep")
+        self.cli("prepare", 1)
+        self.assertEqual((self.dest / "private").read_bytes(), b"keep")
+        self.dest = self.source
+        self.cli("prepare", 1)
+        self.dest = self.source / "copy"
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
+
+    def test_no_symlinks(self):
+        link = self.source / "editmode.junit.xml"
+        try:
+            link.symlink_to(self.source / "editmode.xml")
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        self.cli("prepare", 1)
+        link.unlink()
+        self.cli("prepare")
+        log = self.dest / "Editor.log"
+        log.unlink()
+        log.symlink_to(self.dest / "build.log")
+        self.cli("check", 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
