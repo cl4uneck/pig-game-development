@@ -119,16 +119,19 @@ namespace Sim.Core.Bots
         public ILayoutValidator Validator { get; private set; }
         private readonly IReadOnlyDictionary<string, (int X, int Z)> _origins;
         private readonly IReadOnlyDictionary<(string ModuleId, string VariationId), ModuleGraph> _graphs;
+        private readonly Func<int, string>? _contextHashForPlayers;
         private readonly string _entrySlotId;
         private readonly string _exitSlotId;
 
         public T0Stage(string stageId, string contentVersion, string contextHash, LayoutGenerator generator,
             ILayoutValidator validator, IReadOnlyDictionary<string, (int X, int Z)> slotOrigins,
-            IReadOnlyDictionary<(string ModuleId, string VariationId), ModuleGraph> graphs, string entrySlotId, string exitSlotId)
+            IReadOnlyDictionary<(string ModuleId, string VariationId), ModuleGraph> graphs, string entrySlotId, string exitSlotId,
+            Func<int, string>? contextHashForPlayers = null)
         {
             StageId = stageId;
             ContentVersion = contentVersion;
             ContextHash = contextHash;
+            _contextHashForPlayers = contextHashForPlayers;
             Generator = generator ?? throw new ArgumentNullException(nameof(generator));
             Validator = validator ?? throw new ArgumentNullException(nameof(validator));
             _origins = slotOrigins;
@@ -143,6 +146,10 @@ namespace Sim.Core.Bots
 
         public (LayoutDescriptor Layout, int Attempts, bool UsedReserve) Generate(ulong seed) =>
             Generator.Generate(seed, ContextHash, Validator.Validate);
+
+        // Stages with a fixed, externally supplied context keep their original hash.
+        internal LayoutDescriptor GenerateForPlayers(ulong seed, int players) =>
+            Generator.Generate(seed, _contextHashForPlayers?.Invoke(players) ?? ContextHash, Validator.Validate).Layout;
 
         public T0Map BuildMap(LayoutDescriptor layout) => T0Map.Build(layout, _origins, _graphs, _entrySlotId, _exitSlotId);
     }
@@ -178,7 +185,8 @@ namespace Sim.Core.Bots
         public T0World Load(string stageId, T0Config? config = null)
         {
             T0Stage stage = FindStage(stageId);
-            LayoutDescriptor layout = stage.Generate(Seed).Layout;
+            config ??= _config;
+            LayoutDescriptor layout = stage.GenerateForPlayers(Seed, config.Players);
             return Start(stage, layout, config);
         }
 
