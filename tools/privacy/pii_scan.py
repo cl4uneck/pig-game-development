@@ -43,7 +43,9 @@ RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 RE_PHONE = re.compile(
     r"(?<![\w.+])(?:\+\d[\d\s().\-]{6,}\d|\(?\d{2,4}\)?[\s.\-]\d{3}[\s.\-]\d{2,4}(?:[\s.\-]\d{2,4})?)(?![\w])")
 RE_PATH = re.compile(r"(?i)(?:/Users/|/home/|\b[A-Z]:[\\/]+Users[\\/]+)\S*")
-RE_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d])")
+# A letter followed by a dot can prefix an address in an identifier. Do not
+# take a four-octet slice from a longer dotted numeric sequence.
+RE_IPV4 = re.compile(r"(?:(?<![\d.])|(?<=[^\W\d_]\.))(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
 RE_V6CAND = re.compile(r"(?<![0-9A-Fa-f:.])[0-9A-Fa-f:.]{2,}(?![0-9A-Fa-f:])")
 RE_V4PORT = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?!\d)")
 RE_V6PORT = re.compile(r"\[[0-9A-Fa-f:.]+\]:\d{1,5}")

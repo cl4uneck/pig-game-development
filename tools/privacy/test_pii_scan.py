@@ -113,6 +113,17 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(self.counts(json.dumps({"m": text}))["ipv6"], 1, text)
         self.assertEqual(self.counts(json.dumps({"m": "time 10:20:30"}))["ipv6"], 0)
 
+    def test_ipv4_in_compound_identifiers(self):
+        for value in ("slot.192.0.2.1", "nested.slot.198.51.100.42", "192.0.2.1"):
+            with self.subTest(value=value):
+                report = pii_scan.scan_lines([json.dumps({"slotId": value})], LABELS)
+                self.assertEqual(report["counts"]["ipv4"], 1)
+                self.assertNotIn(value, json.dumps(report))
+        for value in ("slot.alpha.beta", "1.2.3", "1.2.3-rc.1+build.ci",
+                      "slot.256.0.0.1", "1.2.3.4.5", "slot.1.2.3.4.5"):
+            with self.subTest(value=value):
+                self.assertEqual(self.counts(json.dumps({"slotId": value}))["ipv4"], 0)
+
     def test_profile_fields_without_label(self):
         for key in ("displayName", "steamPersona", "hostName", "display_name"):
             rep = pii_scan.scan_lines([json.dumps({key: "fixture-unlisted-pig"})], LABELS)
