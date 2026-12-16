@@ -122,16 +122,17 @@ namespace Pig.Net.Tests
             _host = LoopbackPeer.StartHost(key);
             var guest = Join(key);
             var hostSnapshots = new Dictionary<long, ISimSnapshot>();
-            _host.Manager.NetworkTickSystem.Tick += () =>
+            var hostPeer = _host;
+            hostPeer.Manager.NetworkTickSystem.Tick += () =>
             {
-                var snapshot = _host.LatestSnapshot;
+                var snapshot = hostPeer.LatestSnapshot;
                 if (snapshot != null) hostSnapshots[snapshot.Tick] = snapshot;
             };
 
             yield return Until(() => guest.ControllerPeerId != 0 && guest.LatestSnapshot != null,
                 "Guest did not receive a K-snapshot");
             var initial = guest.LatestSnapshot;
-            var tick = _host.LatestSnapshot.Tick + 10;
+            var tick = hostPeer.LatestSnapshot.Tick + 15;
             var input = new SimCommand(tick, LoopbackPeer.GuestPigId, 1, LoopbackPeer.MoveInputKind, 1);
             Assert.That(guest.TrySendInput(new SimCommand(tick, 1, 1, LoopbackPeer.MoveInputKind, 1)), Is.False);
             Assert.That(guest.TrySendInput(input), Is.True);
@@ -148,6 +149,10 @@ namespace Pig.Net.Tests
             Assert.That(replica.Pigs.Count, Is.EqualTo(2));
             Assert.That(replica.Pigs[0].Position.X, Is.GreaterThan(initial.Pigs[0].Position.X));
             Assert.That(replica.Pigs[1].ControllerPeerId, Is.EqualTo(guest.Manager.LocalClientId));
+            // The input is sent twice. The replica must show exactly one step, even if
+            // the first snapshot we receive after confirmation is from a later tick.
+            var guestTravel = replica.Pigs[1].Position.X - initial.Pigs[1].Position.X;
+            Assert.That(guestTravel, Is.EqualTo(SimTick.SecondsPerTick).Within(0.0001));
             var host = hostSnapshots[replica.Tick];
             Assert.That(replica, Is.Not.SameAs(host));
             var hostHash = host.ComputeWorldHash();

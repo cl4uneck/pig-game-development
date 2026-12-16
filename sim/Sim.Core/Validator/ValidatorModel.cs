@@ -33,9 +33,17 @@ namespace Sim.Core.Validator
     /// <summary>A passage tag requirement. <see cref="Verified"/> mirrors the schema's crowd_verified param.</summary>
     public sealed class RequirementDef
     {
+        public const string LatchTag = "tag.passage.latch";
         public string TagId { get; }
         public bool Verified { get; }
-        public RequirementDef(string tagId, bool verified = false) => (TagId, Verified) = (tagId, verified);
+        public bool LatchSplint { get; }
+
+        public RequirementDef(string tagId, bool verified = false, bool latchSplint = false)
+        {
+            if (latchSplint && tagId != LatchTag)
+                throw new ArgumentException("Only a latch can require splint preparation.", nameof(latchSplint));
+            (TagId, Verified, LatchSplint) = (tagId, verified, latchSplint);
+        }
     }
 
     public sealed class NodeDef

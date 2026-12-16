@@ -1,4 +1,5 @@
 using System;
+using Vector3 = System.Numerics.Vector3;
 using Sim.Core;
 using Sim.Core.Snapshot;
 using Unity.Collections;
@@ -6,13 +7,15 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Pig.Telemetry.PlayMode.Tests")]
+
 namespace Pig.Net
 {
     /// <summary>One endpoint of the T1 host/guest probe. Use one instance per manager.</summary>
     public sealed class LoopbackPeer : IDisposable
     {
         private const string SlotMessage = "Pig.T1.ControllerPeerId";
-        private const string Address = "127.0.0.1";
+        internal const string Address = "127.0.0.1";
         private readonly UnityTransport _transport;
 
         public NetworkManager Manager { get; }
@@ -24,10 +27,39 @@ namespace Pig.Net
         public const int GuestPigId = 2;
         public const int MoveInputKind = 1;
         public ISimSnapshot LatestSnapshot => _replication.LatestSnapshot;
+        public Vector3 LocalPosition => _replication.LocalPosition;
+        public long LocalTick => _replication.LocalTick;
+        public event Action<long> SnapshotReceived
+        {
+            add => _replication.SnapshotReceived += value;
+            remove => _replication.SnapshotReceived -= value;
+        }
+        /// <summary>Distance the local pig actually moved while applying a snapshot with outstanding input.</summary>
+        public event Action<long, float> Reconciled
+        {
+            add => _replication.Reconciled += value;
+            remove => _replication.Reconciled -= value;
+        }
+        /// <summary>Difference between the owner's historical target and the host position at the same tick.</summary>
+        public event Action<long, float> OwnerDivergence
+        {
+            add => _replication.OwnerDivergence += value;
+            remove => _replication.OwnerDivergence -= value;
+        }
+        public bool TryGetRemotePosition(out long tick, out Vector3 position) =>
+            _replication.TryGetRemotePosition(out tick, out position);
 
         /// <summary>Sends a guest movement command. Application is confirmed in a later snapshot.</summary>
         public bool TrySendInput(SimCommand command) => _replication.TrySendInput(command);
 
+        /// <summary>Raised on the guest after accepting a newer snapshot, before the next message.</summary>
+        public event Action<long> SnapshotAccepted
+        {
+            add => _replication.SnapshotAccepted += value;
+            remove => _replication.SnapshotAccepted -= value;
+        }
+
+        internal LoopbackReplication Replication => _replication;
         private readonly LoopbackReplication _replication;
 
         // Host only: guest that holds the slot from approval on. NGO calls the approval callback and
@@ -38,15 +70,18 @@ namespace Pig.Net
         // still applies Approved = true after the guest has left, adding it to ConnectedClients.
         private NetworkManager.ConnectionApprovalResponse _slotResponse;
 
-        public static LoopbackPeer StartHost(Guid lobbyKey) => new LoopbackPeer(lobbyKey, 0, true);
+        public static LoopbackPeer StartHost(Guid lobbyKey, ushort port = 0,
+            LoopbackProfile profile = LoopbackProfile.P0, MovementMode mode = MovementMode.Prediction) =>
+            new LoopbackPeer(lobbyKey, port, true, profile, mode);
 
-        public static LoopbackPeer StartClient(Guid lobbyKey, ushort port)
+        public static LoopbackPeer StartClient(Guid lobbyKey, ushort port,
+            LoopbackProfile profile = LoopbackProfile.P0, MovementMode mode = MovementMode.Prediction)
         {
             if (port == 0) throw new ArgumentOutOfRangeException(nameof(port));
-            return new LoopbackPeer(lobbyKey, port, false);
+            return new LoopbackPeer(lobbyKey, port, false, profile, mode);
         }
 
-        private LoopbackPeer(Guid lobbyKey, ushort port, bool host)
+        private LoopbackPeer(Guid lobbyKey, ushort port, bool host, LoopbackProfile profile, MovementMode mode)
         {
             if (lobbyKey == Guid.Empty) throw new ArgumentException("Missing lobby key", nameof(lobbyKey));
             var root = new GameObject(host ? "T1 Host" : "T1 Guest");
@@ -59,6 +94,7 @@ namespace Pig.Net
                 Manager.NetworkConfig = new NetworkConfig
                 {
                     NetworkTransport = _transport,
+                    ProtocolVersion = (ushort)mode,
                     EnableSceneManagement = false,
                     TickRate = SimTick.Hz,
                     ConnectionApproval = true,
@@ -83,15 +119,15 @@ namespace Pig.Net
                         _slotResponse = response;
                     };
                     Manager.OnClientConnectedCallback += OnConnected;
-                    if (!Manager.StartHost() || Port == 0)
+                    if (!LoopbackDriver.Start(Manager, true, profile) || Port == 0)
                         throw new InvalidOperationException("UTP host did not bind a localhost port");
                 }
                 else
                 {
-                    if (!Manager.StartClient()) throw new InvalidOperationException("UTP client did not start");
+                    if (!LoopbackDriver.Start(Manager, false, profile)) throw new InvalidOperationException("UTP client did not start");
                     Manager.CustomMessagingManager.RegisterNamedMessageHandler(SlotMessage, ReceiveSlot);
                 }
-                _replication = new LoopbackReplication(this, host);
+                _replication = new LoopbackReplication(this, host, mode);
             }
             catch
             {
