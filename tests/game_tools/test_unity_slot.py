@@ -24,6 +24,12 @@ import unity_slot  # noqa: E402
 
 
 class UnitySlotLauncherTests(unittest.TestCase):
+    def test_editor_discovery_allows_windows_cold_start(self):
+        result = subprocess.CompletedProcess([], 0, '{"data": {"instances": []}}', '')
+        with patch.object(unity_slot.subprocess, "run", return_value=result) as run:
+            self.assertEqual(unity_slot.read_editors(["fake-status"], status=True), [])
+        self.assertGreaterEqual(run.call_args.kwargs["timeout"], 30)
+
     def test_uses_versioned_python_when_python3_is_too_old(self):
         shell = shutil.which("sh")
         if shell is None and os.name == "nt":
@@ -96,8 +102,8 @@ class UnitySlotTests(unittest.TestCase):
         events = [json.loads(line) for line in getattr(result, stream).splitlines()]
         return events[0] if len(events) == 1 else events
 
-    def acquire(self, *options, pid=None):
-        return self.call("acquire", "--pid", str(pid or os.getpid()), "--timeout", "0", *options)
+    def acquire(self, *options, pid=None, code=0):
+        return self.call("acquire", "--pid", str(pid or os.getpid()), "--timeout", "0", *options, code=code)
 
     def wait_for_slot(self, *options):
         process = subprocess.Popen(self.cli("acquire", "--pid", str(os.getpid()), "--timeout", "15",
@@ -156,6 +162,57 @@ class UnitySlotTests(unittest.TestCase):
         self.queued(later_waiter)
         self.release(next_token)
         self.granted(later_waiter)
+
+    def assert_project_blocked(self, project):
+        alias = str(project / ".." / project.name)
+        blocked = self.acquire("--project-path", alias, code=1)
+        self.assertEqual((blocked["event"], blocked["occupied"]), ("timeout", 1))
+        marker = self.root / "started"
+        command = ("run", "--project-path", alias, "--timeout", "0", "--", sys.executable,
+                   "-B", "-c", "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", str(marker))
+        self.assertEqual(self.call(*command, code=1, stream="stderr")["event"], "timeout")
+        self.assertFalse(marker.exists())
+        other = self.acquire("--project-path", str(self.root / "other"))
+        self.assertEqual(other["event"], "acquired")
+        self.release(other["token"])
+
+    def test_reserved_project_blocks_acquire_and_run_until_release(self):
+        project = self.root / "game"
+        project.mkdir()
+        token = self.acquire("--project-path", str(project))["token"]
+        self.assert_project_blocked(project)
+        self.release(token)
+        self.assertEqual(self.acquire("--project-path", str(project))["event"], "acquired")
+
+    def test_external_project_blocks_acquire_and_run_until_editor_exits(self):
+        project = self.root / "game"
+        project.mkdir()
+        self.editors({"pid": 9121, "projectPath": str(project)})
+        self.assert_project_blocked(project)
+        self.editors()
+        events = self.call("run", "--project-path", str(project), "--timeout", "0", "--",
+                           sys.executable, "-B", "-c", "pass", stream="stderr")
+        self.assertEqual([event["event"] for event in events], ["acquired", "released"])
+
+    def test_pid_matched_editor_blocks_its_project_but_counts_only_once(self):
+        project = str(self.root / "game")
+        self.acquire()
+        self.editors({"pid": os.getpid(), "project": project})
+        blocked = self.acquire("--project-path", project, code=1)
+        self.assertEqual(blocked["event"], "timeout")
+        self.assertEqual(blocked["external_editors"], [])
+        self.assertEqual(blocked["occupied"], 1)
+        self.assertEqual(self.acquire()["event"], "acquired")
+
+    def test_waiter_for_busy_project_keeps_fifo_priority(self):
+        project = str(self.root / "game")
+        first = self.acquire("--project-path", project)["token"]
+        waiting = self.wait_for_slot("--project-path", project)
+        self.queued(waiting)
+        later = self.acquire("--project-path", str(self.root / "other"), code=1)
+        self.assertEqual(later["event"], "timeout")
+        self.release(first)
+        self.granted(waiting)
 
     def test_exclusive_drains_the_pool_and_blocks_later_ordinary_request(self):
         first = self.acquire()["token"]
@@ -312,7 +369,12 @@ class UnitySlotTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX permissions")
     def test_state_modes_survive_restrictive_umask_and_replacement(self):
-        self.state = self.root / "new-state"
+        # On macOS, /tmp has group wheel (gid 0); a non-member's mkdir inherits gid 0
+        # and chmod(0o2770) silently strips setgid unless the parent uses the user's group.
+        isolated = self.root / "user-group"
+        isolated.mkdir()
+        os.chown(isolated, -1, os.getgid())
+        self.state = isolated / "new-state"
         previous = os.umask(0o077)
         try:
             token = self.acquire()["token"]

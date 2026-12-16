@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Sim.Core.Bots;
+using Sim.Core.LevelGen;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -38,6 +39,98 @@ public class BotsTests
         Assert.Equal(new[] { "start.spawn", "feeder.feeder", "yard.ditch" }, world.Route);
         Assert.Equal(1, world.Pigs[0].Meals);
         Assert.Equal(0, world.UnreachableGoals);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RouteReplaysEveryArrivalWithOrWithoutStop(bool stop)
+    {
+        (ulong AfterInput, ulong AfterResume, ulong Final) Run()
+        {
+            T0Session session = T0Content.Session(1, new T0Config(players: 1));
+            T0World world = session.Load(T0Content.StageId);
+            session.Bot(1, T0Bot.Route, new Dictionary<string, string> { ["dwell_ticks"] = "0" });
+            session.Step(3);
+            Assert.True(world.Pigs[0].IsMoving);
+            if (stop) Assert.True(session.Input(1, 4, [(T0CommandKind.Stop, 0, 0)]));
+            session.Step(1);
+            Assert.Equal(!stop, world.Pigs[0].IsMoving);
+            ulong afterInput = world.StateHash();
+            session.Step(1);
+            Assert.True(world.Pigs[0].IsMoving);
+            ulong afterResume = world.StateHash();
+            session.Step(8998);
+            Assert.Equal(new[] { "start.spawn", "feeder.feeder", "yard.ditch" }, world.Route);
+            Assert.Equal(1, world.Pigs[0].Meals);
+            Assert.True(world.Escaped);
+            Assert.Equal(0, world.RejectedCommands);
+            Assert.Equal(0, world.UnreachableGoals);
+            return (afterInput, afterResume, world.StateHash());
+        }
+
+        Assert.Equal(Run(), Run());
+    }
+
+    [Theory]
+    [InlineData("feeder.feeder")]
+    [InlineData("yard.ditch")]
+    public void RouteFinishesTheLastSegmentAfterStopInsideTargetCell(string target)
+    {
+        T0Session session = T0Content.Session(1);
+        T0World world = session.Load(T0Content.StageId);
+        session.Bot(1, T0Bot.Route);
+        T0Pig pig = world.Pigs[0];
+        while (world.Tick < 9000 && world.Map.KeyPointAt(pig.X, pig.Z)?.Id != target) session.Step(1);
+        Assert.True(pig.IsMoving);
+        Assert.True(session.Input(1, world.Tick + 1, [(T0CommandKind.Stop, 0, 0)]));
+        session.Step(9000);
+        Assert.Equal(new[] { "start.spawn", "feeder.feeder", "yard.ditch" }, world.Route);
+        Assert.Equal(1, pig.Meals);
+        Assert.True(world.Escaped);
+    }
+
+    [Fact]
+    public void RouteDoesNotSkipAnIsolatedFeederEvenWhenTheExitIsReachable()
+    {
+        var layout = LayoutDescriptor.FromPlacements(1, "stage.test", new string('a', 64), new string('b', 64),
+            [new SlotPlacement("pen", "module.pen", "main", 0)], null);
+        var graph = new ModuleGraph("module.pen", "main", 0, 0, 5000, 1000,
+            [new("a", 500, 500), new("b", 1500, 500), new("c", 4500, 500)],
+            [new("a", "b", 1000)],
+            [new("spawn", "a", "spawn"), new("exit", "b", "exit"), new("food", "c", "objective")]);
+        T0Map map = T0Map.Build(layout, new Dictionary<string, (int, int)> { ["pen"] = (0, 0) },
+            new Dictionary<(string, string), ModuleGraph> { [("module.pen", "main")] = graph }, "pen", "pen");
+        var world = new T0World(map, 1, new T0Config(siblings: 0));
+        world.SetController(1, new T0Bot(world, 1, T0Bot.Route, null));
+        world.Step(10 * SimTick.Hz);
+        Assert.InRange(world.UnreachableGoals, 1, 11);
+        Assert.Equal(new[] { "pen.spawn" }, world.Route);
+        Assert.Equal(0, world.Pigs[0].Meals);
+        Assert.False(world.Escaped);
+    }
+
+    [Theory]
+    [InlineData(T0Bot.Idle, false, false)]
+    [InlineData(T0Bot.Wander, true, false)]
+    [InlineData(T0Bot.Forage, true, true)]
+    public void OtherPoliciesReplayMovementAndFeedingAfterStop(string policy, bool moves, bool eats)
+    {
+        ulong Run()
+        {
+            T0Session session = T0Content.Session(1);
+            T0World world = session.Load(T0Content.StageId);
+            session.Bot(1, policy, new Dictionary<string, string> { ["dwell_ticks"] = "0" });
+            session.Step(3);
+            Assert.True(session.Input(1, 4, [(T0CommandKind.Stop, 0, 0)]));
+            session.Step(9000);
+            Assert.Equal(moves, world.Pigs[0].MovedMm > 0);
+            Assert.Equal(eats, world.Pigs[0].Meals > 0);
+            Assert.Equal(0, world.RejectedCommands);
+            return world.StateHash();
+        }
+
+        Assert.Equal(Run(), Run());
     }
 
     [Fact]

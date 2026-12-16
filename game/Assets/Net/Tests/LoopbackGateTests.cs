@@ -9,6 +9,7 @@ using System.Text;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using Sim.Core;
+using Sim.Core.LevelGen;
 using Sim.Core.Snapshot;
 using Unity.Collections;
 using Unity.Netcode;
@@ -22,7 +23,6 @@ namespace Pig.Net.Tests
 {
     public sealed class LoopbackGateTests
     {
-        private const int Commands = 60 * SimTick.Hz;
         private LoopbackPeer _host;
         private LoopbackPeer _guest;
         private readonly List<string> _errors = new();
@@ -42,6 +42,35 @@ namespace Pig.Net.Tests
         {
             var args = flag == "--lobby-key" ? new[] { flag, value } : new[] { "--lobby-key", "test", flag, value };
             Assert.Throws<ArgumentException>(() => new LoopbackTestApi(args));
+        }
+
+        [UnityTest]
+        public IEnumerator HostPlacementsReachGuest()
+        {
+            yield return Connect("P0");
+            var reserve = Enumerable.Range(0, 20)
+                .Select(i => new SlotPlacement($"lane_{i:D2}", "module.lane", "greybox", i % 4)).ToArray();
+            var candidates = reserve.Concat(reserve.Select(s =>
+                new SlotPlacement(s.SlotId, s.ModuleId, "alternate", s.Rotation)));
+            var generator = new LayoutGenerator("stage.test", new string('a', 64), candidates, reserve);
+            var received = new Queue<LayoutDescriptor>();
+            using var channel = new LayoutChannel(_guest.Manager, received.Enqueue);
+            using var sha = SHA256.Create();
+            var placements = new HashSet<string>();
+            for (ulong seed = 1; seed <= 20; seed++)
+            {
+                var layout = generator.Generate(seed, new string('b', 64), _ => null,
+                    seed % 2 == 0 ? 1 : (int?)null).Layout;
+                placements.Add(string.Join(",", layout.Slots.Select(s => s.VariationId)));
+                LayoutChannel.Send(_host.Manager, _guest.ControllerPeerId, layout);
+                yield return Until(() => received.Count != 0);
+                var guest = received.Dequeue();
+                string expected = BitConverter.ToString(sha.ComputeHash(layout.CanonicalBytes()));
+                string actual = BitConverter.ToString(sha.ComputeHash(guest.CanonicalBytes()));
+                TestContext.WriteLine($"seed={seed} host={expected} guest={actual}");
+                Assert.AreEqual(expected, actual, $"seed={seed}");
+            }
+            Assert.Greater(placements.Count, 1);
         }
 
         [UnityTest]
@@ -139,18 +168,26 @@ namespace Pig.Net.Tests
         [UnityTest, Timeout(120000)] public IEnumerator PredictionP2() => Measure(MovementMode.Prediction);
         [UnityTest, Timeout(120000)] public IEnumerator OwnerP2() => Measure(MovementMode.Owner);
 
-        private IEnumerator Measure(MovementMode mode)
+        // Short reference traces for the GPU replay. Only the two full P2 minutes decide A/B.
+        [UnityTest] public IEnumerator ReferenceP0() => Measure(MovementMode.Owner, LoopbackProfile.P0);
+        [UnityTest] public IEnumerator ReferenceP1() => Measure(MovementMode.Owner, LoopbackProfile.P1);
+        [UnityTest] public IEnumerator ReferenceP3() => Measure(MovementMode.Owner, LoopbackProfile.P3);
+
+        private IEnumerator Measure(MovementMode mode, LoopbackProfile profile = LoopbackProfile.P2)
         {
+            bool gate = profile == LoopbackProfile.P2;
+            int commands = (gate ? 60 : 8) * SimTick.Hz;
+            int lead = profile == LoopbackProfile.P3 ? 24 : 15;
             _errors.Clear();
             Application.logMessageReceived += RecordError;
             var key = Guid.NewGuid().ToString();
-            var api = new LoopbackTestApi("--port", "0", "--lobby-key", key, "--netprofile", "P2");
+            var api = new LoopbackTestApi("--port", "0", "--lobby-key", key, "--netprofile", profile.ToString());
             var clock = Clock.StartNew();
             _host = api.StartHost(mode);
             ushort bound = _host.Port;
             _guest = api.StartClient(bound, mode);
-            var hostPositions = new Dictionary<long, Vector3>();
-            void Capture() => hostPositions[_host.LatestSnapshot.Tick] = _host.LatestSnapshot.Pigs[0].Position;
+            var hostPositions = new Dictionary<long, PigSnapshot>();
+            void Capture() => hostPositions[_host.LatestSnapshot.Tick] = _host.LatestSnapshot.Pigs[0];
             _host.Manager.NetworkTickSystem.Tick += Capture;
             yield return Until(() => _guest.ControllerPeerId != 0 && _guest.TryGetRemotePosition(out _, out _));
             double connect = clock.Elapsed.TotalMilliseconds;
@@ -162,13 +199,15 @@ namespace Pig.Net.Tests
             var errors = new List<float>();
             var corrections = new List<float>();
             var inputLog = new List<object>();
+            var npcLog = new List<object>();
+            var frames = new List<object>();
             var correctionLog = new List<object>();
             var ownerDivergenceLog = new List<object>();
             long first = 0, last = 0;
             var received = new HashSet<long>();
             _guest.SnapshotReceived += tick =>
             {
-                if (first > 0 && tick >= first && tick < first + Commands) received.Add(tick);
+                if (first > 0 && tick >= first && tick < first + commands) received.Add(tick);
             };
             _guest.OwnerDivergence += (tick, meters) => ownerDivergenceLog.Add(new { tick, meters });
             _guest.Reconciled += (tick, meters) =>
@@ -186,8 +225,8 @@ namespace Pig.Net.Tests
             long started = previous;
             void Input()
             {
-                if (intervals.Count >= Commands) return;
-                if (first == 0) first = _guest.LatestSnapshot.Tick + 15;
+                if (intervals.Count >= commands) return;
+                if (first == 0) first = _guest.LatestSnapshot.Tick + lead;
                 long tick = first + intervals.Count;
                 int direction = intervals.Count / SimTick.Hz % 2 == 0 ? 1 : -1;
                 float before = _guest.LocalPosition.X;
@@ -196,7 +235,7 @@ namespace Pig.Net.Tests
                 float dx = _guest.LocalPosition.X - before;
                 if (!sent || _guest.LocalTick != tick || Math.Abs(dx - direction * SimTick.SecondsPerTick) > 0.00001)
                     _errors.Add($"input tick {tick}");
-                inputLog.Add(new { tick, localTick = _guest.LocalTick, dx });
+                inputLog.Add(new { tick, localTick = _guest.LocalTick, dx, x = _guest.LocalPosition.X });
                 long now = Clock.GetTimestamp();
                 intervals.Add(now - previous);
                 previous = now;
@@ -205,15 +244,31 @@ namespace Pig.Net.Tests
             long displayed = 0;
             Vector3 prior = default;
             float jump = 0;
-            while (intervals.Count < Commands || _guest.LatestSnapshot.Tick < first + Commands)
+            float lastX = float.NaN;
+            long lastDisplayed = 0;
+            while (intervals.Count < commands || _guest.LatestSnapshot.Tick < first + commands)
             {
                 Assert.That(clock.Elapsed.TotalSeconds, Is.LessThan(100));
                 if (_guest.TryGetRemotePosition(out long tick, out var position) && tick > displayed)
                 {
-                    errors.Add(Vector3.Distance(position, hostPositions[tick]));
+                    var host = hostPositions[tick].Position;
+                    errors.Add(Vector3.Distance(position, host));
+                    // Pig 1 moves only on X. Guard this invariant before exporting the scalar trace.
+                    if (host.Y != 0 || host.Z != 0 || position.Y != 0 || position.Z != 0)
+                        _errors.Add($"NPC left the X axis at {tick}");
+                    float speed = hostPositions[tick].Velocity.Length();
+                    if (speed != 3f) _errors.Add($"unexpected NPC speed at {tick}");
+                    npcLog.Add(new { tick, speed, host = (double)host.X, guest = (double)position.X });
                     if (displayed != 0) jump = Math.Max(jump, Vector3.Distance(position, prior));
                     prior = position;
                     displayed = tick;
+                }
+                // Keep the last state until the next change, including corrections between input ticks.
+                if (lastX != _guest.LocalPosition.X || displayed != lastDisplayed)
+                {
+                    lastX = _guest.LocalPosition.X;
+                    lastDisplayed = displayed;
+                    frames.Add(new { time = Clock.GetTimestamp() - started, x = lastX, npc = prior.X });
                 }
                 yield return null;
             }
@@ -230,16 +285,17 @@ namespace Pig.Net.Tests
             _guest.Manager.Shutdown();
             yield return Until(() => _host.ControllerPeerId == 0 && !_guest.Manager.IsListening);
             long disconnect = clock.ElapsedMilliseconds - disconnectStart;
-            Assert.That(errors.Count, Is.GreaterThan(Commands / 2));
-            Assert.That(corrections.Count, Is.GreaterThan(Commands / 2));
-            Assert.That(last, Is.GreaterThanOrEqualTo(first + Commands - 1));
+            Assert.That(errors.Count, Is.GreaterThan(commands / 2));
+            Assert.That(displayed, Is.GreaterThanOrEqualTo(first + commands - 9));
+            Assert.That(corrections.Count, Is.GreaterThan(commands / 2));
+            Assert.That(last, Is.GreaterThanOrEqualTo(first + commands - 1));
             Assert.That(ownerDivergenceLog.Count > 0, Is.EqualTo(mode == MovementMode.Owner));
             float divergence = Percentile(errors, 95);
             float correction = Percentile(corrections, 95);
             int jerks = corrections.Count(value => value > 0.3f);
             // One unreliable snapshot per tick. Count late arrivals as delivered, even if
             // the replica has already discarded them for display.
-            double loss = 1.0 - (double)received.Count / Commands;
+            double loss = 1.0 - (double)received.Count / commands;
             var metrics = new
             {
                 rtt_ms = rtt, packet_loss_ratio = loss, bytes_in_per_sec = incoming, bytes_out_per_sec = outgoing,
@@ -248,17 +304,19 @@ namespace Pig.Net.Tests
             };
             var dir = Path.GetFullPath(Path.Combine(Application.dataPath, "../../Reports/C5.3"));
             Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, $"P2-{mode}");
+            var path = Path.Combine(dir, $"{profile}-{mode}");
             var report = Report(api, bound, mode, metrics, intervals, previous - started);
             Assert.That(report, Does.Not.Contain(key));
             File.WriteAllText(path + ".json", report);
             File.WriteAllText(path + "-ticks.json", JsonConvert.SerializeObject(new
             {
-                first, last, jump, correction, jerks, inputLog, correctionLog, ownerDivergenceLog
+                first, last, jump, correction, jerks, inputLog, correctionLog, ownerDivergenceLog,
+                npcLog, frames, elapsed, txStart = start.TxTotalBytes, txEnd = end.TxTotalBytes
             }));
-            Debug.Log($"C5.3 {mode} {JsonConvert.SerializeObject(metrics)} jump={jump} correction95={correction} jerks={jerks}");
+            Debug.Log($"C5.3 {profile} {mode} {JsonConvert.SerializeObject(metrics)} jump={jump} correction95={correction} jerks={jerks}");
             Assert.That(_errors, Is.Empty);
-            Assert.That(confirmed ?? -1, Is.GreaterThan(first + Commands - 15));
+            if (!gate) yield break;
+            Assert.That(confirmed ?? -1, Is.GreaterThan(first + commands - lead));
             Assert.That(rtt, Is.Positive);
             Assert.That(loss, Is.InRange(0.01, 0.10));
             Assert.That(divergence, Is.LessThanOrEqualTo(0.3f));
@@ -288,7 +346,7 @@ namespace Pig.Net.Tests
             var run = new
             {
                 seed = 61, repeat_index = 1, ticks = intervals.Count, outcome = _errors.Count == 0 ? "completed" : "error",
-                route = new[] { "P2", mode.ToString() }, state_hashes = Array.Empty<object>(), errors = _errors,
+                route = new[] { api.Profile.ToString(), mode.ToString() }, state_hashes = Array.Empty<object>(), errors = _errors,
                 tick_clock_ticks = intervals, elapsed_clock_ticks = elapsed, performance
             };
             return JsonConvert.SerializeObject(new

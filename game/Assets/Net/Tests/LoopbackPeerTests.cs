@@ -17,6 +17,72 @@ namespace Pig.Net.Tests
         private readonly List<LoopbackPeer> _guests = new List<LoopbackPeer>();
 
         [UnityTest]
+        public IEnumerator AdmissionAloneDoesNotGiveTheGuestAPig()
+        {
+            var key = Guid.NewGuid();
+            _host = LoopbackPeer.StartHost(key);
+            var guest = LoopbackPeer.StartClient(key, _host.Port);
+            _guests.Add(guest);
+            yield return Until(() => guest.Manager.IsConnectedClient, "Guest not admitted");
+            long tick = _host.LatestSnapshot?.Tick ?? 0;
+            yield return Until(() => _host.LatestSnapshot?.Tick >= tick + 5, "Host did not advance");
+            Assert.That(_host.ControllerPeerId, Is.Zero, "A new guest has not chosen a sibling yet");
+            Assert.That(_host.LatestSnapshot.Pigs.All(p => p.ControllerPeerId == 0), Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator ChoiceRoutesInputAndResumeRestoresTheSameSibling()
+        {
+            var key = Guid.NewGuid();
+            _host = LoopbackPeer.StartHost(key);
+            var guest = LoopbackPeer.StartClient(key, _host.Port);
+            _guests.Add(guest);
+            yield return Until(() => guest.ChoiceDeadline.HasValue, "No sibling offer");
+            Assert.That(guest.TryChooseSibling(3), Is.False);
+            Assert.That(guest.TryChooseSibling(1), Is.True);
+            Assert.That(guest.TryChooseSibling(2), Is.False);
+            yield return Until(() => guest.LatestSnapshot != null, "Choice not replicated");
+            Assert.That(guest.ControlledPigId, Is.EqualTo(1));
+            long tick = guest.LatestSnapshot.Tick + 10;
+            Assert.That(guest.TrySendInput(new SimCommand(tick, 2, 1, LoopbackPeer.MoveInputKind, 1)), Is.False);
+            Assert.That(guest.TrySendInput(new SimCommand(tick, 1, 1, LoopbackPeer.MoveInputKind, -1)), Is.True);
+            yield return Until(() => guest.LatestSnapshot.GetConfirmedInputTick(1) == tick, "Input not applied");
+            Guid ticket = guest.ReturnTicket;
+            Assert.That(ticket, Is.Not.EqualTo(Guid.Empty));
+            guest.Manager.Shutdown();
+            yield return Until(() => _host.LatestSnapshot.Pigs[0].ControllerPeerId == 0, "AI not restored");
+            Assert.That(_host.LatestSnapshot.GetConfirmedInputTick(1), Is.Null);
+            Assert.That(_host.LatestSnapshot.Pigs[0].Velocity.X, Is.EqualTo(3f));
+            var next = LoopbackPeer.StartClient(key, _host.Port, returnTicket: ticket);
+            _guests.Add(next);
+            yield return Until(() => next.LatestSnapshot != null, "Resume required another choice");
+            Assert.That(next.ControlledPigId, Is.EqualTo(1));
+            Assert.That(next.ReturnTicket, Is.Not.EqualTo(ticket));
+        }
+
+        [UnityTest, Timeout(40000)]
+        public IEnumerator SilentGuestGetsNearestSiblingAtTwentySeconds()
+        {
+            var key = Guid.NewGuid();
+            _host = LoopbackPeer.StartHost(key);
+            long assigned = 0;
+            void Observe()
+            {
+                if (assigned == 0 && _host.ControllerPeerId != 0) assigned = _host.LatestSnapshot.Tick;
+            }
+            _host.Manager.NetworkTickSystem.Tick += Observe;
+            var guest = LoopbackPeer.StartClient(key, _host.Port);
+            _guests.Add(guest);
+            yield return Until(() => guest.ChoiceDeadline.HasValue, "No choice deadline");
+            long deadline = guest.ChoiceDeadline.Value;
+            Assert.That(deadline - (_host.LatestSnapshot?.Tick ?? 0), Is.InRange(19L * SimTick.Hz, 20L * SimTick.Hz));
+            yield return Until(() => guest.LatestSnapshot != null, "No automatic choice", 30);
+            _host.Manager.NetworkTickSystem.Tick -= Observe;
+            Assert.That(assigned, Is.EqualTo(deadline + 1));
+            Assert.That(guest.ControlledPigId, Is.EqualTo(2));
+        }
+
+        [UnityTest]
         public IEnumerator GuestConnectsAndReturnsControlToAiOnDisconnect()
         {
             var key = Guid.NewGuid();
@@ -164,7 +230,7 @@ namespace Pig.Net.Tests
 
         private LoopbackPeer Join(Guid key)
         {
-            var guest = LoopbackPeer.StartClient(key, _host.Port);
+            var guest = LoopbackPeer.StartClient(key, _host.Port, preferredSibling: LoopbackPeer.GuestPigId);
             _guests.Add(guest);
             return guest;
         }
@@ -182,9 +248,9 @@ namespace Pig.Net.Tests
             return held;
         }
 
-        private static IEnumerator Until(Func<bool> done, string failure)
+        private static IEnumerator Until(Func<bool> done, string failure, int seconds = 10)
         {
-            double deadline = Time.realtimeSinceStartupAsDouble + 10;
+            double deadline = Time.realtimeSinceStartupAsDouble + seconds;
             while (!done())
             {
                 if (Time.realtimeSinceStartupAsDouble >= deadline) Assert.Fail(failure);

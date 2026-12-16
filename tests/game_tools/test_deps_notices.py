@@ -140,3 +140,112 @@ class DepsNoticesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(b"--output-dir", result.stdout)
         self.assertIn(b"resolved-version", result.stdout)
+
+    def write_embedded(self, dirname: str, data: dict) -> Path:
+        pkg_dir = self.root / dirname
+        pkg_dir.mkdir(exist_ok=True)
+        pkg_json = pkg_dir / "package.json"
+        self.write_json(pkg_json, data)
+        return pkg_json
+
+    def test_embedded_package_without_manifest_or_lock_red_then_green(self):
+        self.confirm_transport()
+        self.write_embedded("com.example.embedded", {"name": "com.example.embedded", "version": "0.4.2"})
+        # Subdirectory without package.json must be ignored.
+        (self.root / "Samples~").mkdir()
+
+        red = self.run_check("--asset-notices", self.assets)
+        self.assertEqual(red.returncode, 1, red.stderr)
+        report = json.loads(red.stdout)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["errors"], [
+            "com.example.embedded@0.4.2: missing confirmed license or notice text",
+        ])
+        self.assertFalse(self.output.exists())
+
+        self.records["com.example.embedded"] = {
+            "0.4.2": {"license": "Fixture-Embedded", "notice": "Fixture embedded terms."}
+        }
+        self.write_json(self.licenses, self.records)
+
+        green = self.run_check("--asset-notices", self.assets)
+        self.assertEqual(green.returncode, 0, green.stderr or green.stdout)
+        report = json.loads(green.stdout)
+        self.assertTrue(report["ok"])
+        packages = {pkg["name"]: pkg for pkg in report["packages"]}
+        self.assertEqual(packages["com.example.embedded"], {
+            "name": "com.example.embedded",
+            "version": "0.4.2",
+            "source": "embedded",
+            "direct": False,
+            "license": "Fixture-Embedded",
+        })
+        self.assertIn("com.example.direct", packages)
+        self.assertIn("com.example.transport-copy", packages)
+        self.assertIn("com.unity.modules.physics", packages)
+        self.assertIn("com.example.manifest-only", packages)
+
+        markdown = self.output.read_text(encoding="utf-8")
+        self.assertEqual(markdown.count("### com.example.embedded@0.4.2"), 1)
+        self.assertIn("Fixture embedded terms.", markdown)
+        self.assertIn("Fixture built-in terms.", markdown)
+        self.assertIn("Fixture transport terms.", markdown)
+
+    def test_embedded_package_with_file_lock_and_external_local(self):
+        self.confirm_transport()
+        self.write_embedded("custom-embedded-dir", {"name": "com.example.embedded-locked", "version": "2.1.0"})
+
+        lock_data = json.loads(self.lock.read_text(encoding="utf-8"))
+        lock_data["dependencies"]["com.example.embedded-locked"] = {
+            "source": "embedded", "version": "file:custom-embedded-dir", "depth": 0,
+        }
+        lock_data["dependencies"]["com.example.external-local"] = {
+            "source": "local", "version": "file:../external-pkg", "depth": 0,
+        }
+        self.write_json(self.lock, lock_data)
+
+        self.records["com.example.external-local"] = {
+            "file:../external-pkg": {"license": "Fixture-External-Local", "notice": "Fixture external local terms."}
+        }
+        self.write_json(self.licenses, self.records)
+
+        red = self.run_check("--asset-notices", self.assets)
+        self.assertEqual(red.returncode, 1, red.stderr)
+        report = json.loads(red.stdout)
+        self.assertEqual(report["errors"], [
+            "com.example.embedded-locked@2.1.0: missing confirmed license or notice text",
+        ])
+
+        self.records["com.example.embedded-locked"] = {
+            "2.1.0": {"license": "Fixture-Embedded-Locked", "notice": "Fixture embedded locked terms."}
+        }
+        self.write_json(self.licenses, self.records)
+
+        green = self.run_check("--asset-notices", self.assets)
+        self.assertEqual(green.returncode, 0, green.stderr or green.stdout)
+        report = json.loads(green.stdout)
+        self.assertTrue(report["ok"])
+        embedded_entries = [p for p in report["packages"] if p["name"] == "com.example.embedded-locked"]
+        self.assertEqual(len(embedded_entries), 1)
+        self.assertEqual(embedded_entries[0]["version"], "2.1.0")
+        self.assertEqual(embedded_entries[0]["source"], "embedded")
+
+        packages = {pkg["name"]: pkg for pkg in report["packages"]}
+        self.assertEqual(packages["com.example.external-local"]["source"], "local")
+        self.assertEqual(packages["com.example.external-local"]["version"], "file:../external-pkg")
+
+        markdown = self.output.read_text(encoding="utf-8")
+        self.assertEqual(markdown.count("### com.example.embedded-locked@2.1.0"), 1)
+        self.assertIn("Fixture embedded locked terms.", markdown)
+        self.assertIn("Fixture external local terms.", markdown)
+
+    def test_duplicate_embedded_package_name_fails(self):
+        self.confirm_transport()
+        self.write_embedded("dir-one", {"name": "com.example.dup", "version": "1.0.0"})
+        self.write_embedded("dir-two", {"name": "com.example.dup", "version": "1.0.0"})
+
+        result = self.run_check("--asset-notices", self.assets)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["ok"])
+        self.assertIn("duplicate embedded package com.example.dup", report["errors"][0])
