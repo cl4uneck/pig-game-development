@@ -114,13 +114,15 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(self.counts(json.dumps({"m": "time 10:20:30"}))["ipv6"], 0)
 
     def test_ipv4_in_compound_identifiers(self):
-        for value in ("slot.192.0.2.1", "nested.slot.198.51.100.42", "192.0.2.1"):
+        for value in ("slot.192.0.2.1", "slot1.192.0.2.1", "slot_.192.0.2.1",
+                      "nested.slot.198.51.100.42", "192.0.2.1"):
             with self.subTest(value=value):
                 report = pii_scan.scan_lines([json.dumps({"slotId": value})], LABELS)
                 self.assertEqual(report["counts"]["ipv4"], 1)
                 self.assertNotIn(value, json.dumps(report))
         for value in ("slot.alpha.beta", "1.2.3", "1.2.3-rc.1+build.ci",
-                      "slot.256.0.0.1", "1.2.3.4.5", "slot.1.2.3.4.5"):
+                      "slot.256.0.0.1", "slot1.256.0.0.1", "1.2.3.4.5",
+                      "10.0.1.2.3", "slot.1.2.3.4.5"):
             with self.subTest(value=value):
                 self.assertEqual(self.counts(json.dumps({"slotId": value}))["ipv4"], 0)
 

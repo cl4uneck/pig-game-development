@@ -23,18 +23,19 @@ class CompoundIdTests(unittest.TestCase):
 
     def test_nested_addresses_block_export_and_check_without_disclosure(self):
         address = "192.0.2.1"
-        for location in ("slots", "conditions"):
-            for check in (False, True):
-                with self.subTest(location=location, check=check):
-                    event = self.event("slot.safe")
-                    if location == "slots":
-                        event["slots"][0]["slotId"] = "slot." + address
-                    else:
-                        event["conditions"][0]["params"]["slotId"] = "slot." + address
-                    result = self.invoke(export_tests.jsonl([event]), check=check)
-                    self.assert_report(result, 1, {"ipv4": 1})
-                    self.assertNotIn(address.encode(), result.stdout + result.stderr)
-                    self.assertFalse(self.output.exists())
+        for prefix in ("slot", "slot1", "slot_"):
+            for location in ("slots", "conditions"):
+                for check in (False, True):
+                    with self.subTest(prefix=prefix, location=location, check=check):
+                        event = self.event("slot.safe")
+                        if location == "slots":
+                            event["slots"][0]["slotId"] = prefix + "." + address
+                        else:
+                            event["conditions"][0]["params"]["slotId"] = prefix + "." + address
+                        result = self.invoke(export_tests.jsonl([event]), check=check)
+                        self.assert_report(result, 1, {"ipv4": 1})
+                        self.assertNotIn(address.encode(), result.stdout + result.stderr)
+                        self.assertFalse(self.output.exists())
 
     def test_clean_compound_ids_remain_readable(self):
         event = self.event("slot.safe")
