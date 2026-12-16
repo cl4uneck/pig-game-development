@@ -80,13 +80,22 @@ namespace Sim.Core.Bots
         public ControllerKind Kind { get; }
         public int PlayerSlot { get; }
         public string Policy { get; }
+        public BotSlot? Assignment { get; }
+        private readonly ResolvedLoadout? _loadout;
 
         public T0Bot(T0World world, int slot, string policy, IReadOnlyDictionary<string, string>? parameters,
-            ControllerKind kind = ControllerKind.Bot)
+            ControllerKind kind = ControllerKind.Bot, BotRoster? roster = null)
         {
             _world = world ?? throw new ArgumentNullException(nameof(world));
             if (Array.IndexOf(Policies, policy) < 0) throw new ArgumentException("Unknown bot policy: " + policy);
             if (world.GetPigBySlot(slot) == null) throw new ArgumentException("Unknown controller slot " + slot);
+            roster ??= world.Config.Roster;
+            if (roster != null && world.GetPigBySlot(slot)!.IsPlayer)
+            {
+                roster.Validate(world.Config.Players);
+                Assignment = roster[slot];
+                _loadout = Assignment.Resolve(world.Seed, slot);
+            }
             Policy = policy;
             PlayerSlot = slot;
             Kind = kind;
@@ -108,15 +117,20 @@ namespace Sim.Core.Bots
         {
             if (Policy == Idle) return;
             T0Pig pig = _world.GetPigBySlot(PlayerSlot)!;
-            if (pig.IsMoving) return;
+            if (pig.IsMoving || tick < pig.ActionEndTick) return;
+            if (Assignment != null && pig.ActionEndTick > 0 &&
+                tick < pig.ActionEndTick + _dwellTicks * Assignment.PauseQuarters / 4) return;
 
             if (_travelling)
             {
                 _travelling = false;
-                _waitUntil = tick + _dwellTicks;
                 T0KeyPoint? at = _world.Map.KeyPointAt(pig.X, pig.Z);
+                bool interact = Assignment != null && at != null && at.Type != "exit";
+                if (interact) Send(queue, tick, T0CommandKind.Interact, 0, 0);
+                else _waitUntil = tick + _dwellTicks;
                 if (at != null && at.Type == "objective" && tick >= pig.NextEatTick && Policy != Wander)
                     Send(queue, tick, T0CommandKind.Eat, 0, 0);
+                if (interact) return;
             }
             if (tick < _waitUntil) return;
 
@@ -126,6 +140,12 @@ namespace Sim.Core.Bots
             _travelling = true;
             Send(queue, tick, T0CommandKind.MoveTo, next.X, next.Z);
         }
+
+        /// <summary>Apply the same assignment to the caller's final outcome (M4 corpus runner).</summary>
+        public RunScoreBreakdown Score(RunOutcome outcome, int stage, double generationMult = 1.0) =>
+            new RunScoringCalculator().CalculateScore(outcome, stage,
+                Assignment?.ScoreMult ?? 1.0, generationMult,
+                (_loadout?.TraitMultCenti ?? 100) / 100.0);
 
         private T0KeyPoint? NextTarget(T0Pig pig, long tick)
         {
@@ -163,6 +183,7 @@ namespace Sim.Core.Bots
             writer.Write(_travelling ? 1 : 0);
             writer.Write(_routeStep);
             writer.Write(_target);
+            Assignment?.WriteState(writer);
         }
     }
 }
