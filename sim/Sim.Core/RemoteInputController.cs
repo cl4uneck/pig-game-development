@@ -16,7 +16,8 @@ namespace Sim.Core
     /// instance: a controller change at that tick binds another source, so the buffered input never
     /// reaches it, even when the same peer gets the pig back after AI. If the host binds this same
     /// instance again after it missed at least one tick, or after a snapshot is applied, the buffer
-    /// starts empty. Input buffered from one peer is dropped when another peer is accepted, and only
+    /// starts empty. The missed tick is counted from the last tick this instance was seen bound: the
+    /// last collection or, before the first collection, the world tick of the last accepted command. Input buffered from one peer is dropped when another peer is accepted, and only
     /// input from the pig's current peer is collected or confirmed.
     /// Collection is deterministic and does not change the world: the same buffered input yields the
     /// same commands, and delivery order or repeated delivery does not change them.
@@ -33,6 +34,7 @@ namespace Sim.Core
             new SortedDictionary<long, SortedDictionary<uint, SimCommand>>();
         private ulong _bufferPeer;
         private long? _lastCollectedTick;
+        private long? _lastBoundTick;
         private int _applyGeneration;
 
         /// <param name="world">Authoritative world that holds the pig's <c>controllerPeerId</c>.</param>
@@ -89,6 +91,7 @@ namespace Sim.Core
             if (command.Tick <= _world.Tick || command.Tick - _world.Tick > _maxTicksAhead) return false;
 
             DropIfRebound(_world.Tick);
+            _lastBoundTick = _world.Tick;
             if (_bufferPeer != senderPeerId)
             {
                 // Input of a previous peer belongs to another assignment.
@@ -130,6 +133,7 @@ namespace Sim.Core
             if (queue == null) throw new ArgumentNullException(nameof(queue));
             DropIfRebound(tick);
             _lastCollectedTick = tick;
+            _lastBoundTick = tick;
             while (_buffer.Count > 0)
             {
                 long first = First(_buffer);
@@ -187,16 +191,20 @@ namespace Sim.Core
         /// <summary>
         /// A bound controller is collected on every tick. A missed tick or an applied snapshot means
         /// this instance was bound again, so input buffered under the earlier binding is dropped.
+        /// The reference point is the last tick this instance was seen bound: its last collection,
+        /// or the world tick at which it accepted a command, so input accepted before the first
+        /// collection is dropped too when the instance misses the tick after it.
         /// </summary>
         private void DropIfRebound(long tick)
         {
             bool rebound = _applyGeneration != _world.ApplyGeneration ||
-                (_lastCollectedTick.HasValue &&
-                    (tick < _lastCollectedTick.Value || tick > _lastCollectedTick.Value + 1));
+                (_lastBoundTick.HasValue &&
+                    (tick < _lastBoundTick.Value || tick > _lastBoundTick.Value + 1));
             if (!rebound) return;
             _buffer.Clear();
             _bufferPeer = 0;
             _lastCollectedTick = null;
+            _lastBoundTick = null;
             _applyGeneration = _world.ApplyGeneration;
         }
 

@@ -253,6 +253,55 @@ public sealed class RemoteInputControllerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SameInstanceRegainingThePigOnTheNextTickBeforeItsFirstCollectionStartsEmpty()
+    {
+        // Tick 0: bind, accept peer 7 input for tick 2. Tick 1: AI only. Tick 2: the same instance, peer 7 again.
+        var host = new Host();
+        var seven = host.BindRemote(PigA, SlotA);
+        Assert.True(host.Assignments.TryScheduleControllerChange(1, PigA, 0, new AiController(SlotA)));
+        Assert.True(host.Assignments.TryScheduleControllerChange(2, PigA, PeerA, seven));
+        var stale = Cmd(2, SlotA, 0, 9);
+        Assert.True(seven.TryReceive(PeerA, stale));
+
+        Assert.Empty(host.Step());
+        Assert.Equal(1, seven.BufferedCount);
+        Assert.Null(host.Confirmed(PigA));
+
+        Assert.Empty(host.Step());
+        Assert.Equal(2, host.World.Tick);
+        Assert.Same(seven, host.Assignments.GetController(PigA));
+        Assert.Equal(0, seven.BufferedCount);
+        Assert.False(seven.TryConfirmApplied(stale));
+        Assert.Null(host.Confirmed(PigA));
+        Assert.True(host.World.TryGetPig(PigA, out var pig));
+        Assert.Equal(Vector3.Zero, pig.Position);
+
+        Assert.True(seven.TryReceive(PeerA, Cmd(3, SlotA, 0, 1)));
+        Assert.Equal(new[] { Cmd(3, SlotA, 0, 1) }, host.Step());
+        Assert.Equal(3, host.Confirmed(PigA));
+    }
+
+    [Fact]
+    public void InputBufferedBeforeTheFirstCollectionReachesAnUninterruptedAssignment()
+    {
+        var host = new Host();
+        var seven = host.BindRemote(PigA, SlotA);
+        Assert.True(seven.TryReceive(PeerA, Cmd(1, SlotA, 0, 1)));
+        Assert.True(seven.TryReceive(PeerA, Cmd(2, SlotA, 0, 2)));
+        Assert.True(seven.TryReceive(PeerA, Cmd(3, SlotA, 0, 3)));
+
+        Assert.Equal(new[] { Cmd(1, SlotA, 0, 1) }, host.Step());
+        Assert.Equal(1, host.Confirmed(PigA));
+        Assert.True(seven.TryReceive(PeerA, Cmd(4, SlotA, 0, 4)));
+        Assert.Equal(new[] { Cmd(2, SlotA, 0, 2) }, host.Step());
+        Assert.Equal(new[] { Cmd(3, SlotA, 0, 3) }, host.Step());
+        Assert.Equal(new[] { Cmd(4, SlotA, 0, 4) }, host.Step());
+        Assert.Equal(4, host.Confirmed(PigA));
+        Assert.True(host.World.TryGetPig(PigA, out var pig));
+        Assert.Equal(new Vector3(10, 0, 0), pig.Position);
+    }
+
+    [Fact]
     public void SameInstanceHandedToAnotherPeerDropsThePreviousPeersInput()
     {
         var host = new Host();
