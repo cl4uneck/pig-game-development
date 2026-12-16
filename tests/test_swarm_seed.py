@@ -190,6 +190,14 @@ class TestValidate(SeedTestCase):
         code, res = ss.run(make_args("validate", self.seed_file(objs), *extra))
         return code, res
 
+    def test_deps_cannot_be_silently_dropped_alongside_depends_on(self):
+        for command in ("validate", "plan", "apply"):
+            with self.subTest(command=command):
+                code, result = self.run_cmd(command, [obj("A", deps=["NEW"])], "--allow-missing-deps")
+                self.assertEqual(code, ss.EXIT_INVALID, result)
+                self.assertTrue(any("`deps`" in e and "`depends_on`" in e for e in result["errors"]))
+                self.assertEqual(self.gh.calls, [])
+
     def test_good_seed(self):
         code, res = self.validate(SEED)
         self.assertEqual(code, 0, res)

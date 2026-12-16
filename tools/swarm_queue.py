@@ -34,8 +34,9 @@
   зонах; `ext:` — при точном равенстве. Остальные зоны — план, не замок (SW-ZONES, 14.12.2026).
 - `unblock` возвращает в `status:ready` (или `status:blocked` при невыполненных зависимостях) карточку
   `status:in-review` без открытого PR и без живого клейма, не менявшуюся дольше
-  `zones.in_review_grace_minutes`, и оставляет комментарий. `--apply` перед таким переходом (и перед
-  `partial_delivery`) перечитывает карточку (состояние, метки, `updated_at`), открытые PR обоих
+  `zones.in_review_grace_minutes`, и оставляет комментарий. Для повторной частичной поставки ждать
+  не нужно, если слияние с `Refs` подтверждено после последнего изменения карточки.
+  `--apply` перед переходом перечитывает карточку (состояние, метки, `updated_at`), открытые PR обоих
   репозиториев и клеймы; данные неполные или снимок устарел — переход пропускается (`skipped`).
   `partial_closed` снимает метку только со свежезакрытой issue.
 - Частичная поставка (SW-PARTIAL, 14.12.2026): если последний слитый PR такой карточки ссылается на неё
@@ -69,7 +70,7 @@ import os
 import platform
 import re
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -302,8 +303,11 @@ def collect_partial_prs(gh: Any, queue_repo: str, issues: list[dict], prs: list[
             continue
         if not (PARTIAL_LABEL in labels or ("status:in-review" in labels and n not in linked)):
             continue
-        timeline = _try_get(gh, f"repos/{queue_repo}/issues/{n}/timeline", None, True, want=list)
-        if timeline is not None:
+        try:
+            status, timeline, headers = gh.api("GET", f"repos/{queue_repo}/issues/{n}/timeline", paginate=True)
+        except GitHubError:
+            continue
+        if status == 200 and isinstance(timeline, list) and 'rel="next"' not in (headers or {}).get("link", ""):
             out[str(n)] = latest_merged_pr(timeline, n, queue_repo)
     return out
 
@@ -777,7 +781,7 @@ def cmd_mine(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                       "checkpoint": cp.get("marker")})
     for n in sorted(q.issues):
         # SW-PARTIAL: остаток своей частичной поставки — доработка, берётся обычным `claim`
-        if q.revision_author(n) == handle and n not in q.claims:
+        if q.revision_author(n) == handle and n not in q.claims and "deps" not in q.meta[n]:
             pr = q.partial_pr(n) or {}
             items.append({"priority": 3, "kind": "partial_revision", **_issue_ref(q, n),
                           "pr": pr.get("number"), "pr_repo": pr.get("repo"), "merged_at": pr.get("merged_at"),
@@ -881,6 +885,8 @@ def next_reasons(q: Queue, n: int, a: argparse.Namespace, letter: str | None,
         return [_reason("not_open")]
     if q.missing_task_marker(n):
         reasons.append(_reason("no_task_marker"))
+    if "deps" in q.meta[n]:
+        reasons.append(_reason("invalid_deps", "deps → depends_on"))
     files = q.meta[n].get("files")
     if q.has_task_type(n) and (not isinstance(files, list) or not files
                                or any(not isinstance(f, str) or not f.strip() for f in files)):
@@ -1033,7 +1039,8 @@ def cmd_next(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             if claim.get("holder") == handle or n not in q.issues or not q.is_open(n) or q.is_lock(n):
                 continue
             filt = [r for r in next_reasons(q, n, a, letter, 0, 0, swarm_ms, economy)
-                    if r["code"] in ("for_other", "no_unity_slot", "needs_human", "wrong_type", "deps_unmet")]
+                    if r["code"] in ("for_other", "no_unity_slot", "needs_human", "wrong_type", "deps_unmet",
+                                     "invalid_deps")]
             if filt:
                 continue
             ident = q.ids.get(n)
@@ -1270,21 +1277,46 @@ ZOMBIE_COMMENT = (
 )
 
 
+def review_hold(q: Queue, n: int, updated: str | None, now: datetime, gh: Any = None) -> str | None:
+    """Причина оставить карточку на ревью. Старый Refs не подтверждает новое ревью."""
+    if not isinstance(updated, str) or not isinstance(q.snap.get("claims"), list):
+        return "incomplete_data"
+    try:
+        changed = lib.parse_iso(updated)
+        recent = (now - changed).total_seconds() < lib.in_review_grace_minutes(q.cfg) * 60
+        if PARTIAL_LABEL in q.labels(n):
+            pr = q.partial_pr(n)
+            if (not pr or not pr.get("author") or pr.get("repo") not in q.cfg["repos"].values()
+                    or not isinstance(pr.get("merged_at"), str)):
+                return "incomplete_data"
+            merged = lib.parse_iso(pr["merged_at"])
+            if merged > q.now:
+                return "incomplete_data"
+            if recent and changed <= merged:
+                # Перед досрочным возвратом проверяем, что PR и его остаток не изменились.
+                if gh is not None:
+                    latest = collect_partial_prs(gh, q.snap["queue_repo"], [q.issues[n]], [])
+                    if latest.get(str(n)) != pr:
+                        return "partial_pr_changed"
+                return None
+    except ValueError:
+        return "incomplete_data"
+    return "recently_updated" if recent else None
+
+
 def in_review_zombies(q: Queue) -> list[int]:
     """Карточки `status:in-review` без открытого PR (в обоих репозиториях снимка) и без живого клейма,
-    не менявшиеся дольше `zones.in_review_grace_minutes`. Неполный снимок PR — пустой список."""
+    для которых ожидание завершено. Неполный снимок PR — пустой список."""
     try:
         open_pr_issues = open_pr_issue_numbers(q)
     except QueueError:
         return []
-    grace = lib.in_review_grace_minutes(q.cfg)
     out = []
     for n in sorted(q.issues):
         if (not q.is_open(n) or "status:in-review" not in q.labels(n) or "status:claimed" in q.labels(n)
                 or n in q.claims or n in open_pr_issues):
             continue
-        updated = q.issues[n].get("updated_at") or q.issues[n].get("created_at")
-        if not updated or (q.now - lib.parse_iso(updated)).total_seconds() < grace * 60:
+        if review_hold(q, n, q.issues[n].get("updated_at"), q.now):
             continue
         out.append(n)
     return out
@@ -1302,7 +1334,7 @@ def plan_unblock(q: Queue) -> tuple[list[dict], list[dict]]:
         if not q.is_open(n) or not q.is_queue_issue(n) or q.is_lock(n) or q.missing_task_marker(n):
             continue
         labels = q.labels(n)
-        if "type:playtest-feedback" in labels or "type:human" in labels:
+        if "type:playtest-feedback" in labels or "type:human" in labels or "deps" in q.meta[n]:
             continue
         gone = q.missing(n)
         if gone:
@@ -1368,15 +1400,12 @@ def recheck_zombie(q: Queue, gh: Any, fresh: dict, n: int, cache: dict) -> str |
     Снимок мог устареть: PR переоткрыт или открыт новый (оба репозитория), карточку только что
     меняли (`updated_at` моложе `zones.in_review_grace_minutes`), появился клейм. Неполные данные —
     пропуск."""
-    updated = fresh.get("updated_at")
-    try:
-        age = (gh.now() - lib.parse_iso(updated)).total_seconds() if updated else None
-    except (TypeError, ValueError):
-        age = None
-    if age is None:
-        return "incomplete_data"
-    if age < lib.in_review_grace_minutes(q.cfg) * 60:
-        return "recently_updated"
+    labels = _names(fresh.get("labels"))
+    if "needs-human" in labels or (PARTIAL_LABEL in q.labels(n)) != (PARTIAL_LABEL in labels):
+        return "labels_changed"
+    hold = review_hold(q, n, fresh.get("updated_at"), gh.now(), gh)
+    if hold:
+        return hold
     if "open_prs" not in cache:
         queue_repo = q.snap["queue_repo"]
         pulls, complete = lib.open_pulls(gh, list(dict.fromkeys([queue_repo, *q.cfg["repos"].values()])))
@@ -1435,6 +1464,10 @@ def cmd_unblock(q: Queue, a: argparse.Namespace, gh: Any = None) -> tuple[int, d
                         skipped.append({"issue": item["issue"], "reason": "state_changed",
                                         "state": issue.get("state")})
                         continue
+                    if zombie or item["to"] == "status:ready":
+                        if "deps" in (lib.parse_task_meta(issue.get("body")) or {}):
+                            skipped.append({"issue": item["issue"], "reason": "invalid_deps"})
+                            continue
                     # зомби in-review: метка in-review ожидаема, но не claimed; иначе — никаких эксклюзивных
                     exclusive = ("status:claimed",) if zombie else STATUS_EXCLUSIVE
                     if reason == "partial_closed":
@@ -1472,7 +1505,7 @@ def ready_issues(q: Queue) -> list[int]:
     """Готовые к захвату агентом: открыта, `status:ready`, тип задачи, без `needs-human` и клейма."""
     return [n for n in sorted(q.issues)
             if q.is_open(n) and "status:ready" in q.labels(n) and q.has_task_type(n) and q.has_task_marker(n)
-            and not q.is_lock(n) and not q.needs_human(n) and n not in q.claims]
+            and not q.is_lock(n) and not q.needs_human(n) and n not in q.claims and "deps" not in q.meta[n]]
 
 
 def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
@@ -1500,6 +1533,8 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         reasons = []
         if not q.has_task_type(n):
             reasons.append(_reason("wrong_type"))
+        if "deps" in q.meta[n]:
+            reasons.append(_reason("invalid_deps", "deps → depends_on"))
         if not isinstance(q.meta[n].get("id"), str) or not q.meta[n]["id"].strip():
             reasons.append(_reason("no_task_marker"))
         files = q.meta[n].get("files")
@@ -1516,7 +1551,7 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             reasons.append(_reason("file_zone_conflict", conflict["issue"]))
         if reasons:
             excluded.append(_refused(q, n, reasons, conflict))
-    minimum = q.limit("queue_min_ready", 12) or 0
+    minimum = q.limit("queue_min_ready", 50) or 0
     available = len(labelled) - len(excluded)
     return EXIT_OK, {
         "ready_labelled": len(labelled), "available": available, "excluded": excluded,
@@ -1634,6 +1669,8 @@ def cmd_check(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         ref = _issue_ref(q, n)
         if q.missing_task_marker(n):
             problems.append({"type": "missing_task_marker", **ref})
+        if "deps" in q.meta[n]:
+            problems.append({"type": "invalid_deps", **ref, "field": "deps", "expected": "depends_on"})
         for f in q.files(n):
             if is_absolute_path(f):
                 problems.append({"type": "absolute_file_path", **ref, "path": f})

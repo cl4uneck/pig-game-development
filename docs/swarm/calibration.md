@@ -38,7 +38,7 @@
 | :--- | :--- |
 | Субагентов на сессию (`limits.subagents_per_session`) | 6 |
 | Майлстоунов на рой (`limits.milestones_global`) | без предела на время демо №2 (было 3) |
-| Порог нарезки (`limits.queue_min_ready`) | 12 (было 6; SW-ZONES, 14.12.2026) |
+| Порог нарезки (`limits.queue_min_ready`) | 50 доступных задач ([#1317](https://github.com/cl4uneck/pig-game-development/issues/1317), 16.12.2026). Ранее 12 (SW-ZONES, 14.12.2026), до этого 6 |
 | Порог остановки по пятичасовой квоте (`limits.quota_stop_percent`) | 10% |
 | Порог экономного режима по пятичасовой квоте (`limits.quota_economy_percent`) | 20% |
 | Порог остановки по применимой недельной квоте (`limits.quota_stop_weekly_percent`) | 5% |
