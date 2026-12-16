@@ -32,12 +32,35 @@ def nonempty_text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def collect_embedded_packages(packages_dir: Path) -> dict[str, str]:
+    """Read name and version from immediate subdirectories containing package.json."""
+    embedded: dict[str, str] = {}
+    for entry in sorted(packages_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        package_json = entry / "package.json"
+        if not package_json.is_file():
+            continue
+        data = read_object(package_json)
+        name = data.get("name")
+        if not nonempty_text(name):
+            raise ValueError(f"{package_json}: expected a nonempty name")
+        version = data.get("version")
+        if not nonempty_text(version):
+            raise ValueError(f"{package_json}: expected a nonempty version")
+        if name in embedded:
+            raise ValueError(f"{package_json}: duplicate embedded package {name}")
+        embedded[name] = version
+    return embedded
+
+
 def collect_packages(manifest: Path, lock_file: Path) -> list[dict]:
     direct = require_object(read_object(manifest).get("dependencies"), f"{manifest}: dependencies")
     locked = require_object(read_object(lock_file).get("dependencies"), f"{lock_file}: dependencies")
+    embedded = collect_embedded_packages(manifest.parent)
 
     packages = []
-    for name in sorted(direct.keys() | locked.keys()):
+    for name in sorted(direct.keys() | locked.keys() | embedded.keys()):
         requested = direct.get(name)
         if name in direct and not nonempty_text(requested):
             raise ValueError(f"{manifest}: {name}: expected a nonempty version")
@@ -51,6 +74,10 @@ def collect_packages(manifest: Path, lock_file: Path) -> list[dict]:
             source = entry.get("source", "lock")
             if not nonempty_text(source):
                 raise ValueError(f"{lock_file}: {name}: expected a nonempty source")
+
+        if name in embedded:
+            version = embedded[name]
+            source = "embedded"
 
         packages.append({"name": name, "version": version, "source": source, "direct": name in direct})
     return packages
@@ -132,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             '{"license": "identifier", "notice": "reviewed notice text"}}}. '
             "Add records only after confirming the terms for that package and version. "
             "Lock entries supply resolved versions and sources, including builtin. "
+            "Embedded packages in manifest directory supply their own package.json name and version. "
             "Manifest-only packages use the manifest version. The report is JSON on stdout."
         ),
     )
