@@ -260,6 +260,7 @@ def state(repo, global_claude=False):
                           "error": launcher_err},
     }
     result["ok"] = all(v["ok"] for v in result.values() if isinstance(v, dict))
+    result["analytics_collector"] = {"tool_present": (repo / "tools/dev_analytics.py").is_file(), "registry_present": (repo / "logs/analytics/metric-registry.json").is_file()}
     return result
 
 
