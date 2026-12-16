@@ -156,6 +156,84 @@ def exercise(report, repo):
     if fresh["repo"]["commit"] == clean["repo"]["commit"]:
         raise ValueError("manifest commit should change even for identical trees")
 
+    # Both checks refer to the same report. The optional one ran and failed,
+    # so its custom list still carries required evidence, just as in run_gate.
+    summary = "models/summary.json"
+    definition["checks"][0]["report_attachments"] = {"report": summary}
+    definition["checks"].append({
+        "id": "fixture.optional", "title": "Optional", "impl": "ready", "lane": "any",
+        "builtin": {"kind": "files_exist", "paths": ["absent"]}, "required": False,
+        "report_attachments": {"report": summary, "key": "images"}, "red_test": "missing file",
+    })
+    write_json(dod, definition)
+    git("add", "dod")
+    commit("Add report attachments")
+    exercise_reports(report, repo, run, verify, evidence, summary)
+
+
+def exercise_reports(report, repo, run, verify, evidence, summary):
+    manifest = evidence / "manifest.json"
+    source = evidence / summary
+    preview = "models/sheets/preview.png"
+    image = evidence / preview
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"preview")
+    (source.parent / "other.png").write_bytes(b"other")
+    write_json(source, {"attachments": ["sheets/preview.png"] * 2, "images": ["other.png"]})
+    digest = gl.sha256_file(source)
+    report["fixture_report_sha256"] = digest
+    expect(report, "green_report_run", invoke(*run, cwd=repo), 0, "overall", "green")
+    clean = gl.load_json(manifest)
+    expect(report, "green_report_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+
+    def without(path):
+        return {**clean, **{key: [a for a in clean[key] if a["path"] != path]
+                            for key in ("attachments", "files")}}
+
+    image.unlink()
+    write_json(manifest, without(preview))
+    expect(report, "red_omitted_preview", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", preview)
+    write_json(manifest, clean)
+    expect(report, "red_missing_preview", invoke(*verify, cwd=repo), 1, "code", "evidence_changed", preview)
+    image.write_bytes(b"changed")
+    expect(report, "red_changed_preview", invoke(*verify, cwd=repo), 1, "code", "evidence_changed", preview)
+    image.write_bytes(b"preview")
+    expect(report, "green_restored_preview", invoke(*verify, cwd=repo), 0, "code", "green")
+    if gl.sha256_file(source) != digest:
+        raise ValueError("fixture report changed during preview checks")
+    for name, change in (("optional", {"required": False}), ("hash", {"sha256": "0" * 64})):
+        entries = [{**a, **change} if a["path"] == preview else a for a in clean["attachments"]]
+        write_json(manifest, {**clean, "attachments": entries})
+        expect(report, "red_preview_" + name, invoke(*verify, cwd=repo), 1, "code", "bad_manifest", preview)
+    write_json(manifest, without("models/other.png"))
+    expect(report, "red_custom_key", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", "models/other.png")
+    write_json(manifest, without(summary))
+    expect(report, "red_unindexed_report", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", summary)
+
+    write_json(manifest, clean)
+    # Identical bytes outside the task directory must not satisfy the file index.
+    for target in (image, source):
+        outside = evidence.parent / target.name
+        target.rename(outside)
+        try:
+            target.symlink_to(outside)
+        except OSError:
+            outside.rename(target)  # Windows may require privileges to create symlinks.
+            break
+        expect(report, "red_link_" + target.name, invoke(*verify, cwd=repo),
+               1, "code", "evidence_changed", target.name)
+        target.unlink()
+        outside.rename(target)
+    source.write_bytes(b"invalid JSON")
+    expect(report, "red_changed_report", invoke(*verify, cwd=repo), 1, "code", "evidence_changed", summary)
+    for name, raw in (("invalid_json", b"invalid JSON"), ("missing_list", b"{}"),
+                      ("escape", b'{"attachments":["../proof.txt"],"images":[]}')):
+        source.write_bytes(raw)
+        files = [{**f, "sha256": gl.sha256_file(source), "bytes": len(raw)} if f["path"] == summary else f
+                 for f in clean["files"]]
+        write_json(manifest, {**clean, "files": files})
+        expect(report, "red_report_" + name, invoke(*verify, cwd=repo), 1, "code", "bad_manifest", summary)
+
 
 def exercise_acceptance(report, repo):
     people = repo / "people.json"
@@ -199,6 +277,14 @@ def main():
         write_json(args.report, report)
     print(json.dumps(report, ensure_ascii=True))
     return 0 if report["ok"] else 1
+
+
+class ReportPathsTest(unittest.TestCase):
+    def test_invalid_report_entries(self):
+        spec = {"report": "models/summary.json"}
+        for item in (None, "", "../outside", "/abs", "a//b", "a/./b", "C:/file", "a\\b", "a\0b", "\ud800"):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                contract.report_attachment_paths(spec, json.dumps({"attachments": [item]}).encode())
 
 
 class ChangedFilesAndRenamesTest(unittest.TestCase):
