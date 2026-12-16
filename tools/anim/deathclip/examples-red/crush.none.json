@@ -1,0 +1,79 @@
+{
+  "schema": "deathclip.v1",
+  "id": "crush.none",
+  "cause": "crush",
+  "gore_level": "none",
+  "duration_s": 3.2,
+  "skippable": true,
+  "seed": 7,
+  "camera": {
+    "preset": "top_down",
+    "offset_m": [
+      0,
+      0,
+      6
+    ],
+    "fov_deg": 40
+  },
+  "victim": {
+    "mode": "baked_ragdoll",
+    "ragdoll": "ragdoll.crush_v1"
+  },
+  "steps": [
+    {
+      "t": 0.0,
+      "type": "sfx",
+      "id": "sfx.crowd_squeal_01"
+    },
+    {
+      "t": 0.3,
+      "type": "squash",
+      "dur": 0.5,
+      "curve": [
+        [
+          0,
+          1.0
+        ],
+        [
+          0.3,
+          0.35
+        ],
+        [
+          0.5,
+          0.4
+        ]
+      ]
+    },
+    {
+      "t": 0.8,
+      "type": "freeze",
+      "dur": 0.3,
+      "time_scale": 0.0
+    },
+    {
+      "t": 0.8,
+      "type": "vfx",
+      "set": "dust_ring",
+      "gore": "none"
+    },
+    {
+      "t": 0.8,
+      "type": "vfx",
+      "set": "splat_flat_ring",
+      "gore": "cartoon"
+    },
+    {
+      "t": 1.1,
+      "type": "caption",
+      "dur": 1.5,
+      "key": "death.cause.crush"
+    },
+    {
+      "t": 2.8,
+      "type": "fade",
+      "dur": 0.4
+    }
+  ],
+  "coop_visibility": "victim_fullscreen_others_inworld",
+  "notes": "Draft example from toolkit-anim; tone not yet voted (roadmap 2.7)."
+}

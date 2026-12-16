@@ -1,0 +1,3 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+tag.result.days,Бирка: сколько дней прожито,tag,32,,,{n} day of 180,{n} days of 180,{n} день из 180,{n} дня из 180,{n} дней из 180,{n} дня из 180,ai_translated,ai_draft,draft,NR-13,
+tag.result.weight,Бирка: живой вес,tag,32,Live weight: {kg} kg,Живой вес: {kg} кг,,,,,,,ai_translated,ai_draft,draft,NR-13,

@@ -1,0 +1,8 @@
+{
+  "key": "sibling.offscreen_growth_factor",
+  "unit": "share of active player's feeding",
+  "value": 0.7,
+  "min": 0.3,
+  "max": 1.0,
+  "source": "RA-11, question 8, offscreen sibling growth accumulator; killtest-spec R23; value is from the decision, min and max are a tuning range (hypothesis, Q12), not a team decision."
+}
