@@ -115,8 +115,26 @@ public class CaptionTimelineCasesTests
         Assert.Equal(new[] { (0, CaptionClass.WorkerNear), (3100, CaptionClass.WorkerNear) }, Shown(s));
     }
 
-    [Fact(Skip = OpenBoundary + "event exactly at 3000 ms")]
-    public void B_Open_EventExactlyAt3000() { }
+    [Fact]
+    public void B_Open_EventExactlyAt3000()
+    {
+        // Proposal (dev#1115): the window [0, 3000) is not shifted by a repeat; an event exactly at
+        // 3000 ms starts a new show with a full hold and fade.
+        var s = new CaptionBandScheduler();
+        Assert.Equal(CaptionBandEventKind.Shown, s.Submit(CaptionClass.WorkerNear, 0).Kind);
+        Assert.Equal(2000, s.Frame(1999).HoldEndMs); // hold [0, 2000), the repeat has not happened yet
+        Assert.Equal(CaptionBandEventKind.Deduplicated, s.Submit(CaptionClass.WorkerNear, 2999).Kind);
+
+        Assert.Equal(CaptionBandEventKind.Shown, s.Submit(CaptionClass.WorkerNear, 3000).Kind);
+        var f = s.Frame(3000);
+        Assert.Equal(3000, f.StartedAtMs);
+        Assert.Equal(5000, f.HoldEndMs);
+        Assert.True(s.Frame(4999).Visible);
+        Assert.False(s.Frame(4999).Fading);
+        Assert.True(s.Frame(5099).Fading);
+        Assert.False(s.Frame(5250).Visible);
+        Assert.Equal(new[] { (0, CaptionClass.WorkerNear), (3000, CaptionClass.WorkerNear) }, Shown(s));
+    }
 
     // ---- C: votes ----
 
@@ -162,8 +180,30 @@ public class CaptionTimelineCasesTests
             Shown(s));
     }
 
-    [Fact(Skip = OpenBoundary + "text of the rejected vote result is not defined by the source")]
-    public void C_Open_VoteResultRejectedText() { }
+    [Fact]
+    public void C_Open_VoteResultRejectedText()
+    {
+        // The source defines no caption text for a rejected vote (recorded separately as an open
+        // case, no reference is invented here). At the decision level an accepted and a rejected
+        // result are the same signal: identical timeline, and Sim.Core stays text-free.
+        var accepted = new CaptionBandScheduler();
+        var rejected = new CaptionBandScheduler();
+        accepted.Submit(CaptionClass.VoteOpen, 0);
+        rejected.Submit(CaptionClass.VoteOpen, 0);
+        accepted.Submit(CaptionClass.VoteResult, 2100);
+        rejected.Submit(CaptionClass.VoteResult, 2100);
+
+        Assert.Equal(accepted.Digest(), rejected.Digest());
+        Assert.Equal(CaptionClass.VoteResult, rejected.Frame(2100).Class);
+        Assert.Equal(4600, rejected.Frame(2100).HoldEndMs);
+        Assert.True(rejected.Frame(4599).Visible);
+        Assert.False(rejected.Frame(4600).Visible);
+
+        // Window 0: a later result is a separate caption, not a merge with the previous one.
+        Assert.Equal(CaptionBandEventKind.Shown, rejected.Submit(CaptionClass.VoteResult, 5000).Kind);
+        Assert.Equal(0, Count(rejected, CaptionBandEventKind.Deduplicated, CaptionClass.VoteResult));
+        Assert.Equal(new[] { (0, CaptionClass.VoteOpen), (2100, CaptionClass.VoteResult), (5000, CaptionClass.VoteResult) }, Shown(rejected));
+    }
 
     // ---- D: priority, preemption, waiting ----
 
@@ -274,9 +314,95 @@ public class CaptionTimelineCasesTests
             Shown(s));
     }
 
-    [Fact(Skip = OpenBoundary + "simultaneous events in one frame and normal exactly at the 500 ms wait deadline")]
-    public void D_Open_SimultaneousAndDeadlineBoundary() { }
+    [Fact]
+    public void D_Open_SimultaneousAndDeadlineBoundary()
+    {
+        // Proposal (dev#1115): on one timestamp the finished show ends first, then all arrivals are
+        // collected and deduplicated, then one signal is chosen: alarm, other high by arrival, then
+        // a current normal — so the vote never gets a spare frame before the alarm.
+        var forward = new CaptionBandScheduler();
+        var forwardEvents = forward.SubmitBatch(0, CaptionClass.VoteOpen, CaptionClass.Alarm);
+        Assert.Equal(CaptionBandEventKind.Queued, forwardEvents[0].Kind);
+        Assert.Equal(CaptionBandEventKind.Shown, forwardEvents[1].Kind);
 
-    [Fact(Skip = OpenBoundary + "queued vote_open vs the 100 ms first-frame limit; dedupe count for queued events")]
-    public void D_Open_QueuedVoteFirstFrameLimit() { }
+        var reverse = new CaptionBandScheduler();
+        var reverseEvents = reverse.SubmitBatch(0, CaptionClass.Alarm, CaptionClass.VoteOpen);
+        Assert.Equal(CaptionBandEventKind.Shown, reverseEvents[0].Kind);
+        Assert.Equal(CaptionBandEventKind.Queued, reverseEvents[1].Kind);
+
+        // Both orders: alarm [0, 2500), vote_open [2500, 4500); no intermediate vote show at 0.
+        foreach (var s in new[] { forward, reverse })
+        {
+            var f = s.Frame(0);
+            Assert.Equal(CaptionClass.Alarm, f.Class);
+            Assert.Equal(0, f.StartedAtMs);
+            Assert.Equal(2500, f.HoldEndMs);
+            Assert.Equal(CaptionClass.VoteOpen, s.Frame(2500).Class);
+            Assert.Equal(4500, s.Frame(2500).HoldEndMs);
+            Assert.Equal(new[] { (0, CaptionClass.Alarm), (2500, CaptionClass.VoteOpen) }, Shown(s));
+        }
+
+        // Normal exactly at the 500 ms deadline while the band frees: the last try succeeds.
+        var frees = new CaptionBandScheduler();
+        frees.Submit(CaptionClass.Alarm, 0);
+        Assert.Equal(CaptionBandEventKind.Queued, frees.Submit(CaptionClass.WorkerNear, 2000).Kind);
+        var f2 = frees.Frame(2500);
+        Assert.Equal(CaptionClass.WorkerNear, f2.Class);
+        Assert.Equal(2500, f2.StartedAtMs);
+        Assert.Equal(4500, f2.HoldEndMs);
+        Assert.True(frees.Frame(4500).Fading);
+        Assert.Equal(new[] { (0, CaptionClass.Alarm), (2500, CaptionClass.WorkerNear) }, Shown(frees));
+        Assert.DoesNotContain(frees.Log, e => e.Kind == CaptionBandEventKind.Dropped);
+
+        // High arriving in the same frame: the normal's last try fails and it is dropped at once,
+        // without returning after the high ends.
+        var busy = new CaptionBandScheduler();
+        busy.Submit(CaptionClass.Alarm, 0);
+        Assert.Equal(CaptionBandEventKind.Queued, busy.Submit(CaptionClass.WorkerNear, 2000).Kind);
+        var batch = busy.SubmitBatch(2500, CaptionClass.VoteOpen);
+        Assert.Equal(CaptionBandEventKind.Shown, batch[0].Kind);
+        var dropped = busy.Log.Single(e => e.Kind == CaptionBandEventKind.Dropped);
+        Assert.Equal(2500, dropped.TimeMs);
+        Assert.Equal(CaptionClass.WorkerNear, dropped.Class);
+        Assert.Equal(CaptionClass.VoteOpen, busy.Frame(2500).Class);
+        Assert.Equal(4500, busy.Frame(2500).HoldEndMs);
+        busy.Frame(4600);
+        busy.Frame(6000);
+        Assert.DoesNotContain(Shown(busy), x => x.C == CaptionClass.WorkerNear);
+        Assert.Equal(new[] { (0, CaptionClass.Alarm), (2500, CaptionClass.VoteOpen) }, Shown(busy));
+    }
+
+    [Fact]
+    public void D_Open_QueuedVoteFirstFrameLimit()
+    {
+        // Proposal (dev#1115): the dedupe window of a waiting high counts from enqueueing, not from
+        // the show; the expected >100 ms first-frame excess of a queued high is recorded as a
+        // latency metric instead of being read as a pass.
+        var s = new CaptionBandScheduler();
+        s.Submit(CaptionClass.VoteResult, 0);                                                 // [0, 2500)
+        Assert.Equal(CaptionBandEventKind.Queued, s.Submit(CaptionClass.Alarm, 200).Kind);
+
+        Assert.Equal(CaptionBandEventKind.Deduplicated, s.Submit(CaptionClass.Alarm, 1000).Kind); // 800 < 3000 from enqueue
+
+        Assert.Equal(CaptionClass.VoteResult, s.Frame(2499).Class);
+        var f = s.Frame(2500);
+        Assert.Equal(CaptionClass.Alarm, f.Class);
+        Assert.Equal(2500, f.StartedAtMs);
+        Assert.Equal(5000, f.HoldEndMs);
+
+        Assert.Equal(CaptionBandEventKind.Deduplicated, s.Submit(CaptionClass.Alarm, 3199).Kind); // 2999 < 3000
+        Assert.Equal(5000, s.Frame(3199).HoldEndMs);                              // no extension inside the window
+        Assert.Equal(CaptionBandEventKind.Restarted, s.Submit(CaptionClass.Alarm, 3200).Kind);    // exactly 3000 from enqueue
+        Assert.Equal(5700, s.Frame(3200).HoldEndMs);   // counting from the show start it would have vanished at 5000
+
+        // Latency metric: the queued alarm waited 2300 ms from event to first frame, over the
+        // 100 ms limit; the gap from the band freeing to the frame is recorded separately as 0.
+        var latency = Assert.Single(s.Latencies);
+        Assert.Equal(CaptionClass.Alarm, latency.Class);
+        Assert.Equal(200, latency.EventMs);
+        Assert.Equal(2500, latency.ShownMs);
+        Assert.Equal(2300, latency.WaitMs);
+        Assert.Equal(0, latency.PostFreeMs);
+        Assert.True(latency.WaitMs > 100);
+    }
 }

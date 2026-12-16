@@ -15,6 +15,7 @@
 
 | Скилл | Origin | Когда использовать | Путь |
 | :--- | :---: | :--- | :--- |
+| `dev-analytics` | `home` | Collect and deliver development analytics | `.agents/skills/dev-analytics/SKILL.md` |
 | `continue-work` | `home` | Основной цикл роя по фразе «продолжи работу»: синхронизация → своя работа → ревью чужих PR → слияние (`gh pr merge`) → захват следующей задачи → нарезка → остановка с чекпоинтом и отчётом человеку | `.agents/skills/continue-work/SKILL.md` |
 | `milestone-kickoff` | `home` | Одноразовый ритуал старта майлстоуна: `library.md`, `skills.md`, `agents.md`, ADR, создание `worktree`; лимиты роя (<=3 майлстоунов на рой; на время демо предел снят, калибровка №2, `docs/swarm/calibration.md`) | `.agents/skills/milestone-kickoff/SKILL.md` |
 | `task-delegation` | `home` | Оформление брифа по `templates/task-brief.md` (для задач роя — ссылка на issue и ID роадмапы), контроль лимитов (задачи и открытые PR участника — без предела, калибровка №1; <=6 субагентов на сессию; майлстоуны — без предела на время демо, калибровка №2, `docs/swarm/calibration.md`), сбор телеметрии | `.agents/skills/task-delegation/SKILL.md` |
@@ -47,6 +48,7 @@
 
 | Скрипт / тулза | Origin | Что делает | Какую экономию даёт |
 | :--- | :---: | :--- | :--- |
+| `tools/dev_analytics.py` | `home` | Collect and deliver development analytics | Event reporting |
 | `tools/contributor.py` | `home` | Проверяет/создаёт профиль контрибьютора в `logs/contributors/<handle>.json` | Быстрый онбординг без ручных правок JSON |
 | `tools/timer.py` | `home` | Замеряет чистое активное время работы агента/субагентов (start/stop, без пауз ожидания человека; умеет импортировать интервалы `startedAt`/`completedAt`) | Точный учёт реального времени работы |
 | `tools/log_session.py` | `home` | Создаёт обязательный лог сессии `logs/sessions/<date>_<handle>_<milestone>_<id>.json` (схема v2) с моделью, `effort`, необязательной телеметрией и `home`/`external` ресурсами. Подкоманды: `init`, `add-task`, `add-event` (события роя в `swarm_events`), `finish` (блок `swarm`: причина остановки, лимиты), `from-json`, `publish` (один завершённый лог в `main` без PR) | 0 merge-конфликтов, автоматический расчёт цены, события роя без ручного JSON |

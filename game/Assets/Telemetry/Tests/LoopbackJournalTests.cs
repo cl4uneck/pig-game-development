@@ -87,18 +87,29 @@ namespace Pig.Game.Telemetry.Tests
                 long first = attempt == 0 ? 4 : 8;
                 long latest = 0;
                 long before = 0, after = 0;
+                var received = new List<long>();
+                var accepted = new List<long>();
                 // Run after the entry's connect callback and before NGO can deliver another message.
                 peer.Manager.OnClientConnectedCallback += id =>
                 {
                     if (id != peer.Manager.LocalClientId) return;
+                    peer.SnapshotReceived += received.Add;
+                    peer.SnapshotAccepted += accepted.Add;
+                    Deliver(peer, first - 1, controller: 0); // AI still controls the guest.
                     Deliver(peer, 0);
                     before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     Deliver(peer, first);
                     after = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     Deliver(peer, first + 1);
+                    Deliver(peer, first + 1); // Duplicate.
+                    Deliver(peer, first); // Late datagram.
+                    peer.SnapshotReceived -= received.Add;
+                    peer.SnapshotAccepted -= accepted.Add;
                     latest = peer.LatestSnapshot.Tick;
                 };
                 yield return Until(() => latest != 0);
+                Assert.That(received, Is.EqualTo(new[] { 0L, first, first + 1, first + 1, first }));
+                Assert.That(accepted, Is.EqualTo(new[] { 0L, first, first + 1 }));
                 Assert.That(latest, Is.EqualTo(first + 1));
                 var rows = Rows("tester-02").Select(JsonUtility.FromJson<Row>).ToArray();
                 Assert.That(rows, Has.Length.EqualTo(3 * (attempt + 1)));
@@ -188,12 +199,12 @@ namespace Pig.Game.Telemetry.Tests
             Assert.That(Directory.Exists(_root), Is.False);
         }
 
-        private static void Deliver(LoopbackPeer peer, long tick)
+        private static void Deliver(LoopbackPeer peer, long tick, ulong? controller = null)
         {
             var snapshot = new SimSnapshot(tick, new[]
             {
                 new PigSnapshot(1, default, default, 0),
-                new PigSnapshot(LoopbackPeer.GuestPigId, default, default, peer.Manager.LocalClientId)
+                new PigSnapshot(LoopbackPeer.GuestPigId, default, default, controller ?? peer.Manager.LocalClientId)
             });
             using var reader = new FastBufferReader(SimSnapshotSerializer.Serialize(snapshot), Allocator.Temp);
             peer.Replication.ReceiveSnapshot(NetworkManager.ServerClientId, reader);

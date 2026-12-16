@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Numerics;
 using Sim.Core;
 using Sim.Core.Snapshot;
 using Unity.Collections;
@@ -11,7 +13,18 @@ namespace Pig.Net
     {
         private const string InputMessage = "Pig.T1.TickInput";
         private const string SnapshotMessage = "Pig.T1.KSnapshot";
-        private const int InputSize = sizeof(long) + sizeof(uint) + 4 * sizeof(int);
+        private int InputSize => sizeof(long) + sizeof(uint) + 4 * sizeof(int) + (_owner ? 2 * sizeof(float) : 0);
+        private readonly bool _owner;
+        private readonly SimPigPrediction _prediction = new(ProbeMotion.Instance);
+        private readonly List<SimCommand> _pending = new();
+        private readonly Dictionary<long, Vector3> _ownerHistory = new();
+        private readonly Queue<ISimSnapshot> _remote = new();
+
+        public Vector3 LocalPosition { get; private set; }
+        public long LocalTick { get; private set; }
+        public event Action<long> SnapshotReceived;
+        public event Action<long, float> Reconciled;
+        public event Action<long, float> OwnerDivergence;
         // The two-pig fixture carries no private sections or events. Keep headroom for growth within one UDP datagram.
         private const int MaxSnapshotBytes = 1024;
 
@@ -23,9 +36,10 @@ namespace Pig.Net
         public event Action<long> SnapshotAccepted;
         public ISimSnapshot LatestSnapshot { get; private set; }
 
-        public LoopbackReplication(LoopbackPeer peer, bool host)
+        public LoopbackReplication(LoopbackPeer peer, bool host, MovementMode mode)
         {
             _peer = peer;
+            _owner = mode == MovementMode.Owner;
             _ticks = peer.Manager.NetworkTickSystem;
             _messages = peer.Manager.CustomMessagingManager;
             if (host)
@@ -42,16 +56,68 @@ namespace Pig.Net
 
         public void SetGuestController(ulong peerId) => _source?.SetGuestController(peerId);
 
-        public void ResetReplica() => LatestSnapshot = null;
+        public void ResetReplica()
+        {
+            LatestSnapshot = null;
+            LocalPosition = default;
+            LocalTick = 0;
+            _pending.Clear();
+            _ownerHistory.Clear();
+            _remote.Clear();
+        }
+
+        // Show the NPC three ticks (100 ms) behind the newest accepted snapshot. Interpolate
+        // across a lost packet rather than treating receive time as the simulation clock.
+        public bool TryGetRemotePosition(out long tick, out Vector3 position)
+        {
+            tick = (LatestSnapshot?.Tick ?? 0) - 3;
+            position = default;
+            if (_remote.Count < 2 || _remote.Peek().Tick > tick) return false;
+            var left = _remote.Peek();
+            foreach (var right in _remote)
+            {
+                if (right.Tick > tick)
+                {
+                    float fraction = (float)(tick - left.Tick) / (right.Tick - left.Tick);
+                    position = Vector3.Lerp(left.Pigs[0].Position, right.Pigs[0].Position, fraction);
+                    return true;
+                }
+                left = right;
+            }
+            return false;
+        }
 
         public bool TrySendInput(SimCommand command)
         {
             var manager = _peer.Manager;
             if (_source != null || manager == null || !manager.IsConnectedClient || manager.ShutdownInProgress ||
                 _peer.ControllerPeerId == 0 || _peer.ControllerPeerId != manager.LocalClientId ||
-                !FakeSimSnapshotSource.IsMovement(command))
+                !FakeSimSnapshotSource.IsMovement(command) || LatestSnapshot == null ||
+                command.Tick <= LatestSnapshot.Tick || command.Tick - LatestSnapshot.Tick > SimTick.Hz ||
+                (_owner && command.Tick < LocalTick))
                 return false;
 
+            int index = _pending.FindIndex(input => input.Tick >= command.Tick);
+            if (index >= 0 && _pending[index].Tick == command.Tick)
+            {
+                // Retransmitting a command must not apply it twice.
+                if (!_pending[index].Equals(command))
+                {
+                    if (_owner || command.Sequence <= _pending[index].Sequence) return false;
+                    _pending[index] = command;
+                }
+            }
+            else
+            {
+                _pending.Insert(index < 0 ? _pending.Count : index, command);
+                LocalTick = Math.Max(LocalTick, command.Tick);
+                if (_owner)
+                {
+                    LocalPosition += ProbeMotion.Velocity(command) * (float)SimTick.SecondsPerTick;
+                    _ownerHistory[LocalTick] = LocalPosition;
+                }
+            }
+            if (!_owner) Replay();
             using var writer = new FastBufferWriter(InputSize, Allocator.Temp);
             writer.WriteValueSafe(command.Tick);
             writer.WriteValueSafe(command.PlayerSlot);
@@ -59,6 +125,11 @@ namespace Pig.Net
             writer.WriteValueSafe(command.Kind);
             writer.WriteValueSafe(command.Arg0);
             writer.WriteValueSafe(command.Arg1);
+            if (_owner)
+            {
+                writer.WriteValueSafe(LocalPosition.X);
+                writer.WriteValueSafe(LocalPosition.Z);
+            }
             _messages.SendNamedMessage(InputMessage, NetworkManager.ServerClientId, writer, NetworkDelivery.Unreliable);
             return true;
         }
@@ -72,7 +143,15 @@ namespace Pig.Net
             reader.ReadValueSafe(out int kind);
             reader.ReadValueSafe(out int x);
             reader.ReadValueSafe(out int z);
-            _source.QueueInput(sender, new SimCommand(tick, slot, sequence, kind, x, z));
+            Vector3? target = null;
+            if (_owner)
+            {
+                reader.ReadValueSafe(out float px);
+                reader.ReadValueSafe(out float pz);
+                if (!float.IsFinite(px) || !float.IsFinite(pz)) return;
+                target = new Vector3(px, 0, pz);
+            }
+            _source.QueueInput(sender, new SimCommand(tick, slot, sequence, kind, x, z), target);
         }
 
         private void PublishSnapshot()
@@ -112,10 +191,44 @@ namespace Pig.Net
                 return;
             }
             // Full snapshots are independent, so a late datagram can simply be dropped.
+            if (snapshot.Pigs.Count != 2 || snapshot.Pigs[0].Id != 1 || snapshot.Pigs[1].Id != LoopbackPeer.GuestPigId ||
+                snapshot.Pigs[1].ControllerPeerId != _peer.Manager.LocalClientId) return;
+            SnapshotReceived?.Invoke(snapshot.Tick);
             if (LatestSnapshot != null && snapshot.Tick <= LatestSnapshot.Tick) return;
             LatestSnapshot = snapshot;
+            _remote.Enqueue(snapshot);
+            while (_remote.Count > 5) _remote.Dequeue();
+
+            var authoritative = snapshot.Pigs[1].Position;
+            var before = LocalPosition;
+            bool hadInput = _pending.Count > 0;
+            if (_owner && _ownerHistory.TryGetValue(snapshot.Tick, out var desired))
+                OwnerDivergence?.Invoke(snapshot.Tick, Vector3.Distance(desired, authoritative));
+
+            // A snapshot supersedes every command through its tick, including lost inputs.
+            // Replay later inputs only on the local pig, leaving the K-snapshot unchanged.
+            _pending.RemoveAll(input =>
+            {
+                if (input.Tick > snapshot.Tick) return false;
+                _ownerHistory.Remove(input.Tick);
+                return true;
+            });
+            LocalTick = Math.Max(LocalTick, snapshot.Tick);
+            if (_owner)
+            {
+                if (_pending.Count == 0) LocalPosition = authoritative;
+            }
+            else
+            {
+                Replay();
+            }
+            // A later snapshot can retire the final command if its own snapshot was lost.
+            if (hadInput) Reconciled?.Invoke(snapshot.Tick, Vector3.Distance(before, LocalPosition));
             SnapshotAccepted?.Invoke(snapshot.Tick);
         }
+
+        private void Replay() => LocalPosition =
+            _prediction.ReplayOwnedPig(LatestSnapshot, LoopbackPeer.GuestPigId, LocalTick, _pending).Position;
 
         public void Dispose()
         {
@@ -128,7 +241,7 @@ namespace Pig.Net
             {
                 _messages.UnregisterNamedMessageHandler(SnapshotMessage);
             }
-            LatestSnapshot = null;
+            ResetReplica();
         }
     }
 }

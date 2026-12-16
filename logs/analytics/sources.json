@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "[\"session_logs\",\"o-e-lytvynskyi\",\"oleksandr-mac\",null]": {
+      "source_id": "session_logs",
+      "contributor": "o-e-lytvynskyi",
+      "machine": "oleksandr-mac",
+      "environment_type": null,
+      "connected_at": null,
+      "activated_at": null,
+      "first_event_at": null,
+      "status": "historical_logs_only"
+    },
+    "[\"session_logs\",\"Serafym-lab\",\"s-mac\",null]": {
+      "source_id": "session_logs",
+      "contributor": "Serafym-lab",
+      "machine": "s-mac",
+      "environment_type": null,
+      "connected_at": null,
+      "activated_at": null,
+      "first_event_at": null,
+      "status": "historical_logs_only"
+    },
+    "[\"session_logs\",\"cl4uneck\",\"c-win\",null]": {
+      "source_id": "session_logs",
+      "contributor": "cl4uneck",
+      "machine": "c-win",
+      "environment_type": null,
+      "connected_at": null,
+      "activated_at": null,
+      "first_event_at": null,
+      "status": "historical_logs_only"
+    }
+  }
+}
