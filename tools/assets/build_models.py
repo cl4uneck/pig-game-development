@@ -235,9 +235,22 @@ def main():
     def lint(job, glb, tag, out_json=None):
         cmd = [sys.executable, GLB_LINT, glb, "--class", job["class"], "--budgets", bud, "--palette", pal]
         if out_json:
+            clear(out_json)
             cmd += ["--out", out_json]
+        t_start = time.time()
         rc, so, dt = run(cmd, os.path.join(out, "logs", f"{job['id']}.{tag}.lint.log"))
-        return rc, last_json_line(so), dt
+        report = None
+        if out_json and fresh(out_json, t_start):
+            try:
+                with open(out_json, encoding="utf-8") as f:
+                    report = json.load(f)
+                if not isinstance(report, dict):
+                    report = None
+            except (OSError, ValueError):
+                pass
+        if out_json and report is None and rc == 0:
+            rc = 97  # no fresh, readable lint report
+        return rc, last_json_line(so), dt, report
 
     def validate(job, glb, tag):
         rc, so, dt = run(["node", GLTF_VALIDATE, glb, a.validator],
@@ -265,8 +278,8 @@ def main():
         vrc, vj, rep["validator_seconds"] = validate(job, glb, "green")
         rep["validator"] = {"exit": vrc, **(vj or {})}
         lint_json = os.path.join(out, "reports", jid + ".lint.json")
-        lrc, lj, rep["lint_seconds"] = lint(job, glb, "green", lint_json)
-        full = json.load(open(lint_json)) if os.path.exists(lint_json) else {}
+        lrc, lj, rep["lint_seconds"], full = lint(job, glb, "green", lint_json)
+        full = full or {}
         rep["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "tris": full.get("tris"), "size_m_xyz": full.get("size_m"),
                        "palette_max_dE2000": full.get("palette", {}).get("max_dE2000"),
                        "palette_used": sorted(full.get("palette", {}).get("usage_verts", {}).keys()),
@@ -277,12 +290,22 @@ def main():
         rep["sheet"] = os.path.relpath(sheet, out) if src == 0 else None
         # determinism: second build, same geo_hash
         glb2 = os.path.join(tmp, jid + ".rebuild.glb")
-        gen_lint(job, glb2, "rebuild")
-        _, lj2, _ = lint(job, glb2, "rebuild")
-        rep["determinism"] = {"geo_hash_equal": bool(lj2) and lj2.get("geo_hash") == (full.get("geo_hash") or "")[:16],
+        grc2, gen_seconds2 = gen_lint(job, glb2, "rebuild")
+        lint_json2 = os.path.join(out, "reports", jid + ".rebuild.lint.json")
+        clear(lint_json2)
+        lrc2, lj2, lint_seconds2, full2 = (lint(job, glb2, "rebuild", lint_json2)
+                                             if grc2 == 0 else (None, None, None, None))
+        hash1, hash2 = full.get("geo_hash"), (full2 or {}).get("geo_hash")
+        valid_hash = lambda h: isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h)
+        rep["determinism"] = {"gen_exit": grc2, "gen_seconds": gen_seconds2,
+                              "lint_exit": lrc2, "lint_seconds": lint_seconds2,
+                              "lint_failed": (lj2 or {}).get("failed"),
+                              "lint_report_fresh": full2 is not None,
+                              "geo_hash": hash2,
+                              "geo_hash_equal": valid_hash(hash1) and valid_hash(hash2) and hash1 == hash2,
                               "bytes_equal": os.path.exists(glb2) and sha256(glb2) == rep["sha256"]}
         rep["pass"] = (rc == 0 and vrc == 0 and (vj or {}).get("errors", 1) == 0 and (vj or {}).get("warnings", 1) == 0
-                       and lrc == 0 and src == 0 and rep["determinism"]["geo_hash_equal"])
+                       and lrc == 0 and src == 0 and grc2 == 0 and lrc2 == 0 and rep["determinism"]["geo_hash_equal"])
         ok_all &= rep["pass"]
         with open(os.path.join(out, "reports", jid + ".report.json"), "w", encoding="utf-8") as f:
             json.dump(rep, f, indent=2, ensure_ascii=False)
@@ -349,7 +372,7 @@ def main():
                     data = open(glb, "rb").read()
                     open(glb, "wb").write(data[: len(data) // 2])  # truncated download / bad LFS pointer
                 vrc, vj, _ = validate(job, glb, "red")
-                lrc, lj, _ = lint(job, glb, "red")
+                lrc, lj, _, _ = lint(job, glb, "red")
                 r["validator"] = {"exit": vrc, **(vj or {})}
                 r["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "error": (lj or {}).get("error")}
                 if job["expect_rule"] == "validator":  # only a real, truncated file counts: a crash is not a catch
