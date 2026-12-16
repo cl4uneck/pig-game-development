@@ -489,9 +489,9 @@ namespace Pig.LevelValidation
             Vector3 horizDir = new Vector3(elevated.x - flat.x, 0f, elevated.z - flat.z);
             float hLen = horizDir.magnitude;
             Vector3 fwd = hLen > 0.01f ? horizDir / hLen : RotateVector(Vector3.forward, rotation);
-            // Start ramp 0.9m ahead along fwd (outside the 1.2m wide main corridor) and climb over 1.0m.
-            Vector3 rampStart = flat + side + fwd * 0.9f;
-            Vector3 rampEnd = new Vector3(rampStart.x, elevated.y, rampStart.z) + fwd * 1.0f;
+            // Start ramp 0.7m ahead along fwd (clear of main corridor) and climb over 1.6m (~32 deg slope).
+            Vector3 rampStart = flat + side + fwd * 0.7f;
+            Vector3 rampEnd = new Vector3(rampStart.x, elevated.y, rampStart.z) + fwd * 1.6f;
             return (rampStart, rampEnd);
         }
 
@@ -538,10 +538,14 @@ namespace Pig.LevelValidation
                 Vector3 high = fromLow ? toPos : fromPos;
                 var (rStart, rEnd) = SlopedRampEnds(low, high, rotation);
                 Vector3 corner = new Vector3(rStart.x, low.y, low.z);
+                Vector3 topCorner = new Vector3(rEnd.x, high.y, high.z);
                 EmitSubSegments(sources, low, corner, widthM, areaSegments);
                 EmitSubSegments(sources, corner, rStart, widthM, areaSegments);
+                EmitPad(sources, rStart, widthM, areaSegments[0]);
                 EmitSubSegments(sources, rStart, rEnd, widthM, areaSegments);
-                EmitSubSegments(sources, rEnd, high, widthM, areaSegments);
+                EmitPad(sources, rEnd, widthM, areaSegments[areaSegments.Length - 1]);
+                EmitSubSegments(sources, rEnd, topCorner, widthM, areaSegments);
+                EmitSubSegments(sources, topCorner, high, widthM, areaSegments);
                 return;
             }
 
@@ -551,8 +555,7 @@ namespace Pig.LevelValidation
                 return;
             }
 
-            // Secondary edge: if both endpoints sit on primary line (direct bypass), elbow out and back.
-            // If one endpoint is already shifted onto the secondary lane, elbow diagonally out from the socket.
+            // Secondary edge: axis-aligned L-shaped spurs so narrow_gap (0.40m) has zero diagonal voxel narrowing.
             Vector3 delta = toPos - fromPos;
             float dist = delta.magnitude;
             if (dist < 0.8f)
@@ -565,15 +568,18 @@ namespace Pig.LevelValidation
             if (Mathf.Abs(shiftProj) < 0.25f)
             {
                 Vector3 unit = delta / dist;
-                Vector3 elbow1 = fromPos + unit * 0.75f + slotSecondaryShift;
-                Vector3 elbow2 = toPos - unit * 0.75f + slotSecondaryShift;
-                EmitSubSegments(sources, fromPos, elbow1, widthM, areaSegments);
+                Vector3 base1 = fromPos + unit * 0.75f;
+                Vector3 base2 = toPos - unit * 0.75f;
+                Vector3 elbow1 = base1 + slotSecondaryShift;
+                Vector3 elbow2 = base2 + slotSecondaryShift;
+                EmitSubSegments(sources, base1, elbow1, widthM, areaSegments);
+                EmitPad(sources, elbow1, widthM, areaSegments[0]);
                 EmitSubSegments(sources, elbow1, elbow2, widthM, areaSegments);
-                EmitSubSegments(sources, elbow2, toPos, widthM, areaSegments);
+                EmitPad(sources, elbow2, widthM, areaSegments[areaSegments.Length - 1]);
+                EmitSubSegments(sources, elbow2, base2, widthM, areaSegments);
             }
             else
             {
-                // One endpoint is socket (shiftProj > 0 means fromPos->toPos moves toward secondary lane).
                 bool fromIsSocket = shiftProj > 0f;
                 Vector3 socket = fromIsSocket ? fromPos : toPos;
                 Vector3 secondaryNode = fromIsSocket ? toPos : fromPos;
@@ -584,18 +590,32 @@ namespace Pig.LevelValidation
                     EmitSubSegments(sources, fromPos, toPos, widthM, areaSegments);
                     return;
                 }
-                Vector3 elbow = socket + along.normalized * 0.75f + slotSecondaryShift;
+                Vector3 basePt = socket + along.normalized * 0.75f;
+                Vector3 elbow = basePt + slotSecondaryShift;
                 if (fromIsSocket)
                 {
-                    EmitSubSegments(sources, socket, elbow, widthM, areaSegments);
+                    EmitSubSegments(sources, basePt, elbow, widthM, areaSegments);
+                    EmitPad(sources, elbow, widthM, areaSegments[0]);
                     EmitSubSegments(sources, elbow, secondaryNode, widthM, areaSegments);
                 }
                 else
                 {
                     EmitSubSegments(sources, secondaryNode, elbow, widthM, areaSegments);
-                    EmitSubSegments(sources, elbow, socket, widthM, areaSegments);
+                    EmitPad(sources, elbow, widthM, areaSegments[areaSegments.Length - 1]);
+                    EmitSubSegments(sources, elbow, basePt, widthM, areaSegments);
                 }
             }
+        }
+
+        private static void EmitPad(List<NavMeshBuildSource> sources, Vector3 center, float widthM, int area)
+        {
+            sources.Add(new NavMeshBuildSource
+            {
+                shape = NavMeshBuildSourceShape.Box,
+                size = new Vector3(widthM, 0.2f, widthM),
+                transform = Matrix4x4.Translate(center + new Vector3(0f, -0.1f, 0f)),
+                area = area
+            });
         }
 
         private static void EmitSubSegments(List<NavMeshBuildSource> sources, Vector3 a, Vector3 b,
@@ -960,7 +980,12 @@ namespace Pig.LevelValidation
                         bool ok1 = PathComplete(Vector3.zero, f, m, mask);
                         bool ok2 = PathComplete(Vector3.zero, m, t, mask);
                         if (!ok1 || !ok2)
-                            sb.AppendLine($"    FAIL edge {p.Slot.SlotId}/{ed.Id} ({ed.From}->{ed.To}) f={f} m={m} t={t} f->m={ok1} m->t={ok2}");
+                        {
+                            bool sf = NavMesh.SamplePosition(f, out _, 0.35f, mask);
+                            bool sm = NavMesh.SamplePosition(m, out _, 0.35f, mask);
+                            bool st = NavMesh.SamplePosition(t, out _, 0.35f, mask);
+                            sb.AppendLine($"    FAIL edge {p.Slot.SlotId}/{ed.Id} ({ed.From}->{ed.To}) f={f} m={m} t={t} sf={sf} sm={sm} st={st} f->m={ok1} m->t={ok2}");
+                        }
                     }
                 }
             }
