@@ -672,9 +672,10 @@ class Seeder:
                  only: list[str] | None = None, pause: float = 1.5, handle: str = "swarm-seed",
                  machine: str | None = None, allow_missing: bool = False,
                  label_set: set[str] | None = None, session_log: str | None = None,
-                 narrow_active: list[str] | None = None) -> None:
+                 narrow_active: list[str] | None = None, allow_while_frozen: bool = False) -> None:
         self.session_log = session_log
         self.narrow_active = set(narrow_active or [])
+        self.allow_while_frozen = allow_while_frozen
         self.gh, self.cfg, self.objs, self.apply = gh, cfg, objs, apply
         self.repo = cfg["queue_repo"]
         self.base_url = f"https://github.com/{cfg['repos']['base']}/blob/{cfg.get('default_branch', 'main')}/"
@@ -857,6 +858,13 @@ class Seeder:
     def _process(self, index: dict[str, dict], claimed: set[int], active: dict[int, tuple[str, list[str]]],
                  scope: set[str] | None) -> None:
         res = self.result
+        try:
+            frozen, reason = lib.slicing_frozen(self.cfg)
+        except ValueError as exc:
+            res["errors"].append(str(exc))
+            return
+        res["slicing_frozen"] = frozen
+        res["slicing_frozen_reason"] = reason
         seed_ids = {o["id"] for o in self.objs}
         known = seed_ids | set(index)
         if self.label_set is not None:  # проверка зависимостей по живой очереди
@@ -883,6 +891,20 @@ class Seeder:
                 res["errors"].append(f"--only: ID {missing} нет в seed")
             if res["errors"]:
                 return
+
+        to_create = [o for o in in_scope if o["id"] not in index]
+        if frozen and not self.allow_while_frozen and to_create:
+            suffix = f": {reason}" if reason else ""
+            if self.apply:
+                res["errors"].append(
+                    f"slicing_frozen: создание новых задач ({len(to_create)}) заблокировано заморозкой нарезки"
+                    f"{suffix}; для обхода укажите --allow-while-frozen"
+                )
+                return
+            res["warnings"].append(
+                f"slicing_frozen: нарезка заморожена{suffix}; к созданию {len(to_create)} "
+                f"(apply заблокирован без --allow-while-frozen)"
+            )
 
         # 1) создание отсутствующих (зависимости раньше зависимых — #N известны сразу)
         created_n = 0
@@ -1140,6 +1162,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="явно разрешить сужение активных зон для ID; флаг можно повторять")
         s.add_argument("--limit", type=int, help="создать не больше N issues за запуск")
         s.add_argument("--allow-missing-deps", action="store_true")
+        s.add_argument("--allow-while-frozen", action="store_true",
+                       help="разрешить создание новых issues при замороженной нарезке")
         s.add_argument("--handle", default="swarm-seed", help="актор для событий лога")
         s.add_argument("--machine")
         s.add_argument("--session-log", default=argparse.SUPPRESS,
@@ -1197,7 +1221,8 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
         seeder = Seeder(gh, cfg, objs, apply=args.cmd == "apply", limit=args.limit, only=only,
                         pause=getattr(args, "sleep", 0.0), handle=args.handle, machine=args.machine,
                         allow_missing=args.allow_missing_deps, label_set=label_set,
-                        session_log=getattr(args, "session_log", None), narrow_active=narrow_active)
+                        session_log=getattr(args, "session_log", None), narrow_active=narrow_active,
+                        allow_while_frozen=args.allow_while_frozen)
         result = seeder.run()
         net = any(e.startswith(("GitHub:", "запись:")) for e in result["errors"])
         return (EXIT_NETWORK if net else EXIT_INVALID if result["errors"] else EXIT_OK), result
