@@ -729,6 +729,36 @@ class TestUnblock(unittest.TestCase):
 
 
 class TestDepthHumansIndexCheck(unittest.TestCase):
+    def test_queue_50_counts_available_with_and_without_configured_limit(self):
+        legacy = {**CFG, "limits": {k: v for k, v in CFG["limits"].items() if k != "queue_min_ready"}}
+        extra = [issue(51, "WAIT", deps=["OPEN"]), issue(52, "HELD"), issue(53, "HUMAN", labels=["needs-human"])]
+        for count in (49, 50):
+            ready = [issue(i, f"R{i}") for i in range(1, count + 1)]
+            s = snap(ready + extra, claims=[claim(52, C)])
+            for cfg in (CFG, legacy):
+                with self.subTest(count=count, configured="queue_min_ready" in cfg["limits"]):
+                    code, res = run(["depth"], s, cfg)
+                    self.assertEqual((code, res["queue_min_ready"], res["ready_labelled"]), (0, 50, count + 3))
+                    self.assertEqual((res["available"], res["needs_slicing"]), (count, count == 49))
+
+    def test_1296_manual_deps_never_makes_the_task_available(self):
+        # Редакция #1296 до исправления: выполненные зависимости в depends_on, новая — в deps.
+        row = issue(1296, "RUNNER", status="status:blocked", deps=["DONE"])
+        meta = lib.parse_task_meta(row["body"])
+        row["body"] = lib.render_marker("task", {**meta, "deps": ["ROSTER"]})
+        s = snap([row, issue(1, "DONE", state="closed", status=""), issue(1306, "ROSTER")])
+        self.assertEqual(run(["unblock"], s)[1]["plan"], [])
+        code, check = run(["check"], s)
+        self.assertEqual(code, 1)
+        self.assertEqual([(p["issue"], p["type"], p["expected"]) for p in check["problems"]],
+                         [(1296, "invalid_deps", "depends_on")])
+        row["labels"] = ["status:ready", "type:task"]
+        depth = run(["depth"], s)[1]
+        self.assertEqual((depth["available"], codes(depth["excluded"][0])), (1, ["invalid_deps"]))
+        self.assertIn("invalid_deps", codes(refused(run(["next", "--handle", L], s)[1], 1296)))
+        row["body"] = task_body("RUNNER", deps=["DONE", "ROSTER"])
+        self.assertEqual(run(["unblock"], s)[1]["plan"][0]["unmet"], ["ROSTER"])
+
     def test_depth_reports_labelled_available_and_exclusions(self):
         good = issue(1, "GOOD", files=["good/**"])
         missing = issue(2, "BAD", files=[""])

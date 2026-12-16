@@ -182,6 +182,74 @@ public class TestApiTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AppliedInputSequenceRemainsVisibleToTheNextInput()
+    {
+        static (ulong AfterStep, ulong Pending) Run(bool stop)
+        {
+            T0Session session = T0Content.Session(1);
+            T0World world = session.Load(T0Content.StageId);
+            if (stop) Assert.True(session.Input(1, 1, [(T0CommandKind.Stop, 0, 0)]));
+            session.Step(1);
+            ulong afterStep = world.StateHash();
+            Assert.True(session.Input(1, 2, [(T0CommandKind.Eat, 0, 0)]));
+            return (afterStep, world.StateHash());
+        }
+
+        var stopped = Run(true);
+        var idle = Run(false);
+        Assert.Equal(stopped, Run(true));
+        Assert.Equal(idle, Run(false));
+        Assert.NotEqual(stopped.AfterStep, idle.AfterStep);
+        Assert.NotEqual(stopped.Pending, idle.Pending);
+    }
+
+    [Fact]
+    public void InputSequencesArePerSlotAndIndependentOfSlotInsertionOrder()
+    {
+        static T0World Run(params int[] slots)
+        {
+            T0World world = T0Content.Session(1, new T0Config(players: 2)).Load(T0Content.StageId);
+            foreach (int slot in slots) Assert.True(world.TryEnqueueInput(slot, 1, T0CommandKind.Stop));
+            world.Step(2);
+            return world;
+        }
+
+        T0World first = Run(1, 2, 1);
+        T0World second = Run(2, 1, 1);
+        Assert.Equal(first.StateHash(), second.StateHash());
+        Assert.NotEqual(first.StateHash(), Run(1, 2, 2).StateHash());
+        Assert.NotEqual(Run(1).StateHash(), Run(2).StateHash());
+
+        Assert.False(first.TryEnqueueInput(1, 1, T0CommandKind.Stop));
+        Assert.Equal(first.StateHash(), second.StateHash());
+        Assert.True(first.TryEnqueueInput(1, 3, T0CommandKind.Eat));
+        Assert.True(first.TryEnqueueInput(2, 3, T0CommandKind.Stop));
+        Assert.True(second.TryEnqueueInput(2, 3, T0CommandKind.Stop));
+        Assert.True(second.TryEnqueueInput(1, 3, T0CommandKind.Eat));
+        Assert.Equal(first.StateHash(), second.StateHash());
+        first.Step();
+        second.Step();
+        Assert.Equal(first.StateHash(), second.StateHash());
+    }
+
+    [Fact]
+    public void SameTickInputOrderAffectsBothQueueHashAndMovement()
+    {
+        T0World stopped = T0Content.Session(1).Load(T0Content.StageId);
+        T0World moving = T0Content.Session(1).Load(T0Content.StageId);
+        T0KeyPoint feeder = stopped.Map.Feeders[0];
+        Assert.True(stopped.TryEnqueueInput(1, 1, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+        Assert.True(stopped.TryEnqueueInput(1, 1, T0CommandKind.Stop));
+        Assert.True(moving.TryEnqueueInput(1, 1, T0CommandKind.Stop));
+        Assert.True(moving.TryEnqueueInput(1, 1, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+        Assert.NotEqual(stopped.StateHash(), moving.StateHash());
+        stopped.Step();
+        moving.Step();
+        Assert.False(stopped.Pigs[0].IsMoving);
+        Assert.True(moving.Pigs[0].IsMoving);
+    }
+
+    [Fact]
     public void InputIsAppliedAtItsTickAndPastOrUnknownSlotsAreRejected()
     {
         T0Session session = T0Content.Session(3);

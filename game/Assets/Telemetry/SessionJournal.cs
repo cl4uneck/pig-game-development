@@ -14,7 +14,7 @@ namespace Pig.Game.Telemetry
     /// caller-owned writable stream. Rows follow content/schemas/session-event.schema.json; invalid
     /// values and broken attempt keys are rejected before anything is written.
     /// </summary>
-    public sealed class SessionJournal
+    public sealed partial class SessionJournal
     {
         private const string HostSlot = "host";
         private static readonly Regex SessionIdPattern = new Regex(@"\A[a-z0-9][a-z0-9_-]{1,63}\z");
@@ -59,7 +59,7 @@ namespace Pig.Game.Telemetry
         public void RecordSessionCreated(DateTimeOffset timestamp, string joinMode, string joinMethod)
         {
             RequireHost();
-            Write("session_created", timestamp, joinMode, joinMethod, "");
+            WriteNetwork("session_created", timestamp, joinMode, joinMethod, "");
         }
 
         public void RecordPlayersJoined(DateTimeOffset timestamp, string joinMode, string joinMethod, int playerCount)
@@ -68,7 +68,7 @@ namespace Pig.Game.Telemetry
             if (playerCount < 1)
                 throw new ArgumentOutOfRangeException(nameof(playerCount), "Expected at least one player.");
 
-            Write("players_joined", timestamp, joinMode, joinMethod,
+            WriteNetwork("players_joined", timestamp, joinMode, joinMethod,
                 ",\"playerCount\":" + playerCount.ToString(CultureInfo.InvariantCulture));
         }
 
@@ -84,7 +84,7 @@ namespace Pig.Game.Telemetry
             string press = FormatUtc(pressTime);
             string extra = ",\"attemptId\":\"" + attemptId + "\",\"tPressUtc\":\"" + press + "\"";
 
-            Write("connect_attempt", timestamp, joinMode, joinMethod, extra, () =>
+            WriteNetwork("connect_attempt", timestamp, joinMode, joinMethod, extra, () =>
             {
                 if (attempts.TryGetValue(attemptId, out Attempt? known))
                 {
@@ -111,7 +111,7 @@ namespace Pig.Game.Telemetry
 
             string extra = ",\"attemptId\":\"" + attemptId + "\",\"outcome\":\"" + outcome +
                 "\",\"reason\":\"" + reason + "\",\"connectMs\":" + connectMs.ToString(CultureInfo.InvariantCulture);
-            Write("connect_result", timestamp, joinMode, joinMethod, extra, () =>
+            WriteNetwork("connect_result", timestamp, joinMode, joinMethod, extra, () =>
             {
                 Attempt attempt = StartedAttempt(attemptId);
                 if (attempt.HasResult)
@@ -132,7 +132,7 @@ namespace Pig.Game.Telemetry
                 throw new ArgumentOutOfRangeException(nameof(tick), "Expected a replicated tick of at least one.");
 
             string extra = ",\"attemptId\":\"" + attemptId + "\",\"tick\":" + tick.ToString(CultureInfo.InvariantCulture);
-            Write("net_play_started", timestamp, joinMode, joinMethod, extra, () =>
+            WriteNetwork("net_play_started", timestamp, joinMode, joinMethod, extra, () =>
             {
                 Attempt attempt;
                 if (IsHost)
@@ -189,12 +189,7 @@ namespace Pig.Game.Telemetry
             return timestamp.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
         }
 
-        /// <param name="extra">Pre-validated event fields, each starting with a comma.</param>
-        /// <param name="check">
-        /// Runs under the write lock before writing; throws to reject the row, otherwise returns the
-        /// state change to apply once the row is written.
-        /// </param>
-        private void Write(
+        private void WriteNetwork(
             string eventName, DateTimeOffset timestamp, string joinMode, string joinMethod, string extra,
             Func<Action>? check = null)
         {
@@ -203,10 +198,19 @@ namespace Pig.Game.Telemetry
             if (joinMethod != "code" && joinMethod != "ip" && joinMethod != "overlay")
                 throw new ArgumentException("Invalid join method.", nameof(joinMethod));
 
+            Write(eventName, timestamp, $",\"joinMode\":\"{joinMode}\",\"joinMethod\":\"{joinMethod}\"{extra}", check);
+        }
+
+        /// <param name="extra">Pre-validated event fields, each starting with a comma.</param>
+        /// <param name="check">
+        /// Runs under the write lock before writing; throws to reject the row, otherwise returns the
+        /// state change to apply once the row is written.
+        /// </param>
+        private void Write(string eventName, DateTimeOffset timestamp, string extra, Func<Action>? check = null)
+        {
             // The schema allowlists exclude characters that require JSON escaping.
             string line = $"{{\"event\":\"{eventName}\",\"testSessionId\":\"{testSessionId}\"," +
-                $"\"testerSlot\":\"{testerSlot}\",\"gameVersion\":\"{gameVersion}\",\"tUtc\":\"{FormatUtc(timestamp)}\"," +
-                $"\"joinMode\":\"{joinMode}\",\"joinMethod\":\"{joinMethod}\"{extra}}}\n";
+                $"\"testerSlot\":\"{testerSlot}\",\"gameVersion\":\"{gameVersion}\",\"tUtc\":\"{FormatUtc(timestamp)}\"{extra}}}\n";
             byte[] bytes = Encoding.UTF8.GetBytes(line);
 
             lock (writeLock)
