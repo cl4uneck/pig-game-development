@@ -1,0 +1,432 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-10_o-e-lytvynskyi_swarm_c8bad9",
+  "date": "2026-12-10",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "task/163-swarm-self-improve",
+  "worktree": true,
+  "base_sha": "cc2fd10",
+  "lead_model": "anthropic/claude-fable-5-2",
+  "lead_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SI-01-dev",
+      "title": "Калибровка №1, событие friction, сводка трений, скилл, AGENTS.md",
+      "summary": "Ветки task/163-swarm-self-improve (32667c6) и -guards (1edb6d9); 541 тест OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 2700,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-base",
+      "title": "Дизайн роя: раздел 15 «Самоулучшение», калибровка №1",
+      "summary": "Голова 52a2533; PR base#11 (proposal)",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 720,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "R-SI-01",
+      "title": "Независимое ревью трёх PR SI-01",
+      "summary": "RETURN FOR REVISION: 2 P1, 4 P2, 6 P3",
+      "status": "done",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 900,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-dev-fix",
+      "title": "Правки SI-01 по ревью (dev)",
+      "summary": "Головы af657a5 и 68e6882; 550 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-base-fix",
+      "title": "Правки SI-01 по ревью (база)",
+      "summary": "Голова c4ef156",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 300,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SI-01-demo",
+      "title": "Демо-калибровка №2 (dev и база)",
+      "summary": "Головы 3d5a064, 497cef3, f7f0a7b; 550 тестов OK",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tooling",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1500,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "AUDIT-01",
+      "title": "Сверка сообщений участника с результатами сессии",
+      "summary": "44 требования; не учтённых нет, 8 частично или ждут других",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "anthropic/claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 1200,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "Bash",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "lead-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-10T11:40:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 163,
+      "pr": null,
+      "task_id": "SI-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T11:44:44Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-base",
+        "pr": 11,
+        "proposal": true
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-development",
+        "pr": 165
+      }
+    },
+    {
+      "type": "pr_open",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "repo": "cl4uneck/pig-game-development",
+        "pr": 166,
+        "class": "K3"
+      }
+    },
+    {
+      "type": "friction",
+      "at": "2026-12-10T12:01:05Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "kind": "rule",
+        "where": "tools/swarm_config.json",
+        "what": "Пределы 5 PR и 3 клейма остановили взятие задач, когда ревьюить было некому",
+        "cost_min": 30,
+        "fix": "Калибровка №1: null = без предела",
+        "issue": 163
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-10T12:01:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 163,
+      "pr": null,
+      "task_id": "SI-01",
+      "actor": "o-e-lytvynskyi",
+      "machine": "lead-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-10T12:54:25Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "issue": 163,
+        "prs": [
+          "dev#165",
+          "dev#166",
+          "base#11"
+        ],
+        "verdict": "RETURN FOR REVISION",
+        "internal": true
+      }
+    },
+    {
+      "type": "stop",
+      "at": "2026-12-10T12:54:25Z",
+      "repo": null,
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": null,
+      "machine": "lead-mac",
+      "details": {
+        "reason": "done"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": 30.0,
+      "end_left_pct": 91.0
+    }
+  }
+}

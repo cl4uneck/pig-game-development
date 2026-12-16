@@ -1,0 +1,5 @@
+{"id": "prop_gate_latch", "kind": "gate", "class": "prop.gate", "seed": 0,
+ "width_m": 2.0, "height_m": 1.0, "bar_r_m": 0.024, "ground_clearance_m": 0.08,
+ "rails": 4, "pickets": 3, "post_m": 0.09, "post_height_m": 1.22,
+ "latch_height_m": 0.62, "latch_travel_m": 0.08, "open_angle_deg": 100,
+ "note": "Latch handle sits at 0.70 m from the ground on the -Y side: high, but reachable by a standing adult pig snout (R16 tag 'щеколда'). Tune in 2.12b."}

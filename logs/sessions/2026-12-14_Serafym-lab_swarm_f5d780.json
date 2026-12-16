@@ -1,0 +1,147 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_Serafym-lab_swarm_f5d780",
+  "date": "2026-12-14",
+  "contributor": "Serafym-lab",
+  "milestone": "swarm",
+  "branch": "task/779-sw-sync-logs-s",
+  "worktree": true,
+  "base_sha": "0ba228740609280681a7a6063d97915d5f6d23ac",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-SYNC-LOGS-S",
+      "title": "Проверить worktrees, доопубликовать логи Serafym-lab и пересобрать README",
+      "summary": "Проверены 304 локальных файла (303 копии / 13 имён идентичны origin/main, 0 доопубликовано, 1 активная сессия исключена); supervisor_sync: README.md + logs/contributors/o-e-lytvynskyi.json; 43/43 tests; PR #786 самослит",
+      "status": "done",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "openai/gpt-6.1-sol",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "library-maintenance",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 43,
+        "suites_passed": 43,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T12:07:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 779,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/779-sw-sync-logs-s",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T12:08:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 779,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T12:10:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 779,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T12:11:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 779,
+      "pr": null,
+      "task_id": "SW-SYNC-LOGS-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T12:12:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 779,
+      "pr": 786,
+      "task_id": "SW-SYNC-LOGS-S",
+      "actor": "Serafym-lab",
+      "machine": "s-mac",
+      "details": {
+        "head_sha": "1747b72420b490b6c81d15ad6ee45a0b5576da07",
+        "self_merge": true
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

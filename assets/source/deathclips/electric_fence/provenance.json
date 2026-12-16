@@ -1,0 +1,58 @@
+{
+  "clip": "pig.death_shock",
+  "source": {
+    "path": "assets/source/pig/pig.blend",
+    "sha256": "dbf674fc8c74320498e80257547d43729364eacb94738a0bea7f32c5c468ee27"
+  },
+  "sequence": "content/deathclips/electric_fence.none.json",
+  "records": [
+    {
+      "path": "assets/source/deathclips/electric_fence/shock.py",
+      "sha256": "2a869a6651c8e7d4cd5351f5c555c89743bdf3cb8d376552432160ee0da41183",
+      "tool": "Codex",
+      "tool_version": null,
+      "script": null,
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:54:13Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/electric_fence/clips.json",
+      "sha256": "dd2e95580b6067f9f358f8165c088af52b19b5cd43cdd3496f1f8c8638f1bd6c",
+      "tool": "Codex",
+      "tool_version": null,
+      "script": null,
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:53:23Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/electric_fence/pig.death_shock.glb",
+      "sha256": "5c32992bf46b2c05d5e2672e86f210c413876387a6d8141c91a8959714007e36",
+      "tool": "Blender bpy",
+      "tool_version": "5.2.5",
+      "script": "assets/source/deathclips/electric_fence/shock.py",
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:54:14Z",
+      "author_agent": "codex"
+    },
+    {
+      "path": "assets/source/deathclips/electric_fence/sheet.png",
+      "sha256": "2feb61e63748b81462961703afcee3b0373ed6ccc6c09bf87d634b565e291a93",
+      "tool": "Blender bpy",
+      "tool_version": "5.2.5",
+      "script": "tools/anim/render_anim.py",
+      "seed": null,
+      "license": "project-owned",
+      "ai_generated": true,
+      "created_utc": "2026-12-14T14:53:33Z",
+      "author_agent": "codex"
+    }
+  ]
+}
