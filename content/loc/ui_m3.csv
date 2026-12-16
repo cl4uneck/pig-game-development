@@ -1,0 +1,22 @@
+key,context,slot,max_chars,en,ru,origin_en,origin_ru,status
+ui_m3.sibling.title,Heading for the sibling selection screen,body,32,Choose a sibling,Выберите сиблинга,ai_translated,ai_draft,draft
+ui_m3.sibling.countdown,Time left until a sibling is selected automatically,hint,64,Auto-select in {seconds} s,Автовыбор через {seconds} с,ai_translated,ai_draft,draft
+ui_m3.sibling.weight,Live weight on the sibling card,body,30,Weight: {weight} kg,Вес: {weight} кг,ai_translated,ai_draft,draft
+ui_m3.sibling.location,Current place on the sibling card,body,64,Location: {location},Место: {location},ai_translated,ai_draft,draft
+ui_m3.sibling.trait,Trait on the sibling card,body,64,Trait: {trait},Черта: {trait},ai_translated,ai_draft,draft
+ui_m3.sibling.choose,Confirm the sibling on this card,button,24,Choose,Выбрать,ai_translated,ai_draft,draft
+ui_m3.sibling.input_hint,Confirm the focused card using the active input device,hint,40,Choose {input:ui_submit},Выбрать {input:ui_submit},ai_translated,ai_draft,draft
+ui_m3.sibling.empty,Reason shown when there are no available siblings,body,64,No siblings available.,Свободных сиблингов нет.,ai_translated,ai_draft,draft
+ui_m3.sibling.continue,Dismiss the empty state and follow the current flow,button,24,Continue,Продолжить,ai_translated,ai_draft,draft
+ui_m3.sibling.fixture_location,Location for the synthetic sibling card,body,32,Feed yard,Кормовой двор,ai_translated,ai_draft,draft
+ui_m3.sibling.fixture_trait,Trait for the synthetic sibling card,body,32,Quiet,Тихий,ai_translated,ai_draft,draft
+ui_m3.pause.title,Local pause menu heading,body,24,Pause menu,Меню паузы,ai_translated,ai_draft,draft
+ui_m3.pause.online_notice,Notice shown only in an online session,body,72,The world and vote timers keep running.,Мир продолжает жить. Таймеры голосований идут.,ai_translated,ai_draft,draft
+ui_m3.pause.resume,Close the pause menu and resume play,button,24,Resume game,Вернуться в игру,ai_translated,ai_draft,draft
+ui_m3.pause.settings,Open local settings,button,24,Settings,Настройки,ai_translated,ai_draft,draft
+ui_m3.pause.leave,Request or confirm leaving the session,button,24,Leave session,Выйти из сессии,ai_translated,ai_draft,draft
+ui_m3.pause.input_hint,Close the pause menu using the active input device,hint,40,Back to game {input:ui_cancel},Вернуться в игру {input:ui_cancel},ai_translated,ai_draft,draft
+ui_m3.pause.leave_title,Heading of the leave confirmation,body,40,Leave the session?,Выйти из сессии?,ai_translated,ai_draft,draft
+ui_m3.pause.leave_host,Consequence of leaving as session host,body,72,Leaving ends the session for everyone.,Ваш выход завершит сессию для всех.,ai_translated,ai_draft,draft
+ui_m3.pause.leave_guest,Consequence of leaving as session guest,body,90,Your pig will stay under AI control. The session continues.,Свинья останется под управлением ИИ. Сессия продолжится.,ai_translated,ai_draft,draft
+ui_m3.pause.cancel,Cancel leaving and return to the pause menu,button,24,Cancel,Отмена,ai_translated,ai_draft,draft

@@ -1,0 +1,9 @@
+{
+  "id": "prop_feed_cart",
+  "kind": "feed_cart",
+  "class": "prop.feed_cart",
+  "seed": 0,
+  "length_m": 0.88,
+  "width_m": 0.49,
+  "wheel_radius_m": 0.16
+}

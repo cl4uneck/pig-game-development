@@ -1,0 +1,14 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+ui.menu.play,Main menu button,button,16,Play,Играть,,,,,,,ai_translated,ai_draft,accepted,,
+ui.menu.settings,Main menu button,button,16,Settings,,,,,,,,ai_translated,ai_draft,accepted,,PLANTED missing_ru
+ui.hint.push_gate,Tutorial hint near a gate,hint,60,Press E to push the gate,Нажми E: толкнуть калитку,,,,,,,ai_translated,ai_draft,review,,PLANTED literal_key_name
+ui.hint.dig,Tutorial hint,hint,60,Hold {input:snout_dig} to dig,Удерживай {input:snout_push}: рыть,,,,,,,ai_translated,ai_draft,review,,PLANTED input_token_mismatch
+ui.hint.sprint,Tutorial hint,hint,60,Click LMB to sprint,Жми ЛКМ для бега,,,,,,,ai_translated,ai_draft,review,,PLANTED literal LMB
+ui.lobby.joined,Lobby toast,toast,48,{name} joined,{player} в игре,,,,,,,ai_translated,ai_draft,draft,,PLANTED placeholder_mismatch
+ui.tag.days,Ear tag line,tag,24,,,{n} day,{n} days,{n} день,{n} дня,,{n} дня,ai_translated,ai_draft,accepted,,PLANTED plural_missing_form ru_many
+ui.tag.litters,Ear tag line,tag,24,,,{n} litter,{n} litters,один помёт,{n} помёта,{n} помётов,,ai_translated,ai_draft,accepted,,PLANTED plural_count_missing in ru_one (21 помёт)
+ui.tag.piglets,Ear tag line,tag,24,,,{n} piglet,{n} piglets,{n} поросёнок,{n} поросёнка,{n} поросят,{n} поросёнка,ai_translated,ai_draft,wip,,PLANTED bad_status
+ui.menu.quit,Main menu button,button,10,Quit to desktop,Выйти на рабочий стол,,,,,,,ai_translated,ai_draft,accepted,,PLANTED over_max_chars
+ui.menu.play,Duplicate,button,16,Play again,Ещё раз,,,,,,,ai_translated,ai_draft,accepted,,PLANTED duplicate_key
+UI.Menu,Bad key,button,16,Menu,Меню,,,,,,,ai_translated,ai_draft,accepted,,PLANTED bad_key
+ui.hint.vote,Vote hint,hint,60,{input:vote_maybe} to abstain,{input:vote_maybe}: воздержаться,,,,,,,ai_translated,ai_draft,draft,,PLANTED unknown_input_action

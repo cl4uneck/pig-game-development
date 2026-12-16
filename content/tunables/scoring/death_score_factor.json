@@ -1,0 +1,8 @@
+{
+  "key": "scoring.death_score_factor",
+  "unit": "fraction",
+  "value": 0.45,
+  "min": 0.1,
+  "max": 0.9,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); death beats the same stage scale, so the factor stays below 1; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

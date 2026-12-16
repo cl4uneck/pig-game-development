@@ -1,0 +1,13 @@
+{
+  "about": "Who may accept a PR (tools/harness/accept_check.py, proposal C5 of the run 2026-12-09-autonomy-readiness). Humans accept from their own GitHub accounts; agents work from the machine user. Fill in the real logins and set confirmed: true; until then accept_check.py fails closed (exit 2). Roles: S = tone, mechanics, design and art acceptance, story and texts; O = architecture, Steam, legal; C = harness, playtests, community.",
+  "humans": [
+    {"role": "S", "login": "REPLACE_ME_github_login_of_S", "confirmed": false},
+    {"role": "O", "login": "REPLACE_ME_github_login_of_O", "confirmed": false},
+    {"role": "C", "login": "REPLACE_ME_github_login_of_C", "confirmed": false}
+  ],
+  "agents": [
+    {"kind": "machine-user", "login": "REPLACE_ME_machine_user_login", "confirmed": false, "note": "created by O (card in cards/L-steam-legal.md); GitHub Terms: one machine account per person, used only for automated tasks, the human who set it up is responsible: https://docs.github.com/en/site-policy/github-terms/github-terms-of-service"},
+    {"kind": "bot", "login": "github-actions[bot]"},
+    {"kind": "bot", "login": "dependabot[bot]"}
+  ]
+}

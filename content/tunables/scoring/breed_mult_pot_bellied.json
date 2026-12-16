@@ -1,0 +1,8 @@
+{
+  "key": "scoring.breed_mult.breed_pot_bellied",
+  "unit": "multiplier",
+  "value": 1.0,
+  "min": 1.0,
+  "max": 2.0,
+  "source": "Q3 variant (a) (killtest-mechanics/breed-preset.md, base#164; design/killtest-spec.md R7, R8, section 6); equals scoreMult of breed.pot_bellied in content/data/breeds.json (M3 breeds of ZR-12) until model 2.15; min and max are a hypothesis tuning range set by the agent, not a team decision"
+}
