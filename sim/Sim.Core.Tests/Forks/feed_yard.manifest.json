@@ -1,0 +1,113 @@
+{
+  "fixtureId": "fork.m3.feed_yard",
+  "contexts": [
+    {
+      "contextId": "breed.large_white/1p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.large_white",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.large_white", "sizeId": "large" }
+      ]
+    },
+    {
+      "contextId": "breed.large_white/2p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.large_white",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p2", "breedId": "breed.large_white", "sizeId": "large" }
+      ]
+    },
+    {
+      "contextId": "breed.large_white/3p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.large_white",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p2", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p3", "breedId": "breed.large_white", "sizeId": "large" }
+      ]
+    },
+    {
+      "contextId": "breed.large_white/4p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.large_white",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p2", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p3", "breedId": "breed.large_white", "sizeId": "large" },
+        { "playerId": "p4", "breedId": "breed.large_white", "sizeId": "large" }
+      ]
+    },
+    {
+      "contextId": "breed.pot_bellied/1p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.pot_bellied",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.pot_bellied", "sizeId": "small" }
+      ]
+    },
+    {
+      "contextId": "breed.pot_bellied/2p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.pot_bellied",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p2", "breedId": "breed.pot_bellied", "sizeId": "small" }
+      ]
+    },
+    {
+      "contextId": "breed.pot_bellied/3p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.pot_bellied",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p2", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p3", "breedId": "breed.pot_bellied", "sizeId": "small" }
+      ]
+    },
+    {
+      "contextId": "breed.pot_bellied/4p",
+      "seed": 2612,
+      "layoutId": "fixture.fork.m3.feed_yard.clean",
+      "profileId": "breed.pot_bellied",
+      "farmMemoryId": "clean",
+      "contentVersion": "4f8433c4409e14405a64a0808b5aa7e6aa01cb9ab201241f04ec0f3721d59ff2",
+      "gameVersion": "1.0.0",
+      "players": [
+        { "playerId": "p1", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p2", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p3", "breedId": "breed.pot_bellied", "sizeId": "small" },
+        { "playerId": "p4", "breedId": "breed.pot_bellied", "sizeId": "small" }
+      ]
+    }
+  ]
+}

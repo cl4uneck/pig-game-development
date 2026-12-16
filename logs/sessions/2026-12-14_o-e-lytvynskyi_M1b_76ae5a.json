@@ -1,0 +1,388 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_M1b_76ae5a",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M1b",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "40e0cc6eac5b00551e5fa41c5f3bf15a037ef5f9",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "CI-LOCAL-QUEUE",
+      "title": "Подготовить очередь для публикации CI-LOCAL",
+      "summary": "Guards и профиль O на o-mac проверены, лимиты Codex недоступны (20), стоп-условий нет. Прошлый лог e6509e опубликован без изменения содержимого (02647b3). Под SW-SLICE создано три задачи, #17 освобождена. Клеймы #1150 (base), #1151 (development) активны. #1152 для C не блокирует; #88 и #91 не тронуты. До публикации базы развести номер ADR с открытым base#163; в development текстовое пересечение с #720. Статус #74 вне поручения.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-ADR",
+      "title": "ADR-020. Локальный гейт Unity и отмена регистрации личных раннеров",
+      "summary": "Выпущен https://github.com/cl4uneck/pig-game-base/pull/175, head 6f2807e8869dcf4ea8173b4aa6d22aa1e09f06bc. Номер 019 занят base#163, выбран 020. Проверены 14 файлов, 841 локальная ссылка, сводка шагов человека и git diff --check. supervisor_sync прошёл в development, для базы требовал три документа разработки, ссылки проверены отдельно. Клейм dev#1150 освобождён в in-review. Рабочее дерево чистое.",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "tech-writer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tech-writer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "tools/swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "CI-LOCAL-DEV",
+      "title": "Перенести Unity gate на машину автора PR и убрать личные runners из Actions",
+      "summary": "PR https://github.com/cl4uneck/pig-game-development/pull/1153, head 2115ae0e4d5fb976d91fda1b51c21542db5b669d. После fast-forward до 02647b3 патч неизменен, ровно 25 файлов #1151. Полный --full-gate с 4 workers прошёл 49/49 за 89,744 с. git diff --check, supervisor_sync --dry-run --check-links, provenance, sim-boundary, проверка YAML вернули 0. Все пять оставшихся заданий на ubuntu-latest. game/** и sim/** не затронуты, редактор не запускался. Клейм освобождён в in-review. #1152 не блокирует, #88 и #91 отдельно.",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "check.py",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 49,
+        "suites_passed": 49,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T23:08:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T23:10:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1150,
+      "pr": null,
+      "task_id": "CI-LOCAL-ADR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "CI-LOCAL-ADR",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T23:10:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1151,
+      "pr": null,
+      "task_id": "CI-LOCAL-DEV",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "CI-LOCAL-DEV",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T23:10:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1152,
+      "pr": null,
+      "task_id": "H-CI-LOCAL-RUNNERS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "id": "H-CI-LOCAL-RUNNERS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T23:10:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "created": 3,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 2,
+        "blocked": 0,
+        "human": 1,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T23:10:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T23:11:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1150,
+      "pr": null,
+      "task_id": "CI-LOCAL-ADR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1150-ci-local-adr",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T23:11:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1151,
+      "pr": null,
+      "task_id": "CI-LOCAL-DEV",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1151-ci-local-dev",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:14:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1150,
+      "pr": null,
+      "task_id": "CI-LOCAL-ADR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:15:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1150,
+      "pr": null,
+      "task_id": "CI-LOCAL-ADR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T23:15:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1150,
+      "pr": null,
+      "task_id": "CI-LOCAL-ADR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:16:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1151,
+      "pr": null,
+      "task_id": "CI-LOCAL-DEV",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T23:16:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1151,
+      "pr": null,
+      "task_id": "CI-LOCAL-DEV",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

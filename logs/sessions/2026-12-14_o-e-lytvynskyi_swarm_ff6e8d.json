@@ -1,0 +1,1656 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_swarm_ff6e8d",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "claude-opus-5-5",
+  "orchestrator_effort": "medium",
+  "tasks": [],
+  "machine": "o-mac",
+  "vendor": "anthropic",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:12:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 526,
+      "pr": null,
+      "task_id": "ЗР-15.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/526-bot-both-fork-branches",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:16:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 526,
+      "pr": null,
+      "task_id": "ЗР-15.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:27:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 526,
+      "pr": null,
+      "task_id": "ЗР-15.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T17:29:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T17:29:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 60,
+      "pr": null,
+      "task_id": "C5.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:blocked"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:30:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 941,
+      "pr": null,
+      "task_id": "FIX-MAIN-DEATHCLIP-PROVENANCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/941-fix-main-deathclip-provenance",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:31:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 941,
+      "pr": null,
+      "task_id": "FIX-MAIN-DEATHCLIP-PROVENANCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:33:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 941,
+      "pr": null,
+      "task_id": "FIX-MAIN-DEATHCLIP-PROVENANCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:35:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": null,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/710-welded-gap-remainder",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:38:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": null,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:39:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": null,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-14T17:43:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 52,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 826,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 827,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 828,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 829,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 830,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 831,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 832,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 833,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 835,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 852,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 853,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 854,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 855,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 856,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 857,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 858,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 861,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 862,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 863,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 877,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 878,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 879,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 880,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 881,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 882,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 883,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 884,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 885,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 886,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 906,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 907,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 908,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 909,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 910,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 911,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 912,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 913,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 914,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 915,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T17:44:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 40,
+      "pr": null,
+      "task_id": "A8",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:blocked"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:46:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 933,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EDGES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/933-m3-sim-phase-edges",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:46:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 934,
+      "pr": null,
+      "task_id": "M3-SIM-FATIGUE-SPAN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/934-m3-sim-fatigue-span",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:46:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/935-m3-sim-noise-receipt",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:47:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 936,
+      "pr": null,
+      "task_id": "M3-SIM-ROUTE-WITNESS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/936-m3-sim-route-witness",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:47:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/937-m3-sim-clip-ownership",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T17:47:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/56-b6-world-query-contract",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:51:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 933,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EDGES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:52:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 934,
+      "pr": null,
+      "task_id": "M3-SIM-FATIGUE-SPAN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:52:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:52:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:53:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 936,
+      "pr": null,
+      "task_id": "M3-SIM-ROUTE-WITNESS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T17:53:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 933,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EDGES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 934,
+      "pr": null,
+      "task_id": "M3-SIM-FATIGUE-SPAN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 936,
+      "pr": null,
+      "task_id": "M3-SIM-ROUTE-WITNESS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T17:54:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": null,
+      "task_id": "B6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:01:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/979-fu-l1-countermeasure-sizeclass",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:01:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 977,
+      "pr": null,
+      "task_id": "FU-CI-PROVENANCE-PR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/977-fu-ci-provenance-pr",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:01:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 939,
+      "pr": null,
+      "task_id": "M3-CONTENT-DAY-HUD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/939-m3-content-day-hud",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:03:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 939,
+      "pr": null,
+      "task_id": "M3-CONTENT-DAY-HUD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:04:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 939,
+      "pr": null,
+      "task_id": "M3-CONTENT-DAY-HUD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:04:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 977,
+      "pr": null,
+      "task_id": "FU-CI-PROVENANCE-PR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:05:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:05:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/124-2-17-session-journal-pii",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:05:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 128,
+      "pr": null,
+      "task_id": "2.7",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/128-2-7-death-clips",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:05:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 977,
+      "pr": null,
+      "task_id": "FU-CI-PROVENANCE-PR",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:05:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:06:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:11:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-SIM-CAPTION-SCHEDULER",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": null,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SIM-PARTY-JOURNAL",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": null,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-SIM-BOAR-CARD",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": null,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-QA-FARM-MEMORY-FINALIZATION",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": null,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M4-QA-LINEAGE-PERSISTENCE",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-LOBBY-JOIN",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": null,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-RUN-EXIT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": null,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-DEATH-REASONS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": null,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-SNOUT-HINTS",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": null,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-CAMERA-INPUT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": null,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-ESCAPE-ATTEMPT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "M3-CONTENT-LOADOUT-NAMES",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T18:12:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 12,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 12,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:12:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:13:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": null,
+      "task_id": "2.17",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:13:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/118-2-10-env-measurements",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:13:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/992-m3-sim-caption-scheduler",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:14:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": null,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/993-m4-sim-party-journal",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:14:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": null,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/994-m4-sim-boar-card",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:14:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/997-m3-content-lobby-join",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:17:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": null,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:17:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:17:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": null,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:17:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": null,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:17:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": null,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/995-m4-qa-farm-memory-finalization",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:17:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:18:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": null,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/996-m4-qa-lineage-persistence",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:18:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": null,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:18:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": null,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/998-m3-content-run-exit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:18:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:19:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": null,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:19:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:19:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": null,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1000-m3-content-death-reasons",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:19:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": null,
+      "task_id": "2.10",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:19:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": null,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1001-m3-content-snout-hints",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:21:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": null,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:21:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": null,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:22:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": null,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:22:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": null,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:22:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": null,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1002-m3-content-camera-input",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:22:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": null,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:22:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": null,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1003-m3-content-escape-attempt",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:22:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1004-m3-content-loadout-names",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:23:07Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": null,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:23:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": null,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:23:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": null,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:23:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": null,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:23:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": null,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:24:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": null,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:24:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:24:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": null,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:24:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 128,
+      "pr": null,
+      "task_id": "2.7",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:24:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": null,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:24:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": null,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:25:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": null,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:25:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 128,
+      "pr": null,
+      "task_id": "2.7",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T18:27:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 37,
+      "pr": null,
+      "task_id": "A6b.2",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T18:27:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 790,
+      "pr": null,
+      "task_id": "SW-RENAME-LEAD-ROLE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:30:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/935-m3-sim-noise-receipt",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:30:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/937-m3-sim-clip-ownership",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:30:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/979-fu-l1-countermeasure-sizeclass",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:32:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:32:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:32:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": null,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:33:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": null,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T18:35:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:36:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": null,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

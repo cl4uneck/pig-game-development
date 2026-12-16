@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+tutorial.prologue.free,"Фиксированный пролог, начальный бит: пуповина зацепилась за решётку. Подсказка рывка для освобождения по R1; только пока поросёнок зацепился.",hint,60,Jerk free: {input:sprint},Освободись рывком: {input:sprint},,,,,,,ai_translated,ai_draft,draft,NR-11; prologue.md R1,Рывок — один из двух допустимых способов по R1. Токен sprint из списка L-12; укус не имеет отдельного токена в текущем списке.

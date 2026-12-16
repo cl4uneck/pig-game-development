@@ -1,0 +1,8 @@
+{
+  "key": "herd.cohesion_gain_per_s2",
+  "unit": "1/s^2",
+  "value": 0.2,
+  "min": 0.0,
+  "max": 5.0,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs)."
+}

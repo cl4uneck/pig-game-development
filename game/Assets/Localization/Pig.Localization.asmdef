@@ -1,0 +1,5 @@
+{
+    "name": "Pig.Localization",
+    "rootNamespace": "Pig.Localization",
+    "references": ["Unity.Localization"]
+}

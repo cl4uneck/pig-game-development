@@ -1,0 +1,46 @@
+{
+  "id": "stage1.veteran_sow_tip",
+  "stage": "stage1",
+  "kind": "fork",
+  "trigger": {
+    "type": "player_action",
+    "when": "snout_greets_veteran_sow"
+  },
+  "conditions": [],
+  "weight": 1.0,
+  "players": {
+    "min": 1,
+    "max": 4
+  },
+  "effects": [
+    {
+      "type": "show_caption",
+      "textKey": "narrative_stage1.veteran_sow.caption"
+    },
+    {
+      "type": "fork_choice",
+      "target": "fork.stage1.veteran_sow"
+    }
+  ],
+  "cutsceneId": "cutscene.stage1.veteran_sow_tip",
+  "cutscene": {
+    "format": "fp_no_takeover",
+    "durationS": 4.0,
+    "skippable": true,
+    "coopVisibility": "all"
+  },
+  "textKeys": [
+    "narrative_stage1.veteran_sow.caption",
+    "narrative_stage1.veteran_sow.follow",
+    "narrative_stage1.veteran_sow.own"
+  ],
+  "lore": {
+    "seed": null,
+    "evidence": [
+      "D"
+    ]
+  },
+  "humorSource": "A veteran sow has seen every shift and gives directions with the whole body: a flick of the ear and a step to the left. The piglets must decide whether an old routine counts as advice.",
+  "notes": "M4 stage 1 fork (roadmap M4: 3-5 forks). Opens when a player greets the old sow in her pen; follow branch takes her remembered route, own branch keeps the piglets' path. The sow speaks no words; the hint is body language only. Does not touch fork.m3.feed_yard (stage1.feed_yard_choice). Branch application belongs to the simulation.",
+  "maxPerRun": 1
+}
