@@ -69,7 +69,7 @@ namespace Pig.LevelValidation
             public void Dispose()
             {
                 foreach (var link in Links)
-                    if (link.valid) link.Remove();
+                    if (NavMesh.IsLinkValid(link)) NavMesh.RemoveLink(link);
                 foreach (var inst in Instances.Values)
                     if (inst.valid) inst.Remove();
                 foreach (var data in Meshes.Values)
@@ -422,7 +422,7 @@ namespace Pig.LevelValidation
                         agentTypeID = settings.agentTypeID
                     };
                     var linkInstance = NavMesh.AddLink(linkData);
-                    if (linkInstance.valid) world.Links.Add(linkInstance);
+                    if (NavMesh.IsLinkValid(linkInstance)) world.Links.Add(linkInstance);
                 }
             }
 
