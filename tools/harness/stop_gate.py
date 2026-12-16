@@ -18,6 +18,7 @@ Decision (same for both vendors, both document decision/reason on Stop):
             (state in .evidence/<task>/stop_gate_state.json, needs_human=true)
 
 Blocks when, for the active task (PIG_TASK, .task.json or branch task/<id>-<slug>):
+  unknown_base    neither origin/main nor main is available, or the merge base is unknown
   no_manifest     the worktree has changes but .evidence/<task>/manifest.json is missing
   bad_manifest    manifest is not valid JSON or misses required fields
   no_task_json    --require-task-json and the worktree has changes but no task type: no .task.json with a type
@@ -62,7 +63,10 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     ev = gl.evidence_dir(repo, task)
     mpath = os.path.join(ev, "manifest.json")
     exp = gl.expected_type(repo)
-    has_changes = bool(gl.changed_files(repo, _base(repo)))
+    try:
+        has_changes = bool(gl.changed_files(repo, _base(repo), require_base=True))
+    except gl.ComparisonBaseError as exc:
+        return False, "unknown_base", str(exc)
     if check_issue_label and has_changes:
         labels, err = gl.issue_label_types(repo, task)
         if labels is None:
@@ -156,7 +160,7 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
 
 
 def _base(repo):
-    for ref in ("origin/main", "main"):
+    for ref in ("refs/remotes/origin/main", "refs/heads/main"):
         if gl.git(repo, "rev-parse", "--verify", "--quiet", ref, check=False):
             return ref
     return None
