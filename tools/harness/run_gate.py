@@ -119,15 +119,20 @@ def resolve_tools_python(tools_dir, explicit):
     return sys.executable
 
 
-def collect_inputs(repo, spec, changed):
-    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+def matching_inputs(repo, spec, changed):
+    """Match names, including deletions, without opening paths supplied by a manifest."""
     globs = spec.get("globs", [])
     if spec.get("changed_only", True):
         pool = changed
     else:
         pool = sorted(set(changed) | {str(p.relative_to(repo).as_posix()) for p in pathlib.Path(repo).rglob("*")
                                       if p.is_file() and gl.EVIDENCE_DIRNAME not in p.parts and ".git" not in p.parts})
-    matched = sorted({f for f in pool for g in globs if match_glob(f, g)})
+    return sorted({f for f in pool for g in globs if match_glob(f, g)})
+
+
+def collect_inputs(repo, spec, changed):
+    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+    matched = matching_inputs(repo, spec, changed)
     existing = [os.path.join(repo, f) for f in matched if os.path.isfile(os.path.join(repo, f))]
     return matched, existing
 
@@ -213,22 +218,14 @@ def owners_of(path, all_dods):
     return owners
 
 
-def report_attachment_paths(ev, spec):
-    """Evidence-relative paths listed in a check's JSON report (relative to the report's folder)."""
-    rp = os.path.join(ev, spec["report"])
-    try:
-        data = gl.load_json(rp)
-    except (OSError, ValueError) as e:
-        return None, "report %s unreadable: %s" % (spec["report"], e)
-    items = data.get(spec.get("key", "attachments")) if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        return None, "report %s has no list %r" % (spec["report"], spec.get("key", "attachments"))
-    base = os.path.dirname(spec["report"])
-    paths = ["/".join(filter(None, (base, x))) for x in items if isinstance(x, str)]
-    if (len(paths) != len(items) or any(not contract.evidence_path(x) for x in items)
-            or any(not contract.evidence_path(p) for p in paths)):
-        return None, "report %s contains invalid attachment paths" % spec["report"]
-    return paths, None
+def evidence_metadata(ev, rel):
+    path = contract.evidence_file(ev, rel)
+    if path is not None:
+        try:
+            return {"sha256": gl.sha256_file(path), "bytes": path.stat().st_size}
+        except OSError:
+            pass
+    return None
 
 
 def main():
@@ -336,7 +333,9 @@ def main():
         log_rel = "logs/%s.log" % c["id"]
         for stale in [log_rel] + list(c.get("evidence", [])):  # old evidence must never satisfy a new run
             sp = os.path.join(ev, stale)
-            if os.path.isfile(sp):
+            if os.path.lexists(sp):
+                if contract.evidence_file(ev, stale) is None:
+                    die("unsafe or invalid evidence file: " + stale)
                 os.unlink(sp)
         started = gl.utc_now()
         t0 = time.monotonic()
@@ -405,7 +404,7 @@ def main():
                     rec["reason"] = "Unity CLI still busy or unreachable after %d retries (exit %s)" % (retry_max, exit_code)
         if c.get("report_attachments") and rec.get("status") in ("pass", "fail"):
             report_atts.append((c["id"], c["report_attachments"]))
-        missing_ev = [e for e in c.get("evidence", []) if not os.path.isfile(os.path.join(ev, e))]
+        missing_ev = [e for e in c.get("evidence", []) if contract.evidence_file(ev, e) is None]
         if missing_ev and rec["status"] == "pass":
             rec["status"] = "fail"
             rec["reason"] = "missing evidence: %s" % ", ".join(missing_ev)
@@ -420,9 +419,13 @@ def main():
     dirty = head is None or gl.git(repo, "rev-parse", f"{head}^{{tree}}") != tree
     att_list = [x for _p, d in dods for x in d.get("attachments", [])]
     for cid, spec in report_atts:
-        paths, err = report_attachment_paths(ev, spec)
-        if err:
-            red.append("attachment-report:%s (%s)" % (cid, err))
+        try:
+            report = contract.evidence_file(ev, spec["report"])
+            if report is None:
+                raise ValueError("missing or unsafe report")
+            paths = contract.report_attachment_paths(spec, report.read_bytes())
+        except (OSError, ValueError, RecursionError) as err:
+            red.append("attachment-report:%s (%s: %s)" % (cid, spec["report"], err))
             continue
         for pth in paths:
             att_list.append({"path": pth, "title": "из отчёта проверки %s" % cid, "who": "agent", "required": True,
@@ -434,13 +437,13 @@ def main():
             attachments[path] = att
     att_out = []
     for att in attachments.values():
-        p = os.path.join(ev, att["path"])
+        metadata = evidence_metadata(ev, att["path"])
         r = {"path": att["path"], "title": att.get("title", ""), "required": att.get("required", True),
              "who": att.get("who", "agent")}
         if att.get("source"):
             r["source"] = att["source"]
-        if os.path.isfile(p):
-            r.update(present=True, sha256=gl.sha256_file(p), bytes=os.path.getsize(p))
+        if metadata is not None:
+            r.update(present=True, **metadata)
         else:
             r["present"] = False
             if r["required"]:
@@ -451,11 +454,14 @@ def main():
     for root, dirs, names in os.walk(ev):
         dirs.sort()
         for n in sorted(names):
-            fp = os.path.join(root, n)
-            rel = os.path.relpath(fp, ev).replace(os.sep, "/")
+            rel = os.path.relpath(os.path.join(root, n), ev).replace(os.sep, "/")
             if rel in ("manifest.json", "stop_gate_state.json"):
                 continue
-            files.append({"path": rel, "sha256": gl.sha256_file(fp), "bytes": os.path.getsize(fp)})
+            metadata = evidence_metadata(ev, rel)
+            if metadata is None:
+                red.append("attachment:" + rel)
+                continue
+            files.append({"path": rel, **metadata})
 
     if needs_human:
         overall = "needs_human"

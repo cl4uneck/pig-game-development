@@ -44,6 +44,7 @@ Exit codes: 0 in hook mode (the decision is in JSON). --verify and --check-insta
 Stdlib only.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -53,6 +54,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the worktree: it would count
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gatelib as gl  # noqa: E402
 import gate_contract as contract  # noqa: E402
+from run_gate import matching_inputs  # noqa: E402
 
 VERSION = "0.5.0"
 STATE_FILE = "stop_gate_state.json"
@@ -140,15 +142,33 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     declared = {c["id"]: c for d in definitions for c in d["checks"]}
     if set(checks) != {"gate.scope", *declared} or checks["gate.scope"]["status"] != "pass":
         return False, "bad_manifest", "Список проверок или результат gate.scope не соответствует DoD."
+    # A shortened manifest must not hide a matching input, including a deletion.
+    input_paths = set(changed).union(m["repo"]["changed_files"])
+    reports = {}
     for cid, spec in declared.items():
         check = checks[cid]
         if (check["required"] != spec.get("required", True) or check["impl"] != spec["impl"]
                 or (check["status"] == "planned") != (spec["impl"] == "planned")
                 or (check["status"] == "pass" and check.get("evidence", []) != spec.get("evidence", []))):
             return False, "bad_manifest", "Проверка %s не соответствует DoD." % cid
-    required = {a["path"] for d in definitions for a in d.get("attachments", []) if a.get("required", True)}
-    if required - {a["path"] for a in m["attachments"] if a["required"] and a["present"]}:
-        return False, "bad_manifest", "В манифесте отсутствуют обязательные вложения из DoD."
+        if "report_attachments" not in spec or spec["impl"] != "ready":
+            continue
+        # Even an optional failure produces required attachments. Only a command
+        # skipped by run_gate for empty inputs may omit its report in a full run.
+        if check["status"] == "skipped":
+            inputs = spec.get("inputs")
+            if "builtin" in spec or not inputs or inputs.get("if_empty", "skip") != "skip":
+                return False, "bad_manifest", f"{cid}: DoD не разрешает пропуск проверки."
+            if matching_inputs(repo, inputs, input_paths):
+                return False, "bad_manifest", f"{cid}: проверка пропущена при наличии подходящих входов."
+            continue
+        if check["status"] not in ("pass", "fail"):
+            return False, "bad_manifest", f"{cid}: недопустимый статус источника отчёта: {check['status']}."
+        source = spec["report_attachments"]
+        reports.setdefault(source["report"], []).append(source)
+    unindexed = reports.keys() - {f["path"] for f in m["files"]}
+    if unindexed:
+        return False, "bad_manifest", "В индексе нет отчётов DoD: " + ", ".join(sorted(unindexed))
     if m["repo"]["commit"] != gl.head_commit(repo):
         return False, "stale_commit", "HEAD изменился после прогона гейта. Запусти run_gate.py снова."
     # A matching fingerprint alone only proves the same uncommitted state, not HEAD.
@@ -158,13 +178,35 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
     fp = gl.worktree_fingerprint(repo)
     if fp != m["repo"].get("worktree_tree"):
         return False, "stale_tree", "Файлы изменились после прогона гейта. Запусти run_gate.py снова на текущем состоянии."
+    required = {a["path"] for d in definitions for a in d.get("attachments", []) if a.get("required", True)}
     bad = []
     for f in m["files"]:
-        p = os.path.join(ev, f["path"])
-        if not os.path.isfile(p) or gl.sha256_file(p) != f["sha256"]:
-            bad.append(f["path"])
+        rel = f["path"]
+        path = contract.evidence_file(ev, rel)
+        if path is None:
+            bad.append(rel)
+            continue
+        try:
+            # Read each report once so the list comes from the exact bytes we hashed.
+            raw = path.read_bytes() if rel in reports else None
+            digest = hashlib.sha256(raw).hexdigest() if raw is not None else gl.sha256_file(path)
+        except OSError:
+            bad.append(rel)
+            continue
+        if digest != f["sha256"]:
+            bad.append(rel)
+            continue
+        for source in reports.get(rel, []):
+            try:
+                required.update(contract.report_attachment_paths(source, raw))
+            except (ValueError, RecursionError) as exc:
+                return False, "bad_manifest", f"Некорректный отчёт {rel}: {exc}"
     if bad:
         return False, "evidence_changed", "Доказательства изменились или пропали после прогона: %s. Запусти run_gate.py снова." % ", ".join(bad)
+    # manifest_errors already binds every present attachment to its indexed SHA-256.
+    missing = required - {a["path"] for a in m["attachments"] if a["required"] and a["present"]}
+    if missing:
+        return False, "bad_manifest", "В манифесте отсутствуют обязательные вложения из DoD: " + ", ".join(sorted(missing))
     return True, "green" if m["overall"] == "green" else "incomplete_accepted", "manifest ok"
 
 
