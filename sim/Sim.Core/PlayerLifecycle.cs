@@ -104,8 +104,7 @@ namespace Sim.Core
                 return decision.Status == SafeJoinStatus.Waiting ? decision : (SafeJoinDecision?)null;
 
             _joinGate.Cancel(peerId);
-            return new SafeJoinDecision(SafeJoinStatus.Admitted, SafeJoinReason.ReturningToOwnPig,
-                decision.FreeSlots, decision.WaitedTicks, false);
+            return Returning(decision);
         }
 
         public IReadOnlyList<SafeJoinResolution> ResolveJoins(long tick, JoinUnsafeFlags unsafeFlags)
@@ -122,18 +121,15 @@ namespace Sim.Core
 
                 Player player = _playersByPeer[resolution.PeerId];
                 SiblingState? previous = FindReturnPig(player);
-                if (previous == null)
-                {
-                    _litter.JoinPlayer(player.PeerId, tick);
-                    player.State = PlayerLifecycleState.ChoosingSibling;
-                    continue;
-                }
 
                 // A former pig may have become free while this guest waited at the gate.
-                SafeJoinDecision decision = TryReturn(player, previous.Id, tick)
-                    ? new SafeJoinDecision(SafeJoinStatus.Admitted, SafeJoinReason.ReturningToOwnPig,
-                        resolution.Decision.FreeSlots, resolution.Decision.WaitedTicks, false)
-                    : _joinGate.Request(player.PeerId, tick, FreeSlots);
+                SafeJoinDecision decision = previous != null
+                    ? TryReturn(player, previous.Id, tick)
+                        ? Returning(resolution.Decision)
+                        : _joinGate.Request(player.PeerId, tick, FreeSlots)
+                    : EnterLitter(player, tick, resolution.Decision);
+                if (decision.Equals(resolution.Decision)) continue;
+
                 updated ??= new List<SafeJoinResolution>(decisions);
                 updated[i] = new SafeJoinResolution(player.PeerId, decision);
             }
@@ -229,7 +225,8 @@ namespace Sim.Core
 
             _litter.DisconnectPlayer(peerId);
             player.Clip = null;
-            player.PreviousPigId = player.PigId ?? player.PendingAutomaticPigId;
+            // Leaving during a choice keeps the pig the litter still remembers for this peer.
+            player.PreviousPigId = player.PigId ?? player.PendingAutomaticPigId ?? player.PreviousPigId;
             player.PigId = null;
             player.PendingAutomaticPigId = null;
             player.Choice = null;
@@ -302,11 +299,57 @@ namespace Sim.Core
 
         private bool TryReturn(Player player, int pigId, long tick)
         {
-            if (!ScheduleChange(tick, pigId, player.PeerId)) return false;
-            _litter.JoinPlayer(player.PeerId, tick);
+            JoinResult result = _litter.JoinPlayer(player.PeerId, tick);
+            if (result.Outcome != JoinOutcome.ReconnectedToPrevious || result.AssignedPigId != pigId)
+                throw new InvalidOperationException("The litter changed outside the player lifecycle.");
+            return BindReturn(player, pigId, tick);
+        }
+
+        /// <summary>
+        /// Admits a guest without a pig to return to. The litter decides whether the guest gets a
+        /// remembered pig, a choice with its timer, or nothing; the decision and state follow it.
+        /// </summary>
+        private SafeJoinDecision EnterLitter(Player player, long tick, SafeJoinDecision admitted)
+        {
+            JoinResult result = _litter.JoinPlayer(player.PeerId, tick);
+            switch (result.Outcome)
+            {
+                case JoinOutcome.AwaitingChoice:
+                    player.State = PlayerLifecycleState.ChoosingSibling;
+                    return admitted;
+                case JoinOutcome.ReconnectedToPrevious:
+                    int pigId = result.AssignedPigId!.Value;
+                    player.PreviousPigId = pigId;
+                    return BindReturn(player, pigId, tick)
+                        ? Returning(admitted)
+                        : _joinGate.Request(player.PeerId, tick, FreeSlots);
+                case JoinOutcome.RejectedPoolEmpty:
+                    return new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.NoFreeSiblings,
+                        FreeSlots, admitted.WaitedTicks, false);
+                default:
+                    throw new InvalidOperationException("The litter changed outside the player lifecycle.");
+            }
+        }
+
+        /// <summary>
+        /// The litter has already given the pig back. Schedule the binding, or release the pig
+        /// again so the guest, the litter and the world keep the same owner.
+        /// </summary>
+        private bool BindReturn(Player player, int pigId, long tick)
+        {
+            if (!ScheduleChange(tick, pigId, player.PeerId))
+            {
+                _litter.DisconnectPlayer(player.PeerId);
+                return false;
+            }
+
             TakeControl(player, pigId);
             return true;
         }
+
+        private static SafeJoinDecision Returning(SafeJoinDecision admitted) =>
+            new SafeJoinDecision(SafeJoinStatus.Admitted, SafeJoinReason.ReturningToOwnPig,
+                admitted.FreeSlots, admitted.WaitedTicks, false);
 
         private bool ScheduleChange(long tick, int pigId, ulong peerId) =>
             _assignments.TryScheduleControllerChange(checked(tick + 1), pigId, peerId, _controllerForPig(pigId, peerId));
