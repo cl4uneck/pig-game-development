@@ -41,15 +41,18 @@ from typing import Any, Callable
 
 WORKTREES_ENV = "PIG_WORKTREES_DIR"  # как в tools/log_session.py
 DEFAULT_QUEUE_REPO = "cl4uneck/pig-game-development"
+MAIN_BRANCH = "main"
 TASK_BRANCH_RE = re.compile(r"^task/(\d+)-")
 PROTECTED_NAME_RE = re.compile(r"(-evidence$|^dev-logs-)")
 LIBRARY_REL = Path("game") / "Library"
-# Восстанавливаемые игнорируемые каталоги/файлы: их наличие не блокирует удаление.
-REGENERABLE_IGNORED = (
-    "game/Library/", "game/Temp/", "game/Logs/", "game/obj/", "game/Obj/",
-    ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
+# Восстанавливаемые игнорируемые кеши (сопоставление по целым компонентам пути).
+CACHE_ROOTS = (
+    ("game", "Library"), ("game", "Temp"), ("game", "obj"), ("game", "Obj"),
+    (".pytest_cache",), (".mypy_cache",), (".ruff_cache",),
 )
-REGENERABLE_PARTS = ("__pycache__",)
+# Отчёты, логи, резервные копии и результаты тестов защищены всегда, даже внутри кешей.
+PROTECTED_WORDS = ("backup", "report", "result", "log", "checkpoint", "screenshot", "evidence")
+IGNORED_WALK_LIMIT = 20000
 LOCKFILE_REL = Path("game") / "Temp" / "UnityLockfile"
 
 
@@ -89,7 +92,7 @@ class GhClient:
 
     def pulls(self, slug: str, branch: str) -> list[dict] | None:
         data = self._json(["pr", "list", "--repo", slug, "--head", branch, "--state", "all",
-                           "--json", "number,state,headRefName,headRefOid,mergedAt", "--limit", "30"])
+                           "--json", "number,state,headRefName,headRefOid,mergedAt,baseRefName,isCrossRepository,mergeCommit", "--limit", "30"])
         if not isinstance(data, list):
             return None
         return [p for p in data if p.get("headRefName") == branch]
@@ -136,9 +139,19 @@ def process_snapshot() -> list[dict] | None:
             except OSError:
                 pass  # чужой процесс: cwd недоступен, остаётся проверка по командной строке
         return procs
+    cwds = lsof_cwds()
+    if cwds is None:
+        return None
+    for p in procs:
+        p["cwd"] = cwds.get(p["pid"])
+    return procs
+
+
+def lsof_cwds() -> dict[int, str] | None:
+    """Рабочие каталоги процессов через `lsof`; `None` — снимок недостоверен."""
     rc, out, _ = run(["lsof", "-a", "-d", "cwd", "-Fpn"], timeout=60)
-    if rc == 127:
-        return None  # lsof нет: рабочие каталоги процессов неизвестны
+    if rc not in (0, 1) or not out.strip():
+        return None  # lsof нет, упал или ничего не вернул: рабочие каталоги неизвестны
     cwds: dict[int, str] = {}
     pid = 0
     for line in out.splitlines():
@@ -146,9 +159,7 @@ def process_snapshot() -> list[dict] | None:
             pid = int(line[1:])
         elif line.startswith("n") and pid:
             cwds[pid] = line[1:]
-    for p in procs:
-        p["cwd"] = cwds.get(p["pid"])
-    return procs
+    return cwds
 
 
 def processes_using(path: Path, snapshot: list[dict] | None = None) -> list[str] | None:
@@ -165,7 +176,8 @@ def processes_using(path: Path, snapshot: list[dict] | None = None) -> list[str]
         cwd = p.get("cwd")
         in_cwd = bool(cwd) and any(cwd == v or cwd.startswith(v + os.sep) for v in variants)
         if in_cwd or any(pt.search(p["cmd"]) for pt in patterns):
-            found.append(f"pid {p['pid']}: {p['cmd'][:80]}")
+            # Аргументы процесса не выводим: в них могут быть токены. Только PID и тип совпадения.
+            found.append(f"pid {p['pid']} ({'cwd' if in_cwd else 'командная строка'})")
     return found
 
 
@@ -201,9 +213,49 @@ def _rmtree_onerror(func: Callable, path: str, _exc: Any) -> None:
     func(path)
 
 
-def regenerable(rel: str) -> bool:
-    rel = rel.replace("\\", "/").rstrip("/") + "/"
-    return rel.startswith(REGENERABLE_IGNORED) or any(f"{part}/" in rel for part in REGENERABLE_PARTS)
+def _parts(rel: str) -> tuple[str, ...]:
+    return tuple(x for x in rel.replace("\\", "/").split("/") if x)
+
+
+def _protected_part(parts: tuple[str, ...]) -> bool:
+    return any(w in part.lower() for part in parts for w in PROTECTED_WORDS)
+
+
+def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
+    """Игнорируемые записи, которые нельзя терять. Неизвестное блокирует удаление."""
+    blockers: list[str] = []
+    for entry in entries:
+        parts = _parts(entry)
+        if not parts:
+            continue
+        if parts[:2] == ("game", "Library"):
+            continue  # крупный восстанавливаемый кеш: целиком, без обхода
+        files: list[tuple[str, ...]] = []
+        if entry.endswith("/"):
+            n = 0
+            for dp, _dirs, names in os.walk(root / Path(*parts), followlinks=False):
+                rel_dir = _parts(os.path.relpath(dp, root))
+                for name in names:
+                    files.append(rel_dir + (name,))
+                    n += 1
+                if n > IGNORED_WALK_LIMIT:
+                    blockers.append(entry + " (слишком много файлов для проверки)")
+                    break
+            if not files:
+                continue  # пустой игнорируемый каталог ничего не теряет
+        else:
+            files = [parts]
+        for fparts in files:
+            rel = "/".join(fparts)
+            if _protected_part(fparts):
+                blockers.append(rel)
+            elif any(fparts[:len(c)] == c for c in CACHE_ROOTS):
+                continue
+            elif fparts[-2:-1] == ("__pycache__",) and fparts[-1].endswith(".pyc"):
+                continue
+            else:
+                blockers.append(rel)
+    return blockers
 
 
 @dataclass
@@ -238,13 +290,17 @@ class Verdict:
 class Cleaner:
     def __init__(self, gh: GhClient | None = None, library_only: bool = False,
                  snapshot: Callable[[], list[dict] | None] = process_snapshot,
-                 slug_of: Callable[[str], str | None] | None = None, cwd: Path | None = None):
+                 slug_of: Callable[[str], str | None] | None = None, cwd: Path | None = None,
+                 base: Path | None = None):
         self.gh = gh or GhClient()
+        self.queue_repo = getattr(self.gh, "queue_repo", DEFAULT_QUEUE_REPO)
+        self.base = Path(base).resolve() if base else None
         self.library_only = library_only
         self.snapshot = snapshot
         self.slug_of = slug_of or self._origin_slug
         self.cwd = (cwd or Path.cwd()).resolve()
         self._fetched: dict[str, str | None] = {}  # common_dir -> ошибка | None
+        self._slugs: dict[str, str | None] = {}
 
     # --- git-факты
     @staticmethod
@@ -307,24 +363,25 @@ class Cleaner:
                 v.issue = int(m.group(1))
             else:
                 v.block(f"ветка {v.branch!r} не `task/<N>-*`: связь с issue неоднозначна")
-        # Чистота: отслеживаемые + неотслеживаемые + игнорируемые не-кеши.
-        rc, out, err = git(path, "status", "--porcelain", "--untracked-files=all", "--ignored=traditional")
+        # Чистота: отслеживаемые и неотслеживаемые файлы, затем игнорируемые не-кеши.
+        rc, out, err = git(path, "status", "--porcelain", "--untracked-files=all")
         if rc != 0:
             v.block(f"`git status` не выполнен: {err.strip()[:100]}")
         else:
-            dirty, ignored = [], []
-            for line in out.splitlines():
-                code, rel = line[:2], line[3:].strip().strip('"')
-                if code == "!!":
-                    if not regenerable(rel):
-                        ignored.append(rel)
-                else:
-                    dirty.append(line.strip())
+            dirty = [line.strip() for line in out.splitlines() if line.strip()]
             if dirty:
                 v.block(f"есть изменения/неотслеживаемые файлы ({len(dirty)}): {'; '.join(dirty[:3])}")
+        rc, out, err = git(path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+        if rc != 0:
+            v.block(f"список игнорируемых файлов не получен: {err.strip()[:100]}")
+        else:
+            try:
+                ignored = ignored_blockers(path, [e for e in out.split("\0") if e])
+            except OSError as exc:
+                ignored = [f"не удалось обойти игнорируемые файлы: {exc}"]
             if ignored:
-                v.block(f"игнорируемые файлы вне восстанавливаемых кешей ({len(ignored)}): "
-                        f"{'; '.join(ignored[:3])}; нет процедуры сохранения")
+                v.block(f"игнорируемые файлы вне восстанавливаемых кешей, отчёты, логи или бэкапы "
+                        f"({len(ignored)}): {'; '.join(ignored[:3])}; нет процедуры сохранения")
         # Процессы.
         procs = self.snapshot()
         users = processes_using(path, procs) if procs is not None else None
@@ -337,16 +394,22 @@ class Cleaner:
         return common
 
     def _remote_checks(self, v: Verdict, path: Path, common: str, fresh: bool) -> None:
-        err = self._fetch_main(common, fresh)
-        if err:
-            v.block(err)
-            return
         branch, head, issue = v.branch, v.head, v.issue
         slug = self.slug_of(common)
         if not slug:
             v.block("не удалось определить GitHub-репозиторий из origin")
             return
-        rc, _, _ = git(path, "merge-base", "--is-ancestor", "HEAD", "origin/main")
+        if slug.lower() != self.queue_repo.lower():
+            v.block(f"origin {slug} не репозиторий очереди {self.queue_repo}: issue и claim по номеру ветки неоднозначны")
+            return
+        err = self._fetch_main(common, fresh)
+        if err:
+            v.block(err)
+            return
+        rc, _, _ = git(path, "merge-base", "--is-ancestor", "HEAD", f"origin/{MAIN_BRANCH}")
+        if rc not in (0, 1):
+            v.block("не удалось проверить предка HEAD относительно origin/main")
+            return
         in_main = rc == 0
         pulls = self.gh.pulls(slug, branch)
         if pulls is None:
@@ -354,11 +417,22 @@ class Cleaner:
         else:
             if any(p.get("state") == "OPEN" for p in pulls):
                 v.block("у ветки есть открытый PR")
-            merged = [p for p in pulls if p.get("state") == "MERGED" or p.get("mergedAt")]
+            merged = [p for p in pulls if (p.get("state") == "MERGED" or p.get("mergedAt"))
+                      and p.get("baseRefName") == MAIN_BRANCH and not p.get("isCrossRepository")]
             if not merged:
-                v.block("нет слитого PR ветки")
-            elif not in_main and not any(p.get("headRefOid") == head for p in merged):
-                v.block("HEAD не слит: есть коммиты вне origin/main и вне головы слитого PR")
+                v.block("нет слитого в main PR ветки из этого репозитория")
+            elif not in_main:
+                ok = False
+                for p in merged:
+                    oid = (p.get("mergeCommit") or {}).get("oid") if isinstance(p.get("mergeCommit"), dict) else None
+                    if p.get("headRefOid") != head or not oid:
+                        continue
+                    rc2, _, _ = git(path, "merge-base", "--is-ancestor", oid, f"origin/{MAIN_BRANCH}")
+                    if rc2 == 0:
+                        ok = True
+                        break
+                if not ok:
+                    v.block("HEAD не слит: нет слитого в main PR с этой головой, чей результат входит в origin/main")
         state = self.gh.issue_state(issue)
         if state is None:
             v.block(f"не удалось прочитать issue #{issue}")
@@ -370,10 +444,30 @@ class Cleaner:
         elif claims:
             v.block(f"активный claim/{issue} в очереди")
 
+    def _redirect_checks(self, v: Verdict, path: Path) -> None:
+        """Перенаправленные пути (символические ссылки) не удаляются."""
+        if path.is_symlink():
+            v.block("каталог — символическая ссылка: не удаляется")
+            return
+        real = path.resolve()
+        if real.name != path.name and PROTECTED_NAME_RE.search(real.name):
+            v.block("путь ведёт в защищённый каталог (`*-evidence`/`dev-logs-*`)")
+        if self.base is not None and real.parent != self.base:
+            v.block("путь вне каталога worktree после раскрытия ссылок")
+        if self.library_only:
+            game, lib = path / "game", path / LIBRARY_REL
+            if game.is_symlink() or lib.is_symlink():
+                v.block("game или game/Library — символическая ссылка: не удаляется")
+            elif lib.exists() and lib.resolve() != real / LIBRARY_REL:
+                v.block("game/Library раскрывается вне worktree")
+
     def evaluate(self, path: Path, fresh: bool = False, with_size: bool = True) -> Verdict:
         path = Path(path)
         v = Verdict(path=str(path))
-        if PROTECTED_NAME_RE.search(path.name):
+        self._redirect_checks(v, path)
+        if v.reasons:
+            v.kind = "foreign"
+        elif PROTECTED_NAME_RE.search(path.name):
             v.kind = "protected"
             v.block("защищённый каталог (`*-evidence`/`dev-logs-*`): доказательства и логи не удаляются")
         elif not (path / ".git").is_file():
@@ -387,9 +481,7 @@ class Cleaner:
                 v.notes.append("сетевые проверки не выполнялись: уже есть локальные блокировки")
         lib = path / LIBRARY_REL
         if self.library_only and v.ok:
-            if lib.is_symlink():
-                v.block("game/Library — символическая ссылка: не удаляется")
-            elif not lib.is_dir():
+            if not lib.is_dir():
                 v.block("нет game/Library")
         if v.ok:
             v.action = "remove-library" if self.library_only else "remove-worktree"
@@ -420,17 +512,34 @@ class Cleaner:
                 return
         v.result, v.freed_bytes = "removed", v.size_bytes
 
+    def _final_recheck(self, v: Verdict, path: Path) -> list[str]:
+        """Локальные проверки заново, сразу после сетевых; личность кандидата не должна измениться."""
+        nv = Verdict(path=str(path))
+        self._redirect_checks(nv, path)
+        if not nv.reasons:
+            self._local_checks(nv, path)
+        if not nv.reasons and (nv.branch != v.branch or nv.head != v.head):
+            nv.block("ветка или HEAD изменились после проверки")
+        if not nv.reasons and self.library_only and not (path / LIBRARY_REL).is_dir():
+            nv.block("нет game/Library")
+        return nv.reasons
+
     def run(self, dirs: list[Path], apply: bool, with_size: bool = True) -> list[Verdict]:
         out: list[Verdict] = []
         for d in dirs:
             v = self.evaluate(d, with_size=with_size)
             if v.ok and apply:
-                again = self.evaluate(d, fresh=True, with_size=False)  # перепроверка прямо перед удалением
-                if again.ok:
-                    self.execute(v)
-                else:
-                    v.reasons = ["перепроверка перед удалением: " + r for r in again.reasons]
+                again = self.evaluate(d, fresh=True, with_size=False)  # обновление origin/main и сетевые проверки
+                reasons = list(again.reasons)
+                if not reasons and (again.branch != v.branch or again.head != v.head):
+                    reasons.append("ветка или HEAD изменились между проверками")
+                if not reasons:
+                    reasons = self._final_recheck(v, Path(d))  # локальные проверки после сети, прямо перед удалением
+                if reasons:
+                    v.reasons = ["перепроверка перед удалением: " + r for r in reasons]
                     v.action = "none"
+                else:
+                    self.execute(v)
             elif v.ok:
                 v.result = "dry-run"
             out.append(v)
@@ -440,7 +549,7 @@ class Cleaner:
 def list_candidates(base: Path) -> list[Path]:
     if not base.is_dir():
         return []
-    return sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))
+    return sorted(p for p in base.iterdir() if (p.is_dir() or p.is_symlink()) and not p.name.startswith("."))
 
 
 def default_base() -> Path:
@@ -476,7 +585,7 @@ def render(verdicts: list[Verdict], apply: bool, library_only: bool) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Безопасная очистка worktree завершённых задач и кеша game/Library.")
+    ap = argparse.ArgumentParser(allow_abbrev=False, description="Безопасная очистка worktree завершённых задач и кеша game/Library.")
     ap.add_argument("--worktrees-dir", help=f"Каталог worktree (иначе ${WORKTREES_ENV} или ~/work/project-pig/worktrees).")
     ap.add_argument("--library-only", action="store_true", help="Удалять только game/Library, сохранив worktree.")
     ap.add_argument("--apply", action="store_true", help="Выполнить удаление (по умолчанию dry-run).")
@@ -489,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
     if not base.is_dir():
         print(f"Каталог worktree не найден: {base}", file=sys.stderr)
         return 2
-    cleaner = Cleaner(GhClient(args.queue_repo), library_only=args.library_only)
+    cleaner = Cleaner(GhClient(args.queue_repo), library_only=args.library_only, base=base)
     verdicts = cleaner.run(list_candidates(base), apply=args.apply, with_size=not args.no_size)
     if args.json:
         print(json.dumps({"mode": "apply" if args.apply else "dry-run",
