@@ -14,7 +14,6 @@ namespace Sim.Core
     /// </summary>
     public sealed class SnoutHoldControllerGate : IControllerAssignments
     {
-        private readonly IControllerAssignments _inner;
         private readonly SnoutHoldLifecycleBridge _bridge;
         private readonly Func<int, bool>? _isHoldActive;
         private readonly HashSet<int> _activeHoldPigs = new HashSet<int>();
@@ -23,21 +22,12 @@ namespace Sim.Core
         public SnoutHoldControllerGate(
             SnoutHoldLifecycleBridge bridge,
             Func<int, bool>? isHoldActive = null)
-            : this(bridge, bridge, isHoldActive)
         {
-        }
-
-        public SnoutHoldControllerGate(
-            IControllerAssignments inner,
-            SnoutHoldLifecycleBridge bridge,
-            Func<int, bool>? isHoldActive = null)
-        {
-            _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
             _isHoldActive = isHoldActive;
         }
 
-        public IController GetController(int pigId) => _inner.GetController(pigId);
+        public IController GetController(int pigId) => _bridge.GetController(pigId);
 
         /// <summary>Marks an active snout hold/grab for <paramref name="pigId"/>.</summary>
         public bool BeginHold(int pigId)
@@ -80,7 +70,18 @@ namespace Sim.Core
         public bool IsBlocked(int pigId, long tick) =>
             IsHoldActive(pigId) || _bridge.IsHoldBlocked(pigId, tick);
 
-        public bool FilterHeld(int pigId, long tick, bool held) => _bridge.FilterHeld(pigId, tick, held);
+        /// <summary>
+        /// Passes the held input through the bridge. Called every tick before the latch advances, so
+        /// an external hold that already ended (predicate false) drops its "cleared" mark here and a
+        /// new hold that starts without an intermediate poll is not treated as the released one.
+        /// </summary>
+        public bool FilterHeld(int pigId, long tick, bool held)
+        {
+            if (_isHoldActive != null && !_isHoldActive(pigId))
+                _clearedExternalHolds.Remove(pigId);
+
+            return _bridge.FilterHeld(pigId, tick, held);
+        }
 
         /// <summary>
         /// Rejects controller changes without queuing duplicates while blocked; otherwise forwards
@@ -91,7 +92,7 @@ namespace Sim.Core
             if (controller == null) throw new ArgumentNullException(nameof(controller));
             if (IsBlocked(pigId, tick)) return false;
 
-            if (!_inner.TryScheduleControllerChange(tick, pigId, controllerPeerId, controller))
+            if (!_bridge.TryScheduleControllerChange(tick, pigId, controllerPeerId, controller))
                 return false;
 
             if (_isHoldActive == null || !_isHoldActive(pigId))

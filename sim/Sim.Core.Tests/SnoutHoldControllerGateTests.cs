@@ -22,8 +22,7 @@ public sealed class SnoutHoldControllerGateTests
         var bridge = new SnoutHoldLifecycleBridge(assignments, _ => null);
 
         Assert.Throws<ArgumentNullException>(() => new SnoutHoldControllerGate(null!));
-        Assert.Throws<ArgumentNullException>(() => new SnoutHoldControllerGate(null!, bridge));
-        Assert.Throws<ArgumentNullException>(() => new SnoutHoldControllerGate(assignments, null!));
+        Assert.Throws<ArgumentNullException>(() => new SnoutHoldControllerGate(null!, _ => false));
 
         var gate = new SnoutHoldControllerGate(bridge);
         Assert.Throws<ArgumentNullException>(() => gate.TryScheduleControllerChange(1, 1, 0, null!));
@@ -86,6 +85,41 @@ public sealed class SnoutHoldControllerGateTests
         Assert.Null(h.Player(1).PigId);
         Assert.Equal(0UL, h.ControllerPeer(h.Spare));
         Assert.Equal(ControllerKind.Ai, h.Assignments.GetController(h.Spare).Kind);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void ReleaseMarkDoesNotSurviveNewExternalHoldStartedWithoutPolling(int players)
+    {
+        var h = new Harness(players, useExternalLatchPredicate: true);
+        IController owner = h.Assignments.GetController(1);
+        int scheduled = h.Spy.ScheduledChanges.Count;
+
+        // Удержание -> отпускание -> новое удержание без промежуточного опроса IsHoldActive.
+        h.HoldFor(1, 3);
+        h.ReleaseHold(1);
+        h.HoldFor(1, 3);
+
+        Assert.True(h.Gate.IsHoldActive(1));
+        Assert.True(h.Gate.IsBlocked(1, h.Tick + 1));
+        Assert.False(h.Lifecycle.Disconnect(Harness.Peer(1), h.NextTick()));
+        Assert.Equal(PlayerLifecycleState.Controlling, h.Player(1).State);
+        Assert.Same(owner, h.Assignments.GetController(1));
+        Assert.Equal(Harness.Peer(1), h.ControllerPeer(1));
+        Assert.Equal(scheduled, h.Spy.ScheduledChanges.Count);
+
+        // То же для прерывания и смерти, и повторно после реального отпускания.
+        Assert.True(h.Gate.InterruptHold(1));
+        h.Latch.Tick(false, false, false, Neutral, h.Resources(1));
+        h.HoldFor(1, 3);
+        Assert.False(h.Lifecycle.Disconnect(Harness.Peer(1), h.NextTick()));
+        Assert.Equal(scheduled, h.Spy.ScheduledChanges.Count);
+
+        h.ReleaseHold(1);
+        Assert.False(h.Gate.IsHoldActive(1));
+        Assert.True(h.Lifecycle.Disconnect(Harness.Peer(1), h.NextTick()));
+        Assert.Equal(scheduled + 1, h.Spy.ScheduledChanges.Count);
     }
 
     [Fact]
