@@ -21,6 +21,7 @@
 | **Рамки самостоятельности агентов** | Справочная таблица: что агент решает сам, что через PR в базу, что человеку. Не источник правил, правила — `AGENTS.md` §8–§9 | любой агент роя | [templates/autonomy-frames.md](templates/autonomy-frames.md) |
 | **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
 | **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (файл — только запись; по каждой рекомендации задача или PR со ссылкой рядом) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
+| **Отчёт закрытия эпика** | Документальный отчёт при завершении эпика «Маяка» (`epics.json`, описание — `epics.md` в `../pig-game-base/production/roadmap/`): итог по вехам, задачи и PR, отклонения от бюджета, проверки; процедура — скилл `epic-close-report` | агент, закрывающий эпик | `../pig-game-base/log/epics/epic-report.template.md` |
 
 ---
 

@@ -2,13 +2,18 @@
 """Идемпотентная нарезка issues очереди роя из файла seed (JSON).
 
 Команды (вывод — JSON в stdout, диагностика — в stderr):
-  validate --seed F [--queue-snapshot S | --online] [--allow-missing-deps]
+  validate --seed F [--queue-snapshot S | --online] [--allow-missing-deps] [--epics-file E]
   plan     --seed F [--only ID,ID] [--limit N] [--allow-missing-deps]      (ничего не пишет)
   apply    --seed F [--only ID,ID] [--limit N] [--sleep 1.5] [--allow-missing-deps]
   export   --out F                                                          (очередь -> seed)
 
 Коды возврата: 0 — успех, 1 — ошибки валидации, 2 — ошибка сети/GitHub (частичный результат в JSON).
 Только stdlib, Python 3.10+. Тексты issues — данные: читаются только машинные блоки `<!-- swarm:… -->`.
+
+Эпики «Маяка» (`--epics-file`, поле `epic` у задачи или `slicing.epics_enforce` при найденном
+epics.json): задача обязана указать `epic` в статусе `slicing` и `deliverable` из его вех, ID —
+не глубже `<ID>.<N>`, всего задач эпика — не больше `hard_cap`; `epic`/`deliverable` пишутся в
+маркер `swarm:task`.
 
 Задачи в `status:claimed`/`status:in-review` (и с живым клеймом) целиком не переписываются, но их
 зону файлов можно **сузить**: если новая зона — строгое подмножество текущей и не пересекается с зонами
@@ -33,6 +38,7 @@ from tempfile import gettempdir
 from typing import Any
 from urllib.parse import quote, unquote
 
+import swarm_epics as epics_mod
 import swarm_lib as lib
 from swarm_lib import GitHub, GitHubError, label_names, parse_marker, render_marker
 
@@ -54,6 +60,9 @@ EXIT_OK, EXIT_INVALID, EXIT_NETWORK = 0, 1, 2
 HASH_FIELDS = ("id", "title", "type", "milestone", "track", "repo", "source", "depends_on", "files",
                "unity_editor", "role", "size", "for", "needs_human", "human_reason", "human_kind",
                "tried", "priority", "goal", "acceptance", "evidence", "notes", "blocks")
+EPIC_FIELDS = ("epic", "deliverable")
+# Мета-задачи роя вне процента игры (epics.md): эпик им не обязателен.
+META_PREFIXES = ("SW-", "SI-", "AUD-", "fix-main")
 MAX_TITLE = 200
 RETRIES = 5
 
@@ -136,6 +145,13 @@ def normalize(objs: list[dict]) -> list[dict]:
             "notes": _str(raw.get("notes")).strip(),
             "blocks": list(raw["blocks"]) if isinstance(raw.get("blocks"), list) else None,
         }
+        # Эпик и веха «Маяка» — только если заданы (старые seed без них не меняют хэш и маркер).
+        epic = raw.get("epic", raw.get("epic_id"))
+        deliverable = raw.get("deliverable", raw.get("deliverable_id"))
+        if epic not in (None, ""):
+            o["epic"] = _str(epic).strip()
+        if deliverable not in (None, ""):
+            o["deliverable"] = _str(deliverable).strip()
         result.append(o)
     for o in result:
         if o["blocks"] is None:
@@ -144,7 +160,11 @@ def normalize(objs: list[dict]) -> list[dict]:
 
 
 def object_hash(obj: dict) -> str:
-    canonical = json.dumps({k: obj.get(k) for k in HASH_FIELDS}, sort_keys=True, ensure_ascii=False,
+    fields = {k: obj.get(k) for k in HASH_FIELDS}
+    for key in EPIC_FIELDS:  # в хэше только при наличии: старые задачи сохраняют прежний хэш
+        if obj.get(key):
+            fields[key] = obj[key]
+    canonical = json.dumps(fields, sort_keys=True, ensure_ascii=False,
                            separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
@@ -229,10 +249,14 @@ def deps_text(ids: list[str], numbers: dict[str, int]) -> str:
 
 
 def task_marker(obj: dict) -> str:
-    return render_marker("task", {
+    payload = {
         "id": obj["id"], "depends_on": obj["depends_on"], "files": obj["files"],
         "unity_editor": obj["unity_editor"], "repo": obj["repo"], "role": obj["role"],
-        "size": obj["size"], "for": obj["for"]})
+        "size": obj["size"], "for": obj["for"]}
+    for key in EPIC_FIELDS:
+        if obj.get(key):
+            payload[key] = obj[key]
+    return render_marker("task", payload)
 
 
 def human_marker(obj: dict) -> str:
@@ -423,6 +447,94 @@ def validate_seed(raw_objs: list, known_ids: set[str] | None = None, allow_missi
         errors.append("цикл зависимостей: " + " -> ".join(cycle))
     counts.update({"errors": len(errors), "warnings": len(warnings)})
     return {"ok": not errors, "errors": errors, "warnings": warnings, "counts": counts}
+
+
+# --------------------------------------------------------------------------- эпики «Маяка»
+
+def resolve_epics(explicit: str | None, cfg: dict, raw_objs: list) -> tuple[dict | None, str | None]:
+    """Данные epics.json, если строгие проверки эпиков включены, иначе None.
+
+    Включаются, когда файл передан явно, когда у задачи seed есть `epic`/`epic_id` или когда
+    `slicing.epics_enforce: true` и файл найден. Без этого старые seed проверяются как раньше.
+    """
+    slicing = cfg.get("slicing") if isinstance(cfg.get("slicing"), dict) else {}
+    enforce = slicing.get("epics_enforce") is True
+    tagged = any(isinstance(o, dict) and (o.get("epic") or o.get("epic_id")) for o in raw_objs)
+    if not explicit and not tagged and not enforce:
+        return None, None
+    path = epics_mod.find_epics_file(explicit)
+    if path is None:
+        if tagged:
+            raise SeedError("в seed есть поле epic, но epics.json не найден (укажите --epics-file или PIG_KB_PATH)")
+        return None, None
+    try:
+        return epics_mod.load_epics(path), str(path)
+    except epics_mod.EpicsError as exc:
+        raise SeedError(str(exc)) from exc
+
+
+def existing_epic_tasks(index: dict[str, dict], seed_ids: set[str]) -> dict[str, set[str]]:
+    """ID задач очереди по эпикам (из `swarm:task.epic`), без задач из текущего seed."""
+    out: dict[str, set[str]] = {}
+    for sid, view in index.items():
+        if sid in seed_ids:
+            continue
+        meta = parse_marker(view.get("body"), "task") or {}
+        epic = meta.get("epic")
+        if isinstance(epic, str) and epic:
+            out.setdefault(epic, set()).add(sid)
+    return out
+
+
+def validate_epic_tasks(objs: list[dict], data: dict, existing: dict[str, int] | None = None) -> list[str]:
+    """Строгие проверки «Маяка»: эпик в `slicing`, веха из эпика, `hard_cap`, глубина ID ≤ 1.
+
+    Задача без `epic` проверяется, только если её майлстоун покрыт эпиками epics.json и это не
+    мета-задача (`track: meta`, ID `SW-*`, `SI-*`, `AUD-*`, `fix-main*`) и не задача человеку.
+
+    `existing` — число задач эпика вне seed (живая очередь или `existing_open_issues`).
+    """
+    errors: list[str] = []
+    per_epic: dict[str, int] = {}
+    # Майлстоуны «Маяка» — те, у которых есть эпики; задачи вне них (M0, M1a — до эпиков) без `epic`
+    # эпика не требуют.
+    beacon = {e.get("milestone") for e in epics_mod.epics_list(data)}
+    for o in objs:
+        if not o.get("epic") and (o.get("type") == "human" or o.get("milestone") not in beacon
+                                  or o.get("track") == "meta" or o["id"].startswith(META_PREFIXES)):
+            continue  # человеку, мета-задачи и вне майлстоунов «Маяка» — без эпика; с `epic` — проверяются
+        pre = f"{o['id'] or '<без id>'}: "
+        epic_id, deliverable_id = o.get("epic"), o.get("deliverable")
+        if not epic_id:
+            errors.append(pre + "нет поля `epic` (нарезка только из эпиков epics.json)")
+            continue
+        epic = epics_mod.get_epic(data, epic_id)
+        if epic is None:
+            errors.append(pre + f"эпик {epic_id} не найден в epics.json")
+            continue
+        if epic.get("status") != "slicing":
+            errors.append(pre + f"эпик {epic_id} в статусе {epic.get('status')!r}: нарезка разрешена только "
+                          "из эпиков в статусе 'slicing'")
+        if not deliverable_id:
+            errors.append(pre + f"нет поля `deliverable` (веха эпика {epic_id})")
+        elif epics_mod.get_deliverable(epic, deliverable_id) is None:
+            ids = ", ".join(d.get("id", "?") for d in epic.get("deliverables", []) if isinstance(d, dict))
+            errors.append(pre + f"веха {deliverable_id} не найдена в эпике {epic_id} (есть: {ids})")
+        depth_err = epics_mod.check_epic_subtask_depth(o["id"], epic_id)
+        if depth_err:
+            errors.append(pre + depth_err)
+        per_epic[epic_id] = per_epic.get(epic_id, 0) + 1
+    for epic_id, new in sorted(per_epic.items()):
+        epic = epics_mod.get_epic(data, epic_id) or {}
+        cap = epic.get("hard_cap")
+        if existing is None:
+            have = len(epic.get("existing_open_issues") or [])
+        else:
+            have = existing.get(epic_id, 0)
+        if isinstance(cap, int) and have + new > cap:
+            errors.append(f"{epic_id}: задач эпика станет {have + new} (в очереди {have} + в seed {new}), "
+                          f"больше hard_cap={cap}")
+    return errors
 
 
 def topo_order(objs: list[dict]) -> list[dict]:
@@ -672,7 +784,9 @@ class Seeder:
                  only: list[str] | None = None, pause: float = 1.5, handle: str = "swarm-seed",
                  machine: str | None = None, allow_missing: bool = False,
                  label_set: set[str] | None = None, session_log: str | None = None,
-                 narrow_active: list[str] | None = None, allow_while_frozen: bool = False) -> None:
+                 narrow_active: list[str] | None = None, allow_while_frozen: bool = False,
+                 epics: dict | None = None) -> None:
+        self.epics = epics
         self.session_log = session_log
         self.narrow_active = set(narrow_active or [])
         self.allow_while_frozen = allow_while_frozen
@@ -880,6 +994,11 @@ class Seeder:
                     if dep not in known:
                         (res["warnings"] if self.allow_missing else res["errors"]).append(
                             f"{o['id']}: зависимость {dep} не найдена")
+            if res["errors"]:
+                return
+        if self.epics is not None:  # «Маяк»: эпик в slicing, веха, hard_cap по живой очереди
+            existing = {k: len(v) for k, v in existing_epic_tasks(index, seed_ids).items()}
+            res["errors"].extend(validate_epic_tasks(self.objs, self.epics, existing))
             if res["errors"]:
                 return
         numbers = {sid: v["number"] for sid, v in index.items()}
@@ -1103,6 +1222,9 @@ def issue_to_object(view: dict, base_url: str) -> dict | None:
         "notes": _free(sections.get("Заметки", "")),
         "issue": view["number"], "issue_state": view["state"],
     }
+    for key in EPIC_FIELDS:
+        if isinstance(meta.get(key), str) and meta[key]:
+            obj[key] = meta[key]
     if is_human:
         obj.update({
             "repo": obj["repo"] or label("repo:"), "goal": _free(sections.get("Что нужно от человека", "")),
@@ -1154,6 +1276,7 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--queue-snapshot", help="JSON: снимок очереди (export) или список ID")
     v.add_argument("--online", action="store_true", help="сверить зависимости с живой очередью")
     v.add_argument("--allow-missing-deps", action="store_true")
+    v.add_argument("--epics-file", help="epics.json «Маяка»: включает строгие проверки эпиков")
 
     for name, help_ in (("plan", "показать, что будет сделано (ничего не пишет)"),
                         ("apply", "создать/обновить issues")):
@@ -1164,6 +1287,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="явно разрешить сужение активных зон для ID; флаг можно повторять")
         s.add_argument("--limit", type=int, help="создать не больше N issues за запуск")
         s.add_argument("--allow-missing-deps", action="store_true")
+        s.add_argument("--epics-file", help="epics.json «Маяка»: включает строгие проверки эпиков")
         s.add_argument("--allow-while-frozen", action="store_true",
                        help="разрешить создание новых issues при замороженной нарезке")
         s.add_argument("--handle", default="swarm-seed", help="актор для событий лога")
@@ -1192,14 +1316,28 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
             result = export_queue(gh, cfg, Path(args.out))
             return EXIT_OK, result
         raw_objs, _ = load_seed(args.seed)
+        epics_data, epics_path = resolve_epics(args.epics_file, cfg, raw_objs)
         if args.cmd == "validate":
             known: set[str] = set()
+            index: dict[str, dict] | None = None
             if args.queue_snapshot:
                 known = load_snapshot_ids(args.queue_snapshot)
             elif args.online:
                 gh = gh or GitHub(repo)
-                known = set(build_index(read_issues(gh, repo))[0])
+                index = build_index(read_issues(gh, repo))[0]
+                known = set(index)
             result = validate_seed(raw_objs, known, args.allow_missing_deps, label_set)
+            if epics_data is not None:
+                objs = normalize([o for o in raw_objs if isinstance(o, dict)])
+                existing = None
+                if index is not None:
+                    seed_ids = {o["id"] for o in objs}
+                    existing = {k: len(v) for k, v in existing_epic_tasks(index, seed_ids).items()}
+                epic_errors = validate_epic_tasks(objs, epics_data, existing)
+                result["errors"].extend(epic_errors)
+                result["ok"] = not result["errors"]
+                result["counts"]["errors"] = len(result["errors"])
+                result["epics_file"] = epics_path
             return (EXIT_OK if result["ok"] else EXIT_INVALID), result
         # plan / apply: структурная проверка (зависимости вне seed проверяются по живой очереди)
         check = validate_seed(raw_objs, known_ids=None, allow_missing=True, label_set=label_set)
@@ -1224,8 +1362,10 @@ def run(argv: list[str], gh: Any = None) -> tuple[int, dict]:
                         pause=getattr(args, "sleep", 0.0), handle=args.handle, machine=args.machine,
                         allow_missing=args.allow_missing_deps, label_set=label_set,
                         session_log=getattr(args, "session_log", None), narrow_active=narrow_active,
-                        allow_while_frozen=args.allow_while_frozen)
+                        allow_while_frozen=args.allow_while_frozen, epics=epics_data)
         result = seeder.run()
+        if epics_path:
+            result["epics_file"] = epics_path
         net = any(e.startswith(("GitHub:", "запись:")) for e in result["errors"])
         return (EXIT_NETWORK if net else EXIT_INVALID if result["errors"] else EXIT_OK), result
     except SeedError as exc:
