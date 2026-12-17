@@ -175,7 +175,7 @@ namespace Sim.Core.Bots
         private readonly SortedDictionary<int, IController> _controllers = new SortedDictionary<int, IController>();
         private readonly SortedDictionary<int, IT0CommandHandler> _handlers = new SortedDictionary<int, IT0CommandHandler>();
         private readonly List<IT0CommandHandler> _stepped = new List<IT0CommandHandler>();
-        private readonly Dictionary<int, uint> _apiSequence = new Dictionary<int, uint>();
+        private readonly SortedDictionary<int, uint> _apiSequence = new SortedDictionary<int, uint>();
         private readonly CommandQueue _queue = new CommandQueue();
         private readonly List<SimCommand> _drained = new List<SimCommand>();
         private readonly List<SimCommand> _pendingInputs = new List<SimCommand>();
@@ -494,6 +494,17 @@ namespace Sim.Core.Bots
                 w.Write((int)entry.Value.Kind);
                 if (entry.Value is IT0StatefulController stateful) stateful.WriteState(w);
                 else w.Write(entry.Value.GetType().FullName ?? "");
+            }
+            // Even after the queue drains, the next API command uses the sequence of its slot.
+            if (_apiSequence.Count > 0)
+            {
+                w.Write("apiSequence");
+                w.Write(_apiSequence.Count);
+                foreach (KeyValuePair<int, uint> entry in _apiSequence)
+                {
+                    w.Write(entry.Key);
+                    w.Write(entry.Value);
+                }
             }
             w.Write(_pendingInputs.Count);
             foreach (SimCommand c in _pendingInputs)

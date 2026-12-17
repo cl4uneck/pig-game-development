@@ -269,5 +269,41 @@ class TestConditionalGitHub(unittest.TestCase):
         self.assertEqual(gh_bad_rc.http_cache.etags, {})
 
 
+class TestSlicingFreezeHelpers(unittest.TestCase):
+    def test_slicing_frozen_valid_and_defaults(self):
+        self.assertEqual(lib.slicing_frozen(None), (False, None))
+        self.assertEqual(lib.slicing_frozen({}), (False, None))
+        self.assertEqual(lib.slicing_frozen({"slicing": None}), (False, None))
+        self.assertEqual(lib.slicing_frozen({"slicing": {}}), (False, None))
+        self.assertEqual(lib.slicing_frozen({"slicing": {"frozen": False, "reason": "  "}}), (False, None))
+        self.assertEqual(lib.slicing_frozen({"slicing": {"frozen": True}}), (True, None))
+        self.assertEqual(
+            lib.slicing_frozen({"slicing": {"frozen": True, "reason": "  пауза  "}}),
+            (True, "пауза"),
+        )
+
+    def test_slicing_frozen_invalid_types_raise_value_error(self):
+        for bad_cfg in (
+            {"slicing": []},
+            {"slicing": "yes"},
+            {"slicing": {"frozen": "yes"}},
+            {"slicing": {"frozen": 1}},
+            {"slicing": {"frozen": None}},
+            {"slicing": {"frozen": True, "reason": 123}},
+        ):
+            with self.subTest(cfg=bad_cfg):
+                with self.assertRaises(ValueError):
+                    lib.slicing_frozen(bad_cfg)
+
+    def test_is_slice_lock_issue(self):
+        slice_body = lib.render_marker("task", {"id": "SW-SLICE"}) + "\nтекст"
+        sync_body = lib.render_marker("task", {"id": "SW-SYNC"}) + "\nтекст"
+        self.assertTrue(lib.is_slice_lock_issue({"title": "Нарезка", "body": slice_body, "labels": ["lock"]}))
+        self.assertTrue(lib.is_slice_lock_issue({"title": "[SW-SLICE] Нарезка", "body": "", "labels": [{"name": "lock"}]}))
+        self.assertTrue(lib.is_slice_lock_issue({"title": "Замок", "body": "", "labels": ["lock"]}, {"id": "SW-SLICE"}))
+        self.assertFalse(lib.is_slice_lock_issue({"title": "[SW-SYNC] Синхр", "body": sync_body, "labels": ["lock"]}))
+        self.assertFalse(lib.is_slice_lock_issue({"title": "[SW-SLICE] Нарезка", "body": slice_body, "labels": ["status:ready"]}))
+
+
 if __name__ == "__main__":
     unittest.main()

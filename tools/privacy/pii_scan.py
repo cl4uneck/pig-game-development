@@ -43,7 +43,10 @@ RE_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 RE_PHONE = re.compile(
     r"(?<![\w.+])(?:\+\d[\d\s().\-]{6,}\d|\(?\d{2,4}\)?[\s.\-]\d{3}[\s.\-]\d{2,4}(?:[\s.\-]\d{2,4})?)(?![\w])")
 RE_PATH = re.compile(r"(?i)(?:/Users/|/home/|\b[A-Z]:[\\/]+Users[\\/]+)\S*")
-RE_IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d])")
+# Inspect the preceding dotted segment separately so numeric version chains do
+# not yield an IPv4 slice, while identifiers ending in digits or underscores do.
+RE_IPV4 = re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")
+RE_ID_SEGMENT = re.compile(r"[\w-]+$")
 RE_V6CAND = re.compile(r"(?<![0-9A-Fa-f:.])[0-9A-Fa-f:.]{2,}(?![0-9A-Fa-f:])")
 RE_V4PORT = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?!\d)")
 RE_V6PORT = re.compile(r"\[[0-9A-Fa-f:.]+\]:\d{1,5}")
@@ -72,6 +75,19 @@ def _valid_v4(text):
         return True
     except ValueError:
         return False
+
+
+
+def _has_ipv4(text):
+    for match in RE_IPV4.finditer(text):
+        prefix = text[:match.start()]
+        if prefix.endswith("."):
+            segment = RE_ID_SEGMENT.search(prefix[:-1])
+            if segment and segment.group().isdigit():
+                continue
+        if _valid_v4(match.group()):
+            return True
+    return False
 
 
 def _has_steam64(text):
@@ -127,7 +143,7 @@ def classify_text(text, key=None):
             found.add("phone")
         if RE_PATH.search(variant):
             found.add("user_path")
-        if any(_valid_v4(m.group(0)) for m in RE_IPV4.finditer(variant)):
+        if _has_ipv4(variant):
             found.add("ipv4")
         if _has_ipv6(variant):
             found.add("ipv6")
