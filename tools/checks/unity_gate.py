@@ -532,6 +532,7 @@ class Gate:
     lock_timeout: float = SLOT_TIMEOUT
     record: dict = field(default_factory=dict)
     editor_pid: int | None = None  # pid of the editor this run launched with `unity open`, None otherwise
+    red_fixture: bool = False
 
     # -- helpers -----------------------------------------------------------------------------------------------
     def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES),
@@ -730,7 +731,8 @@ class Gate:
         # Everything after `--` goes to the editor: its own log, never the shared per-user Editor.log
         # (checked live with CLI 1.3.0 / 6000.3.30f1: the editor command line ends with this -logFile).
         try:
-            verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
+            filter_args = ["--filter", "Pig.GateFixtures.EditMode.GateRedFixture"] if self.red_fixture and mode == "EditMode" else []
+            verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, *filter_args, "--output", str(nunit),
                                                "--report-format", "nunit,junit", "--junit-output", str(junit),
                                                "--timeout", str(TEST_TIMEOUT), "--format", "json",
                                                "--", "-logFile", str(log)], TEST_TIMEOUT, outputs=(nunit, junit, log))
@@ -755,6 +757,9 @@ class Gate:
         if summary is None:
             self.fail(step, f"no NUnit report (unity test exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
+            return
+        if self.red_fixture and mode == "EditMode" and not summary["failed"]:
+            self.fail(step, "red fixture did not produce a failing EditMode test")
             return
         if summary["failed"] or summary["result"] != "Passed" or verdict != "ok":
             names = ", ".join(t["name"] for t in summary["failed_tests"][:20])
@@ -903,6 +908,7 @@ class Gate:
             **initial,
             "schema": 1, "gate": "unity-gate", "status": None, "project": str(self.project),
             "report_dir": str(self.report_dir), "steps_selected": list(self.steps),
+            "red_fixture_filter": "Pig.GateFixtures.EditMode.GateRedFixture" if self.red_fixture else None,
             "started_utc": utc_now(), "preflight": [], "steps": [], "needs_human": None, "blocked": None,
         })
         # One gate run per project and per report directory, from before the preflight until gate.json is written.
@@ -1134,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock-timeout", type=float, default=SLOT_TIMEOUT,
                         help="seconds to wait while another gate run holds the project or report directory")
     parser.add_argument("--json", action="store_true", help="print gate.json instead of the summary")
+    parser.add_argument("--red-fixture", action="store_true", help="isolated negative fixture only; never a full gate")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -1147,9 +1154,14 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repo.resolve()
     project = (args.project or repo / "game").resolve()
     report_dir = args.report_dir.resolve() if args.report_dir else None
+    if args.red_fixture and (steps != ("recompile", "editmode") or report_dir is None
+                             or report_dir.parent.name != "unity-red"):
+        print("unity_gate.py: --red-fixture requires recompile,editmode and a separate unity-red/<run> report directory", file=sys.stderr)
+        return EXIT["usage"]
     gate = build_gate(repo, project, steps=steps, report_dir=report_dir, build_target=args.build_target,
                       unity=args.unity, use_slot=not args.no_slot, slot_timeout=args.slot_timeout,
                       lock_timeout=args.lock_timeout)
+    gate.red_fixture = args.red_fixture
     record = gate.run()
     if args.json:
         print(json.dumps(record, indent=2, ensure_ascii=False))

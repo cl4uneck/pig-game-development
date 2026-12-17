@@ -668,6 +668,42 @@ class GateFlowTest(GateCase):
         findings = unity_gate.findings_from(record)
         self.assertTrue(any(f["severity"] == "error" and "FailsOnPurpose" in f["message"] for f in findings))
 
+    def test_red_fixture_is_filtered_and_normal_gate_is_not(self):
+        self.unity.nunit["EditMode"] = NUNIT_FAILED
+        self.unity.test_codes["EditMode"] = 8
+        gate = self.gate(steps=("recompile", "editmode"), report_dir=self.repo / "unity-red" / "case")
+        gate.red_fixture = True
+        record = gate.run()
+        test_call = next(call for call in self.unity.calls if call[1] == "test")
+        self.assertEqual(test_call[test_call.index("--filter") + 1], "Pig.GateFixtures.EditMode.GateRedFixture")
+        self.assertEqual(record["red_fixture_filter"], "Pig.GateFixtures.EditMode.GateRedFixture")
+        self.assertEqual(record["status"], "fail")
+        self.assertFalse(gate.full_run)
+        self.unity.calls.clear()
+        self.gate(steps=("editmode",)).run()
+        test_call = next(call for call in self.unity.calls if call[1] == "test")
+        self.assertNotIn("--filter", test_call)
+
+    def test_red_fixture_never_passes_with_empty_or_passing_results(self):
+        for xml in (NUNIT_PASSED,
+                    '<test-run result="Passed" total="0" passed="0" failed="0" skipped="0" inconclusive="0"/>'):
+            with self.subTest(xml=xml):
+                self.unity.nunit["EditMode"] = xml
+                gate = self.gate(steps=("editmode",), report_dir=self.repo / "unity-red" / "case")
+                gate.red_fixture = True
+                record = gate.run()
+                self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+                self.assertIn("did not produce a failing", record["steps"][0]["messages"][0])
+
+    def test_red_fixture_rejects_full_gate_and_default_report(self):
+        with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(unity_gate.main(["--red-fixture"]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--steps", "recompile,editmode"]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--steps", "recompile,editmode",
+                                              "--report-dir", str(self.report_dir)]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--report-dir",
+                                              str(self.repo / "unity-red" / "case")]), 2)
+
     def test_stale_report_of_the_same_sha_is_not_reused(self):
         self.report_dir.mkdir(parents=True)
         (self.report_dir / "editmode.xml").write_text(NUNIT_PASSED, encoding="utf-8")

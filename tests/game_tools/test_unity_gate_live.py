@@ -2,7 +2,7 @@
 
     PIG_UNITY_GATE_LIVE=1 python3 -B -m unittest tests.game_tools.test_unity_gate_live -v
 
-Each case checks out the committed game/ and sim/Sim.Core into a temporary repository, copies one
+Each case checks out the committed project and its EditMode data dependencies into a temporary repository, copies one
 fixture from tests/game_tools/fixtures/unity_gate/<case>/ over it and runs tools/checks/unity_gate.py on that copy.
 game/ in the worktree is never touched. Needs the Unity CLI, editor 6000.3.30f1 and a free Unity slot; each case
 pays a cold import (~40 s, docs/team/unity-cold-import.md). Reports go to
@@ -18,11 +18,17 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / "tools" / "checks" / "unity_gate.py"
 LIVE = os.environ.get("PIG_UNITY_GATE_LIVE") == "1"
+SPARSE_PATHS = ("/.gitattributes", "/game/", "/sim/Sim.Core/", "/assets/source/pig/clips.json",
+                "/content/deathclips/", "/tools/anim/anim-thresholds.json")
+DATA_PATHS = ("assets/source/pig/clips.json", "content/deathclips/crush.none.json",
+              "content/deathclips/electric_fence.none.json", "content/deathclips/fight.none.json",
+              "tools/anim/anim-thresholds.json")
 
 
 def head() -> str:
@@ -30,12 +36,12 @@ def head() -> str:
                           check=True).stdout.strip()
 
 
-def git(repo: Path, *args: str) -> str:
+def git(repo: Path, *args: str, env: dict | None = None) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          encoding="utf-8", check=True).stdout.strip()
+                          encoding="utf-8", check=True, env=env).stdout.strip()
 
 
-def export_project(target: Path, sha: str) -> Path:
+def export_project(target: Path, sha: str, *, hydrate: bool = False) -> Path:
     # A private repository, not a linked worktree: gate sees the real source commit.
     common = Path(git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     git(target, "init", "-q")
@@ -46,9 +52,31 @@ def export_project(target: Path, sha: str) -> Path:
                            else f"\\{b:03o}" for b in path_bytes) + '"\n'
     (target / ".git/objects/info/alternates").write_bytes(quoted.encode("ascii"))
     git(target, "sparse-checkout", "init", "--no-cone")
-    (target / ".git/info/sparse-checkout").write_text("/game/\n/sim/Sim.Core/\n", encoding="utf-8")
+    (target / ".git/info/sparse-checkout").write_text("\n".join(SPARSE_PATHS) + "\n", encoding="utf-8")
     git(target, "update-ref", "HEAD", sha)
-    git(target, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "read-tree", "-mu", "HEAD")
+    env = os.environ.copy()
+    if not hydrate:
+        env["GIT_LFS_SKIP_SMUDGE"] = "1"
+    else:
+        env.pop("GIT_LFS_SKIP_SMUDGE", None)
+    git(target, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "read-tree", "-mu", "HEAD", env=env)
+    for path in DATA_PATHS:
+        blob = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{path}"], capture_output=True, check=True).stdout
+        if (target / path).read_bytes() != blob:
+            raise RuntimeError(f"export dependency differs from source: {path}")
+    lfs = json.loads(git(ROOT, "lfs", "ls-files", "--json", sha))["files"]
+    for item in lfs:
+        name = item["name"]
+        if name.startswith(("game/", "sim/Sim.Core/")):
+            content = (target / name).read_bytes()
+            if hydrate:
+                valid = hashlib.sha256(content).hexdigest() == item["oid"]
+            else:
+                pointer = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{name}"],
+                                         capture_output=True, check=True).stdout
+                valid = content == pointer
+            if not valid:
+                raise RuntimeError(f"missing or incorrect LFS content: {name}")
     if git(target, "rev-parse", "HEAD") != sha or git(target, "status", "--porcelain", "--untracked-files=all"):
         raise RuntimeError("export does not match the clean source commit")
     return target / "game"
@@ -150,14 +178,15 @@ class LiveRedGateTest(unittest.TestCase):
         report_dir = new_report_dir(ROOT / "Reports" / "runs" / sha / "unity-red", case)
         with tempfile.TemporaryDirectory(prefix=f"unity-gate-{case}-") as tmp:
             copy = Path(tmp).resolve()
-            project = export_project(copy, sha)
+            project = export_project(copy, sha, hydrate=True)
             blobs = fixture_blobs(case, sha)
             install_fixture(project, blobs)
             evidence = fixture_evidence(copy, project, blobs, sha)
             verify_runner(sha)
             try:
                 proc = subprocess.run([sys.executable, "-B", str(GATE), "--repo", str(copy), "--project", str(project),
-                                       "--steps", steps, "--report-dir", str(report_dir)],
+                                       "--steps", steps, "--report-dir", str(report_dir),
+                                       *(["--red-fixture"] if case == "failing_editmode" else [])],
                                       capture_output=True, text=True, timeout=3600)
             finally:
                 verify_runner(sha)
@@ -194,8 +223,18 @@ class LiveRedGateTest(unittest.TestCase):
         self.assertEqual(recompile["status"], "pass", output)
         self.assertEqual(editmode["status"], "fail", output)
         failed = [t["name"] for t in editmode["tests"]["failed_tests"]]
-        self.assertIn("Pig.GateFixtures.EditMode.GateRedFixture.FailsOnPurpose", failed)
+        expected = "Pig.GateFixtures.EditMode.GateRedFixture.FailsOnPurpose"
+        self.assertIn(expected, failed)
         self.assertNotIn("Pig.GateFixtures.EditMode.GateRedFixture.PassesAlongside", failed)
+        self.assertEqual(failed, [expected])
+        self.assertEqual((editmode["tests"]["total"], editmode["tests"]["passed"], editmode["tests"]["failed"]), (2, 1, 1))
+        cases = ET.parse(Path(record["report_dir"]) / "editmode.xml").findall(".//test-case")
+        self.assertEqual(len(cases), 2)
+        self.assertEqual({case.get("fullname"): case.get("result") for case in cases}, {
+            expected: "Failed",
+            "Pig.GateFixtures.EditMode.GateRedFixture.PassesAlongside": "Passed",
+        })
+        self.assertEqual(record["red_fixture_filter"], "Pig.GateFixtures.EditMode.GateRedFixture")
 
 
 if __name__ == "__main__":
