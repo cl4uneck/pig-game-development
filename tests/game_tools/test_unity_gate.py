@@ -356,6 +356,119 @@ class GateRevisionTest(GateCase):
 
 
 class GateFlowTest(GateCase):
+    def test_status_no_instances_uses_observed_windows_exit_one(self):
+        payload = envelope(False, {"count": 0, "instances": [], "items": [], "total": 0,
+                                   "nextPage": None, "partial": False}, ("STATUS_NO_INSTANCES", "none"))
+        self.assertEqual(unity_gate.status_instances(CliResult(["unity"], 1, payload)), [])
+        payload["data"]["instances"] = [{"projectPath": str(self.project), "pid": 5001}]
+        self.assertIsNone(unity_gate.status_instances(CliResult(["unity"], 1, payload)))
+
+    def test_status_rejects_trailing_json_or_garbage_but_accepts_banner(self):
+        status = json.dumps(envelope(data={"instances": [{"projectPath": str(self.project), "pid": 5001}]}))
+        for suffix in (" trailing", ' {"success":true,"data":{"instances":[]}}'):
+            with self.subTest(suffix=suffix):
+                result = subprocess.CompletedProcess(["unity"], 0, ("banner\n" + status + suffix).encode(), b"")
+                with mock.patch.object(unity_gate.subprocess, "run", return_value=result):
+                    parsed = unity_gate.make_cli("unity")(["status"], 10)
+                gate = self.gate(cli=lambda args, timeout: parsed)
+                gate.editor_pid = 5001
+                step = {"status": "pass", "commands": []}
+                gate.close(step)
+                self.assertEqual(step["status"], "fail")
+                self.assertEqual(len(step["commands"]), 1)
+        result = subprocess.CompletedProcess(["unity"], 0, ("banner\n" + status).encode(), b"")
+        with mock.patch.object(unity_gate.subprocess, "run", return_value=result):
+            parsed = unity_gate.make_cli("unity")(["status"], 10)
+        self.assertEqual(unity_gate.status_instances(parsed)[0]["pid"], 5001)
+
+    def test_utf8_status_closes_only_owned_editor(self):
+        project = self.repo / "пиггейм" / "game"
+        project.mkdir(parents=True)
+        script = self.repo / "fake_cli.py"
+        calls = self.repo / "calls.jsonl"
+        script.write_text(textwrap.dedent("""\
+            import json, pathlib, sys
+            calls = pathlib.Path(sys.argv[1])
+            pid = int(sys.argv[2])
+            args = sys.argv[3:]
+            with calls.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(args, ensure_ascii=False) + "\\n")
+            project = args[args.index("--project-path") + 1] if args[0] == "status" else args[1]
+            data = {"instances": [{"projectPath": project, "pid": pid}]} if args[0] == "status" else {}
+            sys.stdout.buffer.write(json.dumps({"success": True, "data": data}, ensure_ascii=False).encode("utf-8"))
+            """), encoding="utf-8")
+        real_cli = unity_gate.make_cli(sys.executable)
+        for holder, should_close in ((5001, True), (5002, False)):
+            with self.subTest(holder=holder):
+                calls.unlink(missing_ok=True)
+                cli = lambda args, timeout: real_cli(["-B", str(script), str(calls), str(holder), *args], timeout)
+                gate = self.gate(project=project, cli=cli)
+                gate.editor_pid = 5001
+                step = {"status": "pass", "commands": []}
+                gate.close(step)
+                recorded = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual([args[0] for args in recorded], ["status", "close"] if should_close else ["status"])
+                if should_close:
+                    self.assertIn("--if-saved", recorded[1])
+                    self.assertEqual(step["status"], "pass")
+                else:
+                    self.assertEqual(step["status"], "fail")
+
+    def test_invalid_utf8_status_fails_without_close(self):
+        script = self.repo / "invalid_cli.py"
+        script.write_text("import sys\nsys.stdout.buffer.write(b'\\xff')\n", encoding="ascii")
+        real_cli = unity_gate.make_cli(sys.executable)
+        cli = lambda args, timeout: real_cli(["-B", str(script), *args], timeout)
+        gate = self.gate(cli=cli)
+        gate.editor_pid = 5001
+        step = {"status": "pass", "commands": []}
+        gate.close(step)
+        self.assertEqual(step["status"], "fail")
+        self.assertEqual(len(step["commands"]), 1)
+        self.assertIn("invalid Unity status", " ".join(step.get("messages", [])))
+
+    def test_status_decode_error_preserves_exit_18(self):
+        script = self.repo / "invalid_stderr.py"
+        script.write_text("import sys\nsys.stderr.buffer.write(b'\\xff')\nsys.exit(18)\n", encoding="ascii")
+        result = unity_gate.make_cli(sys.executable)(["-B", str(script)], 10)
+        self.assertEqual((result.code, result.error_code), (18, "GATE_ENCODING"))
+        gate = self.gate(cli=lambda args, timeout: result)
+        gate.editor_pid = 5001
+        step = {"name": "recompile", "status": "pass", "commands": []}
+        gate.close(step)
+        self.assertEqual(step["status"], "needs-human")
+        self.assertEqual(len(step["commands"]), 1)
+
+    def test_invalid_status_and_ambiguous_owners_never_close(self):
+        cases = [
+            (1, envelope(False, {}, ("OTHER_ERROR", "failure"))),
+            (0, None),
+            (0, envelope(data={"instances": "invalid"})),
+            (0, envelope(data={"instances": [{"projectPath": str(self.project), "pid": 5001},
+                                             {"projectPath": str(self.project), "pid": 5002}]})),
+        ]
+        for code, payload in cases:
+            with self.subTest(code=code, payload=payload):
+                self.unity.calls.clear()
+                self.unity.answer("status", (code, payload))
+                gate = self.gate()
+                gate.editor_pid = 5001
+                step = {"status": "pass", "commands": []}
+                gate.close(step)
+                self.assertEqual(step["status"], "fail")
+                self.assertNotIn("close", self.unity.subcommands())
+
+    def test_preflight_rejects_bad_status_and_stops_on_18(self):
+        for code, payload, expected in ((0, None, "fail"),
+                                         (1, envelope(False, {}, ("ERROR", "failed")), "fail"),
+                                         (18, envelope(False, {}, ("DIALOG", "blocked")), "needs-human")):
+            with self.subTest(code=code):
+                self.unity.calls.clear()
+                self.unity.answer("status", (code, payload))
+                record = self.gate(steps=("recompile",)).run()
+                self.assertEqual(record["status"], expected)
+                self.assertNotIn("open", self.unity.subcommands())
+
     def test_green_runs_every_step_in_order_with_one_editor(self):
         record = self.gate().run()
         self.assertEqual((record["status"], record["exit_code"]), ("pass", 0))
@@ -554,6 +667,42 @@ class GateFlowTest(GateCase):
         self.assertIn("GateRedFixture.FailsOnPurpose", record["steps"][1]["messages"][0])
         findings = unity_gate.findings_from(record)
         self.assertTrue(any(f["severity"] == "error" and "FailsOnPurpose" in f["message"] for f in findings))
+
+    def test_red_fixture_is_filtered_and_normal_gate_is_not(self):
+        self.unity.nunit["EditMode"] = NUNIT_FAILED
+        self.unity.test_codes["EditMode"] = 8
+        gate = self.gate(steps=("recompile", "editmode"), report_dir=self.repo / "unity-red" / "case")
+        gate.red_fixture = True
+        record = gate.run()
+        test_call = next(call for call in self.unity.calls if call[1] == "test")
+        self.assertEqual(test_call[test_call.index("--filter") + 1], "Pig.GateFixtures.EditMode.GateRedFixture")
+        self.assertEqual(record["red_fixture_filter"], "Pig.GateFixtures.EditMode.GateRedFixture")
+        self.assertEqual(record["status"], "fail")
+        self.assertFalse(gate.full_run)
+        self.unity.calls.clear()
+        self.gate(steps=("editmode",)).run()
+        test_call = next(call for call in self.unity.calls if call[1] == "test")
+        self.assertNotIn("--filter", test_call)
+
+    def test_red_fixture_never_passes_with_empty_or_passing_results(self):
+        for xml in (NUNIT_PASSED,
+                    '<test-run result="Passed" total="0" passed="0" failed="0" skipped="0" inconclusive="0"/>'):
+            with self.subTest(xml=xml):
+                self.unity.nunit["EditMode"] = xml
+                gate = self.gate(steps=("editmode",), report_dir=self.repo / "unity-red" / "case")
+                gate.red_fixture = True
+                record = gate.run()
+                self.assertEqual((record["status"], record["exit_code"]), ("fail", 1))
+                self.assertIn("did not produce a failing", record["steps"][0]["messages"][0])
+
+    def test_red_fixture_rejects_full_gate_and_default_report(self):
+        with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(unity_gate.main(["--red-fixture"]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--steps", "recompile,editmode"]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--steps", "recompile,editmode",
+                                              "--report-dir", str(self.report_dir)]), 2)
+            self.assertEqual(unity_gate.main(["--red-fixture", "--report-dir",
+                                              str(self.repo / "unity-red" / "case")]), 2)
 
     def test_stale_report_of_the_same_sha_is_not_reused(self):
         self.report_dir.mkdir(parents=True)
