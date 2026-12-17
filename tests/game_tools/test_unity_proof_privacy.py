@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -275,12 +276,42 @@ class UnityProofPrivacyTests(unittest.TestCase):
 
     def test_values_after_a_kept_word_fail_closed(self):
         # The sanitizer keeps ordinary words. A value-like token behind one is refused, not written.
-        for line in (b"updated the access token for FaKe0Tok42...", b"Activation token for FAKE1ACT77 ok",
+        for line in (b"Activation token for FAKE1ACT77 ok",
                      b"License serial is FakeSer123456"):
             with self.subTest(line=line):
                 (self.source / "build.log").write_bytes(line)
                 self.cli("prepare", 1)
                 self.assertFalse(self.dest.exists())
+
+    def test_review_1474_regressions(self):
+        # Flag on the line after an empty label, cut or dotted values, and the kept negation.
+        cases = {
+            b"access token:\n-password=FakePwd1234\n": b"access token:\n-password=***\n",
+            b"access token:\r\n-password=FakePwd1234\r\n": b"access token:\r\n-password=***\r\n",
+            b'access token:\n"fakekeyonly\xe2\x80\xa6"\n': b"access token:\n***\n",
+            b"Access token:\nFaKe0Tok42.AbCd...\n": b"Access token:\n***\n",
+            b"Successfully updated the access token for user with FaKe0Tok42...\n":
+                b"Successfully updated the access token for user with ***\n",
+            b"License key: not found\n": b"License key: not found\n",
+            b"Access token: not available\n": b"Access token: not available\n",
+            b"Serial number: missing\n": b"Serial number: missing\n",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                (self.source / "build.log").write_bytes(raw)
+                self.cli("prepare")
+                self.assertEqual((self.dest / "build.log").read_bytes(), expected)
+                self.cli("check")
+                shutil.rmtree(self.dest)
+
+    def test_check_rejects_same_open_value_in_source_and_copy(self):
+        self.cli("prepare")
+        for raw in (b"access token:\n-password=FakePwd1234\n", b'access token:\n"fakekeyonly\xe2\x80\xa6"\n',
+                    b"updated the access token for user with FaKe0Tok42...\n"):
+            with self.subTest(raw=raw):
+                (self.source / "build.log").write_bytes(raw)
+                (self.dest / "build.log").write_bytes(raw)
+                self.cli("check", 1)
 
     def test_next_line_licensing_values_are_masked_with_lf_and_crlf(self):
         # Synthetic values only: continuous alphanumeric and hyphen-grouped values on the next line.
