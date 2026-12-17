@@ -45,6 +45,11 @@ jobs:
         with:
           python-version: "3.x"
 
+      # The full gate runs dotnet-based tests, so it needs the SDK pinned in global.json.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
       # Compare the PR corpus with the base commit using that commit's tools.
       - name: Localization against the PR base
         env:
