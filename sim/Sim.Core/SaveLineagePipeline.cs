@@ -1,5 +1,11 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using Sim.Core.Snapshot;
 
 namespace Sim.Core
 {
@@ -124,9 +130,17 @@ namespace Sim.Core
                     return Fail(lineage.ErrorCode, lineage.ErrorMessage, migrated.Logs);
 
                 string? problem = FindCommittedConflict(profile)
+                    ?? FindActiveRunFarmMismatch(profile)
                     ?? (legacy != null ? FindLoss(legacy, profile, migrated.Logs) : null);
                 if (problem != null)
                     return Fail(SaveErrorCode.InvariantViolation, problem, migrated.Logs);
+            }
+            else
+            {
+                // A RunSave must be restorable: the slot (Р13) may not be replaced with a payload the host cannot load.
+                SaveOperationResult<string> restorable = CheckRunSaveRestorable(envelope);
+                if (!restorable.IsSuccess)
+                    return Fail(restorable.ErrorCode, restorable.ErrorMessage, migrated.Logs);
             }
 
             return SaveOperationResult<SaveLineageMigration>.Success(
@@ -213,6 +227,59 @@ namespace Sim.Core
                 }
             }
             return FindEventConflict(events);
+        }
+
+        /// <summary>
+        /// Runs the production restore path (payload fields, snapshot decode, RNG check) against a scratch world,
+        /// so nothing but the throwaway world is touched.
+        /// </summary>
+        private static SaveOperationResult<string> CheckRunSaveRestorable(SaveEnvelope envelope)
+        {
+            // The scratch world needs the run seed the snapshot was saved with. Reading it is best effort:
+            // anything malformed is reported by Restore itself, with the same code the host would see.
+            ulong? seed = TryReadRunSeed(envelope.Payload);
+            var scratch = seed.HasValue ? new SimWorldState(rng: new RngStreams(seed.Value)) : new SimWorldState();
+            return RunSaveSnapshot.Restore(envelope, scratch);
+        }
+
+        private static ulong? TryReadRunSeed(string payload)
+        {
+            try
+            {
+                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(payload));
+                string? snapshotText = ((SnapshotField?)new DataContractJsonSerializer(typeof(SnapshotField)).ReadObject(stream))?.Snapshot;
+                if (string.IsNullOrWhiteSpace(snapshotText))
+                    return null;
+                SimSnapshot snapshot = SimSnapshotSerializer.Deserialize(Convert.FromBase64String(snapshotText));
+                foreach (SimStateSection section in snapshot.PrivateState)
+                {
+                    // rng.shared data: format byte, then the little-endian run seed (RngStreams.ExportState).
+                    if (string.Equals(section.Key, SimWorldState.RngSectionKey, StringComparison.Ordinal) &&
+                        section.Data.Length >= 9)
+                        return BinaryPrimitives.ReadUInt64LittleEndian(section.Data.Span.Slice(1, 8));
+                }
+            }
+            catch (Exception e) when (e is SerializationException || e is InvalidOperationException ||
+                e is FormatException || e is ArgumentException || e is InvalidDataException)
+            {
+            }
+            return null;
+        }
+
+        [DataContract]
+        private sealed class SnapshotField
+        {
+            [DataMember(Name = "snapshot")]
+            public string? Snapshot { get; set; }
+        }
+
+        private static string? FindActiveRunFarmMismatch(MigratedProfileV2 profile)
+        {
+            if (profile.ActiveRun != null &&
+                !string.Equals(profile.ActiveRun.FarmId, profile.FarmId, StringComparison.Ordinal))
+                return "Incompatible active run '" + profile.ActiveRun.RunId + "': farm " + profile.ActiveRun.FarmId +
+                    " does not match profile farm " + profile.FarmId + " (ADR-006 P-1).";
+            return null;
         }
 
         private static string? FindCommittedConflict(MigratedProfileV2 profile)

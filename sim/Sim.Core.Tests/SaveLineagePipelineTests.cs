@@ -247,4 +247,77 @@ public sealed class SaveLineagePipelineTests
         Assert.Equal(SaveErrorCode.FileNotFound, SaveLineagePipeline.MigrateFile(slot.Path, "c2").ErrorCode);
         Assert.False(File.Exists(slot.Path));
     }
+
+    private static SaveEnvelope RunSaveWithPayload(string payload) =>
+        new SaveEnvelope(SaveConstants.FormatId, SaveKind.RunSave, RunSaveSnapshot.SchemaVersion, "c1", "0.4.0", Created, payload)
+            .WithComputedChecksum();
+
+    [Fact]
+    public void UnloadableRunSaveIsRejectedBeforeWriteAndHealthySlotStaysByteIdentical()
+    {
+        SaveEnvelope good = RunSaveSnapshot.Create(new SimWorldState(tick: 5, rng: new RngStreams(7919)),
+            "{\"barn\":1}", "c1", "0.4.0", Created);
+        Assert.True(SaveLineagePipeline.Migrate(good, "c1").IsSuccess);
+
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, good);
+        byte[] before = File.ReadAllBytes(path);
+
+        foreach (string bad in new[] { "{}", "{\"layoutDescriptor\":\"x\"}", "{\"layoutDescriptor\":\"x\",\"snapshot\":\"!!\"}" })
+        {
+            var result = SaveLineagePipeline.Write(path, RunSaveWithPayload(bad));
+            Assert.False(result.IsSuccess);
+            Assert.Equal(before, File.ReadAllBytes(path));
+            Assert.Equal(new[] { slot.Path }, Directory.GetFiles(slot.Directory.FullName));
+        }
+
+        // Same write path for a world saved without a shared RNG still passes.
+        SaveEnvelope noRng = RunSaveSnapshot.Create(new SimWorldState(tick: 3), "{\"barn\":1}", "c1", "0.4.0", Created);
+        Assert.True(SaveLineagePipeline.Write(path, noRng).IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ActiveRunOfAnotherFarmIsRejectedBeforeWriteAndSourceBytesStayUnchanged(int schema)
+    {
+        LegacyProfileV1 v1 = Profile(Record("h-1", "run-001", "pig-001", "escape", 300));
+        LegacyProfileV1 foreign = new(1, "farm-alpha", v1.ActiveRunSlotId, v1.AggregatedScoreBalance, v1.Discoveries,
+            v1.History, v1.FarmMemory, new LegacyActiveRunV1("slot-main", "farm-beta", "run-004", 4, 1001UL, "{\"s\":1}",
+                new[] { new LegacyActivePigV1("alpha:pig-g2", "hill", generation: 2) }),
+            v1.Lineage, v1.BreedUpgrades);
+
+        SaveEnvelope source = Envelope(foreign);
+        if (schema == 2)
+        {
+            // Build a current-schema save carrying the foreign run by editing the farm id of the active run only.
+            var ok = SaveLineagePipeline.Migrate(Envelope(v1), "c1");
+            Assert.True(ok.IsSuccess, ok.ErrorMessage);
+            string payload = ok.Value.Envelope.Payload;
+            int at = payload.IndexOf("run-004", StringComparison.Ordinal);
+            Assert.True(at > 0);
+            int farm = payload.LastIndexOf("farm-alpha", at, StringComparison.Ordinal);
+            Assert.True(farm >= 0);
+            source = ok.Value.Envelope.WithUpdatedState(2, "c1",
+                payload.Remove(farm, "farm-alpha".Length).Insert(farm, "farm-beta"));
+        }
+
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, source);
+        byte[] before = File.ReadAllBytes(path);
+
+        foreach (var result in new[]
+        {
+            SaveLineagePipeline.MigrateFile(path, "c1"),
+            SaveLineagePipeline.Read(path, "c1"),
+            SaveLineagePipeline.Write(path, source),
+        })
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+            Assert.Contains("active run", result.ErrorMessage);
+        }
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(new[] { slot.Path }, Directory.GetFiles(slot.Directory.FullName));
+    }
 }
