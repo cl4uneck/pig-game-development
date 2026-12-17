@@ -45,7 +45,34 @@ jobs:
         with:
           python-version: "3.x"
 
+      # The full gate runs dotnet-based tests, so it needs the SDK pinned in global.json.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Compare the PR corpus with the base commit using that commit's tools.
+      - name: Localization against the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || -L content || -L content/loc ]]; then
+            echo "::error::Invalid PR base SHA or redirected localization directory."
+            exit 1
+          fi
+          gate=$(mktemp -d "$RUNNER_TEMP/loc.XXXXXXXX")
+          for tool in import_strings.py check_strings.py; do
+            git show "$BASE_SHA:tools/loc/$tool" > "$gate/$tool"
+          done
+          python3 -Es "$gate/import_strings.py" --baseline-ref "$BASE_SHA" \
+            --out "$gate/projection.json" --report "$gate/report.json"
+          if ! jq -e '.status == "pass" and (.findings | type == "array")' "$gate/report.json" >/dev/null; then
+            echo "::error::Invalid or failed localization report."
+            exit 1
+          fi
+
       - name: Python tests (full gate)
+        if: ${{ !cancelled() }}
         run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
 
       # provenance is also part of main-checks (tools/check --ci); without it here a PR with an

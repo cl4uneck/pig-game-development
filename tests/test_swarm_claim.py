@@ -134,7 +134,9 @@ class TestMarkers(unittest.TestCase):
 
 class TestClaim(SwarmTestCase):
     def test_claim_rejects_invalid_task_metadata_before_writes(self):
+        wrong = {'id': 'A1', 'files': ['x'], 'depends_on': [], 'deps': ['NEW']}
         for body, fields in [('', ['id', 'files']),
+                             (lib.render_marker('task', wrong), ['deps']),
                              (lib.render_marker('task', {'task_id': 'A1', 'files': ['x']}), ['id']),
                              (lib.render_marker('task', {'id': 'A1', 'files': []}), ['files']),
                              (lib.render_marker('task', {'id': 'A1', 'files': 'x'}), ['files'])]:
@@ -770,6 +772,41 @@ class TestClaimIssueState(SwarmTestCase):
         self.assertEqual(self.claim_with(["lock", "status:blocked"])[0], 0)
         self.gh.refs.pop("refs/heads/claim/12")
         self.assertEqual(self.claim_with(["lock", "needs-human"])[0], 4)
+
+    def test_slicing_freeze_blocks_sw_slice_only(self):
+        slice_body = lib.render_marker("task", {"id": "SW-SLICE"}) + "\nНарезка"
+        sync_body = lib.render_marker("task", {"id": "SW-SYNC"}) + "\nСинхронизация"
+        self.gh.add_issue(20, title="[SW-SLICE] Нарезка", body=slice_body, labels=["lock", "status:ready"])
+        self.gh.add_issue(21, title="[SW-SLICE] Без маркера", body="текст", labels=["lock", "status:ready"])
+        self.gh.add_issue(22, title="[SW-SYNC] Синхр", body=sync_body, labels=["lock", "status:ready"])
+        self.gh.issues[12]["labels"] = ["lock", "status:ready"]
+        frozen_cfg = {**self.cfg, "slicing": {"frozen": True, "reason": "пауза"}}
+        Path(self.cfg_path).write_text(json.dumps(frozen_cfg), encoding="utf-8")
+
+        for issue_n in (20, 21):
+            for dry in (False, True):
+                kw = {"dry_run": True} if dry else {}
+                with self.subTest(issue=issue_n, dry_run=dry):
+                    code, out = self.run_cmd(args("claim", issue=issue_n, **kw))
+                    self.assertEqual(code, sc.EXIT_DENIED, out)
+                    self.assertEqual(out["reason"], "slicing_frozen")
+                    self.assertIn("пауза", out["error"])
+                    self.assertNotIn(f"refs/heads/claim/{issue_n}", self.gh.refs)
+
+        # Другие lock-задачи не блокируются
+        self.assertEqual(self.run_cmd(args("claim", issue=22))[0], 0)
+        self.assertEqual(self.run_cmd(args("claim", issue=12))[0], 0)
+
+        # Невалидный конфиг slicing — ошибка конфига до захвата ref
+        bad_cfg = {**self.cfg, "slicing": {"frozen": "yes"}}
+        Path(self.cfg_path).write_text(json.dumps(bad_cfg), encoding="utf-8")
+        code, out = self.run_cmd(args("claim", issue=12))
+        self.assertEqual(code, sc.EXIT_ERROR, out)
+
+        # При frozen=False замок SW-SLICE берётся
+        unfrozen_cfg = {**self.cfg, "slicing": {"frozen": False}}
+        Path(self.cfg_path).write_text(json.dumps(unfrozen_cfg), encoding="utf-8")
+        self.assertEqual(self.run_cmd(args("claim", issue=20))[0], 0)
 
 
 class TestReapRaces(SwarmTestCase):

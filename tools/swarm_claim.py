@@ -620,13 +620,23 @@ def admit_zone(ctx: Ctx, a: argparse.Namespace, issue: dict, meta: dict,
 
 
 def cmd_claim(ctx: Ctx, a: argparse.Namespace) -> tuple[int, dict]:
+    try:
+        frozen, reason = lib.slicing_frozen(ctx.cfg)
+    except ValueError as exc:
+        raise fail(EXIT_ERROR, str(exc)) from exc
     issue = read_issue(ctx, a.issue)
     if "pull_request" in issue:
         raise fail(EXIT_DENIED, f"#{a.issue} — это PR, а не задача")
     if issue.get("state") != "open":
         raise fail(EXIT_DENIED, f"issue #{a.issue} закрыт")
     meta = lib.parse_task_meta(issue.get("body")) or {}
+    if frozen and lib.is_slice_lock_issue(issue, meta):
+        raise fail(EXIT_DENIED, f"нарезка очереди заморожена{': ' + reason if reason else ''}",
+                   issue=a.issue, reason="slicing_frozen")
     if "lock" not in lib.label_names(issue):
+        if "deps" in meta:
+            raise fail(EXIT_DENIED, "swarm:task: перенесите зависимости из `deps` в `depends_on`",
+                       issue=a.issue, reason="invalid_task_marker", fields=["deps"])
         missing = []
         if not isinstance(meta.get("id"), str) or not meta["id"].strip():
             missing.append("id")

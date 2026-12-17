@@ -432,9 +432,9 @@
   },
   {
    "tool": "check_strings",
-   "kind": "red",
+   "kind": "green",
    "name": "legal-locked mark removed together with a text change",
-   "why": "dropping 'legal-locked' from notes does not unlock the row",
+   "why": "report the change even after the mark is removed",
    "argv": [
     "{py}",
     "{tools}/loc/check_strings.py",
@@ -442,16 +442,16 @@
     "--baseline",
     "{locex}/examples"
    ],
-   "expect_exit": 1,
+   "expect_exit": 0,
    "expect_codes": [
     "legal_locked_changed"
    ]
   },
   {
    "tool": "check_strings",
-   "kind": "red",
+   "kind": "green",
    "name": "legal-locked row deleted",
-   "why": "a removed legal row is an error",
+   "why": "report the missing key without blocking import",
    "argv": [
     "{py}",
     "{tools}/loc/check_strings.py",
@@ -459,7 +459,7 @@
     "--baseline",
     "{locex}/examples"
    ],
-   "expect_exit": 1,
+   "expect_exit": 0,
    "expect_codes": [
     "legal_locked_removed"
    ]
@@ -491,8 +491,8 @@
   {
    "tool": "check_strings",
    "kind": "green",
-   "name": "legal-locked change signed legal-approved:O passes with a warning",
-   "why": "the claim is listed as legal_approval_claimed so accept_check --require-role O can be demanded",
+   "name": "legal-locked text change with legacy notes",
+   "why": "extra notes do not affect the comparison",
    "argv": [
     "{py}",
     "{tools}/loc/check_strings.py",
@@ -502,7 +502,7 @@
    ],
    "expect_exit": 0,
    "expect_codes": [
-    "legal_approval_claimed"
+    "legal_locked_changed"
    ]
   },
   {

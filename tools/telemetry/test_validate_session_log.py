@@ -291,6 +291,27 @@ RED = {
 }
 
 
+class StrictParsingTests(unittest.TestCase):
+    def test_duplicates_and_internal_fields(self):
+        line = gline("run_started")
+        for bad in (line[:-1] + ', "runNumber": 9}',
+                    line[:-1] + ', "diagnostics": {"exception": {"message": "secret", "message": "secret"}}}'):
+            self.assertEqual(codes([bad], raw=True)[0][2], "parse_error")
+        event = json.loads(line)
+        event["diagnostics"] = {"exception": {"inner": {"secret-key": "secret-value"}}}
+        errors = v.validate_lines([json.dumps(event)], SCHEMA, True)[1]
+        self.assertEqual(errors[0]["code"], "unknown_field")
+        self.assertNotIn("secret", json.dumps(errors))
+        event["diagnostics"] = {"exception": {"message": "secret-value"}}
+        self.assertEqual(codes([json.dumps(event)], raw=True), [])
+        self.assertIn("unknown_field", [c for _, _, c in codes([json.dumps(event)])])
+
+    def test_nested_identifier_final_lf(self):
+        event = copy.deepcopy(gev("countermeasure_applied"))
+        event["conditions"][0]["params"]["slotId"] += "\n"
+        self.assertIn("invalid_value", [c for _, _, c in codes([json.dumps(event)], raw=True)])
+
+
 class GameEventTests(unittest.TestCase):
     def test_green_each_event(self):
         for name in GAME:
@@ -334,7 +355,7 @@ class GameEventTests(unittest.TestCase):
 
     def test_nan_is_not_a_number(self):
         line = gline("pig_died").replace("12.5", "NaN")
-        self.assertEqual(codes([line]), [(1, "/deathScore", "invalid_type")])
+        self.assertEqual(codes([line]), [(1, "/", "parse_error")])
 
     def test_network_attempt_rules_unchanged_by_game_events(self):
         play = gline("run_started")

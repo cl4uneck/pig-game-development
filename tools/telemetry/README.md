@@ -17,7 +17,7 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 ## Запись в игре
 
-`game/Assets/Telemetry/SessionJournal.cs` (2.17.4, 2.17) пишет все пять событий схемы для одной стороны сессии: слот `host` — `session_created`, `players_joined`, свой `net_play_started`; слот `tester-NN` — `connect_attempt`, `connect_result`, `net_play_started`. Недопустимые значения и нарушения ключа попытки (новое нажатие со старым `attemptId`, результат или старт без попытки, повторный результат или старт) отклоняются до записи, текст ошибки не содержит значений. Тесты: `dotnet test tests/telemetry/Journal.Tests/SessionJournal.Tests.csproj`.
+`game/Assets/Telemetry/SessionJournal.cs` (2.17.4, 2.17) пишет пять сетевых событий для одной стороны сессии. Слот `host` — `session_created`, `players_joined`, свой `net_play_started`. Слот `tester-NN` — `connect_attempt`, `connect_result`, `net_play_started`. Недопустимые значения и нарушения ключа попытки (новое нажатие со старым `attemptId`, результат или старт без попытки, повторный результат или старт) отклоняются до записи, текст ошибки не содержит значений. Тесты: `dotnet test tests/telemetry/Journal.Tests/SessionJournal.Tests.csproj`.
 
 ### Вход в T1 с журналом
 
@@ -41,7 +41,13 @@ python3 tools/telemetry/validate_session_log.py --raw internal.jsonl            
 
 ## Игровые события §9 kill-теста (2.17.5, `#1054`)
 
-Источник: раздел 9 `design/killtest-spec.md` (pig-game-base). Имена событий и полей кроме сетевых — «принято агентом» (§9), уточняются в К-отчёте 2.0a. Запись событий из игры (Unity) вне задачи. Сетевые события и проверки попыток не менялись; новые события ключа попытки не имеют, `orphan_attempt` и `duplicate_attempt` их не касаются.
+Источник: раздел 9 `design/killtest-spec.md` (pig-game-base). Имена событий и полей кроме сетевых — «принято агентом» (§9), уточняются в К-отчёте 2.0a.
+
+В задаче 2.17.14 (#1335) [SessionJournal.Gameplay.cs](../../game/Assets/Telemetry/SessionJournal.Gameplay.cs) добавляет методы `RecordRunStarted`, `RecordControlGranted`, `RecordPigDied`, `RecordRunScoreTag`, `RecordForkBranchChosen`, `RecordCountermeasureApplied` и `RecordMemoryObserved`. Хост и клиенты могут писать в тот же UTF-8 JSONL в порядке вызовов. Первый аргумент каждого метода — `DateTimeOffset`, время приводится к UTC с точностью до миллисекунд. Сетевые поля `joinMode`, `joinMethod` и `attemptId` в эти строки не входят. Игровые события не создают и не закрывают попыток подключения.
+
+Данные передаёт вызывающий код. Для проверки расхождений передавайте фактический результат забега и показанную бирку `RunScoreTag` отдельно. Журнал не пересчитывает очки и не подписывается на игровые события. Для контрмеры передайте списки `CountermeasureSlot` и `CountermeasureCondition`. Нужны 1–64 слота и до 8 условий. Для развилки передайте 1–16 маршрутов и до 32 кодов ошибок. Вместо отсутствующих условий и ошибок передавайте пустые массивы.
+
+Ошибки формата, диапазона, неизвестные значения enum, NaN и бесконечности отклоняются до записи строки без вывода входных значений. Передавайте только технические идентификаторы. Проверка формата не выявляет совпадений с частными метками. Перед передачей журнала обязателен `export_session_log.py` с локальным списком меток. [GameplayJournalTests](../../tests/telemetry/Journal.Tests/GameplayJournalTests.cs) проверяет смешанный поток через валидатор и экспорт, включая блокировку метки во вложенном условии.
 
 Общие поля всех игровых событий (все обязательны, `additionalProperties: false`): `testSessionId`, `testerSlot` (`host` или `tester-NN`), `gameVersion`, `tUtc`. Поля внутри массивов и вложенных объектов тоже закрыты.
 
