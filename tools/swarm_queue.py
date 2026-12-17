@@ -77,6 +77,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import swarm_claim as sc  # noqa: E402
+import swarm_epics as epics_mod  # noqa: E402  («Маяк»: эпики для остановки нарезки в depth)
 import swarm_lib as lib  # noqa: E402
 import swarm_rules as rules  # noqa: E402  (правила ревью и слияния: единственный источник)
 from swarm_lib import GitHub, GitHubError, globs_overlap, zones_overlap  # noqa: E402
@@ -1571,7 +1572,29 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
         "blocked": count("status:blocked"), "claimed": count("status:claimed"),
         "in_review": count("status:in-review"),
         "needs_human": sum(1 for n in opened if q.needs_human(n)),
+        **_epics_depth(q, a),
     }
+
+
+def _epics_depth(q: Queue, a: argparse.Namespace) -> dict:
+    """«Маяк»: число эпиков в `slicing`; без них при `epics_enforce` нарезка не нужна."""
+    slicing = q.cfg.get("slicing") if isinstance(q.cfg.get("slicing"), dict) else {}
+    enforce = slicing.get("epics_enforce") is True
+    explicit = getattr(a, "epics_file", None)
+    if not explicit and not enforce:
+        return {}
+    path = epics_mod.find_epics_file(explicit)
+    if path is None:
+        return {}
+    try:
+        data = epics_mod.load_epics(path)
+    except epics_mod.EpicsError as exc:
+        return {"epics_error": str(exc)}
+    open_epics = len(epics_mod.slicing_epics(data))
+    out: dict = {"slicing_open_epics": open_epics, "epics_file": str(path)}
+    if enforce and open_epics == 0:
+        out.update(needs_slicing=False, slicing_stop_reason="no_slicing_epics")
+    return out
 
 
 def cmd_humans(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
@@ -1749,7 +1772,8 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--apply", action="store_true")
     p.add_argument("--handle", default=None)
     p.add_argument("--session-log", default=None, help="лог сессии для событий (приоритет над PIG_SESSION_LOG)")
-    sub.add_parser("depth", parents=[common], help="глубина очереди")
+    p = sub.add_parser("depth", parents=[common], help="глубина очереди")
+    p.add_argument("--epics-file", default=None, help="epics.json «Маяка» (по умолчанию автопоиск при epics_enforce)")
     p = sub.add_parser("humans", parents=[common], help="задачи needs-human")
     p.add_argument("--letter")
     sub.add_parser("index", parents=[common], help="таблица ID → issue")

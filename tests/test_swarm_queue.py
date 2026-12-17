@@ -734,7 +734,8 @@ class TestUnblock(unittest.TestCase):
 
 class TestDepthHumansIndexCheck(unittest.TestCase):
     def test_queue_50_counts_available_with_and_without_configured_limit(self):
-        base_cfg = cfg_unfrozen()
+        # Порог 50 задан явно: в swarm_config.json сейчас 15, а без ключа действует запасной 50.
+        base_cfg = cfg_unfrozen(queue_min_ready=50)
         legacy = {**base_cfg, "limits": {k: v for k, v in base_cfg["limits"].items() if k != "queue_min_ready"}}
         extra = [issue(51, "WAIT", deps=["OPEN"]), issue(52, "HELD"), issue(53, "HUMAN", labels=["needs-human"])]
         for count in (49, 50):
