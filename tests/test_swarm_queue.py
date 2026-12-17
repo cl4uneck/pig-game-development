@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -727,7 +728,11 @@ class TestUnblock(unittest.TestCase):
         gh.add_issue(2, labels=["status:in-review", "type:task"])
         gh.refs["refs/heads/claim/2"] = gh._make_commit(lib.render_claim_message(
             {"issue": 2, "holder": C, "session": "s", "kind": "claim"}), "tree", [])
-        code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+        with mock.patch.object(lib, "emit_event") as emit:
+            code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+        emit.assert_called_once()
+        event = emit.call_args.args[0]
+        self.assertEqual((event["type"], event["task_id"], event["issue"]), ("unblock", "Z1", 1))
         self.assertEqual((code, res["applied"]), (0, [1]))
         self.assertEqual(res["skipped"], [{"issue": 2, "reason": "live_claim"}])
         self.assertEqual(gh.cli_calls[0], ("issue", "edit", "1", "--repo", CFG["queue_repo"],
