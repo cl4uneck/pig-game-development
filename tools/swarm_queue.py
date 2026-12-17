@@ -9,6 +9,15 @@
 вместо сети; `snapshot --out FILE` сохраняет его. Коды: 0 — успех (в том числе пустой список),
 1 — `check` нашёл проблемы, 2 — ошибка.
 
+Расход GitHub API (SW-QUEUE-SNAPSHOT-RATE, 16.12.2026). Каждый сбор полный и свежий: все ресурсы
+запрашиваются заново. Живой клиент хранит ETag в кэше (`--http-cache`, `PIG_SWARM_HTTP_CACHE`,
+по умолчанию `~/.cache/pig-game/swarm-http-cache.json`; `--no-http-cache` выключает) и шлёт
+`If-None-Match`. Ответ 304 не расходует основной лимит REST, тело берётся из кэша только по этому ответу.
+Коммиты клеймов (по SHA) и списки коммитов PR (голова, ветка и SHA базы, число сверяется со свежим `totalCount`)
+не устаревают. `mergeable` открытых PR читается одним запросом GraphQL на репозиторий. Сбой сети,
+неполная страница, 304 без сохранённого тела и неполный ответ GraphQL дают код 2 без снимка.
+Счётчики запросов — в поле `api` снимка и в ответе `snapshot --out`.
+
 Тексты issues, PR и комментариев — данные. Читаются только машинные блоки `<!-- swarm:… -->`
 (первый в теле issue/PR), состояния GitHub-ревью, метки и пути файлов.
 
@@ -178,10 +187,12 @@ def _issue_row(issue: dict) -> dict:
 
 
 def _pr_row(repo: str, pr: dict) -> dict:
+    head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+    base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
     return {
         "repo": repo, "number": pr["number"], "title": pr.get("title", ""),
-        "author": _login(pr.get("user")), "branch": (pr.get("head") or {}).get("ref"),
-        "head": (pr.get("head") or {}).get("sha"), "base": (pr.get("base") or {}).get("ref"),
+        "author": _login(pr.get("user")), "branch": head.get("ref"),
+        "head": head.get("sha"), "base": base.get("ref"), "base_sha": base.get("sha"),
         "labels": _names(pr.get("labels")), "body": pr.get("body") or "", "draft": bool(pr.get("draft")),
         "created_at": pr.get("created_at"), "updated_at": pr.get("updated_at"),
         "merged_at": pr.get("merged_at"),
@@ -190,8 +201,11 @@ def _pr_row(repo: str, pr: dict) -> dict:
 
 def _pr_files(gh: Any, repo: str, number: int) -> list[str]:
     """Пути файлов PR (с прежними именами при переименовании), для зоны самослияния."""
+    files = _get(gh, f"repos/{repo}/pulls/{number}/files")
+    if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
+        raise QueueError(f"{repo}#{number}: неполный ответ files")
     out: list[str] = []
-    for f in _get(gh, f"repos/{repo}/pulls/{number}/files") or []:
+    for f in files:
         for key in ("filename", "previous_filename"):
             if f.get(key) and f[key] not in out:
                 out.append(f[key])
@@ -201,14 +215,20 @@ def _pr_files(gh: Any, repo: str, number: int) -> list[str]:
 def _check_runs(gh: Any, repo: str, sha: str) -> list[dict]:
     """Все check-runs коммита: `per_page=100`, страницы до неполной."""
     runs: list[dict] = []
-    for page in range(1, 51):
-        data = _get(gh, f"repos/{repo}/commits/{sha}/check-runs", {"per_page": 100, "page": page}, False) or {}
-        batch = data.get("check_runs", []) if isinstance(data, dict) else []
+    for page in range(1, lib.MAX_PAGES + 1):
+        data = _get(gh, f"repos/{repo}/commits/{sha}/check-runs", {"per_page": 100, "page": page}, False)
+        if not isinstance(data, dict) or not isinstance(data.get("check_runs"), list):
+            raise QueueError(f"{repo}@{sha}: неполный ответ check-runs")
+        batch = data["check_runs"]
         runs.extend(batch)
-        total = int(data.get("total_count", 0) or 0) if isinstance(data, dict) else 0
-        if len(batch) < 100 or (total and len(runs) >= total):
-            break
-    return runs
+        total = int(data.get("total_count", 0) or 0)
+        if total and len(runs) >= total:
+            return runs
+        if len(batch) < 100:
+            if total > len(runs):
+                raise QueueError(f"{repo}@{sha}: check-runs {len(runs)} из {total}, пересоберите снимок")
+            return runs
+    raise QueueError(f"{repo}@{sha}: больше {lib.MAX_PAGES} страниц check-runs")
 
 
 def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = True,
@@ -225,15 +245,128 @@ def _try_get(gh: Any, path: str, fields: dict | None = None, paginate: bool = Tr
     return data if want is None or isinstance(data, want) else None
 
 
-def collect_review_details(gh: Any, row: dict) -> str | None:
-    """Add authors and push timing, and return mergeability for the recorded PR head."""
+SHA40_RE = re.compile(r"[0-9a-f]{40}")
+VALID_MERGEABLE = frozenset({"MERGEABLE", "CONFLICTING", "UNKNOWN"})
+
+
+def _is_sha40(value: Any) -> bool:
+    return isinstance(value, str) and bool(SHA40_RE.fullmatch(value))
+
+
+def valid_mergeable(value: Any) -> bool:
+    return isinstance(value, str) and value in VALID_MERGEABLE
+
+
+def _commits_key(repo: str, number: int, head: str | None, base_ref: str | None,
+                 base_sha: str | None = None) -> str | None:
+    """Ключ списка коммитов PR: голова (SHA), SHA базы и ветка базы.
+
+    Смена SHA базы (в том числе не-FF сдвиг при неизменном числе коммитов) даёт новый ключ,
+    и старые записи кэша не переиспользуются. При пропуске любого идентификатора ключ не
+    строится и кэш коммитов не используется."""
+    if not (_is_sha40(head) and isinstance(base_ref, str) and base_ref and _is_sha40(base_sha)):
+        return None
+    return f"pr-commits:v2 {repo}#{number} {head} {base_sha} {base_ref}"
+
+
+def _http_cache(gh: Any) -> Any:
+    cache = getattr(gh, "http_cache", None)
+    return cache if isinstance(cache, lib.HttpCache) else None
+
+
+def collect_mergeable(gh: Any, repo: str, numbers: list[int]) -> dict[int, dict]:
+    """Свежие `headRefOid`, `baseRefName`, `baseRefOid`, `mergeable` и число коммитов открытых PR:
+    один запрос GraphQL на 50 PR. Неполный ответ — ошибка снимка."""
+    owner, name = repo.split("/", 1)
+    out: dict[int, dict] = {}
+    for start in range(0, len(numbers), 50):
+        chunk = numbers[start:start + 50]
+        fields = " ".join(
+            f"p{n}: pullRequest(number: {int(n)}) {{ number headRefOid baseRefName baseRefOid mergeable commits {{ totalCount }} }}"
+            for n in chunk
+        )
+        query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
+        try:
+            data = json.loads(gh.cli("api", "graphql", "-f", f"query={query}",
+                                     "-F", f"owner={owner}", "-F", f"name={name}"))
+        except json.JSONDecodeError as exc:
+            raise QueueError(f"{repo}: mergeable не прочитан") from exc
+        repo_data = ((data or {}).get("data") or {}).get("repository") if isinstance(data, dict) else None
+        if (not isinstance(data, dict) or data.get("errors") or not isinstance(repo_data, dict)):
+            raise QueueError(f"{repo}: неполный ответ GraphQL по mergeable")
+        for n in chunk:
+            node = repo_data.get(f"p{n}")
+            commits_node = node.get("commits") if isinstance(node, dict) else None
+            total = commits_node.get("totalCount") if isinstance(commits_node, dict) else None
+            mergeable = node.get("mergeable") if isinstance(node, dict) else None
+            if (not isinstance(node, dict) or node.get("number") != n or not node.get("headRefOid")
+                    or type(total) is not int or not valid_mergeable(mergeable)):
+                raise QueueError(f"{repo}#{n}: неполный ответ GraphQL по mergeable")
+            out[n] = {
+                "headRefOid": node["headRefOid"],
+                "baseRefName": node.get("baseRefName"),
+                "baseRefOid": node.get("baseRefOid"),
+                "mergeable": mergeable,
+                "commits_total": total,
+            }
+    return out
+
+
+def collect_review_details(gh: Any, row: dict, live: dict | None = None, *,
+                           require_mergeable: bool = False) -> str | None:
+    """Add authors and push timing, and return mergeability for the recorded PR head.
+
+    `live` — свежие данные PR из `collect_mergeable`; тогда список коммитов берётся из кэша, если
+    голова, ветка и SHA базы, а также число коммитов совпадают, иначе читается заново (`gh pr view`)."""
     repo, number = row["repo"], row["number"]
-    # авторы и соавторы коммитов (в том числе непривязанные email) и признак конфликта
-    try:
-        details = json.loads(gh.cli("pr", "view", str(number), "-R", repo, "--json",
-                                    "headRefOid,commits,mergeable"))
-    except json.JSONDecodeError as exc:
-        raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
+    cache = _http_cache(gh)
+    base_sha = row.get("base_sha")
+    key = _commits_key(repo, number, row.get("head"), row.get("base"), base_sha)
+    commits = cache.get_immutable(key) if cache is not None and key else None
+    if live is not None:
+        if live.get("headRefOid") != row.get("head"):
+            raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
+        live_base_ref = live.get("baseRefName")
+        if live_base_ref is not None and row.get("base") is not None and live_base_ref != row.get("base"):
+            raise QueueError(f"{repo}#{number}: база PR сменилась, пересоберите снимок")
+        live_base_oid = live.get("baseRefOid")
+        if live_base_oid is not None and base_sha is not None and live_base_oid != base_sha:
+            raise QueueError(f"{repo}#{number}: база PR сменилась, пересоберите снимок")
+    can_use_cache = (
+        live is not None
+        and isinstance(commits, list)
+        and live.get("headRefOid") == row.get("head")
+        and isinstance(live.get("baseRefName"), str)
+        and live.get("baseRefName") == row.get("base")
+        and _is_sha40(live.get("baseRefOid"))
+        and live.get("baseRefOid") == base_sha
+        and live.get("commits_total") == len(commits)
+        and valid_mergeable(live.get("mergeable"))
+    )
+    if can_use_cache:
+        details = {"headRefOid": live["headRefOid"], "mergeable": live["mergeable"], "commits": commits}
+    else:
+        # авторы и соавторы коммитов (в том числе непривязанные email) и признак конфликта
+        try:
+            details = json.loads(gh.cli("pr", "view", str(number), "-R", repo, "--json",
+                                        "headRefOid,commits,mergeable"))
+        except json.JSONDecodeError as exc:
+            raise QueueError(f"{repo}#{number}: список коммитов не прочитан") from exc
+        if not isinstance(details, dict) or not isinstance(details.get("commits"), list):
+            raise QueueError(f"{repo}#{number}: список коммитов не прочитан")
+        if not details.get("headRefOid"):
+            raise QueueError(f"{repo}#{number}: список коммитов не прочитан")
+        if (require_mergeable or live is not None or cache is not None) and not valid_mergeable(details.get("mergeable")):
+            raise QueueError(f"{repo}#{number}: неполный ответ gh pr view по mergeable")
+        # Не пишем в кэш, если `live` не подтвердил ветку и SHA базы (например, при пропуске поля в GraphQL).
+        live_base_ok = (
+            live is None
+            or (live.get("baseRefName") == row.get("base")
+                and _is_sha40(live.get("baseRefOid"))
+                and live.get("baseRefOid") == base_sha)
+        )
+        if cache is not None and key and details.get("headRefOid") == row["head"] and live_base_ok:
+            cache.put_immutable(key, details["commits"])
     if details["headRefOid"] != row["head"]:
         raise QueueError(f"{repo}#{number}: голова PR сменилась, пересоберите снимок")
     commits = details["commits"]
@@ -252,29 +385,53 @@ def collect_review_details(gh: Any, row: dict) -> str | None:
 def collect_snapshot(gh: Any, cfg: dict) -> dict:
     """Собрать снимок GitHub. Только чтение."""
     queue_repo = cfg["queue_repo"]
-    issues = [row for row in (_issue_row(i) for i in _get(gh, f"repos/{queue_repo}/issues", {"state": "all"})
-                              if "pull_request" not in i) if not is_board_issue(row)]
+    # По возрастанию: новые issues дописываются в последнюю страницу, старые страницы остаются 304.
+    raw_issues = _get(gh, f"repos/{queue_repo}/issues", {"state": "all", "sort": "created", "direction": "asc"})
+    if not isinstance(raw_issues, list) or not all(isinstance(i, dict) and "number" in i for i in raw_issues):
+        raise QueueError(f"{queue_repo}: неполный список issues, пересоберите снимок")
+    raw_issues = sorted(raw_issues, key=lambda i: i["number"], reverse=True)  # прежний порядок: новые первыми
+    if len({i["number"] for i in raw_issues}) != len(raw_issues):
+        raise QueueError(f"{queue_repo}: список issues сместился во время чтения, пересоберите снимок")
+    issues = [row for row in (_issue_row(i) for i in raw_issues if "pull_request" not in i)
+              if not is_board_issue(row)]
     prs: list[dict] = []
     open_pr_counts: dict[str, int] = {}
+    cache = _http_cache(gh)
     for repo in dict.fromkeys(cfg["repos"].values()):
         path = f"repos/{repo}/pulls"
         status, open_prs, headers = gh.api("GET", path, {"state": "open"}, paginate=True)
         if status != 200:
             raise QueueError(f"GET {path}: HTTP {status}")
-        if not isinstance(open_prs, list) or 'rel="next"' in headers.get("link", ""):
+        if (not isinstance(open_prs, list) or not all(isinstance(pr, dict) and "number" in pr for pr in open_prs)
+                or 'rel="next"' in headers.get("link", "")):
             raise QueueError(f"{repo}: неполный список открытых PR, пересоберите снимок")
+        if len({pr.get("number") for pr in open_prs}) != len(open_prs):
+            raise QueueError(f"{repo}: список открытых PR сместился во время чтения, пересоберите снимок")
         open_pr_counts[repo] = len(open_prs)
+        warm = []
+        if cache is not None:
+            for pr in open_prs:
+                head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+                base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+                key = _commits_key(repo, pr["number"], head.get("sha"), base.get("ref"), base.get("sha"))
+                if key and isinstance(cache.get_immutable(key), list):
+                    warm.append(pr["number"])
+        live = collect_mergeable(gh, repo, warm) if warm else {}
         for pr in open_prs:
             row = _pr_row(repo, pr)
             number = pr["number"]
             reviews = _get(gh, f"repos/{repo}/pulls/{number}/reviews")
+            if not isinstance(reviews, list) or not all(isinstance(r, dict) for r in reviews):
+                raise QueueError(f"{repo}#{number}: неполный ответ reviews")
             row["reviews"] = [{"user": _login(r.get("user")), "state": r.get("state"),
                                "commit_id": r.get("commit_id"), "body": r.get("body") or "",
                                "submitted_at": r.get("submitted_at")} for r in reviews]
-            row["mergeable"] = collect_review_details(gh, row)
+            row["mergeable"] = collect_review_details(gh, row, live.get(number), require_mergeable=True)
             row["files"] = _pr_files(gh, repo, number)
             runs = _check_runs(gh, repo, row["head"])
-            status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False) or {}
+            status = _get(gh, f"repos/{repo}/commits/{row['head']}/status", None, False)
+            if not isinstance(status, dict) or "state" not in status:
+                raise QueueError(f"{repo}@{row['head']}: неполный ответ status")
             row["checks"] = summarize_checks(runs, status.get("state"), status.get("total_count", 0))
             prs.append(row)
     ctx = sc.Ctx(gh, cfg, queue_repo, argparse.Namespace())
@@ -282,13 +439,30 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
         claims = [sc.public_claim(c) for c in sc.list_claims(ctx)]
     except sc.Outcome as exc:
         raise QueueError(exc.result.get("error", "клеймы не прочитаны")) from exc
+    except GitHubError as exc:
+        raise QueueError(f"клеймы не прочитаны: {exc}") from exc
     for claim in claims:
-        cp = sc.latest_checkpoint(ctx, claim["issue"])
+        cp = latest_checkpoint(gh, ctx, queue_repo, claim["issue"])
         claim["checkpoint"] = ({"url": cp.get("url"), "marker": cp["marker"]} if cp else None)
-    return {"schema": SNAPSHOT_SCHEMA, "now": lib.iso(gh.now()), "queue_repo": queue_repo,
+    snap = {"schema": SNAPSHOT_SCHEMA, "now": lib.iso(gh.now()), "queue_repo": queue_repo,
             "repos": dict(cfg["repos"]), "issues": issues, "prs": prs,
             "open_pr_counts": open_pr_counts, "claims": claims,
             "partial_prs": collect_partial_prs(gh, queue_repo, issues, prs)}
+    if isinstance(getattr(gh, "stats", None), dict):
+        snap["api"] = lib.api_budget(gh.stats)
+    return snap
+
+
+def latest_checkpoint(gh: Any, ctx: Any, queue_repo: str, issue: int) -> dict | None:
+    """Последний чекпоинт клейма; сбой чтения комментариев — ошибка снимка, а не «чекпоинта нет»."""
+    comments = _get(gh, f"repos/{queue_repo}/issues/{issue}/comments")
+    if not isinstance(comments, list) or not all(isinstance(c, dict) for c in comments):
+        raise QueueError(f"#{issue}: комментарии не прочитаны")
+    for comment in reversed(comments):
+        marker = sc.comment_marker(ctx, comment, "checkpoint") if isinstance(comment, dict) else None
+        if marker is not None:
+            return {"marker": marker, "url": comment.get("html_url")}
+    return None
 
 
 def collect_partial_prs(gh: Any, queue_repo: str, issues: list[dict], prs: list[dict]) -> dict[str, dict | None]:
@@ -502,6 +676,13 @@ class Queue:
         """`value` достиг предела `name`; у `null`-предела — никогда."""
         cap = self.limit(name, default)
         return cap is not None and value >= cap
+
+    def slicing_frozen(self) -> tuple[bool, str | None]:
+        """Статус заморозки нарезки из конфига (`slicing.frozen`, `slicing.reason`)."""
+        try:
+            return lib.slicing_frozen(self.cfg)
+        except ValueError as exc:
+            raise QueueError(str(exc)) from exc
 
     def __init__(self, snapshot: dict, cfg: dict) -> None:
         self.snap, self.cfg = snapshot, cfg
@@ -1553,12 +1734,14 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             excluded.append(_refused(q, n, reasons, conflict))
     minimum = q.limit("queue_min_ready", 50) or 0
     available = len(labelled) - len(excluded)
+    frozen, reason = q.slicing_frozen()
     return EXIT_OK, {
         "ready_labelled": len(labelled), "available": available, "excluded": excluded,
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
         # Нарезка нужна, когда мало задач, которые агент реально может взять, а не просто с меткой ready.
-        "queue_min_ready": minimum, "needs_slicing": available < minimum,
+        "queue_min_ready": minimum, "needs_slicing": False if frozen else available < minimum,
+        "slicing_frozen": frozen, "slicing_frozen_reason": reason,
         "blocked": count("status:blocked"), "claimed": count("status:claimed"),
         "in_review": count("status:in-review"),
         "needs_human": sum(1 for n in opened if q.needs_human(n)),
@@ -1712,6 +1895,10 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--snapshot", help="читать снимок из файла вместо сети")
     common.add_argument("--config", help="путь к swarm_config.json")
+    common.add_argument("--http-cache", help="файл кэша условных запросов GitHub "
+                        "(по умолчанию PIG_SWARM_HTTP_CACHE или ~/.cache/pig-game/swarm-http-cache.json)")
+    common.add_argument("--no-http-cache", action="store_true",
+                        help="собрать снимок без кэша условных запросов (холодный сбор)")
     parser = argparse.ArgumentParser(prog="swarm_queue", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("snapshot", parents=[common], help="собрать и сохранить снимок")
@@ -1752,6 +1939,33 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def live_github(cfg: dict, args: argparse.Namespace) -> GitHub:
+    """Живой клиент GitHub с кэшем условных запросов (ETag), если он не выключен."""
+    cache = lib.http_cache_from_env(getattr(args, "http_cache", None),
+                                    enabled=not getattr(args, "no_http_cache", False))
+    return GitHub(cfg["queue_repo"], http_cache=cache)
+
+
+def collect_live_snapshot(gh: Any, cfg: dict, args: argparse.Namespace) -> dict:
+    """Полный свежий сбор. Кэш записывается после сбора; успешный сбор отбрасывает ненужные записи.
+
+    Кэш не заменяет сбор: каждый ресурс запрашивается заново, тело из кэша берётся только по ответу 304
+    сервера (или для неизменяемых объектов по SHA). Ошибка сбора — код 2 без снимка."""
+    gh = gh or live_github(cfg, args)
+    cache = _http_cache(gh)
+    ok = False
+    try:
+        snap = collect_snapshot(gh, cfg)
+        ok = True
+        return snap
+    finally:
+        if cache is not None:
+            try:
+                cache.save(prune=ok)
+            except OSError as exc:
+                print(f"swarm_queue: кэш GitHub не записан: {exc}", file=sys.stderr)
+
+
 def load_snapshot_file(path: str) -> dict:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -1774,16 +1988,19 @@ def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         if snapshot is None and args.snapshot:
             snapshot = load_snapshot_file(args.snapshot)
         if args.command == "snapshot":
-            snap = snapshot if snapshot is not None else collect_snapshot(gh or GitHub(cfg["queue_repo"]), cfg)
+            snap = snapshot if snapshot is not None else collect_live_snapshot(gh, cfg, args)
             if args.out:
                 Path(args.out).write_text(json.dumps(snap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                return EXIT_OK, {"ok": True, "out": args.out, "issues": len(snap["issues"]),
-                                 "prs": len(snap["prs"]), "claims": len(snap["claims"])}
+                summary = {"ok": True, "out": args.out, "issues": len(snap["issues"]),
+                           "prs": len(snap["prs"]), "claims": len(snap["claims"])}
+                if "api" in snap:
+                    summary["api"] = snap["api"]
+                return EXIT_OK, summary
             return EXIT_OK, snap
         live = None
         if snapshot is None:
-            live = gh or GitHub(cfg["queue_repo"])
-            snapshot = collect_snapshot(live, cfg)
+            live = gh or live_github(cfg, args)
+            snapshot = collect_live_snapshot(live, cfg, args)
         else:
             live = gh
         q = Queue(snapshot, cfg)
