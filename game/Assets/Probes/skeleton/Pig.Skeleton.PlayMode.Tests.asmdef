@@ -1,0 +1,7 @@
+{
+    "name": "Pig.Skeleton.PlayMode.Tests",
+    "references": ["Pig.Net", "Sim.Core", "Unity.Netcode.Runtime", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll", "Newtonsoft.Json.dll"],
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
