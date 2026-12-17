@@ -100,7 +100,7 @@ def inventory(data_dir, rows):
 
 
 def project_turns(data_dir, workspace):
-    roots = {workspace.resolve(), *(workspace.resolve() / name for name in ("pig-game-base", "pig-game-development"))}
+    roots = {workspace.resolve(), *((workspace / name).resolve() for name in ("pig-game-base", "pig-game-development"))}
     uri = (data_dir / "statev2.sqlite").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=3)) as db:
         db.row_factory = sqlite3.Row
@@ -109,7 +109,14 @@ def project_turns(data_dir, workspace):
         query = QUERY.format(instance_column="p.provider_instance_id" if "provider_instance_id" in columns else "NULL")
         seen = set()
         for project, path in db.execute("SELECT project_id,workspace_root FROM projection_projects"):
-            if not path or Path(path) not in roots:
+            if not isinstance(path, str) or not Path(path).is_absolute():
+                continue
+            # T3 and Git can use different aliases of the same workspace (e.g. /var on macOS).
+            try:
+                project_root = Path(path).resolve()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if project_root not in roots:
                 continue
             for row in db.execute(query, (project,)):
                 key = (row["driver"], row["session"], row["turn"])

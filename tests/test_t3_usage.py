@@ -70,6 +70,25 @@ class T3UsageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             usage.summarize(dict(doc, daily=doc["daily"] * 2))
 
+    def test_project_root_alias_and_unusable_paths(self):
+        self.ws.mkdir()
+        alias = self.root / "alias"
+        self.turn("mine")
+        self.turn("foreign", "other")
+        self.db.execute("UPDATE projection_projects SET workspace_root=? WHERE project_id=1", (str(alias),))
+        self.db.executemany("INSERT INTO projection_projects VALUES (3,?)",
+                            [(None,), ("",), (".",), (str(self.root / "broken"),)])
+        resolve = Path.resolve
+
+        # Simulate a symlink or junction without requiring Windows symlink privileges.
+        def canonical(path):
+            if path == self.root / "broken":
+                raise OSError("Unavailable directory")
+            return resolve(self.ws if path == alias else path)
+
+        with patch.object(Path, "resolve", canonical):
+            self.assertEqual(usage.summarize(self.collect())["turns"], 1)
+
     def test_exact_rate_only_and_unknown_price(self):
         self.turn("one")
         self.turn("two", models=["gpt-6.3-astra-special"])

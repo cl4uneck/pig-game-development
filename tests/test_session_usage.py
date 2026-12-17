@@ -34,7 +34,7 @@ class SessionUsageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name)
+        self.home = Path(temp.name).resolve()
         self.repo = self.home / "workspace" / "pig-game-development"
         self.data = self.home / "userdata"
         self.data.mkdir()
