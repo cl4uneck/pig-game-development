@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text.Json;
+using Sim.Core.Snapshot;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Sim.Core.Tests;
+
+public sealed class NightSaveStoreBridgeTests(ITestOutputHelper output)
+{
+    private const long SleepUnlockTick = 510L * SimTick.Hz;
+    private const ulong Seed = 7919UL;
+    private const string Layout = "{\"stage\":\"stage.barn\",\"slots\":[]}";
+    private static readonly string ContentVersion = new('c', 64);
+    private const string GameVersion = "0.3.0";
+    private const string CreatedUtc = "2026-12-16T20:00:00Z";
+
+    private static double ReadSleepRecoveryTunable()
+    {
+        string path = Path.Combine(RepoPaths.Content, "tunables", "day_cycle", "sleep_recovery.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        return doc.RootElement.GetProperty("value").GetDouble();
+    }
+
+    private static RunSaveStoreContext CreateContext(string farmId = "farm-alpha", int runOrdinal = 1, bool isHost = true) =>
+        new(farmId, runOrdinal, Layout, ContentVersion, GameVersion, CreatedUtc, isHost);
+
+    private static SimWorldState CreateWorld(int pigCount = 1, ulong seed = Seed)
+    {
+        var world = new SimWorldState(tick: 15300, rng: new RngStreams(seed));
+        for (int i = 1; i <= pigCount; i++)
+        {
+            world.AddPig(new PigSnapshot(i, new Vector3(i, 0, 0), Vector3.Zero, (ulong)i));
+        }
+        return world;
+    }
+
+    private static PigExertion CreatePig(double initialFatigue, long elapsedDayTicks = SleepUnlockTick)
+    {
+        var body = new BodyResources(initialWeightKg: 20.0, staminaRegenPerSecond: 10.0);
+
+        return new PigExertion(
+            body,
+            referenceWeightKg: 20.0,
+            initialSatiety: 60.0,
+            initialFatigue: initialFatigue,
+            elapsedDayTicks: elapsedDayTicks);
+    }
+
+    [Fact]
+    public void SoloSleepRecoversFatigueAndWritesSingleRunSaveSlot()
+    {
+        double tunableRecovery = ReadSleepRecoveryTunable();
+        Assert.Equal(PigFatigueModel.SleepRecovery, tunableRecovery);
+
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var world = CreateWorld(pigCount: 3);
+        ulong hashBefore = world.Capture().ComputeWorldHash();
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        PigExertion[] pigs = [CreatePig(85.5), CreatePig(40.0), CreatePig(0.0)];
+
+        NightSaveStoreResult tooEarly = bridge.TrySleepAndStore(SleepUnlockTick - 1, pigs, CreateContext());
+        Assert.False(tooEarly.SleepAccepted);
+        Assert.False(tooEarly.WriteSucceeded);
+        Assert.False(tooEarly.NightConfirmed);
+        Assert.False(tooEarly.FatigueRecovered);
+        Assert.Empty(temp.Directory.GetFiles());
+        Assert.Equal(hashBefore, world.Capture().ComputeWorldHash());
+        Assert.Equal(85.5, pigs[0].Fatigue);
+
+        NightSaveStoreResult saved = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext());
+        output.WriteLine($"Solo night saved: attempt={saved.Attempt} day={transition.Day} hash={saved.WorldHash:x16}");
+
+        Assert.True(saved.SleepAccepted);
+        Assert.Equal(1L, saved.Attempt);
+        Assert.True(saved.WriteSucceeded);
+        Assert.True(saved.NightConfirmed);
+        Assert.True(saved.CompleteWriteAccepted);
+        Assert.True(saved.FatigueRecovered);
+        Assert.False(saved.DuplicateAttempt);
+        Assert.NotNull(saved.SaveResult);
+        Assert.True(saved.SaveResult!.IsSuccess, saved.SaveResult.ErrorMessage);
+        Assert.Equal(2, transition.Day);
+        Assert.Null(transition.Pending);
+        Assert.NotNull(transition.Confirmed);
+
+        Assert.Equal(25.5, pigs[0].Fatigue);
+        Assert.Equal(0.0, pigs[1].Fatigue);
+        Assert.Equal(0.0, pigs[2].Fatigue);
+        Assert.All(pigs, pig => Assert.Equal(0L, pig.ElapsedDayTicks));
+
+        FileInfo file = Assert.Single(temp.Directory.GetFiles());
+        SaveOperationResult<SaveEnvelope> loaded = SaveFileStore.Read(file.FullName);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+
+        var restoredWorld = new SimWorldState(rng: new RngStreams(Seed));
+        SaveOperationResult<string> restored = RunSaveSnapshot.Restore(loaded.Value, restoredWorld);
+        Assert.True(restored.IsSuccess, restored.ErrorMessage);
+        Assert.Equal(Layout, restored.Value);
+        Assert.Equal(world.Capture().ComputeWorldHash(), restoredWorld.Capture().ComputeWorldHash());
+
+        NightSaveStateSnapshot nightState = NightSaveStateSnapshot.Restore(restoredWorld.Capture());
+        Assert.Equal(2, nightState.Day);
+        Assert.Equal(DayPhase.Feeding, nightState.Phase);
+        Assert.Equal([25.5, 0.0, 0.0], nightState.Fatigue);
+        Assert.Equal(transition.Confirmed!.ComputeHash(), nightState.ComputeHash());
+    }
+
+    [Fact]
+    public void CoopPassedSleepVoteRecoversAllParticipantsIncludingAbstainersAndNpcs()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var transition = new NightSaveTransition(day: 1, isCoop: true);
+        var world = CreateWorld(pigCount: 3);
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        PigExertion[] pigs = [CreatePig(95.25), CreatePig(72.5), CreatePig(30.0)];
+
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(0, isNpc: false);
+        vote.SetParticipant(1, isNpc: false);
+        vote.SetParticipant(2, isNpc: true);
+        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget)));
+        Assert.True(vote.CastVote(0, VoteChoice.Yes));
+
+        NightSaveStoreResult openVoteAttempt = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext(), vote.GetSnapshot());
+        Assert.False(openVoteAttempt.SleepAccepted);
+        Assert.Empty(temp.Directory.GetFiles());
+        Assert.Equal(72.5, pigs[1].Fatigue);
+
+        VoteSnapshot passed = vote.Step(CoopVoteSession.SilenceTimeoutTicks + CoopVoteSession.UnanimousCountdownTicks);
+        Assert.Equal(VoteStatus.Passed, passed.Status);
+        Assert.Equal(1, passed.AbstainedCount);
+
+        NightSaveStoreResult result = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext(), passed);
+        Assert.True(result.SleepAccepted);
+        Assert.True(result.WriteSucceeded);
+        Assert.True(result.NightConfirmed);
+        Assert.True(result.FatigueRecovered);
+        Assert.Equal(2, transition.Day);
+        Assert.Equal(35.25, pigs[0].Fatigue);
+        Assert.Equal(12.5, pigs[1].Fatigue); // abstainer recovered
+        Assert.Equal(0.0, pigs[2].Fatigue);  // NPC clamped to >= 0
+
+        SaveOperationResult<SaveEnvelope> slotRead = slots.Read("farm-alpha", 1);
+        Assert.True(slotRead.IsSuccess, slotRead.ErrorMessage);
+        var restoredWorld = new SimWorldState(rng: new RngStreams(Seed));
+        Assert.True(RunSaveSnapshot.Restore(slotRead.Value, restoredWorld).IsSuccess);
+        NightSaveStateSnapshot restoredNight = NightSaveStateSnapshot.Restore(restoredWorld.Capture());
+        Assert.Equal([35.25, 12.5, 0.0], restoredNight.Fatigue);
+    }
+
+    [Fact]
+    public void WriteFailureReportsFalseToCompleteWriteAndLeavesWorldFatigueAndSlotUnchanged()
+    {
+        using var temp = new TemporarySaveSlot();
+        string missingDirectory = Path.Combine(temp.Directory.FullName, "missing-dir");
+        var brokenSlots = new RunSaveFileSlots(missingDirectory);
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var world = CreateWorld(pigCount: 2);
+        ulong hashBefore = world.Capture().ComputeWorldHash();
+        var bridge = new NightSaveStoreBridge(transition, brokenSlots, world);
+        PigExertion[] pigs = [CreatePig(80.0), CreatePig(50.0)];
+
+        NightSaveStoreResult failed = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext());
+        output.WriteLine($"Missing dir failure: code={failed.SaveResult?.ErrorCode} msg={failed.SaveResult?.ErrorMessage}");
+
+        Assert.True(failed.SleepAccepted);
+        Assert.Equal(1L, failed.Attempt);
+        Assert.False(failed.WriteSucceeded);
+        Assert.False(failed.NightConfirmed);
+        Assert.True(failed.CompleteWriteAccepted);
+        Assert.False(failed.FatigueRecovered);
+        Assert.NotNull(failed.SaveResult);
+        Assert.False(failed.SaveResult!.IsSuccess);
+        Assert.Equal(SaveErrorCode.FileError, failed.SaveResult.ErrorCode);
+
+        Assert.Null(transition.Pending);
+        Assert.Null(transition.Confirmed);
+        Assert.Equal(1, transition.Day);
+        Assert.Equal(hashBefore, world.Capture().ComputeWorldHash());
+        Assert.Equal(80.0, pigs[0].Fatigue);
+        Assert.Equal(50.0, pigs[1].Fatigue);
+        Assert.Equal(SleepUnlockTick, pigs[0].ElapsedDayTicks);
+        Assert.False(Directory.Exists(missingDirectory));
+
+        // Guest write failure on valid directory also keeps everything unconfirmed.
+        var validSlots = new RunSaveFileSlots(temp.Directory.FullName);
+        var guestBridge = new NightSaveStoreBridge(transition, validSlots, world);
+        NightSaveStoreResult guestFailed = guestBridge.TrySleepAndStore(
+            SleepUnlockTick, pigs, CreateContext(isHost: false));
+
+        Assert.True(guestFailed.SleepAccepted);
+        Assert.Equal(2L, guestFailed.Attempt);
+        Assert.False(guestFailed.WriteSucceeded);
+        Assert.False(guestFailed.NightConfirmed);
+        Assert.Equal(SaveErrorCode.InvariantViolation, guestFailed.SaveResult!.ErrorCode);
+        Assert.Null(transition.Confirmed);
+        Assert.Equal(1, transition.Day);
+        Assert.Equal(80.0, pigs[0].Fatigue);
+        Assert.Empty(temp.Directory.GetFiles());
+
+        // Host retry succeeds and applies recovery exactly once.
+        NightSaveStoreResult retrySucceeded = guestBridge.TrySleepAndStore(
+            SleepUnlockTick, pigs, CreateContext(isHost: true));
+        Assert.True(retrySucceeded.WriteSucceeded);
+        Assert.True(retrySucceeded.NightConfirmed);
+        Assert.Equal(3L, retrySucceeded.Attempt);
+        Assert.Equal(2, transition.Day);
+        Assert.Equal(20.0, pigs[0].Fatigue);
+        Assert.Equal(0.0, pigs[1].Fatigue);
+        Assert.Single(temp.Directory.GetFiles());
+    }
+
+    [Fact]
+    public void SecondNightFailurePreservesConfirmedFirstNightAndExistingSlot()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var world = CreateWorld(pigCount: 1);
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        double[] fatigue = [90.0];
+
+        NightSaveStoreResult night1 = bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext());
+        Assert.True(night1.NightConfirmed);
+        Assert.Equal([30.0], fatigue);
+        NightSave firstConfirmed = transition.Confirmed!;
+        ulong hashAfterNight1 = world.Capture().ComputeWorldHash();
+        string slotPath = Assert.Single(temp.Directory.GetFiles()).FullName;
+        byte[] bytesAfterNight1 = File.ReadAllBytes(slotPath);
+
+        fatigue[0] = 85.0;
+        NightSaveStoreResult night2Failed = bridge.TrySleepAndStore(
+            SleepUnlockTick, fatigue, CreateContext(isHost: false));
+        Assert.True(night2Failed.SleepAccepted);
+        Assert.False(night2Failed.WriteSucceeded);
+        Assert.False(night2Failed.NightConfirmed);
+        Assert.Same(firstConfirmed, transition.Confirmed);
+        Assert.Equal(2, transition.Day);
+        Assert.Equal([85.0], fatigue);
+        Assert.Equal(hashAfterNight1, world.Capture().ComputeWorldHash());
+        Assert.Equal(bytesAfterNight1, File.ReadAllBytes(slotPath));
+    }
+
+    [Fact]
+    public void RepeatingSameAttemptDoesNotCreateSecondSlotOrDoubleRecoverFatigue()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var world = CreateWorld(pigCount: 2);
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        double[] fatigue = [100.0, 65.0];
+
+        Assert.True(transition.TrySleep(SleepUnlockTick, fatigue));
+        long attempt = transition.Pending!.Attempt;
+
+        NightSaveStoreResult first = bridge.CommitPendingWrite(attempt, fatigue, CreateContext());
+        Assert.True(first.WriteSucceeded);
+        Assert.True(first.NightConfirmed);
+        Assert.True(first.CompleteWriteAccepted);
+        Assert.True(first.FatigueRecovered);
+        Assert.False(first.DuplicateAttempt);
+        Assert.Equal([40.0, 5.0], fatigue);
+
+        string slotPath = Assert.Single(temp.Directory.GetFiles()).FullName;
+        byte[] slotBytes = File.ReadAllBytes(slotPath);
+        ulong hashAfterFirst = world.Capture().ComputeWorldHash();
+
+        NightSaveStoreResult repeat = bridge.CommitPendingWrite(attempt, fatigue, CreateContext());
+        Assert.False(repeat.SleepAccepted);
+        Assert.False(repeat.WriteSucceeded);
+        Assert.False(repeat.NightConfirmed);
+        Assert.False(repeat.CompleteWriteAccepted);
+        Assert.False(repeat.FatigueRecovered);
+        Assert.True(repeat.DuplicateAttempt);
+        Assert.Null(repeat.SaveResult);
+
+        Assert.Equal(slotPath, Assert.Single(temp.Directory.GetFiles()).FullName);
+        Assert.Equal(slotBytes, File.ReadAllBytes(slotPath));
+        Assert.Equal([40.0, 5.0], fatigue);
+        Assert.Equal(hashAfterFirst, world.Capture().ComputeWorldHash());
+        Assert.Equal(2, transition.Day);
+    }
+
+    [Fact]
+    public void SecondNightOverwritesSameSlotAndProducesDeterministicStateAndHashAcrossRetries()
+    {
+        static (ulong WorldHash, ulong NightHash, string Checksum, ulong[] PigHashes) RunScenario(bool failFirstAttempt)
+        {
+            using var temp = new TemporarySaveSlot();
+            var slots = new RunSaveFileSlots(temp.Directory.FullName);
+            var transition = new NightSaveTransition(day: 1, isCoop: false);
+            var world = CreateWorld(pigCount: 2);
+            var bridge = new NightSaveStoreBridge(transition, slots, world);
+            PigExertion[] pigs = [CreatePig(90.0), CreatePig(65.0)];
+
+            if (failFirstAttempt)
+            {
+                NightSaveStoreResult fail = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext(isHost: false));
+                Assert.False(fail.NightConfirmed);
+            }
+
+            NightSaveStoreResult night1 = bridge.TrySleepAndStore(SleepUnlockTick, pigs, CreateContext());
+            Assert.True(night1.NightConfirmed);
+            string slotPath = Assert.Single(temp.Directory.GetFiles()).FullName;
+
+            // Simulate next day exertion before Night 2.
+            for (int i = 0; i < 600; i++)
+            {
+                pigs[0].Tick(isSprinting: true);
+                pigs[1].Tick(isSprinting: false);
+            }
+
+            NightSaveStoreResult night2 = bridge.TrySleepAndStore(
+                SleepUnlockTick, pigs, CreateContext().WithCreatedUtc("2026-12-17T20:00:00Z"));
+            Assert.True(night2.NightConfirmed);
+            Assert.Equal(3, transition.Day);
+            Assert.Equal(slotPath, Assert.Single(temp.Directory.GetFiles()).FullName);
+
+            SaveOperationResult<SaveEnvelope> read = slots.Read("farm-alpha", 1);
+            Assert.True(read.IsSuccess, read.ErrorMessage);
+            return (
+                world.Capture().ComputeWorldHash(),
+                transition.Confirmed!.ComputeHash(),
+                read.Value.Checksum,
+                [pigs[0].ComputeStateHash(), pigs[1].ComputeStateHash()]);
+        }
+
+        var clean = RunScenario(failFirstAttempt: false);
+        var retried = RunScenario(failFirstAttempt: true);
+        output.WriteLine($"Clean hash={clean.WorldHash:x16}, Retried hash={retried.WorldHash:x16}");
+
+        Assert.Equal(clean.WorldHash, retried.WorldHash);
+        Assert.Equal(clean.NightHash, retried.NightHash);
+        Assert.Equal(clean.Checksum, retried.Checksum);
+        Assert.Equal(clean.PigHashes, retried.PigHashes);
+    }
+
+    [Fact]
+    public void RejectsMismatchedPendingAttemptAndInvalidCollectionsWithoutSideEffects()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var world = CreateWorld(pigCount: 1);
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        double[] fatigue = [75.0];
+
+        Assert.True(transition.TrySleep(SleepUnlockTick, fatigue));
+        long actualAttempt = transition.Pending!.Attempt;
+
+        NightSaveStoreResult wrongAttempt = bridge.CommitPendingWrite(actualAttempt + 1, fatigue, CreateContext());
+        Assert.False(wrongAttempt.SleepAccepted);
+        Assert.False(wrongAttempt.CompleteWriteAccepted);
+        Assert.False(wrongAttempt.WriteSucceeded);
+        Assert.NotNull(transition.Pending);
+        Assert.Empty(temp.Directory.GetFiles());
+
+        IList<double> readOnlyFatigue = Array.AsReadOnly(fatigue);
+        Assert.Throws<ArgumentException>(() => bridge.CommitPendingWrite(actualAttempt, readOnlyFatigue, CreateContext()));
+        Assert.NotNull(transition.Pending);
+        Assert.Empty(temp.Directory.GetFiles());
+
+        Assert.Throws<ArgumentException>(() => bridge.CommitPendingWrite(actualAttempt, [75.0, 10.0], CreateContext()));
+        Assert.NotNull(transition.Pending);
+        Assert.Empty(temp.Directory.GetFiles());
+
+        NightSaveStoreResult valid = bridge.CommitPendingWrite(actualAttempt, fatigue, CreateContext());
+        Assert.True(valid.NightConfirmed);
+        Assert.Equal([15.0], fatigue);
+
+        // Fresh bridge instance must also treat the already-confirmed attempt as duplicate.
+        var freshBridge = new NightSaveStoreBridge(transition, slots, world);
+        NightSaveStoreResult staleOnFreshBridge = freshBridge.CommitPendingWrite(actualAttempt, CreateContext());
+        Assert.True(staleOnFreshBridge.DuplicateAttempt);
+        Assert.False(staleOnFreshBridge.WriteSucceeded);
+        Assert.False(staleOnFreshBridge.NightConfirmed);
+    }
+
+    [Fact]
+    public void RepeatingFailedAttemptIsNoOpAndStageBoundarySlotIsOverwrittenInPlace()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = CreateWorld(pigCount: 1);
+        SaveEnvelope stageSave = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(slots.Create("farm-alpha", 1, stageSave, isHost: true).IsSuccess);
+        string slotPath = Assert.Single(temp.Directory.GetFiles()).FullName;
+
+        var transition = new NightSaveTransition(day: 1, isCoop: false);
+        var bridge = new NightSaveStoreBridge(transition, slots, world);
+        double[] fatigue = [70.0];
+
+        Assert.True(transition.TrySleep(SleepUnlockTick, fatigue));
+        long failedAttempt = transition.Pending!.Attempt;
+        NightSaveStoreResult failed = bridge.CommitPendingWrite(failedAttempt, fatigue, CreateContext(isHost: false));
+        Assert.False(failed.WriteSucceeded);
+        Assert.False(failed.NightConfirmed);
+        Assert.Equal(stageSave.Checksum, slots.Read("farm-alpha", 1).Value.Checksum);
+
+        // Repeating the failed attempt must not write or recover fatigue.
+        NightSaveStoreResult repeatFailed = bridge.CommitPendingWrite(failedAttempt, fatigue, CreateContext(isHost: true));
+        Assert.True(repeatFailed.DuplicateAttempt);
+        Assert.False(repeatFailed.WriteSucceeded);
+        Assert.Equal([70.0], fatigue);
+        Assert.Equal(stageSave.Checksum, slots.Read("farm-alpha", 1).Value.Checksum);
+
+        // A new attempt overwrites the existing stage-boundary slot in place.
+        NightSaveStoreResult night = bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(isHost: true));
+        Assert.True(night.NightConfirmed);
+        Assert.Equal([10.0], fatigue);
+        Assert.Equal(slotPath, Assert.Single(temp.Directory.GetFiles()).FullName);
+        Assert.NotEqual(stageSave.Checksum, slots.Read("farm-alpha", 1).Value.Checksum);
+    }
+
+    [Fact]
+    public void NightSaveStateSnapshotRejectsMissingOrCorruptPrivateState()
+    {
+        var world = CreateWorld(pigCount: 1);
+        Assert.False(NightSaveStateSnapshot.TryRestore(world.Capture(), out _));
+        Assert.Throws<FormatException>(() => NightSaveStateSnapshot.Restore(world.Capture()));
+
+        new NightSaveStateSnapshot(2, DayPhase.Feeding, [15.0]).StoreIn(world);
+        byte[] valid = Array.Find(
+            [.. world.Capture().PrivateState],
+            s => s.Key == NightSaveStateSnapshot.SectionKey).Data.ToArray();
+
+        foreach (byte[] bad in new[]
+        {
+            valid[..^1],
+            [.. valid, 0],
+            BitConverter.GetBytes(-1).Concat(valid[4..]).ToArray(),
+        })
+        {
+            world.SetPrivateState(NightSaveStateSnapshot.SectionKey, bad);
+            Assert.False(NightSaveStateSnapshot.TryRestore(world.Capture(), out _));
+            Assert.Throws<FormatException>(() => NightSaveStateSnapshot.Restore(world.Capture()));
+        }
+    }
+}
