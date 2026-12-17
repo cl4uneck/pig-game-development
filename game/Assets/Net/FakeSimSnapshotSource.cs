@@ -6,66 +6,136 @@ using Sim.Core.Snapshot;
 
 namespace Pig.Net
 {
-    /// <summary>The two-pig fixture behind the loopback K-snapshots.</summary>
+    /// <summary>Two living siblings in the host/guest fixture. The host reference is the origin.</summary>
     internal sealed class FakeSimSnapshotSource
     {
-        private const int AiPigId = 1;
-        private const int GuestPigId = LoopbackPeer.GuestPigId;
+        private readonly SimWorldState _world = new();
+        private readonly ControllerAssignments _bindings;
+        private readonly Dictionary<int, Vector3> _positions = new();
+        private readonly CommandQueue _commands = new();
+        private readonly List<SimCommand> _batch = new();
+        private PlayerLifecycle _session;
+        private PlayerLifecycle.Player _guest;
+        private int? _choice;
 
-        private readonly SimWorldState _world = new SimWorldState();
-        private readonly Dictionary<long, (SimCommand Input, Vector3? Target)> _pending = new();
-        private ulong _guestController;
+        private sealed class Driver : IController
+        {
+            public int PlayerSlot { get; }
+            public ControllerKind Kind { get; }
+            public readonly Dictionary<long, (SimCommand Input, Vector3? Target)> Pending = new();
+
+            public Driver(int pig, ulong peer)
+            {
+                PlayerSlot = pig;
+                Kind = peer == 0 ? ControllerKind.Ai : ControllerKind.Remote;
+            }
+
+            public void CollectCommands(long tick, CommandQueue queue)
+            {
+                if (Kind == ControllerKind.Ai)
+                    queue.TryEnqueue(new SimCommand(tick, PlayerSlot, 0, LoopbackPeer.MoveInputKind, 1));
+                else if (Pending.TryGetValue(tick, out var input))
+                    queue.TryEnqueue(input.Input);
+            }
+        }
 
         public FakeSimSnapshotSource()
         {
-            _world.AddPig(new PigSnapshot(AiPigId, Vector3.Zero, Vector3.Zero, 0));
-            _world.AddPig(new PigSnapshot(GuestPigId, Vector3.UnitZ, Vector3.Zero, 0));
+            _bindings = new ControllerAssignments(_world);
+            for (int id = 1; id <= 2; id++)
+            {
+                _world.AddPig(new PigSnapshot(id, id == 1 ? Vector3.Zero : Vector3.UnitZ, Vector3.Zero, 0));
+                _bindings.Bind(id, new Driver(id, 0));
+            }
         }
 
-        public void SetGuestController(ulong peerId)
+        public void Join(ulong peer)
         {
-            if (_guestController == peerId) return;
-            _guestController = peerId;
-            _pending.Clear();
-            _world.ChangeController(GuestPigId, peerId);
+            // A single transport seat, no deaths or growth in this probe. Keep the world and
+            // both pigs across connections, discard the previous guest's choice history.
+            var litter = new LitterRelayState(new[] { new SiblingSeed(1, 12), new SiblingSeed(2, 12) }, 61);
+            _session = new PlayerLifecycle(litter, new SafeJoinGate(), new DeathClipTimeline(), _bindings,
+                (pig, owner) => new Driver(pig, owner));
+            _guest = _session.Register(peer, 0);
+            _session.RequestJoin(peer, _world.Tick);
+            _session.ResolveJoins(_world.Tick, JoinUnsafeFlags.None);
+            _choice = null;
         }
 
-        public static bool IsMovement(SimCommand command) =>
-            command.PlayerSlot == GuestPigId && command.Kind == LoopbackPeer.MoveInputKind &&
+        public void Choose(ulong peer, int pig)
+        {
+            if (_guest?.PeerId != peer || pig is not (1 or 2)) return;
+            _choice = pig;
+            _session.QueueChoice(peer, pig, _world.Tick);
+        }
+
+        public void Leave(ulong peer)
+        {
+            if (_guest?.PeerId != peer) return;
+            if (!_session.Disconnect(peer, _world.Tick))
+                throw new InvalidOperationException("Failed to release sibling");
+            _session = null;
+            _guest = null;
+            _choice = null;
+        }
+
+        public static bool IsMovement(SimCommand command, int pig) =>
+            pig is 1 or 2 && command.PlayerSlot == pig && command.Kind == LoopbackPeer.MoveInputKind &&
             command.Arg0 is >= -1 and <= 1 && command.Arg1 is >= -1 and <= 1;
 
         public void QueueInput(ulong sender, SimCommand command, Vector3? target)
         {
-            // A one-second lookahead bounds the buffer. A newer sequence supersedes the
-            // previous movement for that tick, even if the network reorders the messages.
-            if (sender == 0 || sender != _guestController || !IsMovement(command) ||
-                command.Tick <= _world.Tick || command.Tick - _world.Tick > SimTick.Hz)
+            if (_guest?.PeerId != sender || _guest.PigId is not int id || !IsMovement(command, id) ||
+                command.Tick <= _world.Tick || command.Tick - _world.Tick > SimTick.Hz ||
+                !_world.TryGetPig(id, out var pig) || pig.ControllerPeerId != sender)
                 return;
-            if (!_pending.TryGetValue(command.Tick, out var previous) || command.Sequence > previous.Input.Sequence)
-                _pending[command.Tick] = (command, target);
+            var pending = ((Driver)_bindings.GetController(id)).Pending;
+            if (!pending.TryGetValue(command.Tick, out var previous) || command.Sequence > previous.Input.Sequence)
+                pending[command.Tick] = (command, target);
         }
 
         public SimSnapshot Advance()
         {
-            long tick = _world.BeginTick();
-            Move(AiPigId, Vector3.UnitX * 3);
-
-            var guestVelocity = _guestController == 0 ? Vector3.UnitX : Vector3.Zero;
-            if (_pending.Remove(tick, out var input))
+            if (_guest?.State == PlayerLifecycleState.ChoosingSibling)
             {
-                guestVelocity = ProbeMotion.Velocity(input.Input);
-                if (input.Target.HasValue)
+                for (int id = 1; id <= 2; id++)
                 {
-                    // Owner mode sends an absolute position. Limit travel even after packet loss.
-                    _world.TryGetPig(GuestPigId, out var pig);
-                    var delta = input.Target.Value - pig.Position;
-                    float limit = MathF.Sqrt(2) / SimTick.Hz;
-                    if (delta.LengthSquared() > limit * limit) delta = Vector3.Normalize(delta) * limit;
-                    guestVelocity = delta * SimTick.Hz;
+                    _world.TryGetPig(id, out var pig);
+                    _positions[id] = pig.Position;
                 }
-                _world.ConfirmInput(GuestPigId, tick);
+                _session.AdvanceChoices(_world.Tick, _positions, Vector3.Zero);
             }
-            Move(GuestPigId, guestVelocity);
+            long tick = _bindings.BeginTick();
+            if (_choice is int desired && _guest is { State: PlayerLifecycleState.ChoosingSibling } choosing)
+                _session.QueueChoice(choosing.PeerId, desired, _world.Tick);
+            _bindings.CollectCommands(_commands);
+            _batch.Clear();
+            _commands.DrainThrough(tick, _batch);
+            if (_guest?.PigId is int owned) Move(owned, Vector3.Zero);
+            foreach (var command in _batch)
+            {
+                int id = command.PlayerSlot;
+                var driver = (Driver)_bindings.GetController(id);
+                var velocity = ProbeMotion.Velocity(command);
+                if (driver.Kind == ControllerKind.Ai)
+                {
+                    if (id == 1) velocity *= 3;
+                }
+                else
+                {
+                    driver.Pending.Remove(tick, out var input);
+                    if (input.Target.HasValue)
+                    {
+                        _world.TryGetPig(id, out var pig);
+                        var delta = input.Target.Value - pig.Position;
+                        float limit = MathF.Sqrt(2) / SimTick.Hz;
+                        if (delta.LengthSquared() > limit * limit) delta = Vector3.Normalize(delta) * limit;
+                        velocity = delta * SimTick.Hz;
+                    }
+                    _world.ConfirmInput(id, tick);
+                }
+                Move(id, velocity);
+            }
             return _world.Capture();
         }
 
