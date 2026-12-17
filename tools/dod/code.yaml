@@ -1,7 +1,7 @@
 {
   "$schema": "./dod.schema.json",
   "type": "code",
-  "version": 4,
+  "version": 5,
   "title": "Код (C#, Sim.Core, редакторные скрипты)",
   "dod_owner": "C",
   "applies_to": [
@@ -18,6 +18,27 @@
     "AGENTS.md (CS0618 = ошибка)"
   ],
   "checks": [
+    {
+      "id": "unity.meta_pairs",
+      "title": "У ассетов и каталогов есть парные .meta с уникальными GUID",
+      "impl": "ready",
+      "lane": "any",
+      "inputs": {
+        "globs": ["game/Assets/**"]
+      },
+      "cmd": [
+        "{tools_python}",
+        "{tools}/check.py",
+        "--repo",
+        "{repo}",
+        "--only",
+        "unity-meta-pairs",
+        "--report",
+        "{evidence}/unity-meta-pairs.json"
+      ],
+      "evidence": ["unity-meta-pairs.json"],
+      "red_test": "Отсутствующая или сиротская .meta, неверный или повторяющийся GUID"
+    },
     {
       "id": "unity.recompile_strict",
       "title": "unity recompile --strict: 0 ошибок, 0 предупреждений, CS0618 = ошибка",
@@ -173,5 +194,5 @@
       "Человек смотрит только видимое игроку; архитектуру и харнесс — O или C"
     ]
   },
-  "notes": "v4 (wf3 fix-residual-tools): tools/**, docs/**, .claude/**, .agents/**, .codex/**, .github/**, AGENTS.md, CLAUDE.md, README.md moved to the type tooling; a code task that also changes tools runs --type code,tooling."
+  "notes": "В game/Assets область code включает .meta изменённых .cs, .asmdef и их каталогов ниже Assets, в том числе при переносе и удалении. Для изменений инструментов и документации вместе с кодом укажите --type code,tooling."
 }
