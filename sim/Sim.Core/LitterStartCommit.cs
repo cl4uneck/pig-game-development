@@ -139,6 +139,8 @@ namespace Sim.Core
         private static readonly IReadOnlyList<int> NoPigs = Array.Empty<int>();
 
         private LitterStartCommitResult? _committed;
+        // Peers that have ever held or requested a seat (start players and lobby guests).
+        private readonly HashSet<ulong> _knownPeers = new HashSet<ulong>();
 
         public bool HasCommitted => _committed != null;
         public LitterStartCommitResult? Current => _committed;
@@ -167,6 +169,61 @@ namespace Sim.Core
                 if (slots < 0) return 0;
                 return slots > maxSlots ? maxSlots : slots;
             }
+        }
+
+        /// <summary>
+        /// Seats still admissible under the coop limit <see cref="LitterSpawn.MaxPlayers"/> (R21, ADR-002):
+        /// <c>min(free siblings, MaxPlayers - occupied seats)</c>. Occupied seats are peers controlling a living pig
+        /// plus known peers awaiting a sibling choice. <see cref="LobbyFreeSlots"/> only displays free siblings.
+        /// </summary>
+        public int JoinableSlots
+        {
+            get
+            {
+                LitterRelayState? relay = Relay;
+                if (relay == null) return 0;
+                int seats = LitterSpawn.MaxPlayers - OccupiedSeatCount(relay);
+                if (seats < 0) seats = 0;
+                int free = LobbyFreeSlots;
+                return seats < free ? seats : free;
+            }
+        }
+
+        /// <summary>Peers holding a pig or awaiting a sibling choice (a reserved seat).</summary>
+        public int OccupiedSeats => Relay == null ? 0 : OccupiedSeatCount(Relay);
+
+        private int OccupiedSeatCount(LitterRelayState relay)
+        {
+            var seated = new HashSet<ulong>();
+            for (int i = 0; i < relay.Siblings.Count; i++)
+            {
+                SiblingState s = relay.Siblings[i];
+                if (s.IsAlive && s.ControllerPeerId != 0) seated.Add(s.ControllerPeerId);
+            }
+
+            foreach (ulong peer in _knownPeers)
+            {
+                if (relay.IsAwaitingChoice(peer)) seated.Add(peer);
+            }
+
+            return seated.Count;
+        }
+
+        /// <summary>
+        /// Starts a guest join in the shared relay and remembers the peer so its awaiting-choice seat stays reserved.
+        /// Refuses (returns <see cref="JoinOutcome.RejectedPoolEmpty"/>) when no seat is joinable under R21.
+        /// </summary>
+        public JoinResult JoinGuest(ulong peerId, long currentTick)
+        {
+            LitterRelayState relay = Relay ?? throw new InvalidOperationException("Litter start is not committed.");
+            if (peerId == 0) throw new ArgumentOutOfRangeException(nameof(peerId));
+            bool alreadySeated = relay.GetControlledPigId(peerId).HasValue || relay.IsAwaitingChoice(peerId);
+            if (!alreadySeated && JoinableSlots == 0)
+                return new JoinResult(JoinOutcome.RejectedPoolEmpty, null, FreeSiblingCount, "Coop player limit reached (R21).");
+
+            JoinResult result = relay.JoinPlayer(peerId, currentTick);
+            if (result.Outcome == JoinOutcome.AwaitingChoice) _knownPeers.Add(peerId);
+            return result;
         }
 
         /// <summary>
@@ -226,6 +283,7 @@ namespace Sim.Core
             IReadOnlyList<LitterPlayerAssignment> readOnlyAssignments = Array.AsReadOnly(assignments);
             ulong hash = ComputeHash(spawn, readOnlyAssignments);
             _committed = LitterStartCommitResult.Committed(spawn, readOnlyAssignments, hash);
+            for (int i = 0; i < assignments.Length; i++) _knownPeers.Add(assignments[i].PeerId);
             return _committed;
         }
 
@@ -261,7 +319,11 @@ namespace Sim.Core
                 choiceTimeoutTicks);
         }
 
-        /// <summary>Forwards a lobby guest join request to <paramref name="gate"/> using <see cref="LobbyFreeSlots"/>.</summary>
+        /// <summary>
+        /// Forwards a lobby guest join request to <paramref name="gate"/> using <see cref="JoinableSlots"/>
+        /// (free siblings capped by the coop limit, R21 / ADR-002). Pass <see cref="JoinableSlots"/> to
+        /// <see cref="SafeJoinGate.Tick"/> as well so concurrent requests cannot exceed the limit.
+        /// </summary>
         public SafeJoinDecision RequestLobbyJoin(
             SafeJoinGate gate,
             ulong peerId,
@@ -269,7 +331,7 @@ namespace Sim.Core
             bool returningToLiveNpc = false)
         {
             if (gate == null) throw new ArgumentNullException(nameof(gate));
-            return gate.Request(peerId, requestTick, LobbyFreeSlots, HasCommitted && returningToLiveNpc);
+            return gate.Request(peerId, requestTick, JoinableSlots, HasCommitted && returningToLiveNpc);
         }
 
         public bool TryGetAssignedPigId(ulong peerId, out int pigId)
