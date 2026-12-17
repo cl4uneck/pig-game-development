@@ -381,6 +381,8 @@ def publish(root: Path, source: Path) -> dict:
     with source.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
     validate_log(path, raw)
+    from session_usage import validate_snapshot
+    validate_snapshot(json.loads(raw))
 
     url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
     check_origin(root, url)
@@ -570,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.vendor:
                 payload["vendor"] = args.vendor
             payload = validate_and_enrich_session(payload, root)
+            from session_usage import record
+            usage_status = record(root, payload)
             atomic_write_json(path, payload)
             try:
                 from dev_analytics.hooks import save_active_session_pointer
@@ -577,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
                 analytics("session_start", payload, {"branch": args.branch}, unique_key=f"{sid}:start", occurred_at=payload["started_at"])
             except Exception:
                 pass
-            print(json.dumps({"status": "created", "session_id": sid, "path": str(path)}, ensure_ascii=False))
+            print(json.dumps({"status": "created", "session_id": sid, "path": str(path),
+                              "t3": usage_status}, ensure_ascii=False))
             return 0
 
         if args.cmd == "add-task":
@@ -696,6 +701,8 @@ def main(argv: list[str] | None = None) -> int:
             data["swarm"] = swarm
             data["finished_at"] = datetime.now(timezone.utc).isoformat()
             data = validate_and_enrich_session(data, root)
+            from session_usage import record
+            usage_status = record(root, data, finish=True)
             atomic_write_json(path, data)
             analytics("session_finish", data, {"status": args.stop_reason},
                       unique_key=f"{data.get('session_id') or path.stem}:finish", occurred_at=data["finished_at"])
@@ -706,7 +713,8 @@ def main(argv: list[str] | None = None) -> int:
                     clear_active_session_pointer(root)
             except Exception:
                 pass
-            print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path)}, ensure_ascii=False))
+            print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path),
+                              "t3": usage_status}, ensure_ascii=False))
             return 0
 
         if args.cmd == "from-json":
