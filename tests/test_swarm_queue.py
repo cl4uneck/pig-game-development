@@ -1087,6 +1087,14 @@ class TestSnapshotLayer(unittest.TestCase):
         self.assertEqual((result["state"], result["passed"]), ("success", ["checks / diff"]))
         self.assertEqual(sq.summarize_checks([], "pending", status_count=1)["state"], "pending")
 
+    def test_live_github_uses_conditional_cache_unless_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "http.json")
+            args = sq.build_parser().parse_args(["snapshot", "--http-cache", path])
+            self.assertEqual(str(sq.live_github(CFG, args).http_cache.path), path)
+            args = sq.build_parser().parse_args(["snapshot", "--http-cache", path, "--no-http-cache"])
+            self.assertIsNone(sq.live_github(CFG, args).http_cache)
+
     def test_bad_snapshot_file_is_error(self):
         code, res = sq.run(["depth", "--snapshot", "/nonexistent.json"], cfg=CFG)
         self.assertEqual(code, 2)
