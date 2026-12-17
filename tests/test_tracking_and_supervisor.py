@@ -15,6 +15,7 @@ import contributor  # noqa: E402
 import log_session  # noqa: E402
 import supervisor_sync  # noqa: E402
 import stats_roadmap  # noqa: E402
+import t3_usage  # noqa: E402
 import timer  # noqa: E402
 
 
@@ -275,8 +276,9 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("| `custom-helper.sh` | `external` | 1 | 1 |", readme)
         self.assertIn("#### Расход токенов", readme)
         self.assertIn("С какого числа ведётся статистика", readme)
-        self.assertEqual(readme.count("<details>"), 4)
-        self.assertEqual(readme.count("</details>"), 4)
+        self.assertIn("Сбор T3 Code по участникам", readme)
+        self.assertEqual(readme.count("<details>"), 5)
+        self.assertEqual(readme.count("</details>"), 5)
         self.assertNotIn("custom-helper.sh", readme.split("🛠️ Реестр инструментов")[0])
 
         p1 = json.loads((self.tmp / "logs" / "contributors" / "cl4uneck.json").read_text(encoding="utf-8"))
@@ -431,6 +433,35 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         text = supervisor_sync.render_stats_markdown(summary)
         self.assertIn("| 0 | 0 / 0 · н/д · 0 уник. |", text)
         self.assertIn("Журнал задач и запусков · 0", text)
+
+    def test_embedded_usage_without_standalone_export_and_latest_delivery(self):
+        profile = self.tmp / "logs/contributors/alice.json"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text("{}")
+        row = dict.fromkeys(t3_usage.FIELDS, 0)
+        row.update(day="2026-12-15", model="gpt-6.3-astra", provider="Codex 1", turns=1,
+                   complete=1, input=12650, cached=10000, output=2)
+        doc = dict(version=2, handle="alice", machine="m-1234567890ab", daily=[row],
+                   providers={"Codex 1": "disabled"}, rates_date=None,
+                   fallback_date="2026-12-01", fallback_models=[])
+        for index, attempt in enumerate([dict(status="collected", since=None, snapshot=doc),
+                                         dict(status="unavailable")]):
+            sid = f"2026-12-17_alice_M1_00000{index}"
+            self._write_session(sid, "alice", [], "M1")
+            path = self.tmp / f"logs/sessions/{sid}.json"
+            session = json.loads(path.read_bytes())
+            session.update(schema_version=2, date="2026-12-17", t3=attempt,
+                           finished_at=f"2026-12-17T0{index}:00:00+00:00", swarm={"stop_reason": "done"})
+            path.write_text(json.dumps(session))
+        self._write_session("legacy", "bob", [dict(runs=[dict(self._run(), tokens={"input": 250})])])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| Разбивка T3 Code по провайдерам | 2026-12-17 | 2026-12-15 |", text)
+        self.assertIn("| `alice` | 1 | 2026-12-15 | 2026-12-17 · хранилище недоступно |", text)
+        self.assertIn("| `bob` | 0 | н/д | нет записи о сборе |", text)
+        self.assertIn("12 652", text)
+        self.assertIn("Codex 1", text)
+        self.assertIn("250", text)
 
     def test_roadmap_before_other_session_labels(self):
         for name, count in (("z", 1), ("a", 1), ("m1B", 9), ("swarm", 12), ("M4", 20)):

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from session_log_validator import DEV_URL, MAX_BYTES, validate_log
-from t3_usage import summarize
+import t3_usage
 
 TOOLS = Path(__file__).resolve().parent
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -146,8 +146,8 @@ def replace_changed(path, raw):
     return True
 
 
-def seed_cache(stage, out, rel):
-    source, target = out / rel, stage / rel
+def seed_cache(stage, out, rel, *, source=None):
+    source, target = source or out / rel, stage / rel
     if not source.is_file():
         return
     if target.is_file():
@@ -156,9 +156,11 @@ def seed_cache(stage, out, rel):
             if remote["checked_on"] > previous["checked_on"]:
                 return
         else:
-            older, newer = summarize(previous), summarize(remote)
+            older, newer = (t3_usage.summarize(doc, allow_empty=True) for doc in (previous, remote))
             if (newer["turns"] >= older["turns"] and newer["complete"] >= older["complete"]
-                    and max(r["day"] for r in remote["daily"]) >= max(r["day"] for r in previous["daily"])):
+                    and newer["input"] + newer["output"] >= older["input"] + older["output"]
+                    and max((r["day"] for r in remote["daily"]), default="") >=
+                        max((r["day"] for r in previous["daily"]), default="")):
                 return
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
@@ -173,15 +175,27 @@ def refresh(args, stage):
     previous = re.search(r"сессий `(\d+)`", readme.read_text(encoding="utf-8"))
     cache = [GATES]
     usage = "off"
+    seed_cache(stage, out, GATES)
     if args.contributor:
-        cache.append(Path(f"logs/usage/{args.contributor}.json"))
-    for rel in cache:
-        seed_cache(stage, out, rel)
-    if args.contributor:
+        # A teammate may have published a report from a second machine since our last run.
+        machine = t3_usage.machine_alias(args.data_dir)
+        local = t3_usage.output_path(out, args.contributor, machine)
+        target = t3_usage.output_path(stage, args.contributor, machine)
+        if local.name != target.name:
+            target = target.with_name(f"{args.contributor}.{machine}.json")
+            # A previous refresh can already have moved the local report to its machine path.
+            if (out / target.relative_to(stage)).is_file():
+                local = out / target.relative_to(stage)
+        cache.append(target.relative_to(stage))
+        seed_cache(stage, out, cache[-1], source=local)
         command = [PYTHON, "-B", "-X", "utf8", str(TOOLS / "t3_usage.py"), "--workspace", str(args.workspace),
                    "--contributor", args.contributor, "--output", str(stage / cache[-1])]
         if args.data_dir:
             command.extend(["--data-dir", str(args.data_dir)])
+        if getattr(args, "since", None):
+            command.extend(["--since", args.since])
+        elif getattr(args, "include_project_history", False):
+            command.append("--include-project-history")
         try:
             success = subprocess.run(command, capture_output=True, timeout=300, creationflags=NO_WINDOW).returncode == 0
         except subprocess.TimeoutExpired:
@@ -235,6 +249,10 @@ def main():
     parser.add_argument("--contributor")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--data-dir", type=Path)
+    period = parser.add_mutually_exclusive_group()
+    period.add_argument("--since", help="UTC enrollment timestamp for future-only T3 Code measurements")
+    period.add_argument("--include-project-history", action="store_true",
+                        help="Explicit permission to include this participant's earlier project usage")
     parser.add_argument("--sessions", type=Path, action="append", default=[])
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--watch", type=Path, help="Refresh hourly while this Startup shortcut exists.")
@@ -243,6 +261,8 @@ def main():
     out = args.output = args.output.resolve()
     if args.contributor and (not HANDLE.fullmatch(args.contributor) or not args.workspace):
         parser.error("Expected --contributor HANDLE and --workspace PATH")
+    if args.contributor and not (args.since or args.include_project_history):
+        parser.error("Specify --since UTC_TIMESTAMP or --include-project-history for the local T3 account")
     if any((p / ".git").exists() for p in [out, *out.parents]):
         parser.error("Use a dedicated output directory outside Git")
     out.mkdir(parents=True, exist_ok=True)

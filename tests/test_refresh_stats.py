@@ -100,6 +100,26 @@ class RefreshStats(unittest.TestCase):
         with patch.object(rs, "git", git):
             self.assertEqual(rs.snapshot(self.root, self.stage, False), ("abc", True))
 
+    def test_second_machine_and_enrollment_cutoff(self):
+        args = SimpleNamespace(output=self.out, repo=self.root, contributor="alice", offline=True,
+                               data_dir=None, workspace=self.root, sessions=[], since="2026-12-17T00:00:00+00:00")
+        (self.stage / "README.md").write_text("previous")
+        remote = self.stage / "logs/usage/alice.json"
+        remote.parent.mkdir(parents=True)
+        other = json.dumps(dict(version=2, handle="alice", machine="m-000000000000"))
+        remote.write_text(other)
+        machine = "m-1234567890ab"
+        with patch.object(rs, "snapshot", return_value=("abc", True)), \
+                patch.object(rs, "local_dirs", return_value=[]), \
+                patch.object(t3_usage, "machine_alias", return_value=machine), \
+                patch.object(rs.subprocess, "run", side_effect=subprocess.CalledProcessError(2, "t3")) as run:
+            with self.assertRaises(subprocess.CalledProcessError):
+                rs.refresh(args, self.stage)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--since") + 1], args.since)
+        self.assertEqual(command[command.index("--output") + 1], str(remote.with_name(f"alice.{machine}.json")))
+        self.assertEqual(remote.read_text(), other)
+
     def test_t3_timeout_does_not_clear_last_report_on_failed_build(self):
         args = SimpleNamespace(output=self.out, repo=self.root, contributor="alice",
                                offline=True, data_dir=None, workspace=self.root, sessions=[])

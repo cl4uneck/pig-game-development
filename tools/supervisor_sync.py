@@ -20,6 +20,8 @@ from pathlib import Path
 from contributor import empty_profile
 from log_session import estimate_cost_usd, is_banned_subagent_model, is_historical_pr_review, load_pricing
 from stats_roadmap import ROADMAP, STAGES, canonical_stage, gate_label, load_gates
+from session_usage import reports
+from t3_usage import api_summary, render_usage
 import swarm_stats
 
 START_MARKER = "<!-- STATS:START -->"
@@ -561,18 +563,52 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
             "full_cost_total_usd": round(full_cost_total, 6),
         },
     }
-    if (root / "logs/usage").is_dir():
-        from t3_usage import api_summary, render_usage
+    # Session snapshots are sufficient even before the first logs/usage export.
+    snapshots = reports(root)
+    for doc in snapshots.values():
+        for row in doc["daily"]:
+            if row["complete"] or row["partial"]:
+                observe("t3", row["day"])
+            if row.get("provider") and row["turns"]:
+                observe("providers", row["day"])
+    summary["t3_delivery"] = t3_delivery(sessions, profiles, snapshots)
+    profiles_sorted = ordered_profiles(summary)
 
-        profiles_sorted = ordered_profiles(summary)
+    def manual_totals_for(handles):
+        selected = [p for p in profiles_sorted if p["handle"] in handles]
+        return list(token_rows(summary, selected))[-1]
 
-        def manual_totals_for(handles):
-            selected = [p for p in profiles_sorted if p["handle"] in handles]
-            return list(token_rows(summary, selected))[-1]
-
-        summary["usage"] = render_usage(root, list(token_rows(summary, profiles_sorted)), manual_totals_for)
-        summary["usage_cost"] = api_summary(root)
+    summary["usage"] = render_usage(root, list(token_rows(summary, profiles_sorted)), manual_totals_for,
+                                    snapshots=snapshots)
+    summary["usage_cost"] = api_summary(root, snapshots=snapshots)
     return summary, violations
+
+
+def t3_delivery(sessions, profiles, snapshots):
+    """Separate a participant's last attempt from the last usable cumulative report."""
+    labels = {"collected": "снимок получен", "different_owner": "другой владелец",
+              "unavailable": "хранилище недоступно", "error": "ошибка сбора",
+              "oversize": "превышен размер журнала", "ready": "сбор настроен"}
+    latest = {}
+    for session in sessions:
+        handle = session.get("contributor")
+        stamp = swarm_stats.parse_iso(session.get("finished_at"))
+        if not stamp or handle not in profiles or not isinstance(session.get("t3"), dict):
+            continue
+        if handle not in latest or stamp > latest[handle][0]:
+            latest[handle] = stamp, labels.get(session["t3"].get("status"), "н/д")
+    rows = []
+    for handle in sorted(profiles):
+        docs = [doc for (owner, _), doc in snapshots.items() if owner == handle]
+        machines = sum("machine" in doc for doc in docs)
+        count = str(machines) if machines or not docs else "н/д"
+        end = max((r["day"] for doc in docs for r in doc["daily"] if r["turns"]), default="н/д")
+        attempt = "нет записи о сборе"
+        if handle in latest:
+            stamp, status = latest[handle]
+            attempt = f"{stamp.astimezone(timezone.utc):%Y-%m-%d} · {status}"
+        rows.append((f"`{cell(handle, code=True)}`", count, end, attempt))
+    return rows
 
 
 LOCAL_PATH = re.compile(r"(?i)(?<!\w)(?:[a-z]:[\\/]|\\\\[^\\\s]+\\|/(?:users|home|private|tmp|var)/|~/)")
@@ -681,6 +717,8 @@ METRIC_STARTS = [
     ("Покрытие токенов по запускам", "2026-12-15", "tokens"),
     ("Остановки сессий", "2026-12-15", "stops"),
     ("Парк машин в сводке", "2026-12-15", "machines"),
+    ("Счётчики и стоимость T3 Code", "2026-12-16", "t3"),
+    ("Разбивка T3 Code по провайдерам", "2026-12-17", "providers"),
 ]
 
 
@@ -917,6 +955,14 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
               token_rows(summary, profiles))
         lines.extend(["Покрытие — запуски с данными / все запуски. Для токенов достаточно Input или Output, для hit % нужны Input и Cached. "
                       "Знак `+` означает неполную оценку API.", ""])
+    if summary.get("t3_delivery"):
+        lines.extend(["<details><summary>Сбор T3 Code по участникам с 17.12.2026</summary>", "",
+                      "Снимок можно передать отдельно или вместе с журналом. "
+                      "В последнем столбце показана только попытка в завершённой сессии. "
+                      "Отсутствие снимка не означает нулевой расход.", ""])
+        table(lines, "Участник | Машин со снимком | Последний ход, UTC | Последняя попытка в журнале, UTC",
+              summary["t3_delivery"])
+        lines.extend(["</details>", ""])
     if summary["machines"]:
         lines.extend(["### 🖥️ Парк машин", ""])
         table(lines, "Машина | ОС / Arch | CPU / RAM | Unity-слоты | Статус", machine_rows(summary["machines"]))

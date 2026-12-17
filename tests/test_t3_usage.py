@@ -159,7 +159,8 @@ class T3UsageTests(unittest.TestCase):
         self.assertIn("2026-12-10", md)
         self.assertIn("1/1", usage.api_summary(self.root))
         with patch.object(usage, "ROOT", self.root), patch.object(sys, "argv", [
-                "t3_usage", "--contributor", "test", "--workspace", str(self.ws), "--data-dir", str(self.root / "missing")]):
+                "t3_usage", "--include-project-history", "--contributor", "test", "--workspace", str(self.ws),
+                "--data-dir", str(self.root / "missing")]):
             self.assertEqual(usage.main(), 2)
             sys.argv[-1] = str(self.root)
             self.db.execute("UPDATE orchestration_v2_projection_provider_turns SET started_at = NULL")
@@ -167,6 +168,101 @@ class T3UsageTests(unittest.TestCase):
             with patch.object(usage, "prices", return_value=({}, None, "2026-12-12", set())):
                 self.assertEqual(usage.main(), 2)
         self.assertEqual(path.read_bytes(), old)
+
+    def test_active_disabled_historical_empty_and_unknown_provider_details(self):
+        settings = {"providerInstances": {
+            "codex": dict(driver="codex", enabled=False, displayName="employee-name"),
+            "opencode_openrouter_opaque": dict(driver="opencode", enabled=True, environment={"key": "hidden"}),
+            "unused-account": dict(driver="custom", enabled=False)}}
+        (self.root / "settings.json").write_text(json.dumps(settings))
+        self.turn("a")
+        for key in ("opencode_openrouter_opaque", "retired-provider"):
+            self.provider(key, "secret" + key)
+            self.turn("ref-" + key, driver=key)
+        doc = self.collect()
+        self.assertEqual(doc["providers"]["Codex 1"], "disabled")
+        self.assertEqual(doc["providers"]["OpenRouter 1"], "enabled")
+        self.assertEqual(doc["providers"]["Claude 1"], "unknown")
+        self.assertIn("historical", doc["providers"].values())
+        self.assertEqual(len(doc["daily"]), 3)
+        self.assertEqual(usage.summarize(doc)["input"], 300)
+        for value in ("opaque", "employee-name", "hidden", "secret", "retired-provider", "unused-account"):
+            self.assertNotIn(value, json.dumps(doc))
+        md = "\n".join(usage.render_usage(self.root, [], None, {("test", doc["machine"]): doc}))
+        for expected in ("выключен", "только история", "статус неизвестен", "нет ходов", "OpenRouter 1"):
+            self.assertIn(expected, md)
+        for key, bad in (("machine", "private-pc"), ("providers", {"My User": "enabled"}),
+                         ("providers", {"Codex 1": "bad"}), ("rates_date", "ok")):
+            with self.assertRaises(ValueError):
+                usage.summarize(dict(doc, **{key: bad}))
+
+    def test_activation_boundary_uses_instant_and_preserves_provider_inventory(self):
+        self.turn("early")
+        self.db.commit()
+        (self.root / "settings.json").write_text('{"providerInstances":{"codex":{"enabled":false}}}')
+        doc = usage.collect(self.root, self.ws, "test", since="2026-12-11T01:59:00.000001+02:00")
+        self.assertEqual(doc["daily"], [])
+        self.assertEqual(doc["providers"]["Codex 1"], "disabled")
+        self.assertFalse(usage.summarize(doc, allow_empty=True))
+        doc = usage.collect(self.root, self.ws, "test", since="2026-12-10T23:59:00Z")
+        self.assertEqual(usage.summarize(doc)["turns"], 1)
+
+    def test_cli_never_silently_exports_history(self):
+        (self.root / "logs/contributors").mkdir(parents=True)
+        (self.root / "logs/contributors/test.json").write_text("{}")
+        with patch.object(usage, "ROOT", self.root), patch.object(usage, "collect") as collect, \
+                patch.object(sys, "argv", ["t3_usage", "--contributor", "test"]):
+            self.assertEqual(usage.main(), 2)
+            collect.assert_not_called()
+
+    def test_provider_instance_column_for_two_accounts_sharing_driver_and_model(self):
+        self.turn("one")
+        self.provider("other-slot", "different-session")
+        self.turn("two", driver="other-slot")
+        self.db.execute("ALTER TABLE orchestration_v2_projection_provider_threads ADD COLUMN provider_instance_id")
+        self.db.execute("UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id=driver, driver='codex'")
+        self.assertEqual({r["provider"] for r in self.collect()["daily"]}, {"Codex 1", "Codex 2"})
+
+    def test_v1_report_and_v2_per_machine_never_double_counts_manual(self):
+        self.turn("a")
+        doc = self.collect()
+        old = {k: v for k, v in doc.items() if k not in ("machine", "providers")}
+        old.update(version=1, daily=[{k: v for k, v in r.items() if k != "provider"} for r in doc["daily"]])
+        self.assertEqual(usage.summarize(old), usage.summarize(doc))
+        snapshots = {("test", machine): dict(doc, machine=machine) for machine in ("m-" + "1"*12, "m-" + "2"*12)}
+        self.assertEqual(usage.reports(self.root, snapshots)["test"][0]["input"], 200)
+        rows = [("`test`", "duplicate"), ("**Итого**", "duplicate")]
+        md = "\n".join(usage.render_usage(self.root, rows, None, snapshots))
+        self.assertNotIn("duplicate", md)
+        self.assertIn("2/2", md)
+        self.assertNotIn("~$0.00", md)
+        path = self.root / "logs/usage/test.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(doc))
+        self.assertEqual(usage.output_path(self.root, "test", doc["machine"]), path)
+        self.assertNotEqual(usage.output_path(self.root, "test", "m-123456789012"), path)
+
+    def test_opencode_fallback_boundaries_and_full_t3_priority(self):
+        folder = self.root / "providers/local/data/opencode"
+        folder.mkdir(parents=True)
+        db = sqlite3.connect(folder / "opencode.db")
+        db.execute("create table session_message(id,session_id,type,seq,data)")
+        self.provider("opencode", "ses")
+        tokens = dict(input=60, cache=dict(read=70, write=0), output=7, reasoning=5)
+        msg = json.dumps(dict(model=dict(id="gpt-6.3-astra"), tokens=tokens, content="never export"))
+        for i, (ref, kind) in enumerate([("missing", "user"), ("reply", "assistant"), ("idle", "idle"),
+                                          ("extra", "assistant"), ("full", "user"), ("more", "assistant")]):
+            db.execute("insert into session_message values (?, 'ses', ?, ?, ?)", (ref, kind, i, msg))
+        db.execute("""insert into session_message values ('error', 'ses', 'assistant', 1.5, '{}')""")
+        db.commit()
+        db.close()
+        self.turn("missing", driver="opencode", status="cancelled", usageStatus="unavailable")
+        self.turn("full", driver="opencode")
+        doc = self.collect()
+        stats = usage.summarize(doc)
+        self.assertEqual((stats["complete"], stats["partial"], stats["opencode_log"]), (1, 1, 1))
+        self.assertEqual((stats["input"], stats["cached"], stats["output"]), (230, 130, 22))
+        self.assertNotIn("never export", json.dumps(doc))
 
 
 if __name__ == "__main__":
