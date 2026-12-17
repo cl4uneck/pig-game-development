@@ -1,0 +1,62 @@
+{
+  "schema": "rig.v1",
+  "id": "pig.grower",
+  "species": "pig",
+  "note": "Draft rig spec for the toolkit-anim prototype. Blender coords: metres, Z up, forward -Y, left +X. Bones ending in .L are mirrored to .R (x negated). Grower pig, about 60 kg, body length about 1.2 m.",
+  "limits": {"bones_min": 25, "bones_max": 35, "tris_max": 5000, "max_influences": 4},
+  "bones": [
+    {"name": "root", "parent": null, "head": [0, 0, 0], "tail": [0, -0.2, 0], "deform": false},
+    {"name": "pelvis", "parent": "root", "head": [0, 0.3, 0.56], "tail": [0, 0.1, 0.58]},
+    {"name": "spine_01", "parent": "pelvis", "head": [0, 0.1, 0.58], "tail": [0, -0.08, 0.59], "connect": true},
+    {"name": "spine_02", "parent": "spine_01", "head": [0, -0.08, 0.59], "tail": [0, -0.26, 0.58], "connect": true},
+    {"name": "chest", "parent": "spine_02", "head": [0, -0.26, 0.58], "tail": [0, -0.4, 0.57], "connect": true},
+    {"name": "neck", "parent": "chest", "head": [0, -0.4, 0.57], "tail": [0, -0.52, 0.58], "connect": true},
+    {"name": "head", "parent": "neck", "head": [0, -0.52, 0.58], "tail": [0, -0.74, 0.52], "connect": true},
+    {"name": "snout", "parent": "head", "head": [0, -0.74, 0.52], "tail": [0, -0.88, 0.49], "connect": true},
+    {"name": "jaw", "parent": "head", "head": [0, -0.58, 0.47], "tail": [0, -0.77, 0.44]},
+    {"name": "ear.L", "parent": "head", "head": [0.07, -0.55, 0.69], "tail": [0.16, -0.62, 0.79]},
+    {"name": "tail_01", "parent": "pelvis", "head": [0, 0.47, 0.6], "tail": [0, 0.53, 0.58]},
+    {"name": "tail_02", "parent": "tail_01", "head": [0, 0.53, 0.58], "tail": [0, 0.57, 0.53], "connect": true},
+    {"name": "tail_03", "parent": "tail_02", "head": [0, 0.57, 0.53], "tail": [0, 0.58, 0.47], "connect": true},
+    {"name": "scapula.L", "parent": "chest", "head": [0.11, -0.36, 0.62], "tail": [0.13, -0.31, 0.44]},
+    {"name": "front_upper.L", "parent": "scapula.L", "head": [0.13, -0.31, 0.44], "tail": [0.13, -0.23, 0.26], "connect": true},
+    {"name": "front_lower.L", "parent": "front_upper.L", "head": [0.13, -0.23, 0.26], "tail": [0.13, -0.31, 0.08], "connect": true},
+    {"name": "front_hoof.L", "parent": "front_lower.L", "head": [0.13, -0.31, 0.08], "tail": [0.13, -0.32, 0.03], "connect": true},
+    {"name": "hind_upper.L", "parent": "pelvis", "head": [0.13, 0.32, 0.46], "tail": [0.13, 0.24, 0.27]},
+    {"name": "hind_lower.L", "parent": "hind_upper.L", "head": [0.13, 0.24, 0.27], "tail": [0.13, 0.32, 0.08], "connect": true},
+    {"name": "hind_hoof.L", "parent": "hind_lower.L", "head": [0.13, 0.32, 0.08], "tail": [0.13, 0.31, 0.03], "connect": true},
+    {"name": "mouth_socket", "parent": "jaw", "head": [0, -0.8, 0.46], "tail": [0, -0.86, 0.46], "deform": false, "socket": true},
+    {"name": "head_cam", "parent": "head", "head": [0, -0.66, 0.66], "tail": [0, -0.76, 0.66], "deform": false, "socket": true}
+  ],
+  "legs": [
+    {"id": "FL", "lower": "front_lower.L", "foot": "front_hoof.L", "sole": [0.13, -0.315, 0.0]},
+    {"id": "FR", "lower": "front_lower.R", "foot": "front_hoof.R", "sole": [-0.13, -0.315, 0.0]},
+    {"id": "HL", "lower": "hind_lower.L", "foot": "hind_hoof.L", "sole": [0.13, 0.315, 0.0]},
+    {"id": "HR", "lower": "hind_lower.R", "foot": "hind_hoof.R", "sole": [-0.13, 0.315, 0.0]}
+  ],
+  "mesh": {
+    "voxel_size": 0.011,
+    "palette": {"skin": [0.93, 0.63, 0.62], "snout": [0.86, 0.46, 0.52], "hoof": [0.24, 0.19, 0.18], "eye": [0.05, 0.04, 0.04], "inner_ear": [0.8, 0.42, 0.48]},
+    "parts": [
+      {"type": "ellipsoid", "center": [0, -0.02, 0.56], "radii": [0.23, 0.5, 0.25], "color": "skin"},
+      {"type": "ellipsoid", "center": [0, 0.28, 0.52], "radii": [0.21, 0.22, 0.22], "color": "skin"},
+      {"type": "ellipsoid", "center": [0.11, 0.3, 0.45], "radii": [0.11, 0.16, 0.17], "color": "skin", "mirror": true},
+      {"type": "ellipsoid", "center": [0.11, -0.31, 0.47], "radii": [0.1, 0.13, 0.15], "color": "skin", "mirror": true},
+      {"type": "ellipsoid", "center": [0, -0.6, 0.56], "radii": [0.15, 0.17, 0.15], "color": "skin"},
+      {"type": "cone", "a": [0, -0.7, 0.51], "b": [0, -0.88, 0.48], "r1": 0.085, "r2": 0.07, "color": "skin"},
+      {"type": "cone", "a": [0, -0.86, 0.48], "b": [0, -0.895, 0.48], "r1": 0.075, "r2": 0.072, "color": "snout"},
+      {"type": "ellipsoid", "center": [0, -0.69, 0.45], "radii": [0.09, 0.11, 0.05], "color": "skin"},
+      {"type": "ellipsoid", "center": [0.085, -0.7, 0.62], "radii": [0.022, 0.022, 0.022], "color": "eye", "mirror": true},
+      {"type": "cone", "a": [0.06, -0.53, 0.68], "b": [0.19, -0.67, 0.76], "r1": 0.075, "r2": 0.014, "color": "inner_ear", "mirror": true, "flatten": 0.3, "flatten_normal": [0.2, -1.0, 0.6]},
+      {"type": "capsule", "bone": "front_upper.L", "r1": 0.085, "r2": 0.06, "color": "skin", "mirror": true},
+      {"type": "capsule", "bone": "front_lower.L", "r1": 0.056, "r2": 0.046, "color": "skin", "mirror": true},
+      {"type": "cone", "a": [0.13, -0.315, 0.0], "b": [0.13, -0.31, 0.085], "r1": 0.052, "r2": 0.044, "color": "hoof", "mirror": true, "bind": "front_hoof.L"},
+      {"type": "capsule", "bone": "hind_upper.L", "r1": 0.1, "r2": 0.065, "color": "skin", "mirror": true},
+      {"type": "capsule", "bone": "hind_lower.L", "r1": 0.058, "r2": 0.046, "color": "skin", "mirror": true},
+      {"type": "cone", "a": [0.13, 0.315, 0.0], "b": [0.13, 0.32, 0.085], "r1": 0.052, "r2": 0.044, "color": "hoof", "mirror": true, "bind": "hind_hoof.L"},
+      {"type": "capsule", "bone": "tail_01", "r1": 0.022, "r2": 0.02, "color": "skin"},
+      {"type": "capsule", "bone": "tail_02", "r1": 0.02, "r2": 0.018, "color": "skin"},
+      {"type": "capsule", "bone": "tail_03", "r1": 0.018, "r2": 0.016, "color": "skin"}
+    ]
+  }
+}

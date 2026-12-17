@@ -1,0 +1,8 @@
+{
+  "key": "fork.m3.yard.length_m",
+  "unit": "meters",
+  "value": 18,
+  "min": 9,
+  "max": 36,
+  "source": "killtest-spec ?6, ??-15: default value; min and max are hypothetical tuning bounds, not a decision (Q12)."
+}

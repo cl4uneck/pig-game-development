@@ -1,0 +1,8 @@
+{
+  "key": "lineage.generation_mult_centi_3",
+  "unit": "centi multiplier",
+  "value": 106,
+  "min": 106,
+  "max": 106,
+  "source": "§14 of m4-economy-progression-invariants.md (design, Q1 accepted at base#174): best_escape_stage 3 -> generation_mult 1.06, also used by the off mode (achievements are counted in every mode)"
+}
