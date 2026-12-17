@@ -1,0 +1,348 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Sim.Core.Tests;
+
+/// <summary>
+/// M3-SIM-LITTER-START (#1451): run-start litter creation via LitterSpawn.Spawn (R8, R20, R21),
+/// live lobby free slots from LitterSpawn.LobbyFreeSlots, deterministic composition/hash by seed,
+/// and idempotency against doubling on repeated calls.
+/// </summary>
+public class LitterStartCommitTests
+{
+    private const ulong Seed = 0x180DA75UL;
+    private const float StartWeightKg = 1.3f;
+    private static readonly string[] Breeds = { "breed.large_white", "breed.pot_bellied" };
+
+    private readonly ITestOutputHelper _output;
+
+    public LitterStartCommitTests(ITestOutputHelper output) => _output = output;
+
+    private static int LitterSizeFromContent()
+    {
+        string path = Path.Combine(RepoPaths.Content, "tunables", "litter", "size.json");
+        JsonElement json = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(path));
+        return json.GetProperty("value").GetInt32();
+    }
+
+    private static ulong[] Peers(int count) => Enumerable.Range(1, count).Select(i => (ulong)(100 + i)).ToArray();
+
+    [Theory]
+    [InlineData(1, 7)]
+    [InlineData(2, 6)]
+    [InlineData(4, 4)]
+    public void RunStartCreatesSingleBreedLitterAndAssignsActiveAndFreeSiblings(int playerCount, int expectedFreeSlots)
+    {
+        int litterSize = LitterSizeFromContent();
+        ulong[] peers = Peers(playerCount);
+        var commit = new LitterStartCommit();
+        var streams = new RngStreams(Seed);
+
+        LitterStartCommitResult result = commit.Commit(streams, Breeds, peers, StartWeightKg, litterSize);
+
+        Assert.Equal(LitterStartCommitStatus.Committed, result.Status);
+        Assert.Equal(LitterSpawnStatus.Spawned, result.SpawnStatus);
+        Assert.True(result.IsCommitted);
+        Assert.False(result.IsDuplicate);
+        Assert.True(result.IsReady);
+        Assert.Null(result.Reason);
+
+        Assert.True(commit.HasCommitted);
+        Assert.Equal(litterSize, result.LitterSize);
+        Assert.Equal(litterSize, commit.LitterSize);
+        Assert.Equal(litterSize, commit.PoolCount);
+        Assert.Equal(playerCount, result.PlayerCount);
+        Assert.Contains(result.BreedId, Breeds);
+
+        LitterRelayState relay = Assert.IsType<LitterRelayState>(result.Relay);
+        Assert.Equal(litterSize, relay.Siblings.Count);
+        Assert.Equal(playerCount, result.ActivePigIds.Count);
+        Assert.Equal(expectedFreeSlots, result.FreePigIds.Count);
+        Assert.Equal(expectedFreeSlots, relay.FreeSiblingCount);
+        Assert.Equal(result.SpawnResult!.LobbyFreeSlots, result.LobbyFreeSlots);
+        Assert.Equal(expectedFreeSlots, commit.LobbyFreeSlots);
+
+        Assert.Empty(result.ActivePigIds.Intersect(result.FreePigIds));
+        Assert.Equal(Enumerable.Range(1, litterSize), result.ActivePigIds.Concat(result.FreePigIds).OrderBy(id => id));
+
+        Assert.Equal(playerCount, result.ActiveAssignments.Count);
+        for (int i = 0; i < playerCount; i++)
+        {
+            Assert.Equal(peers[i], result.ActiveAssignments[i].PeerId);
+            Assert.Equal(result.ActivePigIds[i], result.ActiveAssignments[i].PigId);
+            Assert.Equal(result.ActivePigIds[i], relay.GetControlledPigId(peers[i]));
+            Assert.True(commit.TryGetAssignedPigId(peers[i], out int assignedPigId));
+            Assert.Equal(result.ActivePigIds[i], assignedPigId);
+        }
+
+        Assert.All(result.FreePigIds, pigId =>
+        {
+            SiblingState? sibling = relay.GetSibling(pigId);
+            Assert.NotNull(sibling);
+            Assert.True(sibling!.IsAlive);
+            Assert.Equal(0UL, sibling.ControllerPeerId);
+        });
+        Assert.NotEqual(0UL, result.StateHash);
+        Assert.Equal(result.StateHash, commit.ComputeStateHash());
+
+        _output.WriteLine(
+            $"players={playerCount} litter={litterSize} breed={result.BreedId} " +
+            $"active=[{string.Join(",", result.ActivePigIds)}] freeSlots={commit.LobbyFreeSlots} hash=0x{result.StateHash:X16}");
+    }
+
+    [Theory]
+    [InlineData(1, 7)]
+    [InlineData(2, 6)]
+    [InlineData(3, 5)]
+    [InlineData(4, 4)]
+    public void LobbyShowsFreeSiblingsButAdmitsOnlyUpToCoopLimit(int playerCount, int expectedFreeAtStart)
+    {
+        int litterSize = LitterSizeFromContent();
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+
+        // Before commit there is no litter and no lobby capacity.
+        Assert.Equal(0, commit.LobbyFreeSlots);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(0, commit.PoolCount);
+        SafeJoinDecision beforeStart = commit.RequestLobbyJoin(gate, peerId: 900, requestTick: 0, returningToLiveNpc: true);
+        Assert.Equal(SafeJoinStatus.Rejected, beforeStart.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, beforeStart.Reason);
+
+        LitterStartCommitResult started = commit.Commit(new RngStreams(Seed), Breeds, playerCount, StartWeightKg, litterSize);
+        Assert.True(started.IsCommitted);
+        Assert.Equal(expectedFreeAtStart, commit.LobbyFreeSlots); // R21 display: free siblings
+        Assert.Equal(started.SpawnResult!.LobbyFreeSlots, commit.LobbyFreeSlots);
+        Assert.True(commit.PoolCount <= litterSize);
+        int seatsLeft = LitterSpawn.MaxPlayers - playerCount;
+        Assert.Equal(playerCount, commit.OccupiedSeats);
+        Assert.Equal(seatsLeft, commit.JoinableSlots);
+
+        LitterRelayState relay = commit.Relay!;
+        long tick = 1;
+        for (int taken = 0; taken < seatsLeft; taken++)
+        {
+            ulong guestPeer = 500UL + (ulong)taken;
+            Assert.Equal(seatsLeft - taken, commit.JoinableSlots);
+
+            SafeJoinDecision decision = commit.RequestLobbyJoin(gate, guestPeer, tick++);
+            Assert.Equal(SafeJoinStatus.Waiting, decision.Status);
+
+            IReadOnlyList<SafeJoinResolution> admitted = gate.Tick(tick++, JoinUnsafeFlags.None, commit.JoinableSlots);
+            Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(admitted).Decision.Status);
+
+            Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(guestPeer, tick).Outcome);
+            int freePigId = relay.Siblings.First(s => s.IsAlive && s.ControllerPeerId == 0).Id;
+            Assert.True(relay.TrySelectSibling(guestPeer, freePigId));
+            Assert.Equal(litterSize, commit.PoolCount);
+        }
+
+        // Four seats taken: free siblings are still shown (R21) but no fifth player is admitted.
+        Assert.Equal(LitterSpawn.MaxPlayers, commit.OccupiedSeats);
+        Assert.Equal(litterSize - LitterSpawn.MaxPlayers, commit.LobbyFreeSlots);
+        Assert.Equal(0, commit.JoinableSlots);
+        SafeJoinDecision fifth = commit.RequestLobbyJoin(gate, peerId: 999, requestTick: tick);
+        Assert.Equal(SafeJoinStatus.Rejected, fifth.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, fifth.Reason);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(999, tick).Outcome);
+        Assert.False(gate.IsPending(999));
+        Assert.Equal(litterSize, commit.PoolCount);
+    }
+
+    [Fact]
+    public void FourPlayersEightPigsRejectFifthPlayerWithFourFreeSiblingsShown()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8);
+
+        Assert.Equal(4, commit.LobbyFreeSlots);
+        Assert.Equal(0, commit.JoinableSlots);
+        SafeJoinDecision decision = commit.RequestLobbyJoin(gate, 700, 1);
+        Assert.Equal(SafeJoinStatus.Rejected, decision.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, decision.Reason);
+        Assert.Empty(gate.Tick(2, JoinUnsafeFlags.None, commit.JoinableSlots));
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(700, 2).Outcome);
+        Assert.Equal(4, commit.Relay!.FreeSiblingCount);
+    }
+
+    [Fact]
+    public void TwoSimultaneousRequestsWithThreePlayersAdmitOnlyOne()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        commit.Commit(new RngStreams(Seed), Breeds, 3, StartWeightKg, 8);
+        Assert.Equal(5, commit.LobbyFreeSlots);
+        Assert.Equal(1, commit.JoinableSlots);
+
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 801, 1).Status);
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 802, 1).Status);
+
+        IReadOnlyList<SafeJoinResolution> resolved = gate.Tick(2, JoinUnsafeFlags.None, commit.JoinableSlots);
+        Assert.Equal(2, resolved.Count);
+        Assert.Equal(SafeJoinStatus.Admitted, resolved[0].Decision.Status);
+        Assert.Equal(801UL, resolved[0].PeerId);
+        Assert.Equal(SafeJoinStatus.Rejected, resolved[1].Decision.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, resolved[1].Decision.Reason);
+
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(801, 2).Outcome);
+        // Seat is reserved while the admitted guest is still choosing a sibling.
+        Assert.Equal(4, commit.OccupiedSeats);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(802, 2).Outcome);
+    }
+
+    [Fact]
+    public void DeadNpcsExhaustPoolEvenWhenSeatsRemain()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        commit.Commit(new RngStreams(Seed), Breeds, 2, StartWeightKg, 8);
+        Assert.Equal(2, commit.JoinableSlots);
+
+        foreach (int pigId in commit.FreePigIds.ToArray())
+            commit.Relay!.ReportPigDeath(pigId, 1);
+
+        Assert.Equal(0, commit.LobbyFreeSlots);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, commit.RequestLobbyJoin(gate, 900, 2).Reason);
+    }
+
+    [Fact]
+    public void SeatsFreeAfterGuestDisconnectsAndStayWithinLimit()
+    {
+        var commit = new LitterStartCommit();
+        commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8);
+        Assert.Equal(0, commit.JoinableSlots);
+
+        Assert.True(commit.Relay!.DisconnectPlayer(4UL));
+        Assert.Equal(3, commit.OccupiedSeats);
+        Assert.Equal(1, commit.JoinableSlots);
+    }
+
+    [Fact]
+    public void LitterSizeTenKeepsPoolAndCoopLimit()
+    {
+        var commit = new LitterStartCommit();
+        LitterStartCommitResult result = commit.Commit(new RngStreams(Seed), Breeds, 2, StartWeightKg, 10);
+        Assert.True(result.IsCommitted);
+        Assert.Equal(10, commit.PoolCount);
+        Assert.Equal(8, commit.LobbyFreeSlots);
+        Assert.Equal(2, commit.JoinableSlots);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void SameSeedProducesIdenticalCompositionAndHashAcrossRestarts(int playerCount)
+    {
+        int litterSize = LitterSizeFromContent();
+        ulong[] peers = Peers(playerCount);
+
+        var streamsA = new RngStreams(Seed);
+        var streamsB = new RngStreams(Seed);
+        var streamsOther = new RngStreams(Seed + 1);
+
+        var commitA = new LitterStartCommit();
+        var commitB = new LitterStartCommit();
+        var commitOther = new LitterStartCommit();
+
+        LitterStartCommitResult a = commitA.Commit(streamsA, Breeds, peers, StartWeightKg, litterSize);
+        LitterStartCommitResult b = commitB.Commit(streamsB, Breeds, peers, StartWeightKg, litterSize);
+        LitterStartCommitResult other = commitOther.Commit(streamsOther, Breeds, peers, StartWeightKg, litterSize);
+
+        Assert.Equal(a.BreedId, b.BreedId);
+        Assert.Equal(a.ActiveAssignments, b.ActiveAssignments);
+        Assert.Equal(a.ActivePigIds, b.ActivePigIds);
+        Assert.Equal(a.FreePigIds, b.FreePigIds);
+        Assert.Equal(a.LobbyFreeSlots, b.LobbyFreeSlots);
+        Assert.Equal(a.StateHash, b.StateHash);
+        Assert.Equal(commitA.ComputeStateHash(), commitB.ComputeStateHash());
+        Assert.Equal(streamsA.ExportState(), streamsB.ExportState());
+
+        Assert.NotEqual(a.StateHash, other.StateHash);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void RepeatedCommitCallDoesNotDoubleLitterOrAdvanceRng(int playerCount)
+    {
+        int litterSize = LitterSizeFromContent();
+        ulong[] peers = Peers(playerCount);
+        var streams = new RngStreams(Seed);
+        var commit = new LitterStartCommit();
+
+        LitterStartCommitResult first = commit.Commit(streams, Breeds, peers, StartWeightKg, litterSize);
+        byte[] rngAfterFirst = streams.ExportState();
+        int initialFreeSlots = commit.LobbyFreeSlots;
+        ulong initialHash = commit.ComputeStateHash();
+
+        LitterStartCommitResult second = commit.Commit(
+            new RngStreams(Seed + 99),
+            new[] { "breed.landrace" },
+            Peers(1),
+            StartWeightKg + 2f,
+            litterSize + 4);
+
+        Assert.Equal(LitterStartCommitStatus.Duplicate, second.Status);
+        Assert.False(second.IsCommitted);
+        Assert.True(second.IsDuplicate);
+        Assert.True(second.IsReady);
+
+        // Also verify calling again with the same streams does not advance RNG state.
+        LitterStartCommitResult third = commit.Commit(streams, Breeds, peers, StartWeightKg, litterSize);
+        Assert.Equal(LitterStartCommitStatus.Duplicate, third.Status);
+        Assert.Equal(rngAfterFirst, streams.ExportState());
+
+        Assert.Equal(litterSize, commit.PoolCount);
+        Assert.Equal(litterSize, commit.Relay!.Siblings.Count);
+        Assert.Equal(first.BreedId, second.BreedId);
+        Assert.Equal(first.ActiveAssignments, second.ActiveAssignments);
+        Assert.Equal(first.ActivePigIds, second.ActivePigIds);
+        Assert.Equal(first.FreePigIds, second.FreePigIds);
+        Assert.Equal(initialFreeSlots, commit.LobbyFreeSlots);
+        Assert.Equal(initialFreeSlots, second.LobbyFreeSlots);
+        Assert.Equal(initialHash, second.StateHash);
+        Assert.Equal(initialHash, commit.ComputeStateHash());
+    }
+
+    [Fact]
+    public void RefusedSpawnLeavesCommitUncommittedAndAllowsSubsequentValidStart()
+    {
+        var streams = new RngStreams(Seed);
+        byte[] before = streams.ExportState();
+        var commit = new LitterStartCommit();
+
+        LitterStartCommitResult tooSmall = commit.Commit(streams, Breeds, Peers(4), StartWeightKg, litterSize: 7);
+        Assert.Equal(LitterStartCommitStatus.Rejected, tooSmall.Status);
+        Assert.Equal(LitterSpawnStatus.LitterTooSmall, tooSmall.SpawnStatus);
+        Assert.False(tooSmall.IsReady);
+        Assert.False(commit.HasCommitted);
+        Assert.Equal(0, commit.PoolCount);
+        Assert.Equal(0, commit.LobbyFreeSlots);
+        Assert.Equal(0UL, tooSmall.StateHash);
+        Assert.Equal(0UL, commit.ComputeStateHash());
+        Assert.Equal(before, streams.ExportState());
+
+        Assert.Equal(LitterSpawnStatus.InvalidPlayerCount, commit.Commit(streams, Breeds, 0, StartWeightKg, 8).SpawnStatus);
+        Assert.Equal(LitterSpawnStatus.InvalidPlayerCount, commit.Commit(streams, Breeds, 5, StartWeightKg, 10).SpawnStatus);
+        Assert.Equal(LitterSpawnStatus.InvalidPeerId, commit.Commit(streams, Breeds, new ulong[] { 1, 1 }, StartWeightKg, 8).SpawnStatus);
+        Assert.Equal(LitterSpawnStatus.InvalidBreed, commit.Commit(streams, new[] { " " }, Peers(1), StartWeightKg, 8).SpawnStatus);
+        Assert.Equal(LitterSpawnStatus.InvalidInitialWeight, commit.Commit(streams, Breeds, Peers(1), 0f, 8).SpawnStatus);
+        Assert.Equal(before, streams.ExportState());
+
+        LitterStartCommitResult valid = commit.Commit(streams, Breeds, Peers(4), StartWeightKg, LitterSizeFromContent());
+        Assert.Equal(LitterStartCommitStatus.Committed, valid.Status);
+        Assert.True(commit.HasCommitted);
+        Assert.Equal(8, commit.PoolCount);
+        Assert.Equal(4, commit.LobbyFreeSlots);
+    }
+}
