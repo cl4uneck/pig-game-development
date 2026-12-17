@@ -11,7 +11,6 @@ namespace Sim.Core
     {
         private readonly Dictionary<SaveKind, int> _targetSchemaVersions = new Dictionary<SaveKind, int>();
         private readonly Dictionary<SchemaStepKey, ISaveMigrationStep> _schemaSteps = new Dictionary<SchemaStepKey, ISaveMigrationStep>();
-        private readonly Dictionary<ContentStepKey, ContentStepRegistration> _contentSteps = new Dictionary<ContentStepKey, ContentStepRegistration>();
         private readonly Dictionary<SaveKind, List<ContentStepRegistration>> _contentStepsByKind = new Dictionary<SaveKind, List<ContentStepRegistration>>();
 
         public string TargetContentVersion { get; }
@@ -69,9 +68,7 @@ namespace Sim.Core
                 throw new ArgumentException("Content step source and target versions must differ.", nameof(toContentVersion));
             }
 
-            var key = new ContentStepKey(step.Kind, fromContentVersion, toContentVersion);
             var registration = new ContentStepRegistration(fromContentVersion, toContentVersion, step, hopCatalog);
-            _contentSteps[key] = registration;
 
             if (!_contentStepsByKind.TryGetValue(step.Kind, out List<ContentStepRegistration> list))
             {
@@ -210,10 +207,12 @@ namespace Sim.Core
 
             if (schemaChanged)
             {
+                // With a declared content path, ID resolution is deferred to the content hops: the schema
+                // step runs without a catalog (a c1 -> c1 lookup would drop aliases declared for c1 -> c2).
+                bool deferIdResolution = contentPath != null && contentPath.Count > 0;
                 string stepFromContent = source.ContentVersion;
-                string stepToContent = (contentPath != null && contentPath.Count > 0)
-                    ? source.ContentVersion
-                    : TargetContentVersion;
+                string stepToContent = deferIdResolution ? source.ContentVersion : TargetContentVersion;
+                ContentAliasCatalog? schemaCatalog = deferIdResolution ? null : effectiveCatalog;
 
                 while (currentSchema < targetSchemaVersion)
                 {
@@ -227,7 +226,7 @@ namespace Sim.Core
 
                     SaveOperationResult<string> stepResult = step.MigratePayload(
                         currentPayload,
-                        effectiveCatalog,
+                        schemaCatalog,
                         stepFromContent,
                         stepToContent,
                         logs);
@@ -465,40 +464,6 @@ namespace Sim.Core
                 unchecked
                 {
                     return ((int)_kind * 397) ^ _fromVersion;
-                }
-            }
-        }
-
-        private readonly struct ContentStepKey : IEquatable<ContentStepKey>
-        {
-            private readonly SaveKind _kind;
-            private readonly string _fromContentVersion;
-            private readonly string _toContentVersion;
-
-            public ContentStepKey(SaveKind kind, string fromContentVersion, string toContentVersion)
-            {
-                _kind = kind;
-                _fromContentVersion = fromContentVersion;
-                _toContentVersion = toContentVersion;
-            }
-
-            public bool Equals(ContentStepKey other)
-            {
-                return _kind == other._kind
-                    && string.Equals(_fromContentVersion, other._fromContentVersion, StringComparison.Ordinal)
-                    && string.Equals(_toContentVersion, other._toContentVersion, StringComparison.Ordinal);
-            }
-
-            public override bool Equals(object? obj) => obj is ContentStepKey other && Equals(other);
-
-            public override int GetHashCode()
-            {
-                unchecked
-                {
-                    int h = (int)_kind;
-                    h = (h * 397) ^ (int)StableHash.Fnv1a64(_fromContentVersion);
-                    h = (h * 397) ^ (int)StableHash.Fnv1a64(_toContentVersion);
-                    return h;
                 }
             }
         }

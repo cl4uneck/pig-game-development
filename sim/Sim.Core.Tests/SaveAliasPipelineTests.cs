@@ -540,4 +540,73 @@ public sealed class SaveAliasPipelineTests(ITestOutputHelper output)
 
         output.WriteLine($"RunSave roundtrip hash={expectedWorldHash:x16} checksum={currentRead.Value.Checksum}");
     }
+
+    [Fact]
+    public void Read_SchemaAndContentChange_WithLineageStep_KeepsDiscoveredRouteAndIsHashStable()
+    {
+        using var slot = new TemporarySaveSlot();
+
+        var catalog = new ContentAliasCatalog();
+        catalog.AddTargetIds(new[] { "hill", "route:vent", "ending:barn" });
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "route:old_vent", "route:vent"));
+
+        var v1 = new LegacyProfileV1(
+            schemaVersion: 1,
+            farmId: "farm-alpha",
+            activeRunSlotId: "slot-main",
+            aggregatedScoreBalance: 880,
+            discoveries: new[]
+            {
+                new DiscoveryKey(DiscoveryKind.Route, "hill", "route:old_vent"),
+                new DiscoveryKey(DiscoveryKind.Ending, "hill", "ending:barn")
+            },
+            history: Array.Empty<LegacyHistoryRecordV1>());
+        SaveEnvelope source = MakeEnvelope(SaveKind.HostMetaSave, 1, "c1", LineageMigrationV2.SerializeV1(v1));
+        Assert.True(SaveFileStore.Write(slot.Path, source).IsSuccess);
+
+        var pipeline = new SaveAliasPipeline("c2", catalog);
+        pipeline.SetTargetSchemaVersion(SaveKind.HostMetaSave, LineageMigrationV2.TargetSchemaVersion);
+        pipeline.RegisterStep(new LineageProfileMigrationStepV1ToV2());
+        pipeline.RegisterContentStep(
+            SaveKind.HostMetaSave,
+            "c1",
+            "c2",
+            (payload, cat, fromC, toC, logs) =>
+            {
+                JsonObject root = JsonNode.Parse(payload)!.AsObject();
+                foreach (JsonNode? d in root["discoveries"]!.AsArray())
+                {
+                    JsonObject disc = d!.AsObject();
+                    if (disc["kind"]!.GetValue<int>() != (int)DiscoveryKind.Route) continue;
+                    SaveOperationResult<string> r = SaveAliasPipeline.ResolveRequiredId(
+                        cat, SaveKind.HostMetaSave, "discoveries.routeId", fromC, toC,
+                        disc["targetId"]!.GetValue<string>(), logs);
+                    if (!r.IsSuccess) return SaveOperationResult<string>.Failure(r.ErrorCode, r.ErrorMessage);
+                    disc["targetId"] = r.Value;
+                }
+                return SaveOperationResult<string>.Success(root.ToJsonString());
+            });
+
+        SaveOperationResult<SaveEnvelope> persisted = pipeline.ReadAndPersist(slot.Path);
+        Assert.True(persisted.IsSuccess, persisted.ErrorMessage);
+        Assert.Equal(LineageMigrationV2.TargetSchemaVersion, persisted.Value.SchemaVersion);
+        Assert.Equal("c2", persisted.Value.ContentVersion);
+
+        SaveOperationResult<SaveEnvelope> reread = SaveFileStore.Read(slot.Path);
+        Assert.True(reread.IsSuccess, reread.ErrorMessage);
+        SaveOperationResult<MigratedProfileV2> v2 = LineageMigrationV2.DeserializeV2(reread.Value.Payload);
+        Assert.True(v2.IsSuccess, v2.ErrorMessage);
+        Assert.Contains(new DiscoveryKey(DiscoveryKind.Route, "hill", "route:vent"), v2.Value.Discoveries);
+        Assert.Contains(new DiscoveryKey(DiscoveryKind.Ending, "hill", "ending:barn"), v2.Value.Discoveries);
+        Assert.DoesNotContain(v2.Value.Discoveries, d => d.TargetId == "route:old_vent");
+        Assert.Contains(persisted.Logs, l => l.OriginalId == "route:old_vent"
+            && l.ResolvedId == "route:vent" && l.Outcome == IdResolutionOutcome.Aliased);
+
+        // Stable: re-reading the persisted current-version file is a no-op with the same hash.
+        SaveOperationResult<SaveEnvelope> again = pipeline.ReadAndPersist(slot.Path);
+        Assert.True(again.IsSuccess, again.ErrorMessage);
+        Assert.Empty(again.Logs);
+        Assert.Equal(reread.Value.Checksum, again.Value.Checksum);
+        Assert.Equal(reread.Value.Payload, SaveFileStore.Read(slot.Path).Value.Payload);
+    }
 }
