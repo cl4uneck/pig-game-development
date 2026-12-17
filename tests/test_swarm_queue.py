@@ -135,6 +135,10 @@ def cfg_limits(**limits):
     return {**CFG, "limits": {**CFG["limits"], **limits}}
 
 
+def cfg_unfrozen(**limits):
+    return {**cfg_limits(**limits), "slicing": {"frozen": False}}
+
+
 def codes(item):
     return [r["code"] for r in item["reasons"]]
 
@@ -300,7 +304,7 @@ class TestNext(unittest.TestCase):
         self.assertEqual(self.nxt(snap(issues, claims=claims))["takeover_candidates"], [])
 
     def test_null_milestones_and_queue_min_do_not_break(self):
-        self.cfg = cfg_limits(milestones_global=None, queue_min_ready=None)
+        self.cfg = cfg_unfrozen(milestones_global=None, queue_min_ready=None)
         active = [issue(i, f"W{i}", status="status:claimed", labels=[m], files=[f"z{i}/**"])
                   for i, m in ((1, "M0"), (2, "M1a"), (3, "M1b"))]
         s = snap(active + [issue(5, "N1", labels=["M2"])], claims=[claim(1, C), claim(2, C), claim(3, S)])
@@ -730,16 +734,19 @@ class TestUnblock(unittest.TestCase):
 
 class TestDepthHumansIndexCheck(unittest.TestCase):
     def test_queue_50_counts_available_with_and_without_configured_limit(self):
-        legacy = {**CFG, "limits": {k: v for k, v in CFG["limits"].items() if k != "queue_min_ready"}}
+        base_cfg = cfg_unfrozen()
+        legacy = {**base_cfg, "limits": {k: v for k, v in base_cfg["limits"].items() if k != "queue_min_ready"}}
         extra = [issue(51, "WAIT", deps=["OPEN"]), issue(52, "HELD"), issue(53, "HUMAN", labels=["needs-human"])]
         for count in (49, 50):
             ready = [issue(i, f"R{i}") for i in range(1, count + 1)]
             s = snap(ready + extra, claims=[claim(52, C)])
-            for cfg in (CFG, legacy):
+            for cfg in (base_cfg, legacy):
                 with self.subTest(count=count, configured="queue_min_ready" in cfg["limits"]):
                     code, res = run(["depth"], s, cfg)
                     self.assertEqual((code, res["queue_min_ready"], res["ready_labelled"]), (0, 50, count + 3))
                     self.assertEqual((res["available"], res["needs_slicing"]), (count, count == 49))
+                    self.assertFalse(res["slicing_frozen"])
+                    self.assertIsNone(res["slicing_frozen_reason"])
 
     def test_1296_manual_deps_never_makes_the_task_available(self):
         # Редакция #1296 до исправления: выполненные зависимости в depends_on, новая — в deps.
@@ -774,7 +781,7 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
 
     def test_needs_slicing_counts_available_not_labelled(self):
         # 14 задач с меткой ready, но доступна одна: нарезка нужна (снимок 14.12.2026)
-        cfg = cfg_limits(queue_min_ready=12)
+        cfg = cfg_unfrozen(queue_min_ready=12)
         ready = [issue(i, f"R{i}", deps=["X"], files=[f"d{i}/a.py"]) for i in range(1, 14)]
         ready.append(issue(14, "FREE", files=["free/a.py"]))
         res = run(["depth"], snap(ready + [issue(20, "X", status="status:claimed")]), cfg)[1]
@@ -792,16 +799,36 @@ class TestDepthHumansIndexCheck(unittest.TestCase):
                  issue(8, "C1", status="status:claimed"), issue(9, "D1", status="status:in-review"),
                  issue(10, "H1", status="status:ready", labels=["needs-human"]),
                  issue(11, "K1", status="status:ready")]
-        code, res = run(["depth"], snap(ready + extra, claims=[claim(8, C)]), cfg_limits(queue_min_ready=6))
+        cfg = cfg_unfrozen(queue_min_ready=6)
+        code, res = run(["depth"], snap(ready + extra, claims=[claim(8, C)]), cfg)
         self.assertEqual(code, 0)
         self.assertEqual(res["ready"], 7)
         self.assertEqual(res["by_letter"], {"C": 6, "O": 6, "S": 7})
         self.assertEqual(res["by_milestone"], {"M0": 5, "M1a": 1, "none": 1})
         self.assertFalse(res["needs_slicing"])
         self.assertEqual((res["blocked"], res["claimed"], res["in_review"], res["needs_human"]), (1, 1, 1, 1))
-        res = run(["depth"], snap(ready[:5]), cfg_limits(queue_min_ready=6))[1]
+        res = run(["depth"], snap(ready[:5]), cfg)[1]
         self.assertTrue(res["needs_slicing"])
         self.assertEqual(res["ready"], 5)
+
+    def test_depth_when_slicing_frozen(self):
+        cfg = {**cfg_limits(queue_min_ready=50), "slicing": {"frozen": True, "reason": "стоп нарезки"}}
+        s = snap([issue(1, "R1", files=["a/x.py"])])
+        code, res = run(["depth"], s, cfg)
+        self.assertEqual(code, 0)
+        self.assertEqual(res["available"], 1)
+        self.assertEqual(res["queue_min_ready"], 50)
+        self.assertFalse(res["needs_slicing"])
+        self.assertTrue(res["slicing_frozen"])
+        self.assertEqual(res["slicing_frozen_reason"], "стоп нарезки")
+
+    def test_depth_rejects_invalid_slicing_config(self):
+        cfg = {**CFG, "slicing": {"frozen": "yes"}}
+        code, res = run(["depth"], snap([]), cfg)
+        self.assertEqual(code, sq.EXIT_ERROR)
+        self.assertIn("QueueError", res["error"])
+        with self.assertRaises(sq.QueueError):
+            sq.Queue(snap([]), cfg).slicing_frozen()
 
     def test_humans(self):
         human = issue(1, "H-A1", status="", labels=["needs-human", "type:human", "for:O"], created="2026-12-07T12:00:00Z")
