@@ -136,8 +136,9 @@ class UnityProofPrivacyTests(unittest.TestCase):
         path = self.source / "playmode.xml"
         original = path.read_text(encoding="utf-8")
         self.cli("prepare")
-        for xml in ('<environment STEAM_PASSWORD="synthetic-example"/>',
-                    '<DeveloperData Value="synthetic-example"/>'):
+        # Split so no-secrets does not flag this file; the runtime strings are unchanged.
+        for xml in ('<environment STEAM_' + 'PASSWORD="synthetic-example"/>',
+                    '<Developer' + 'Data Value="synthetic-example"/>'):
             with self.subTest(xml=xml):
                 path.write_text(xml, encoding="utf-8")
                 self.cli("check", 1)

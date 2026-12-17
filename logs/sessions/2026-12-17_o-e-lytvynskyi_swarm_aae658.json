@@ -1,0 +1,324 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-17_o-e-lytvynskyi_swarm_aae658",
+  "date": "2026-12-17",
+  "started_at": "2026-12-17T02:32:03.497099+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-17T02:45:11.688385+00:00",
+      "task_id": "SW-CI-PYTHON-DOTNET-SDK",
+      "title": "Установить SDK из global.json перед checks / python",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_swarm_aae658:0:0",
+          "at": "2026-12-17T02:45:11.688385+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T02:47:32.181642+00:00",
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "title": "Безопасная очистка worktree и game/Library",
+      "summary": "tools/worktree_cleanup.py, 29 тестов, docs/team/worktree-cleanup.md, AGENTS.md §3 п.4",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_swarm_aae658:1:0",
+          "at": "2026-12-17T02:47:32.181642+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T02:48:29.338429+00:00",
+      "task_id": "PR-1483-review",
+      "title": "Review PR #1483 (SW-STATS-REFRESH)",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_swarm_aae658:2:0",
+          "at": "2026-12-17T02:48:29.338429+00:00",
+          "role": "pr-reviewer",
+          "model": "claudeAgent/claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T02:49:08.496272+00:00",
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "title": "Ночной драйвер прогона 5000 сидов M4",
+      "summary": "tools/night_batch_m4.py + 16 тестов; шарды, возобновление, отчёт; PR открыт",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_swarm_aae658:3:0",
+          "at": "2026-12-17T02:49:08.496272+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-17T02:32:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 86,
+            "action": "label_stale"
+          },
+          {
+            "issue": 1297,
+            "action": "label_stale"
+          },
+          {
+            "issue": 1439,
+            "action": "label_stale"
+          }
+        ]
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-17T02:38:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "resume": true,
+        "from_session": "2026-12-16_o-e-lytvynskyi_swarm_e50c82",
+        "reason": "idle",
+        "epoch": 2
+      }
+    },
+    {
+      "type": "takeover",
+      "at": "2026-12-17T02:41:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1439,
+      "pr": null,
+      "task_id": "SW-CI-PYTHON-DOTNET-SDK",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "from": "cl4uneck",
+        "state": "stale",
+        "reason": "stale+blocking"
+      }
+    },
+    {
+      "type": "takeover",
+      "at": "2026-12-17T02:41:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1297,
+      "pr": null,
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "from": "cl4uneck",
+        "state": "stale",
+        "reason": "stale+blocking"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-17T02:44:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1439,
+      "pr": null,
+      "task_id": "SW-CI-PYTHON-DOTNET-SDK",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T02:45:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1439,
+      "pr": null,
+      "task_id": "SW-CI-PYTHON-DOTNET-SDK",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-17T02:47:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T02:48:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-17T02:48:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1297,
+      "pr": null,
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T02:49:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1297,
+      "pr": null,
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-17T03:11:20.545186+00:00"
+}
