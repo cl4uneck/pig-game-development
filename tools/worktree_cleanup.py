@@ -254,7 +254,7 @@ class Cleaner:
 
     def _fetch_main(self, common_dir: str, fresh: bool) -> str | None:
         if fresh or common_dir not in self._fetched:
-            rc, _, err = git(common_dir, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=300)
+            rc, _, err = git(common_dir, "fetch", "--quiet", "origin", "main", timeout=300)
             self._fetched[common_dir] = None if rc == 0 else f"не удалось обновить origin/main: {err.strip()[:120]}"
         return self._fetched[common_dir]
 
