@@ -139,7 +139,7 @@ class CliResult:
 Cli = Callable[[list[str], float], CliResult]
 
 
-def parse_json_output(text: str) -> dict | None:
+def parse_json_output(text: str, *, single_envelope: bool = False) -> dict | None:
     """The CLI prints one JSON envelope with --format json; tolerate a banner or log lines before it."""
     text = text.strip()
     if not text:
@@ -150,6 +150,14 @@ def parse_json_output(text: str) -> dict | None:
     except ValueError:
         pass
     start = text.find("{")
+    if single_envelope:
+        if start < 0:
+            return None
+        try:
+            value, end = json.JSONDecoder().raw_decode(text[start:])
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) and not text[start + end:].strip() else None
     while start != -1:
         try:
             value, _ = json.JSONDecoder().raw_decode(text[start:])
@@ -182,7 +190,9 @@ def make_cli(unity: str) -> Cli:
         started = time.monotonic()
         try:
             proc = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  text=True, errors="replace", env=env, timeout=timeout)
+                                  env=env, timeout=timeout)
+            stdout = proc.stdout.decode("utf-8", errors="strict")
+            stderr = proc.stderr.decode("utf-8", errors="strict")
         except subprocess.TimeoutExpired as exc:
             out = exc.stdout if isinstance(exc.stdout, str) else ""
             return CliResult(argv, 14, {"success": False, "errors": [
@@ -191,8 +201,12 @@ def make_cli(unity: str) -> Cli:
         except OSError as exc:
             return CliResult(argv, 127, {"success": False, "errors": [{"code": "GATE_EXEC", "message": str(exc)}]},
                              "", time.monotonic() - started)
-        return CliResult(argv, proc.returncode, parse_json_output(proc.stdout),
-                         proc.stdout + proc.stderr, time.monotonic() - started)
+        except UnicodeDecodeError:
+            return CliResult(argv, proc.returncode or 1, {"success": False, "errors": [
+                {"code": "GATE_ENCODING", "message": "Unity CLI output is not valid UTF-8"}]},
+                "", time.monotonic() - started)
+        return CliResult(argv, proc.returncode, parse_json_output(stdout, single_envelope=args[:1] == ["status"]),
+                         stdout + stderr, time.monotonic() - started)
 
     return run
 
@@ -208,6 +222,27 @@ def classify(result: CliResult, *, retry_codes: frozenset[int] = frozenset(RETRY
     if result.code in retry_codes:
         return "retry"
     return "fail"
+
+
+def status_instances(result: CliResult) -> list[dict] | None:
+    """Validate status before using it to decide whether an editor can be closed."""
+    payload = result.payload
+    if result.code in (1, 12) and result.error_code == "STATUS_NO_INSTANCES" and isinstance(payload, dict):
+        data = payload.get("data")
+        if payload.get("success") is False and isinstance(data, dict) and data.get("instances") == []:
+            return []
+        return None
+    if result.code != 0 or not isinstance(payload, dict) or payload.get("success") is not True:
+        return None
+    data = payload.get("data")
+    if not isinstance(data, dict) or not isinstance(data.get("instances"), list):
+        return None
+    instances = data["instances"]
+    if any(not isinstance(i, dict) or not isinstance(i.get("projectPath") or i.get("project"), str)
+           or not (i.get("projectPath") or i.get("project"))
+           or type(i.get("pid")) is not int or i["pid"] <= 0 for i in instances):
+        return None
+    return instances
 
 
 def needs_human_reason(result: CliResult) -> str:
@@ -653,10 +688,16 @@ class Gate:
             # closes an editor that a colleague opened after ours exited.
             status = self.cli(["status", "--project-path", str(self.project), "--format", "json"], 60 + CLI_MARGIN)
             step["commands"].append(status.record())
-            holders = [i.get("pid") for i in ((status.payload or {}).get("data") or {}).get("instances") or []
-                       if isinstance(i, dict) and same_path(str(i.get("projectPath") or i.get("project") or ""),
-                                                            self.project)]
-            if pid not in holders:
+            if classify(status) == "needs-human":
+                self.needs_human(step, status)
+                return
+            instances = status_instances(status)
+            if instances is None:
+                self.fail(step, "invalid Unity status output or error; the gate did not close the editor")
+                return
+            holders = [i["pid"] for i in instances
+                       if same_path(i.get("projectPath") or i["project"], self.project)]
+            if len(holders) != 1 or type(pid) is not int or pid <= 0 or holders[0] != pid:
                 if holders:
                     self.fail(step, f"the project is held by pid {', '.join(map(str, holders))}, not by the "
                                     f"editor this run launched (pid {pid}); the gate did not close it")
@@ -825,7 +866,11 @@ class Gate:
             return "blocked", f"Unity editor {wanted} is not installed on this machine"
         status = self.cli(["status", "--project-path", str(self.project), "--format", "json"], 60)
         self.record["preflight"].append(status.record())
-        instances = ((status.payload or {}).get("data") or {}).get("instances") or []
+        if classify(status) == "needs-human":
+            return "needs-human", needs_human_reason(status)
+        instances = status_instances(status)
+        if instances is None:
+            return "fail", "invalid Unity status output or error"
         open_here = [i for i in instances if isinstance(i, dict)
                      and same_path(str(i.get("projectPath") or i.get("project") or ""), self.project)]
         if open_here:
