@@ -80,6 +80,25 @@ def normalize_letter(value: Any, cfg: dict | None = None) -> Any:
     return aliases.get(value, value)
 
 
+def slicing_frozen(cfg: dict | None) -> tuple[bool, str | None]:
+    """Прочитать флаг заморозки нарезки `slicing` из конфига: `(frozen, reason)`."""
+    if not cfg:
+        return False, None
+    slicing = cfg.get("slicing")
+    if slicing is None:
+        return False, None
+    if not isinstance(slicing, dict):
+        raise ValueError("slicing в конфиге должен быть объектом")
+    frozen = slicing.get("frozen", False)
+    if not isinstance(frozen, bool):
+        raise ValueError(f"slicing.frozen в конфиге должен быть bool, получено {frozen!r}")
+    raw_reason = slicing.get("reason")
+    if raw_reason is not None and not isinstance(raw_reason, str):
+        raise ValueError(f"slicing.reason в конфиге должен быть строкой или null, получено {raw_reason!r}")
+    reason = raw_reason.strip() or None if isinstance(raw_reason, str) else None
+    return frozen, reason
+
+
 def glob_dir(pattern: str) -> str:
     """Каталожный префикс глоба: всё до последнего `/` перед первым спецсимволом."""
     cut = len(pattern)
@@ -994,6 +1013,16 @@ def label_names(issue: dict) -> list[str]:
 
 def assignee_logins(issue: dict) -> list[str]:
     return [(a["login"] if isinstance(a, dict) else str(a)) for a in issue.get("assignees") or []]
+
+
+def is_slice_lock_issue(issue: dict, meta: dict | None = None) -> bool:
+    """Проверить, что issue — служебный замок нарезки (`lock` + `SW-SLICE`)."""
+    if "lock" not in label_names(issue):
+        return False
+    if meta is None:
+        meta = parse_task_meta(issue.get("body"))
+    title = str(issue.get("title") or "")
+    return (meta or {}).get("id") == "SW-SLICE" or title.startswith("[SW-SLICE]")
 
 
 # --------------------------------------------------------------------------- клеймы (общий разбор)
