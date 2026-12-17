@@ -4,8 +4,7 @@
 
     python3 -B tools/recount/m3_countermeasure.py report.json
 
-Один JSON-объект (ввод синтетический, реальные дескрипторы поставит адаптер
-Test API):
+Один JSON-объект из Sim.Runner --mode levelgen --b9 --seeds 42 --summary <абсолютный путь>:
 
 * descriptors: [забег 1, забег 2], каждый {runSeed, contentVersion, stageId,
   slots: [{slotId, variationId}], conditions: [{id, params: {slotId}}]};
@@ -14,12 +13,15 @@ Test API):
   и бота L3 на альтернативе в соло и в коопе;
 * controlRun: дескриптор контрольного повтора забега 2 без тега (тот же
   формат);
-* catalog (необязательно): список известных variationId.
+* catalog (необязательно): список известных variationId. Без него допустимые
+  вариации берутся из content/data/modules: для размещения с moduleId из этих
+  данных проверяется пара moduleId и variationId; неизвестный moduleId полного
+  размещения отклоняется. Для неполных фикстур допустима любая известная вариация.
 
 Засчитывается, только если выполнены все условия: дескрипторы различаются
-заменой open_gap на welded_gap ровно в целевом слоте (slotId из условия
+заменой базовой вариации на сваренную из каталога ровно в целевом слоте (slotId из условия
 countermeasure.welded_gap_v1 забега 2); L1 и оба прогона L3 зелёные; в
-контрольном повторе щель осталась open_gap и условий нет. Других условий нет
+контрольном повторе щель осталась открытой и условий нет. Других условий нет
 (ровно одна мера), тег памяти tag.passage.narrow_gap; контрольные слоты равны
 слотам забега 1. Пустой conditions
 при активном снимке - резерв без меры, не засчитано.
@@ -35,10 +37,9 @@ import sys
 
 
 MEASURE_ID = "countermeasure.welded_gap_v1"
-BASE_VARIATION = "open_gap"
-REPLACEMENT = "welded_gap"
-DEFAULT_CATALOG = frozenset({"open_gap", "welded_gap", "plain_fence", "gate_latch"})
-REQUIRED_TAG = "tag.passage.narrow_gap"
+ROOT = Path(__file__).resolve().parents[2]
+MEASURE_PATH = ROOT / "content" / "data" / "countermeasures" / f"{MEASURE_ID}.json"
+MODULES_DIR = ROOT / "content" / "data" / "modules"
 TAG_RE = re.compile(r"^tag\.passage\.[a-z0-9_]+$")
 IDENTITY = ("runSeed", "contentVersion", "stageId")
 
@@ -68,7 +69,18 @@ def mapping(value, where):
     return value
 
 
-def descriptor(value, where, catalog):
+def load_modules():
+    """moduleId -> множество variationId из content/data/modules/*.module.json."""
+    modules = {}
+    for path in sorted(MODULES_DIR.glob("*.module.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        modules[data["id"]] = frozenset(item["variationId"] for item in data["variations"])
+    if not modules:
+        raise ValueError(f"no module data in {MODULES_DIR}")
+    return modules
+
+
+def descriptor(value, where, catalog, modules=None):
     value = mapping(value, where)
     result = {}
     for key in IDENTITY:
@@ -81,15 +93,25 @@ def descriptor(value, where, catalog):
     if not isinstance(slots, list) or not slots:
         raise ValueError(f"{where}.slots: expected a non-empty array")
     result["slots"] = {}
+    result["placements"] = {}
     for index, slot in enumerate(slots):
         slot = mapping(slot, f"{where}.slots[{index}]")
         slot_id = text(slot.get("slotId"), f"{where}.slots[{index}].slotId")
         variation = text(slot.get("variationId"), f"{where}.slots[{index}].variationId")
         if slot_id in result["slots"]:
             raise ValueError(f"{where}.slots[{index}]: duplicate slotId {slot_id!r}")
-        if variation not in catalog:
+        module = slot.get("moduleId")
+        if (modules is not None and "rotation" in slot and module is not None
+                and (not isinstance(module, str) or module not in modules)):
+            raise ValueError(f"{where}.slots[{index}]: unknown moduleId {module!r}")
+        if modules is not None and isinstance(module, str) and module in modules:
+            if variation not in modules[module]:
+                raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r} "
+                                 f"for moduleId {module!r}")
+        elif variation not in catalog:
             raise ValueError(f"{where}.slots[{index}]: unknown variationId {variation!r}")
         result["slots"][slot_id] = variation
+        result["placements"][slot_id] = (slot.get("moduleId"), slot.get("rotation"))
     conditions = value.get("conditions")
     if not isinstance(conditions, list):
         raise ValueError(f"{where}.conditions: expected an array")
@@ -106,8 +128,17 @@ def descriptor(value, where, catalog):
 
 def recount(data):
     data = mapping(data, "input")
-    catalog = DEFAULT_CATALOG
-    if "catalog" in data:
+    measure = json.loads(MEASURE_PATH.read_text(encoding="utf-8"))
+    base = measure["target"]["variationId"]
+    replacement = measure["effect"]["replacementVariationId"]
+    required_tag = measure["trigger"]["escape_tag"]
+    catalog = {base, replacement, "plain_fence", "gate_latch"}
+    modules = None
+    if "catalog" not in data:
+        modules = load_modules()
+        for variations in modules.values():
+            catalog = catalog | variations
+    else:
         raw = data["catalog"]
         if not isinstance(raw, list) or not raw:
             raise ValueError("catalog: expected a non-empty array")
@@ -115,9 +146,9 @@ def recount(data):
     pair = data.get("descriptors")
     if not isinstance(pair, list) or len(pair) != 2:
         raise ValueError("descriptors: expected exactly two descriptors")
-    run1 = descriptor(pair[0], "descriptors[0]", catalog)
-    run2 = descriptor(pair[1], "descriptors[1]", catalog)
-    control = descriptor(data.get("controlRun"), "controlRun", catalog)
+    run1 = descriptor(pair[0], "descriptors[0]", catalog, modules)
+    run2 = descriptor(pair[1], "descriptors[1]", catalog, modules)
+    control = descriptor(data.get("controlRun"), "controlRun", catalog, modules)
     memory = mapping(data.get("memory"), "memory")
     if not TAG_RE.match(text(memory.get("escape_tag"), "memory.escape_tag")):
         raise ValueError("memory.escape_tag: expected tag.passage.<name>")
@@ -129,9 +160,11 @@ def recount(data):
             raise ValueError(f"validators.{key}: expected a boolean")
 
     reasons = []
-    if memory["escape_tag"] != REQUIRED_TAG:
+    if memory["escape_tag"] != required_tag:
         reasons.append(f"escape_tag {memory['escape_tag']!r} does not activate {MEASURE_ID} "
-                       f"(expected {REQUIRED_TAG!r})")
+                       f"(expected {required_tag!r})")
+    if run1["placements"] != run2["placements"] or run1["placements"] != control["placements"]:
+        reasons.append("slot modules or rotations differ")
     others = [cid for cid, _ in run2["conditions"] if cid != MEASURE_ID]
     if others:
         reasons.append(f"run 2 has other active conditions {others!r}, exactly one allowed")
@@ -155,9 +188,12 @@ def recount(data):
     elif target is not None and differing != [target]:
         reasons.append(f"descriptors differ in slots {differing!r}, not only target {target!r}")
     if target is not None:
-        if run1["slots"].get(target) != BASE_VARIATION or run2["slots"][target] != REPLACEMENT:
-            reasons.append(f"target slot {target!r} is not {BASE_VARIATION}->{REPLACEMENT}")
-        if control["slots"].get(target) != BASE_VARIATION:
+        module = run2["placements"][target][0]
+        if module is not None and module != measure["target"]["moduleId"]:
+            reasons.append(f"wrong module in target slot {target!r}")
+        if run1["slots"].get(target) != base or run2["slots"][target] != replacement:
+            reasons.append(f"target slot {target!r} is not {base}->{replacement}")
+        if control["slots"].get(target) != base:
             reasons.append("control run without the tag closed the gap")
     if control["slots"] != run1["slots"]:
         reasons.append("control run slots differ from run 1 (other slots must stay fixed)")

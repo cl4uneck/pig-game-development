@@ -103,6 +103,8 @@ def caption_errors(event, entry, captions):
         yield f"{event}: missing sound_id for critical sound"
         return
     key = f"a11y.sub.{sound_id}"
+    if entry.get("class") == "vote_result":
+        key += ".res"
     caption = entry.get("caption")
     if not isinstance(caption, dict) or caption.get("key") != key:
         yield f"{event}: expected caption.key {key}"

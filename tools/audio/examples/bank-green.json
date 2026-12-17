@@ -42,7 +42,7 @@
       "gameplay_critical": true,
       "distress": false,
       "caption": {
-        "key": "a11y.sub.sfx.vote.result"
+        "key": "a11y.sub.sfx.vote.result.res"
       }
     },
     "death_clip.electric_fence": {

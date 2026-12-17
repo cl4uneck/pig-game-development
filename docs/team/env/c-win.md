@@ -1,31 +1,11 @@
-# Среда C на c-win, 14 декабря 2026
+# Среда C на c-win, 16 декабря 2026
 
-**Проверка не пройдена.** В описи на коммите `dbc09b04a4a096bb6e6b900727d493dbd1828067`
-у C одна машина. Для [задачи №82](https://github.com/cl4uneck/pig-game-development/issues/82)
-нужен код 0. Команда `py -3 tools/env-check.py --write docs/team/env/c-win.json`
-вернула 1. [Отчёт профиля member](c-win.json) сохранён без изменений.
+Проверка профиля member пройдена: `py -3 tools/env-check.py --role member --write docs/team/env/c-win.json` вернула код 0. Результат сохранён в [c-win.json](c-win.json): `ok: true`, `missing_or_mismatched: []`, `human_pending: []`.
+
+Обязательные инструменты обнаружены и соответствуют требованиям. Unity preflight подтвердил вход, активную лицензию и принятие условий для Unity Editor 6000.3.30f1; `human_steps.unity.ready` и `terms` имеют значение `true`.
+
+Необязательные Blender, Claude Code и Codex CLI не обнаружены в PATH; на результат профиля member это не влияет. Данные учётной записи и лицензии в отчёт не включены.
 
 ## Шаг 0 для Windows
 
-Версия ОС и UBR из реестра подтверждают Windows 10, сборку `19045.6466`.
-`winget --version` показал `1.30.320`, выше минимума `1.6.2631`.
-Оба тома C и D используют NTFS. Требование инструкции Windows для блочного
-клонирования Dev Drive и unity-worktree-cow (сборка 26100) не выполнено.
-Проверки описи и защитных правил прошли с кодом 0
-(`py -3 .agents/skills/machine-inventory/scripts/merge_inventory.py --check`
-и `py -3 tools/install-agent-guards.py --check`).
-
-## Что осталось для повторной проверки
-
-| Компонент | Результат | Требуется |
-| --- | --- | --- |
-| Git LFS | 3.7.1 | 3.8.1 |
-| Unity CLI | Не найден в PATH и в стандартном каталоге установки | 1.3.0 |
-| Unity Editor | Без CLI версия не проверена | 6000.3.30f1 |
-| .NET SDK | `dotnet --list-sdks` вернул 0 и пустой список | 10.0.x |
-
-После настройки этих инструментов нужно повторить команду env-check выше.
-Проверка Unity preflight не состоялась, поэтому значения `false` в разделе
-`human_steps.unity` не подтверждают состояние учётной записи или лицензии.
-Вход, принятие условий и активация остаются за владельцем машины.
-Редактор не запускался, системные настройки не менялись.
+По описи от 14 декабря 2026: Windows 10, сборка 19045.6466; winget 1.30.320; тома C и D используют NTFS. Требование инструкции Windows для блочного клонирования Dev Drive и unity-worktree-cow (сборка 26100) не выполнено. Проверки описи и защитных правил тогда прошли с кодом 0 (`merge_inventory.py --check` и `tools/install-agent-guards.py --check`).

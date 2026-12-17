@@ -65,6 +65,13 @@ class SeedTestCase(unittest.TestCase):
         patcher = mock.patch.object(ss, "_sleep", lambda s: None)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.cfg_path = self.write_config({"frozen": False})
+
+    def write_config(self, slicing, name="swarm_config.json"):
+        cfg = {**lib.load_config(), "slicing": slicing}
+        path = self.dir / name
+        path.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+        return path
 
     def seed_file(self, objs=None, name="seed.json"):
         path = self.dir / name
@@ -74,8 +81,14 @@ class SeedTestCase(unittest.TestCase):
 
     def run_cmd(self, cmd, seed=None, *extra, gh=None):
         path = seed if isinstance(seed, Path) else self.seed_file(seed)
-        return ss.run(make_args(cmd, path, "--sleep", "0", *extra) if cmd == "apply"
-                      else make_args(cmd, path, *extra), gh or self.gh)
+        extra_list = list(extra)
+        cfg_args = ["--config", str(self.cfg_path)]
+        if "--config" in extra_list:
+            idx = extra_list.index("--config")
+            cfg_args = ["--config", extra_list[idx + 1]]
+            del extra_list[idx:idx + 2]
+        argv = make_args(cmd, path, "--sleep", "0", *extra_list) if cmd == "apply" else make_args(cmd, path, *extra_list)
+        return ss.run([*cfg_args, *argv], gh or self.gh)
 
     def by_id(self, id_):
         for n, i in self.gh.issues.items():
@@ -189,6 +202,14 @@ class TestValidate(SeedTestCase):
     def validate(self, objs, *extra):
         code, res = ss.run(make_args("validate", self.seed_file(objs), *extra))
         return code, res
+
+    def test_deps_cannot_be_silently_dropped_alongside_depends_on(self):
+        for command in ("validate", "plan", "apply"):
+            with self.subTest(command=command):
+                code, result = self.run_cmd(command, [obj("A", deps=["NEW"])], "--allow-missing-deps")
+                self.assertEqual(code, ss.EXIT_INVALID, result)
+                self.assertTrue(any("`deps`" in e and "`depends_on`" in e for e in result["errors"]))
+                self.assertEqual(self.gh.calls, [])
 
     def test_good_seed(self):
         code, res = self.validate(SEED)
@@ -535,7 +556,8 @@ class TestApply(SeedTestCase):
 
         waits = []
         with mock.patch.object(self.gh, "api", limited), mock.patch.object(ss, "_sleep", waits.append):
-            code, res = ss.run(make_args("apply", self.seed_file([obj("A0")]), "--sleep", "1.5"), self.gh)
+            code, res = ss.run(["--config", str(self.cfg_path),
+                                *make_args("apply", self.seed_file([obj("A0")]), "--sleep", "1.5")], self.gh)
         self.assertEqual(code, 0, res)
         self.assertEqual(res["retries"], 2)
         self.assertEqual(len(self.gh.issues), 1)
@@ -929,6 +951,88 @@ class TestExport(SeedTestCase):
         ss.run(["export", "--out", str(out)], self.gh)
         t = json.loads(out.read_text(encoding="utf-8"))["tasks"]
         self.assertEqual(t[0]["issue_state"], "closed")
+
+
+class TestSlicingFreeze(SeedTestCase):
+    def setUp(self):
+        super().setUp()
+        self.frozen_cfg = self.write_config({"frozen": True, "reason": "заморозка нарезки"}, "frozen.json")
+
+    def test_apply_blocks_new_tasks_before_first_post(self):
+        code, res = self.run_cmd("apply", [obj("A0")], "--config", str(self.frozen_cfg))
+        self.assertEqual(code, ss.EXIT_INVALID, res)
+        self.assertEqual(res["created"], [])
+        self.assertEqual(self.gh.issues, {})
+        self.assertFalse([c for c in self.gh.calls if c[0] != "GET"])
+        self.assertIn("slicing_frozen", res["errors"][0])
+        self.assertIn("--allow-while-frozen", res["errors"][0])
+
+    def test_apply_allow_while_frozen_creates_tasks(self):
+        code, res = self.run_cmd("apply", [obj("A0")], "--config", str(self.frozen_cfg), "--allow-while-frozen")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([c["id"] for c in res["created"]], ["A0"])
+
+    def test_apply_updates_existing_and_narrow_active_without_flag(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/x/**"])])
+        a1, _ = self.by_id("A1")
+        self.gh.issues[a1]["labels"] = [l for l in self.gh.issues[a1]["labels"] if l != "status:ready"] + ["status:claimed"]
+        proposed = [obj("A0", goal="Обновлённая цель"), obj("A1", files=["sim/x/core/Foo.cs"])]
+        code, res = self.run_cmd("apply", proposed, "--config", str(self.frozen_cfg), "--narrow-active", "A1")
+        self.assertEqual(code, 0, res)
+        self.assertEqual([u["id"] for u in res["updated"]], ["A0"])
+        self.assertEqual([z["id"] for z in res["zone_updated"]], ["A1"])
+
+    def test_limit_zero_mixed_seed_updates_existing_without_freeze_block(self):
+        self.run_cmd("apply", [obj("A0"), obj("A1", files=["sim/x/**"])])
+        a1, _ = self.by_id("A1")
+        self.gh.issues[a1]["labels"] = [l for l in self.gh.issues[a1]["labels"] if l != "status:ready"] + ["status:claimed"]
+        proposed = [obj("A0", goal="Обновлённая цель"), obj("A1", files=["sim/x/core/Foo.cs"]), obj("A2")]
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                self.gh.calls.clear()
+                code, res = self.run_cmd(cmd, proposed, "--config", str(self.frozen_cfg),
+                                         "--limit", "0", "--narrow-active", "A1")
+                self.assertEqual(code, 0, res)
+                self.assertEqual(res["created"], [])
+                self.assertEqual(res["deferred"], 1)
+                self.assertFalse(any("slicing_frozen" in w for w in res["warnings"]), res["warnings"])
+                self.assertFalse([c for c in self.gh.calls if c[0] == "POST"])
+                self.assertEqual([u["id"] for u in res["updated"]], ["A0"])
+                self.assertEqual([z["id"] for z in res["zone_updated"]], ["A1"])
+        with self.assertRaises(KeyError):
+            self.by_id("A2")
+        self.assertIn("Обновлённая цель", self.gh.issues[self.by_id("A0")[0]]["body"])
+
+    def test_positive_limit_with_new_task_still_blocks_before_post(self):
+        self.run_cmd("apply", [obj("A0")])
+        self.gh.calls.clear()
+        code, res = self.run_cmd("apply", [obj("A0", goal="Обновлённая цель"), obj("A2")],
+                                 "--config", str(self.frozen_cfg), "--limit", "1")
+        self.assertEqual(code, ss.EXIT_INVALID, res)
+        self.assertIn("slicing_frozen", res["errors"][0])
+        self.assertFalse([c for c in self.gh.calls if c[0] != "GET"])
+
+    def test_plan_when_frozen_returns_status_and_warning_only_for_new_tasks(self):
+        code, res = self.run_cmd("plan", [obj("A0")], "--config", str(self.frozen_cfg))
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["slicing_frozen"])
+        self.assertEqual(res["slicing_frozen_reason"], "заморозка нарезки")
+        self.assertTrue(any("slicing_frozen" in w for w in res["warnings"]), res["warnings"])
+        self.assertFalse([c for c in self.gh.calls if c[0] != "GET"])
+
+        self.run_cmd("apply", [obj("A0")])
+        code, res = self.run_cmd("plan", [obj("A0")], "--config", str(self.frozen_cfg))
+        self.assertEqual(code, 0, res)
+        self.assertTrue(res["slicing_frozen"])
+        self.assertFalse(any("slicing_frozen" in w for w in res["warnings"]), res["warnings"])
+
+    def test_invalid_slicing_config_returns_exit_invalid(self):
+        bad_cfg = self.write_config({"frozen": "yes"}, "bad.json")
+        for cmd in ("plan", "apply"):
+            with self.subTest(cmd=cmd):
+                code, res = self.run_cmd(cmd, [obj("A0")], "--config", str(bad_cfg))
+                self.assertEqual(code, ss.EXIT_INVALID, res)
+                self.assertTrue(res["errors"])
 
 
 if __name__ == "__main__":

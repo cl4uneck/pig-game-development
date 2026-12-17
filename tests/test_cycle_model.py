@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -19,6 +20,23 @@ import cycle_model  # noqa: E402
 
 
 class CycleModelUnitTests(unittest.TestCase):
+    def test_solo_full_ids_match_2daa986(self):
+        # SHA-256 записей и result_hash получены из 2daa986, seeds 0–9.
+        cases = [
+            ('breed.large_white', 'latch', 'A', 'neutral', '6482fc4095cbd3903eda54fd6751e15e173dd8790e3cc6f3d1ade7625fdb364b', 'ea37520b8dc4a873e000dc1b0cb37a33be2540f7c1da1e5839098a70d9b04fa2'),
+            ('breed.pot_bellied', 'small_gap', 'A', 'neutral', 'f5c2478b908c08d6b6608e1ee6f043a2aff2ff5ae3671d895b5baa17851c5636', 'd5612f8a9bfae249b902802afcc89947787bde8654ef2c333df4c614a1b063d8'),
+            ('breed.large_white', 'latch', None, 'T1', 'fc644683e5a53d463f0bd6b63adc356b68bac5a59d197053c71caac1d0d88c60', 'ea37520b8dc4a873e000dc1b0cb37a33be2540f7c1da1e5839098a70d9b04fa2'),
+            ('breed.pot_bellied', 'small_gap', None, 'T1', '0f9b7a485ad1d67e163ea9160bafab929295ee62a70493b587582a42f42213c2', 'd5612f8a9bfae249b902802afcc89947787bde8654ef2c333df4c614a1b063d8'),
+            ('breed.pot_bellied', 'detour', None, 'T1', '6d348c952f942566449984d34be72d8214ec961b11e397b273742ed3a2852434', 'f54789562616c81079d0b19ded6097de3a42c186a4f3bf27d9c6c2afc549d1b7'),
+        ]
+        for breed, route, ability, trait, records_hash, result_hash in cases:
+            with self.subTest(breed=breed, route=route, ability=ability):
+                report = cycle_model.run_benchmark(seeds_count=10, breed_ids=[breed], generation=3,
+                    litter_size=8, route=route, ability=ability, sire_trait=trait, include_runs=True)
+                records = json.dumps(report['runs'], sort_keys=True, separators=(',', ':')).encode()
+                self.assertEqual(hashlib.sha256(records).hexdigest(), records_hash)
+                self.assertEqual(report['result_hash'], result_hash)
+
     def test_solo_hash_and_m3_aliases(self):
         ids = ["breed.large_white", "breed.pot_bellied"]
         opts = dict(seeds_count=10, litter_size=8, include_runs=True)
@@ -293,6 +311,98 @@ class CycleModelUnitTests(unittest.TestCase):
             cycle_model.run_benchmark(seeds_count=5, policy_names=["unknown"])
         with self.assertRaises(ValueError):
             cycle_model.run_benchmark(seeds_count=5, breed_ids=["unknown"])
+
+
+class Q1ScoringTests(unittest.TestCase):
+    """Q1-граница модели 2.15: design/m4-economy-progression-invariants.md §13.7 и §14."""
+
+    def test_generation_mult_centi_table_from_14(self):
+        table = [cycle_model.generation_mult_centi(s) for s in range(5)]
+        self.assertEqual(table, [100, 102, 104, 106, 110])
+        # Рекорд вне таблицы отклоняем, не экстраполируем (§14, пределы R12).
+        for bad in (-1, 5, 10):
+            with self.assertRaises(ValueError):
+                cycle_model.generation_mult_centi(bad)
+
+    def test_trait_mult_centi_table_from_133_and_134(self):
+        f = cycle_model.trait_mult_centi
+        # Нет действующих пакетов или off — нейтральный 100.
+        self.assertEqual(f((), "full"), 100)
+        self.assertEqual(f(("neutral",), "full"), 100)
+        self.assertEqual(f(("T1", "T3"), "off"), 100)
+        # Один пакет: T3 -> 105, T1 или T2 -> 110.
+        self.assertEqual(f(("T3",), "reduced"), 105)
+        self.assertEqual(f(("T1",), "full"), 110)
+        self.assertEqual(f(("T2",), "full"), 110)
+        # Сумма разных групп и предел 120.
+        self.assertEqual(f(("T1", "T3"), "full"), 115)
+        self.assertEqual(f(("T2", "T3"), "full"), 115)
+        self.assertEqual(f(("T1", "T2", "T3"), "full"), 120)
+        # Повтор одного ID считается один раз.
+        self.assertEqual(f(("T1", "T1"), "full"), 110)
+        # Неизвестный пакет — ошибка данных, не молчаливый ноль.
+        with self.assertRaises(ValueError):
+            f(("T9",), "full")
+
+    def test_q1_score_reproduces_137_boundary_examples(self):
+        # Побег со стадий 1–4 при 100/100/100: 140; 206; 295; 630.
+        self.assertEqual(
+            [cycle_model.q1_score(s, "escape", 100, 100, 100) for s in (1, 2, 3, 4)],
+            [140, 206, 295, 630],
+        )
+        # Смерть, стадия 3, мангалица, рекорд 1, T3: 125, не 126.
+        death = cycle_model.q1_score(3, "death", 120, 102, 105)
+        self.assertEqual(death, 125)
+        self.assertNotEqual(death, 126)
+        # Бойня, стадия 3, рекорд 3, off: 104.
+        self.assertEqual(cycle_model.q1_score(3, "slaughter", 100, 106, 100), 104)
+
+    def test_q1_score_reproduces_14_transition_examples(self):
+        # Мангалица T1+T3 в full без прошлого побега: 869; следующий помёт с рекордом 4: 956.
+        self.assertEqual(cycle_model.q1_score(4, "escape", 120, 100, 115), 869)
+        self.assertEqual(cycle_model.q1_score(4, "escape", 120, 110, 115), 956)
+
+    def test_q1_mode_derives_multipliers_in_simulate_run(self):
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        # Гарантированный побег на стадии 1: 140 × gen × trait.
+        cfg = dict(cycle_model.DEFAULT_CONFIG, escape_success_prob=[1.0] * 4)
+        pol = cycle_model.POLICIES["P1_early_stage1"]
+
+        # reduced + T3 (G3): trait 105; рекорд 3: gen 106 -> 140 × 1,06 × 1,05 = 155,82 -> 156.
+        run = cycle_model.simulate_run(0, pol, breed, generation=3, meta_mode="reduced", sire_trait="T3",
+                                       q1_mode=True, best_escape_stage=3, cfg=cfg)
+        self.assertEqual(run.outcome, "escape")
+        self.assertEqual(run.traits, ("T3",))
+        self.assertEqual(run.score, 156.0)
+
+        # off подавляет черты, но не учёт достижений: 140 × 1,06 = 148,4 -> 148.
+        off = cycle_model.simulate_run(0, pol, breed, meta_mode="off", sire_trait="T3",
+                                       q1_mode=True, best_escape_stage=3, cfg=cfg)
+        self.assertEqual((off.outcome, off.traits, off.score), ("escape", (), 148.0))
+
+        # Без рекорда и без черт — базовые 140.
+        plain = cycle_model.simulate_run(0, pol, breed, q1_mode=True, cfg=cfg)
+        self.assertEqual(plain.score, 140.0)
+
+        # Некорректный рекорд отклоняем до расчёта.
+        with self.assertRaises(ValueError):
+            cycle_model.simulate_run(0, pol, breed, q1_mode=True, best_escape_stage=5)
+
+    def test_default_m3_mode_keeps_fixed_multipliers_and_hashes(self):
+        # Без q1_mode множители остаются фиксированными 1.0 из конфига.
+        breed = cycle_model.load_breeds()["breed.landrace"]
+        cfg = dict(cycle_model.DEFAULT_CONFIG, escape_success_prob=[1.0] * 4)
+        pol = cycle_model.POLICIES["P1_early_stage1"]
+        run = cycle_model.simulate_run(0, pol, breed, meta_mode="reduced", sire_trait="T3",
+                                       best_escape_stage=3, cfg=cfg)
+        self.assertEqual(run.score, 140.0)
+        # Без q1_mode рекорд игнорируется: M3 сохраняет фиксированные 1.0 из
+        # конфига и прежний result_hash (пиннед-хэши M3 проверяют тесты выше).
+        opts = dict(seeds_count=10, policy_names=["P1_early_stage1"], breed_ids=["breed.landrace"])
+        self.assertEqual(
+            cycle_model.run_benchmark(**opts)["result_hash"],
+            cycle_model.run_benchmark(best_escape_stage=4, **opts)["result_hash"],
+        )
 
 
 class CycleModelCliTests(unittest.TestCase):

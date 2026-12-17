@@ -19,11 +19,15 @@
     "milestones_global": null,
     "subagents_per_session": 6,
     "open_prs_per_contributor": null,
-    "queue_min_ready": 12,
+    "queue_min_ready": 50,
     "quota_stop_percent": 10,
     "quota_economy_percent": 20,
     "quota_stop_weekly_percent": 5,
     "quota_finish_only_weekly_percent": 10
+  },
+  "slicing": {
+    "frozen": true,
+    "reason": "временная заморозка нарезки (указание O, 17.12.2026)"
   },
   "participants": {
     "o-e-lytvynskyi": "O",

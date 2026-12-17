@@ -1,0 +1,84 @@
+from __future__ import annotations
+import sys
+sys.dont_write_bytecode = True
+
+import json
+import os
+from pathlib import Path
+import uuid
+from datetime import datetime, timezone
+
+from .constants import DEV_REPO_ID, now_utc
+from .security import redact_value
+from .storage import AnalyticsPaths, OutboxQueue, write_json
+
+
+def _enabled(repo_root):
+    if os.environ.get("DEV_ANALYTICS_DISABLE_HOOKS") == "1":
+        return False
+    root = Path(repo_root)
+    if os.environ.get("DEV_ANALYTICS_LOCAL_DIR") or not (root / ".git").exists():
+        return True
+    try:
+        return ".analytics-local" in (root / ".gitignore").read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def emit_hook_event(repo_root: Path, event_type: str, payload: dict, *, contributor=None, machine=None, repository_id=DEV_REPO_ID, milestone_id=None, task_id=None, issue_id=None, pr_id=None, commit_sha=None, run_id=None, session_id=None, parent_run_id=None, source_id="cli_hook", unique_key=None, occurred_at=None) -> bool:
+    try:
+        if not _enabled(repo_root):
+            return False
+        event = dict(event_type=event_type, payload=payload, contributor=contributor or "unknown", machine=machine, repository_id=repository_id, milestone_id=milestone_id, task_id=task_id, issue_id=issue_id, pr_id=pr_id, commit_sha=commit_sha, run_id=run_id, session_id=session_id, parent_run_id=parent_run_id, source_id=source_id, occurred_at=occurred_at or now_utc())
+        if unique_key is not None:
+            event["unique_key"] = unique_key
+        OutboxQueue(AnalyticsPaths(repo_root).local_dir).enqueue(
+            redact_value(event), nonblocking=True, fast_append=True
+        )
+        return True
+    except Exception:
+        return False
+
+
+def save_active_session_pointer(repo_root: Path, *, session_id: str, session_path: str, contributor: str, milestone: str, machine: str | None = None, parent_run_id: str | None = None) -> None:
+    try:
+        if _enabled(repo_root):
+            write_json(AnalyticsPaths(repo_root).local_dir / "active_session.json", dict(session_id=session_id, session_path=str(session_path), contributor=contributor, milestone=milestone, machine=machine, parent_run_id=parent_run_id))
+    except Exception:
+        pass
+
+
+def load_active_session_pointer(repo_root: Path) -> dict | None:
+    try:
+        if not _enabled(repo_root):
+            return None
+        data = json.loads((AnalyticsPaths(repo_root).local_dir / "active_session.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def clear_active_session_pointer(repo_root: Path) -> None:
+    try:
+        if _enabled(repo_root):
+            (AnalyticsPaths(repo_root).local_dir / "active_session.json").unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def ensure_active_session(repo_root: Path, *, contributor: str | None = None, milestone: str = "swarm", branch: str | None = None) -> dict | None:
+    try:
+        if not _enabled(repo_root):
+            return None
+        pointer = load_active_session_pointer(repo_root)
+        if pointer and Path(pointer["session_path"]).is_file():
+            return pointer
+        contributor = contributor or "unknown"
+        date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        sid = f"{date}_{contributor}_{milestone}_{uuid.uuid4().hex[:6]}"
+        path = AnalyticsPaths(repo_root).local_dir / "sessions" / (sid + ".json")
+        write_json(path, dict(schema_version=2, session_id=sid, date=date, contributor=contributor, milestone=milestone, branch=branch or "unknown", worktree=True, base_sha="unknown", orchestrator_model="unknown", orchestrator_effort="high", tasks=[]))
+        save_active_session_pointer(repo_root, session_id=sid, session_path=str(path), contributor=contributor, milestone=milestone)
+        return load_active_session_pointer(repo_root)
+    except Exception:
+        return None

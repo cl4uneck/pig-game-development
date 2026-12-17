@@ -7,7 +7,7 @@ using Sim.Core.Bots;
 
 namespace Sim.Runner;
 
-/// <summary>Runner mode: herd micro-benchmark (2.0), layout generation report, T0 rewind, sibling model cost, Test API.</summary>
+/// <summary>Runner mode: herd micro-benchmark (2.0), layout generation report, T0 rewind, sibling model cost, Test API, fork, M4 corpus.</summary>
 internal enum RunnerMode
 {
     Herd,
@@ -15,15 +15,17 @@ internal enum RunnerMode
     Rewind,
     Siblings,
     Api,
+    Fork,
+    Corpus,
 }
 
 internal sealed record RunnerOptions(
     ulong[] Seeds, int Jobs, int Repeat, string? ReportPath, bool Bench, int? Port, string? LobbyKey)
 {
     internal const string Usage =
-        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
-        "[--jobs N] [--repeat K] [--report ABSOLUTE_PATH] [--summary ABSOLUTE_PATH] [--port 0..65535] [--lobby-key KEY] " +
-        "[--content DIR] [--stage STAGE_ID] [--minutes M] [--players P] [--siblings N|N,N] " +
+        "Sim.Runner [--mode herd|levelgen|rewind|siblings|api|fork|corpus] [--bench] [--pigs 100] [--seeds SEED|FIRST..LAST|SEED,SEED] " +
+        "[--jobs N] [--repeat K] [--report ABSOLUTE_PATH] [--summary ABSOLUTE_PATH] [--manifest ABSOLUTE_PATH] [--jsonl ABSOLUTE_PATH] " +
+        "[--port 0..65535] [--lobby-key KEY] [--content DIR] [--stage STAGE_ID] [--b9] [--minutes M] [--players P] [--siblings N|N,N] " +
         "[--sibling-model accumulator|full] [--policy idle|wander|forage|route]";
 
     private const int MaxRuns = 10_000;
@@ -31,11 +33,17 @@ internal sealed record RunnerOptions(
     private static readonly HashSet<string> KnownOptions = new(StringComparer.Ordinal)
     {
         "--bench", "--pigs", "--seeds", "--jobs", "--repeat", "--port", "--lobby-key", "--report", "--summary", "--mode",
-        "--content", "--stage", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
+        "--manifest", "--jsonl", "--content", "--stage", "--b9", "--minutes", "--players", "--siblings", "--sibling-model", "--policy",
     };
 
     public RunnerMode Mode { get; init; } = RunnerMode.Herd;
+    public ulong? ForkSeed { get; init; }
     public string? SummaryPath { get; init; }
+    public string? ManifestPath { get; init; }
+    public string? JsonlPath { get; init; }
+    public bool HasExplicitSeeds { get; init; }
+    public bool HasExplicitPolicy { get; init; }
+    public bool B9 { get; init; }
     public string? ContentDir { get; init; }
     public string StageId { get; init; } = "stage.farm_1";
     public int Minutes { get; init; } = 15;
@@ -57,6 +65,8 @@ internal sealed record RunnerOptions(
         int repeat = 1;
         string? reportPath = null;
         string? summaryPath = null;
+        string? manifestPath = null;
+        string? jsonlPath = null;
         bool bench = false;
         int? port = null;
         string? lobbyKey = null;
@@ -85,11 +95,11 @@ internal sealed record RunnerOptions(
                 throw new ArgumentException($"Unknown option at position {i + 1}");
             if (!seen.Add(flag))
                 throw new ArgumentException($"Duplicate option: {flag}");
-            if (flag == "--bench")
+            if (flag is "--bench" or "--b9")
             {
                 if (inlineValue is not null)
-                    throw new ArgumentException("--bench takes no value");
-                bench = true;
+                    throw new ArgumentException($"{flag} takes no value");
+                if (flag == "--bench") bench = true;
                 reportArguments.Add(flag);
                 continue;
             }
@@ -116,6 +126,8 @@ internal sealed record RunnerOptions(
                     break;
                 case "--report": reportPath = AbsolutePath(flag, value); break;
                 case "--summary": summaryPath = AbsolutePath(flag, value); break;
+                case "--manifest": manifestPath = AbsolutePath(flag, value); break;
+                case "--jsonl": jsonlPath = AbsolutePath(flag, value); break;
                 case "--mode":
                     mode = value switch
                     {
@@ -124,7 +136,9 @@ internal sealed record RunnerOptions(
                         "rewind" => RunnerMode.Rewind,
                         "siblings" => RunnerMode.Siblings,
                         "api" => RunnerMode.Api,
-                        _ => throw new ArgumentException("--mode requires herd, levelgen, rewind, siblings or api"),
+                        "fork" => RunnerMode.Fork,
+                        "corpus" => RunnerMode.Corpus,
+                        _ => throw new ArgumentException("--mode requires herd, levelgen, rewind, siblings, api, fork or corpus"),
                     };
                     break;
                 case "--content": content = value; break;
@@ -153,16 +167,44 @@ internal sealed record RunnerOptions(
             }
         }
 
+        if (seen.Contains("--b9") && (mode != RunnerMode.LevelGen || seeds.Length != 1 || repeat != 1 ||
+            summaryPath is null || (seen.Contains("--policy") && policy != T0Bot.Route)))
+            throw new ArgumentException("--b9 requires --mode levelgen, one seed, one run, --summary and route policy");
         if (seeds.Length > MaxRuns / repeat)
             throw new ArgumentException($"--seeds × --repeat may specify at most {MaxRuns} runs");
         if (bench && mode != RunnerMode.Herd)
             throw new ArgumentException("--bench applies to --mode herd only");
         if (mode != RunnerMode.Siblings && siblings.Length != 1)
             throw new ArgumentException("--siblings takes a list only in --mode siblings");
+        if (mode == RunnerMode.Fork && (seeds.Length != 1 || seen.Any(flag => flag is not ("--mode" or "--report" or "--seeds"))))
+            throw new ArgumentException("--mode fork accepts only --report and an optional single --seeds value");
+        if (mode != RunnerMode.Corpus && (manifestPath is not null || jsonlPath is not null))
+            throw new ArgumentException("--manifest and --jsonl apply to --mode corpus only");
+        if (mode == RunnerMode.Corpus)
+        {
+            if (manifestPath is null)
+                throw new ArgumentException("--mode corpus requires --manifest");
+            if (jsonlPath is null && reportPath is null)
+                throw new ArgumentException("--mode corpus requires --jsonl or --report");
+            if (repeat != 1)
+                throw new ArgumentException("--mode corpus requires --repeat 1");
+            if (summaryPath is not null)
+                throw new ArgumentException("--mode corpus writes JSONL with --jsonl and v1 report with --report, not --summary");
+            if (port is not null || lobbyKey is not null)
+                throw new ArgumentException("--port and --lobby-key do not apply to --mode corpus");
+            if (seen.Contains("--players"))
+                throw new ArgumentException("--mode corpus reads players per seed from --manifest, not --players");
+        }
         return new RunnerOptions(seeds, jobs, repeat, reportPath, bench, port, lobbyKey)
         {
             Mode = mode,
+            ForkSeed = mode == RunnerMode.Fork && seen.Contains("--seeds") ? seeds[0] : null,
             SummaryPath = summaryPath,
+            ManifestPath = manifestPath,
+            JsonlPath = jsonlPath,
+            HasExplicitSeeds = seen.Contains("--seeds"),
+            HasExplicitPolicy = seen.Contains("--policy"),
+            B9 = seen.Contains("--b9"),
             ContentDir = content,
             StageId = stage,
             Minutes = minutes,

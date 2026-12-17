@@ -10,6 +10,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import unity_slots  # noqa: E402
 import whoami  # noqa: E402
+from unittest import mock
 
 MACHINES = """\
 reference_pc:
@@ -68,6 +69,30 @@ class TotalSlots(unittest.TestCase):
 
 
 class RunningEditors(unittest.TestCase):
+    @mock.patch.object(unity_slots.os, "name", "posix")
+    def test_workers_do_not_consume_slots(self):
+        mac = "/Applications/Unity/Hub/Editor/6000.0.40f1/Unity.app/Contents/MacOS/Unity"
+        linux = "/opt/unity/Editor/Unity"
+        ps = "\n".join([
+            f"{mac} -projectPath /tmp/AssetImportWorker0/game -batchmode",
+            f"{mac} -projectPath /tmp/game -assetImportWorker -workerId 0 -batchmode",
+            f"{linux} -projectPath /tmp/game -name AssetImportWorker0 -batchmode",
+            f"{linux} -projectPath /tmp/second -batchmode",
+            f"{linux} -projectPath /tmp/assetImportWorker-game -name MainEditor",
+            "/usr/bin/python3 -projectPath /tmp/game",
+        ])
+        self.assertEqual(unity_slots.count_running_editors(ps), 3)
+
+    @mock.patch.object(unity_slots.os, "name", "posix")
+    def test_only_workers_and_other_processes(self):
+        ps = "/opt/unity/Editor/Unity -projectPath /tmp/game -name AssetImportWorker1\n/usr/bin/python3 other.py"
+        self.assertEqual(unity_slots.count_running_editors(ps), 0)
+
+    @mock.patch.object(unity_slots.os, "name", "nt")
+    def test_windows_counts_all_unity_exe_conservatively(self):
+        ps = '"Unity.exe","100","Console","1","500,000 K"\n"Unity.exe","101","Console","1","100,000 K"\n"Unity Hub.exe","102","Console","1","50,000 K"'
+        self.assertEqual(unity_slots.count_running_editors(ps), 2)
+
     def test_counts_only_editors(self):
         if unity_slots.os.name == "nt":
             self.skipTest("posix ps format")

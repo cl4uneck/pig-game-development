@@ -43,7 +43,7 @@
 | `ART-S<N>`, `ANIM-<S/O/ALL><N>` | Приёмка арта и анимации | `docs/cards/art-acceptance-S.md`, `docs/cards/anim-acceptance-S.md` |
 | `L-NN` | Steamworks, юридическое, архитектурные решения O | `docs/cards/L-steam-legal.md` |
 | `C-00` | Первая карточка: перенос инструментария в репозиторий игры | `docs/cards/00-bootstrap.md` |
-| `C-NN` | Кооп через Steam, раннер, устройства, люди | `docs/cards/C-coop-qa.md` |
+| `C-NN` | Кооп через Steam, локальные GPU-проверки, устройства, люди | `docs/cards/C-coop-qa.md` |
 | `ALL-NN` | Решения всех троих | `docs/cards/ALL-decisions.md` |
 
 Сводка всех карточек и покрытие пунктов обзора — `docs/cards/INDEX.md`.

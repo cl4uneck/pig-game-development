@@ -23,7 +23,8 @@ namespace Sim.Core
         OnCooldown = 2,
         InsufficientWeight = 3,
         InsufficientStamina = 4,
-        InvalidInput = 5
+        InvalidInput = 5,
+        Busy = 6
     }
 
     public readonly struct DiscoveryKey : IEquatable<DiscoveryKey>
@@ -95,6 +96,7 @@ namespace Sim.Core
         public string Id { get; }
         public string ExclusiveGroup { get; }
         public bool IsNeutral { get; }
+        public int BonusCenti { get; }
         public float DurationMultiplier { get; }
         public float NoiseMultiplier { get; }
         public float StaminaCostMultiplier { get; }
@@ -107,7 +109,8 @@ namespace Sim.Core
             float durationMultiplier = 1.0f,
             float noiseMultiplier = 1.0f,
             float staminaCostMultiplier = 1.0f,
-            float cooldownMultiplier = 1.0f)
+            float cooldownMultiplier = 1.0f,
+            int bonusCenti = 0)
         {
             if (string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("Trait id must not be empty.", nameof(id));
@@ -119,6 +122,9 @@ namespace Sim.Core
 
             Id = id;
             ExclusiveGroup = exclusiveGroup ?? string.Empty;
+            if (bonusCenti < 0 || (isNeutral && bonusCenti != 0))
+                throw new ArgumentOutOfRangeException(nameof(bonusCenti));
+            BonusCenti = bonusCenti;
             IsNeutral = isNeutral;
             DurationMultiplier = durationMultiplier;
             NoiseMultiplier = noiseMultiplier;
@@ -229,6 +235,32 @@ namespace Sim.Core
         public AbilityDefinition? ActiveAbility { get; }
         public TraitDefinition? InheritedAncestorTrait { get; }
 
+        public int TraitMultCenti => ComputeTraitMult(CaptureTraits());
+
+        // ResolveLoadout already handles exclusive groups and ancestor replacement.
+        internal Dictionary<string, int> CaptureTraits()
+        {
+            var bonuses = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (Mode == MetaProgressionMode.Off || Generation == 1) return bonuses;
+
+            int slots = Mode == MetaProgressionMode.Reduced
+                ? BreedLoadoutEvaluator.MaxActiveTraitsReduced : BreedLoadoutEvaluator.MaxActiveTraitsFull;
+            for (int i = 0; i < Math.Min(slots, ActiveTraits.Count); i++)
+            {
+                var trait = ActiveTraits[i];
+                if (!trait.IsNeutral) bonuses[trait.Id] = trait.BonusCenti;
+            }
+            return bonuses;
+        }
+
+        internal static int ComputeTraitMult(Dictionary<string, int> bonuses)
+        {
+            const int maxCenti = 120;
+            long total = 100;
+            foreach (int bonus in bonuses.Values) total += bonus;
+            return (int)Math.Min(maxCenti, total);
+        }
+
         public ResolvedLoadout(
             string breedId,
             int generation,
@@ -271,10 +303,20 @@ namespace Sim.Core
 
     public sealed class PigResourceState
     {
-        public float WeightKg { get; private set; }
-        public float Stamina { get; private set; }
-        public float MaxStamina { get; }
-        public float CooldownRemainingSeconds { get; private set; }
+        private readonly AbilityResourceBinding? _binding;
+        private float _weightKg;
+        private float _stamina;
+        private readonly float _maxStamina;
+        private float _cooldownRemainingSeconds;
+
+        internal AbilityResourceBinding? Binding => _binding;
+
+        public float WeightKg => _binding != null ? (float)_binding.Body.Weight : _weightKg;
+        public float Stamina => _binding != null ? (float)_binding.Body.Stamina : _stamina;
+        public float MaxStamina => _binding != null ? (float)_binding.Body.StaminaMax : _maxStamina;
+        public float CooldownRemainingSeconds => _binding != null
+            ? (float)SimTick.ToSeconds(_binding.Body.CooldownTicksRemaining)
+            : _cooldownRemainingSeconds;
 
         public PigResourceState(float weightKg, float stamina, float maxStamina = 100.0f, float cooldownRemainingSeconds = 0.0f)
         {
@@ -287,10 +329,15 @@ namespace Sim.Core
             if (float.IsNaN(cooldownRemainingSeconds) || float.IsInfinity(cooldownRemainingSeconds) || cooldownRemainingSeconds < 0f)
                 throw new ArgumentOutOfRangeException(nameof(cooldownRemainingSeconds), cooldownRemainingSeconds, "Cooldown must be finite and >= 0.");
 
-            WeightKg = weightKg;
-            Stamina = stamina;
-            MaxStamina = maxStamina;
-            CooldownRemainingSeconds = cooldownRemainingSeconds;
+            _weightKg = weightKg;
+            _stamina = stamina;
+            _maxStamina = maxStamina;
+            _cooldownRemainingSeconds = cooldownRemainingSeconds;
+        }
+
+        internal PigResourceState(AbilityResourceBinding binding)
+        {
+            _binding = binding ?? throw new ArgumentNullException(nameof(binding));
         }
 
         public void TickCooldown(float deltaSeconds)
@@ -298,14 +345,23 @@ namespace Sim.Core
             if (float.IsNaN(deltaSeconds) || float.IsInfinity(deltaSeconds) || deltaSeconds < 0f)
                 throw new ArgumentOutOfRangeException(nameof(deltaSeconds), deltaSeconds, "DeltaSeconds must be finite and >= 0.");
 
-            CooldownRemainingSeconds = Math.Max(0f, CooldownRemainingSeconds - deltaSeconds);
+            if (_binding != null)
+            {
+                double rawTicks = Math.Round((double)deltaSeconds * SimTick.Hz);
+                int remaining = _binding.Body.CooldownTicksRemaining;
+                int ticks = rawTicks >= remaining ? remaining : (int)rawTicks;
+                _binding.Body.AdvanceCooldownTicks(ticks);
+                return;
+            }
+
+            _cooldownRemainingSeconds = Math.Max(0f, _cooldownRemainingSeconds - deltaSeconds);
         }
 
         internal void ApplyAbilityCost(float weightCostKg, float staminaCost, float cooldownSeconds)
         {
-            WeightKg -= weightCostKg;
-            Stamina -= staminaCost;
-            CooldownRemainingSeconds = cooldownSeconds;
+            _weightKg = Math.Max(0f, _weightKg - weightCostKg);
+            _stamina = Math.Max(0f, _stamina - staminaCost);
+            _cooldownRemainingSeconds = cooldownSeconds;
         }
     }
 
@@ -503,8 +559,36 @@ namespace Sim.Core
             if (resources == null)
                 throw new ArgumentNullException(nameof(resources));
 
+            double costMultiplier = resources.Binding != null ? resources.Binding.CostMultiplier : 1.0;
+            return TryActivateAbility(loadout, resources, costMultiplier);
+        }
+
+        public static AbilityActivationResult TryActivateAbility(
+            ResolvedLoadout loadout,
+            PigResourceState resources,
+            double staminaCostMultiplier)
+        {
+            if (loadout == null)
+                throw new ArgumentNullException(nameof(loadout));
+            if (resources == null)
+                throw new ArgumentNullException(nameof(resources));
+
+            AbilityResourceBinding? binding = resources.Binding;
+            if (binding != null)
+            {
+                binding.Body.ValidateCostMultiplier(staminaCostMultiplier);
+            }
+            else if (double.IsNaN(staminaCostMultiplier) || double.IsInfinity(staminaCostMultiplier) || staminaCostMultiplier < 0.0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(staminaCostMultiplier), staminaCostMultiplier,
+                    "Multiplier must be finite and non-negative.");
+            }
+
             if (loadout.ActiveAbility == null)
                 return AbilityActivationResult.Failed(AbilityActivationFailure.NoAbility);
+
+            if (binding != null)
+                return TryActivateBoundAbility(loadout, binding.Body, staminaCostMultiplier);
 
             if (resources.CooldownRemainingSeconds > 0f)
                 return AbilityActivationResult.Failed(AbilityActivationFailure.OnCooldown);
@@ -515,9 +599,10 @@ namespace Sim.Core
                 baseNoise: 0f,
                 useActiveAbility: true);
 
-            if (float.IsNaN(eval.AbilityWeightCostKg) || float.IsInfinity(eval.AbilityWeightCostKg) || eval.AbilityWeightCostKg < 0f ||
-                float.IsNaN(eval.AbilityStaminaCost) || float.IsInfinity(eval.AbilityStaminaCost) || eval.AbilityStaminaCost < 0f ||
-                float.IsNaN(eval.AbilityCooldownSeconds) || float.IsInfinity(eval.AbilityCooldownSeconds) || eval.AbilityCooldownSeconds < 0f)
+            double scaledStamina = (double)eval.AbilityStaminaCost * staminaCostMultiplier;
+            float staminaCost = (float)scaledStamina;
+            if (!IsValidAbilityEval(eval) || double.IsNaN(scaledStamina) || double.IsInfinity(scaledStamina) ||
+                float.IsNaN(staminaCost) || float.IsInfinity(staminaCost) || staminaCost < 0f)
             {
                 return AbilityActivationResult.Failed(AbilityActivationFailure.InvalidInput);
             }
@@ -525,12 +610,73 @@ namespace Sim.Core
             if (resources.WeightKg < eval.AbilityWeightCostKg)
                 return AbilityActivationResult.Failed(AbilityActivationFailure.InsufficientWeight);
 
-            if (resources.Stamina < eval.AbilityStaminaCost)
+            if (resources.Stamina < staminaCost)
                 return AbilityActivationResult.Failed(AbilityActivationFailure.InsufficientStamina);
 
-            resources.ApplyAbilityCost(eval.AbilityWeightCostKg, eval.AbilityStaminaCost, eval.AbilityCooldownSeconds);
-            return AbilityActivationResult.Success(eval.AbilityWeightCostKg, eval.AbilityStaminaCost, eval.AbilityCooldownSeconds);
+            resources.ApplyAbilityCost(eval.AbilityWeightCostKg, staminaCost, eval.AbilityCooldownSeconds);
+            return AbilityActivationResult.Success(eval.AbilityWeightCostKg, staminaCost, eval.AbilityCooldownSeconds);
         }
+
+        private static AbilityActivationResult TryActivateBoundAbility(
+            ResolvedLoadout loadout,
+            BodyResources body,
+            double staminaCostMultiplier)
+        {
+            if (body.IsActing)
+                return AbilityActivationResult.Failed(AbilityActivationFailure.Busy);
+
+            if (body.CooldownTicksRemaining > 0)
+                return AbilityActivationResult.Failed(AbilityActivationFailure.OnCooldown);
+
+            ActionEvaluationResult eval = EvaluateAction(
+                loadout,
+                baseDurationSeconds: 0f,
+                baseNoise: 0f,
+                useActiveAbility: true);
+
+            if (!IsValidAbilityEval(eval))
+                return AbilityActivationResult.Failed(AbilityActivationFailure.InvalidInput);
+
+            double weightCostKg = (double)eval.AbilityWeightCostKg;
+            double staminaCost = (double)eval.AbilityStaminaCost * staminaCostMultiplier;
+            double rawCooldownTicks = Math.Round((double)eval.AbilityCooldownSeconds * SimTick.Hz);
+
+            if (double.IsNaN(staminaCost) || double.IsInfinity(staminaCost) || staminaCost < 0.0 ||
+                double.IsNaN(rawCooldownTicks) || double.IsInfinity(rawCooldownTicks) ||
+                rawCooldownTicks < 0.0 || rawCooldownTicks > int.MaxValue)
+            {
+                return AbilityActivationResult.Failed(AbilityActivationFailure.InvalidInput);
+            }
+
+            if (body.StrictPaidAbility && (weightCostKg <= 0.0 || staminaCost <= 0.0))
+                return AbilityActivationResult.Failed(AbilityActivationFailure.InvalidInput);
+
+            int cooldownTicks = (int)rawCooldownTicks;
+            BodyActionResult result = body.TryApplyAbilityCost(weightCostKg, staminaCost, cooldownTicks);
+            switch (result)
+            {
+                case BodyActionResult.Started:
+                    return AbilityActivationResult.Success(
+                        eval.AbilityWeightCostKg,
+                        (float)staminaCost,
+                        (float)SimTick.ToSeconds(cooldownTicks));
+                case BodyActionResult.Busy:
+                    return AbilityActivationResult.Failed(AbilityActivationFailure.Busy);
+                case BodyActionResult.OnCooldown:
+                    return AbilityActivationResult.Failed(AbilityActivationFailure.OnCooldown);
+                case BodyActionResult.NotEnoughWeight:
+                    return AbilityActivationResult.Failed(AbilityActivationFailure.InsufficientWeight);
+                case BodyActionResult.NotEnoughStamina:
+                    return AbilityActivationResult.Failed(AbilityActivationFailure.InsufficientStamina);
+                default:
+                    return AbilityActivationResult.Failed(AbilityActivationFailure.InvalidInput);
+            }
+        }
+
+        private static bool IsValidAbilityEval(ActionEvaluationResult eval) =>
+            !float.IsNaN(eval.AbilityWeightCostKg) && !float.IsInfinity(eval.AbilityWeightCostKg) && eval.AbilityWeightCostKg >= 0f &&
+            !float.IsNaN(eval.AbilityStaminaCost) && !float.IsInfinity(eval.AbilityStaminaCost) && eval.AbilityStaminaCost >= 0f &&
+            !float.IsNaN(eval.AbilityCooldownSeconds) && !float.IsInfinity(eval.AbilityCooldownSeconds) && eval.AbilityCooldownSeconds >= 0f;
 
         private static IReadOnlyList<TraitDefinition> MergeTraits(TraitDefinition boarTrait, TraitDefinition? ancestorTrait)
         {

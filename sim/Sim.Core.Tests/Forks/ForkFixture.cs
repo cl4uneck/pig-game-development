@@ -82,10 +82,10 @@ internal sealed class ForkFixture
 
     public static ForkFixture Load() => new(ReadJson());
 
-    public ForkFixture(JsonObject root)
+    public ForkFixture(JsonObject root, ulong? seed = null)
     {
         FixtureId = Str(root, "fixtureId");
-        Seed = root["seed"]!.GetValue<ulong>();
+        Seed = seed ?? root["seed"]!.GetValue<ulong>();
         JsonObject fork = root["fork"]!.AsObject();
         ForkId = Str(fork, "id");
         TriggerKeyPointId = Str(fork["trigger"]!, "nodeId");

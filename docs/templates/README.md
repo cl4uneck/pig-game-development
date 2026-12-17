@@ -36,7 +36,7 @@ GitHub не требует полей в шапке Markdown-шаблона: `ti
 | `type:<type>` | Тип задачи, 13 значений из `dod-by-type.md` |
 | `owner:S`, `owner:O`, `owner:C` | Кто ведёт карточку |
 | `needs-accept:S`, `needs-accept:O`, `needs-accept:C` | Ждёт приёмки человека (одна семья меток для всех) |
-| `needs:editor`, `needs:gpu` | Нужен редактор Unity или GPU-машина |
+| `needs:editor`, `needs:gpu` | Для локальной проверки нужен редактор Unity или GPU автора PR |
 | `status:ready` | Можно брать |
 | `human-card`, `vote`, `decision` | Карточка, голосование, подготовка решения |
 | `bug`, `escaped-defect` | Баг; баг после зелёного гейта |

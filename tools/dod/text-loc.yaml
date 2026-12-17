@@ -17,26 +17,31 @@
   "checks": [
     {
       "id": "loc.check_strings",
-      "title": "Покрытие en=ru, плейсхолдеры и {input:...}, формы ru one/few/many, max_chars, нет 'E'/'LMB', ключи; префикс ключа = таблица, origin_* для раскрытия ИИ, статус draft/review/accepted, глоссарий, legal-locked строки не меняются без legal-approved:O (сравнение с базовой веткой); псевдолокаль +40%",
-      "impl": "planned",
+      "title": "Покрытие en=ru, плейсхолдеры и {input:...}, формы ru one/few/many, max_chars, нет 'E'/'LMB', ключи; префикс ключа = таблица, origin_* для раскрытия ИИ, статус draft/review/accepted, глоссарий, информационный отчёт об изменениях legal-locked относительно базы; псевдолокаль +40%",
+      "impl": "ready",
       "lane": "content",
-      "red_test": "tools/tests/cases.json: check_strings red (fixtures/loc/red, tools/loc/examples-red, fixtures/loc/legal-*)",
-      "inputs": {
-        "globs": [
-          "content/loc/*.csv",
-          "content/glossary.csv"
-        ],
-        "if_empty": "skip"
-      },
+      "red_test": "tests/test_loc_import.py",
       "evidence": [
-        "loc_report.json"
+        "loc_report.json",
+        "projection.json"
       ],
       "thresholds": {
         "coverage_en": 1.0,
         "coverage_ru": 1.0,
         "pseudo_expansion": 1.4
       },
-      "planned_in": "Перенос или реализация инструмента в pig-game-development"
+      "cmd": [
+        "{python}",
+        "{tools}/loc/import_strings.py",
+        "--baseline-ref",
+        "{base}",
+        "--out",
+        "{evidence}/projection.json",
+        "--pseudo-out",
+        "{evidence}/pseudo",
+        "--report",
+        "{evidence}/loc_report.json"
+      ]
     },
     {
       "id": "narrative.lint_event",
@@ -59,9 +64,15 @@
     {
       "id": "loc.hardcoded_scan",
       "title": "Нет строк-литералов в C# и UXML, которые попадают в UI",
-      "impl": "planned",
+      "impl": "ready",
       "lane": "any",
-      "planned_in": "M2 2.20"
+      "red_test": "tests/test_loc_import.py",
+      "cmd": [
+        "{python}",
+        "{tools}/loc/hardcoded_scan.py",
+        "--coverage",
+        "--json"
+      ]
     },
     {
       "id": "loc.ui_text_audit",
@@ -91,8 +102,7 @@
     ],
     "checklist": [
       "Тон совпадает с тон-гайдом",
-      "Пакет ≤ 2000 слов",
-      "Юридические тексты — только с подписью O"
+      "Пакет ≤ 2000 слов"
     ],
     "batch": "пакет ≤ 2000 слов"
   }

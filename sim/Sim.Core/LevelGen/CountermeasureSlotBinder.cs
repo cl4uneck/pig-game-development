@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using Sim.Core.Snapshot;
 using Sim.Core.Validator;
 
 namespace Sim.Core.LevelGen
@@ -20,8 +23,36 @@ namespace Sim.Core.LevelGen
         /// The caller validates substitutions and the fallback with the full profile matrix.
         /// Diagnostics travel with the result, outside the canonical layout and applied history.
         /// </summary>
-        public static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds, RunFlowInput Input)
+        public static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds,
+            RunFlowInput Input, RunCountermeasureSnapshot Snapshot)
             ApplyForLitter(LayoutDescriptor baseline, FarmMemoryLedger ledger,
+                IEnumerable<(CountermeasureRule Rule, string ModuleId, string VariationId,
+                    IReadOnlyList<string> PassageEdgeIds, string ReplacementVariationId)> stageCatalog,
+                SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidationContext litter,
+                Func<LayoutDescriptor, LayoutRejection?> validate)
+        {
+            var catalog = stageCatalog.ToArray();
+            var candidates = ledger.M3CandidatesForNextRun(catalog.Select(entry => entry.Rule));
+            return Bind(baseline, new RunCountermeasureSnapshot(ledger.NextRunOrdinal), candidates, catalog,
+                skeleton, modules, litter, validate);
+        }
+
+        public static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds,
+            RunFlowInput Input, RunCountermeasureSnapshot Snapshot)
+            ReplayForLitter(LayoutDescriptor baseline, RunCountermeasureSnapshot snapshot,
+                IEnumerable<(CountermeasureRule Rule, string ModuleId, string VariationId,
+                    IReadOnlyList<string> PassageEdgeIds, string ReplacementVariationId)> stageCatalog,
+                SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidationContext litter,
+                Func<LayoutDescriptor, LayoutRejection?> validate)
+        {
+            var candidates = snapshot.Active is ActiveCountermeasure active
+                ? new[] { active } : Array.Empty<ActiveCountermeasure>();
+            return Bind(baseline, snapshot, candidates, stageCatalog, skeleton, modules, litter, validate);
+        }
+
+        private static (LayoutDescriptor Layout, string? AppliedId, IReadOnlyList<string> MissingTargetIds,
+            RunFlowInput Input, RunCountermeasureSnapshot Snapshot)
+            Bind(LayoutDescriptor baseline, RunCountermeasureSnapshot initial, IEnumerable<ActiveCountermeasure> candidates,
                 IEnumerable<(CountermeasureRule Rule, string ModuleId, string VariationId,
                     IReadOnlyList<string> PassageEdgeIds, string ReplacementVariationId)> stageCatalog,
                 SkeletonDef skeleton, IEnumerable<ModuleDef> modules, ValidationContext litter,
@@ -30,19 +61,26 @@ namespace Sim.Core.LevelGen
             if (litter.Profiles.Count != 1)
                 throw new ArgumentException("Supply only the current litter profile.", nameof(litter));
 
+            LayoutDescriptor WithContext(RunCountermeasureSnapshot snapshot, IEnumerable<SlotPlacement> slots) =>
+                new LayoutDescriptor(baseline.RunSeed, baseline.StageId, baseline.ContentVersion,
+                    ContextHash(baseline.GenerationContextHash, litter, snapshot), slots.ToArray(), baseline.RainIntensity);
+
             var entries = stageCatalog.ToDictionary(e => e.Rule.Id, StringComparer.Ordinal);
             var missing = new List<string>();
-            var candidates = ledger.M3CandidatesForNextRun(entries.Values.Select(e => e.Rule));
             HashSet<string>? reachable = null;
             string? rejection = null;
-            foreach (var rule in candidates)
+            foreach (var measure in candidates)
             {
-                var entry = entries[rule.Id];
+                if (!entries.TryGetValue(measure.Id, out var entry))
+                {
+                    missing.Add(measure.Id);
+                    continue;
+                }
                 var targets = baseline.Slots.Where(p => p.ModuleId == entry.ModuleId && p.VariationId == entry.VariationId)
                     .OrderBy(p => p.SlotId, StringComparer.Ordinal).ToArray();
                 if (targets.Length == 0)
                 {
-                    missing.Add(rule.Id);
+                    missing.Add(measure.Id);
                     continue;
                 }
 
@@ -51,20 +89,49 @@ namespace Sim.Core.LevelGen
                 {
                     if (!entry.PassageEdgeIds.Any(edge => reachable.Contains(target.SlotId + "/" + edge))) continue;
                     var replacement = new SlotPlacement(target.SlotId, target.ModuleId, entry.ReplacementVariationId, target.Rotation);
-                    var layout = WithSlots(baseline, baseline.Slots.Select(p => p == target ? replacement : p));
+                    var snapshot = new RunCountermeasureSnapshot(initial.RunOrdinal, measure);
+                    var layout = WithContext(snapshot, baseline.Slots.Select(p => p == target ? replacement : p));
                     var failure = validate(layout);
                     if (failure == null)
-                        return (layout, rule.Id, missing.AsReadOnly(), RunFlowInput.LayoutAccepted());
+                        return (layout, measure.Id, missing.AsReadOnly(), RunFlowInput.LayoutAccepted(), snapshot);
                     rejection = failure.Reason;
                 }
                 // One selected measure per run. Exhaust its slots, then fall back without another measure.
                 if (rejection != null) break;
             }
 
-            var fallbackFailure = validate(baseline);
+            var fallback = WithContext(initial, baseline.Slots);
+            var fallbackFailure = validate(fallback);
             if (fallbackFailure != null)
                 throw new LayoutGenerationException(baseline.RunSeed, rejection ?? "No applicable countermeasure", fallbackFailure.Reason);
-            return (baseline, null, missing.AsReadOnly(), RunFlowInput.ReserveWithoutCountermeasure());
+            return (fallback, null, missing.AsReadOnly(), RunFlowInput.ReserveWithoutCountermeasure(), initial);
+        }
+
+        private static string ContextHash(string baseHash, ValidationContext litter, RunCountermeasureSnapshot snapshot)
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, SnapshotRules.Utf8, leaveOpen: true);
+            void WriteSet(IEnumerable<string> values)
+            {
+                var sorted = new SortedSet<string>(values, StringComparer.Ordinal);
+                writer.Write(sorted.Count);
+                foreach (var value in sorted) writer.Write(value);
+            }
+
+            var profile = litter.Profiles[0];
+            writer.Write(RunCountermeasureSnapshot.SectionKey);
+            writer.Write(baseHash);
+            writer.Write(profile.Id);
+            writer.Write(profile.SizeClass);
+            writer.Write(profile.WidthMm);
+            writer.Write(profile.HeightMm);
+            WriteSet(profile.PermissionTags);
+            WriteSet(litter.ClosedEdges);
+            WriteSet(litter.BlockedTags);
+            snapshot.WriteCanonical(writer);
+            writer.Flush();
+            using var sha = SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", "").ToLowerInvariant();
         }
 
         private static LayoutDescriptor WithSlots(LayoutDescriptor layout, IEnumerable<SlotPlacement> slots) =>

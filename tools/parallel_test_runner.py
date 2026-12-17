@@ -147,7 +147,8 @@ def discover_python_suites(test_dir: Path) -> list[dict]:
             {
                 "name": name,
                 "command": [
-                    sys.executable, "-I", "-B", "-c", RUN_PYTHON_SUITE,
+                    # -I ignores PYTHONUTF8. Match the parent's decoding of CLI output.
+                    sys.executable, "-I", "-B", "-X", f"utf8={sys.flags.utf8_mode}", "-c", RUN_PYTHON_SUITE,
                     str(path), str(test_dir), TEST_PATTERN,
                 ],
                 "cwd": str(test_dir.parent),
@@ -243,12 +244,17 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     try:
         temp_dir = tempfile.mkdtemp(prefix=f"pig-test-{prefix_name}-")
         try:
+            # A private log also prevents swarm_lib's active-session fallback from
+            # sending test events to a real session when the variable is absent.
+            session_log = Path(temp_dir) / "session.json"
+            session_log.write_text("{}", encoding="utf-8")
             env = dict(
                 os.environ,
                 TMPDIR=temp_dir,
                 TEMP=temp_dir,
                 TMP=temp_dir,
                 PYTHONDONTWRITEBYTECODE="1",
+                PIG_SESSION_LOG=str(session_log),
             )
             proc = subprocess.run(
                 cmd,
@@ -528,6 +534,14 @@ def main(argv: list[str] | None = None) -> int:
         suites = select_affected_suites(suites, [file.strip() for file in args.changed_files.split(",")], test_dir)
 
     report = run_suites_parallel(suites, args.workers, args.timeout)
+    try:
+        root = Path(__file__).resolve().parent.parent
+        if test_dir == root / "tests" and (root / ".git").exists():
+            from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
+            pointer = load_active_session_pointer(root) or {}
+            emit_hook_event(root, "test_result", {"test_id": "parallel_suites", "status": "failed" if report["failed_suites"] else "passed", "failed_suites": report["failed_suites"]}, contributor=pointer.get("contributor"), session_id=pointer.get("session_id"), parent_run_id=pointer.get("parent_run_id"))
+    except Exception:
+        pass
     if args.json_out:
         out_path = Path(args.json_out).resolve()
         out_path.parent.mkdir(parents=True, exist_ok=True)

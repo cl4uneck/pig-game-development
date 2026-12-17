@@ -5,6 +5,8 @@ using Sim.Core.Bots;
 
 namespace Sim.Core.Tests.Forks;
 
+internal sealed record BranchInput(string BranchId, long Tick);
+
 /// <summary>Fork state shared by the run harness and the bots: the irreversible fork and the release schedule.</summary>
 internal sealed class ForkGate(IrreversibleForkState fork, int staggerTicks)
 {
@@ -41,6 +43,7 @@ internal sealed class ForkCommandHandler : IT0CommandHandler, IT0StatefulControl
 
     public int Applied { get; private set; }
     public int Refused { get; private set; }
+    public Dictionary<int, BranchInput> AcceptedInputs { get; } = new();
 
     public ForkCommandHandler(T0World world, ForkGate gate, CoopVoteSession vote, string forkId, IReadOnlyList<string> branchIds,
         T0KeyPoint safeArea)
@@ -63,6 +66,7 @@ internal sealed class ForkCommandHandler : IT0CommandHandler, IT0StatefulControl
             return Refuse();
         bool yes = _vote.CurrentProposal.TargetId == target;
         if (!_vote.CastVote(pig.Slot, yes ? VoteChoice.Yes : VoteChoice.No)) return Refuse();
+        AcceptedInputs[pig.Slot] = new BranchInput(_branchIds[command.Arg0], tick);
         Applied++;
         return true;
     }
@@ -124,6 +128,7 @@ internal sealed class ForkBot : IController, IT0StatefulController
     private uint _sequence;
     private bool _choiceSent;
     private int _waypoint;
+    private long _entryDistanceMm;
     private (int X, int Z) _target;
     private string _targetId = "";
 
@@ -132,6 +137,7 @@ internal sealed class ForkBot : IController, IT0StatefulController
     public string BranchId { get; }
     public Phase State { get; private set; }
     public long BranchEntryTick { get; private set; } = -1;
+    public long BranchDistanceMm { get; private set; }
     public long ExitTick { get; private set; } = -1;
     public string? Error { get; private set; }
 
@@ -170,6 +176,7 @@ internal sealed class ForkBot : IController, IT0StatefulController
                 }
                 if (!_gate.Fork.IsBranchOpen(BranchId) || tick < _gate.ReleaseTick(PlayerSlot)) break;
                 BranchEntryTick = tick;
+                _entryDistanceMm = pig.MovedMm;
                 State = Phase.InBranch;
                 _waypoint = 0;
                 MoveTo(queue, tick, _waypoints[0].Id, _waypoints[0].X, _waypoints[0].Z);
@@ -181,6 +188,7 @@ internal sealed class ForkBot : IController, IT0StatefulController
                     MoveTo(queue, tick, _waypoints[_waypoint].Id, _waypoints[_waypoint].X, _waypoints[_waypoint].Z);
                     break;
                 }
+                BranchDistanceMm = pig.MovedMm - _entryDistanceMm;
                 State = Phase.ToExit;
                 MoveTo(queue, tick, _exit.Id, _exit.X, _exit.Z);
                 break;
