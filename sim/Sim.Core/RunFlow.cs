@@ -135,6 +135,7 @@ namespace Sim.Core
     public sealed class RunFlowSnapshot
     {
         public const int SerializedSize = 4 * 7 + 3;
+        public const byte LayoutVersion = 1;
 
         public RunFlowState State { get; }
 
@@ -194,8 +195,111 @@ namespace Sim.Core
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(24), EndReason.HasValue ? (int)EndReason.Value : -1);
             bytes[28] = KillTestNotCounted ? (byte)1 : (byte)0;
             bytes[29] = GroupEnding ? (byte)1 : (byte)0;
-            bytes[30] = 1; // Layout version.
+            bytes[30] = LayoutVersion;
             return bytes;
+        }
+
+        /// <summary>
+        /// Reads the fixed layout written by <see cref="Serialize"/>. Truncated bytes, unknown
+        /// discriminants and states unreachable through <see cref="RunFlow"/> throw <see cref="FormatException"/>.
+        /// </summary>
+        public static RunFlowSnapshot Deserialize(ReadOnlySpan<byte> data)
+        {
+            if (data.Length != SerializedSize)
+                throw new FormatException($"RunFlow snapshot must be {SerializedSize} bytes, got {data.Length}.");
+            if (data[30] != LayoutVersion)
+                throw new FormatException($"Unsupported RunFlow snapshot layout version {data[30]}.");
+            if (data[28] > 1 || data[29] > 1)
+                throw new FormatException("RunFlow snapshot flags must be 0 or 1.");
+
+            int stateValue = BinaryPrimitives.ReadInt32LittleEndian(data);
+            if (stateValue < 0 || stateValue > (int)RunFlowState.SessionClosed)
+                throw new FormatException($"Unknown RunFlow state {stateValue}.");
+            int generation = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(4));
+            int stage = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(8));
+            int day = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(12));
+            int phaseValue = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(16));
+            if (phaseValue < 0 || phaseValue > (int)DayPhase.FreeTime)
+                throw new FormatException($"Unknown day phase {phaseValue}.");
+            int wariness = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(20));
+            int endReasonValue = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(24));
+
+            RunEndReason? endReason = null;
+            if (endReasonValue != -1)
+            {
+                if (endReasonValue < 0 || endReasonValue > (int)RunEndReason.AllDead)
+                    throw new FormatException($"Unknown run end reason {endReasonValue}.");
+                endReason = (RunEndReason)endReasonValue;
+            }
+
+            var state = (RunFlowState)stateValue;
+            var phase = (DayPhase)phaseValue;
+            bool killTestNotCounted = data[28] == 1;
+            bool groupEnding = data[29] == 1;
+            ValidateSerialized(state, generation, stage, day, phase, wariness, killTestNotCounted, groupEnding, endReason);
+            return new RunFlowSnapshot(state, generation, stage, day, phase, wariness, killTestNotCounted,
+                groupEnding, endReason);
+        }
+
+        private static void ValidateSerialized(RunFlowState state, int generation, int stage, int day,
+            DayPhase phase, int wariness, bool killTestNotCounted, bool groupEnding, RunEndReason? endReason)
+        {
+            if (generation < 1)
+                throw new FormatException($"RunFlow generation must be at least 1, got {generation}.");
+            if (wariness < 0)
+                throw new FormatException($"RunFlow wariness must not be negative, got {wariness}.");
+            if (stage < 0)
+                throw new FormatException($"RunFlow stage must not be negative, got {stage}.");
+            if (day < 0)
+                throw new FormatException($"RunFlow day must not be negative, got {day}.");
+
+            // Stage and day start together after the prologue; a half-started day is unreachable.
+            if (stage == 0 || day == 0)
+            {
+                if (stage != 0 || day != 0)
+                    throw new FormatException($"RunFlow stage {stage} and day {day} must both be zero or positive.");
+                if (state != RunFlowState.Generation && state != RunFlowState.GenerationError &&
+                    state != RunFlowState.Prologue && state != RunFlowState.SessionClosed)
+                    throw new FormatException($"RunFlow state {state} cannot exist before the prologue.");
+                if (phase != DayPhase.Feeding || wariness != 0 || groupEnding || endReason.HasValue)
+                    throw new FormatException($"RunFlow state {state} before the prologue has impossible day fields.");
+                if ((state == RunFlowState.Generation || state == RunFlowState.GenerationError) && killTestNotCounted)
+                    throw new FormatException("KillTestNotCounted is only set after a reserve layout is accepted.");
+                return;
+            }
+
+            if (state == RunFlowState.Generation || state == RunFlowState.GenerationError || state == RunFlowState.Prologue)
+                throw new FormatException($"RunFlow state {state} cannot have stage {stage}.");
+            if (stage > RunScoringCalculator.MaxStage)
+                throw new FormatException($"RunFlow stage {stage} is outside 1..{RunScoringCalculator.MaxStage}.");
+            if (day > RunScoringCalculator.MaxFarmDays)
+                throw new FormatException($"RunFlow day {day} is outside 1..{RunScoringCalculator.MaxFarmDays}.");
+
+            switch (state)
+            {
+                case RunFlowState.StageDay:
+                case RunFlowState.NightWrite:
+                case RunFlowState.ForkVote:
+                case RunFlowState.EscapeAttempt:
+                case RunFlowState.DeathTag:
+                    if (endReason.HasValue || groupEnding)
+                        throw new FormatException($"RunFlow state {state} cannot carry ending fields.");
+                    break;
+                case RunFlowState.Ending:
+                    if (endReason.HasValue)
+                        throw new FormatException("RunFlow Ending cannot carry an end reason.");
+                    break;
+                case RunFlowState.RunEnded:
+                    if (!endReason.HasValue)
+                        throw new FormatException("RunFlow RunEnded requires an end reason.");
+                    if (groupEnding && endReason.Value != RunEndReason.Escaped)
+                        throw new FormatException("GroupEnding only ends a run by escape.");
+                    break;
+                case RunFlowState.SessionClosed:
+                    if (groupEnding && endReason.HasValue && endReason.Value != RunEndReason.Escaped)
+                        throw new FormatException("SessionClosed cannot end a group ending by non-escape.");
+                    break;
+            }
         }
 
         public ulong ComputeHash() => StableHash.Fnv1a64(Serialize());
