@@ -28,7 +28,7 @@ import night_batch_m4 as nb  # noqa: E402
 import verify_m4_seed_report  # noqa: E402
 
 FAKE_RUNNER = textwrap.dedent('''
-    import hashlib, json, os, sys
+    import hashlib, json, os, sys, time
     a = sys.argv[1:]
     def opt(name):
         return a[a.index(name) + 1]
@@ -36,6 +36,9 @@ FAKE_RUNNER = textwrap.dedent('''
     manifest = opt("--manifest")
     with open(os.environ["NB_FAKE_LOG"], "a", encoding="utf-8") as log:
         log.write(json.dumps({"first": first, "last": last, "manifest": manifest}) + "\\n")
+    if os.environ.get("NB_FAKE_PRINT_PATHS"):
+        print("jsonl: " + opt("--jsonl") + " report: " + opt("--report") + " manifest: " + manifest)
+    time.sleep(float(os.environ.get("NB_FAKE_SLEEP", "0")))
     fail_first = os.environ.get("NB_FAKE_FAIL_FIRST")
     if fail_first is not None and int(fail_first) == first:
         print("boom", file=sys.stderr)
@@ -88,7 +91,7 @@ class NightBatchTests(unittest.TestCase):
         self.fake.write_text(FAKE_RUNNER, encoding="utf-8")
         self.log = self.root / "invocations.log"
         os.environ["NB_FAKE_LOG"] = self.log.as_posix()
-        for key in ("NB_FAKE_FAIL_FIRST", "NB_FAKE_TECH_FAIL_SEED"):
+        for key in ("NB_FAKE_FAIL_FIRST", "NB_FAKE_TECH_FAIL_SEED", "NB_FAKE_PRINT_PATHS", "NB_FAKE_SLEEP"):
             os.environ.pop(key, None)
             self.addCleanup(os.environ.pop, key, None)
         self.addCleanup(os.environ.pop, "NB_FAKE_LOG", None)
@@ -231,6 +234,77 @@ class NightBatchTests(unittest.TestCase):
         reruns = self.invocations()[count:]
         self.assertEqual([(r["first"], r["last"]) for r in reruns], [(10, 19)])
         self.assertEqual((out_dir / "corpus.jsonl").read_bytes(), reference)
+
+    def test_missing_or_corrupted_raw_report_is_rerun(self) -> None:
+        out_dir = self.root / "run"
+        self.assertEqual(self.drive(*self.argv(out_dir))[0], 0)
+        reference = (out_dir / "corpus.jsonl").read_bytes()
+        count = len(self.invocations())
+        (out_dir / "shards" / "shard-0000.report.json").unlink()
+        (out_dir / "shards" / "shard-0002.report.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.drive(*self.argv(out_dir))[0], 0)
+        reruns = {(r["first"], r["last"]) for r in self.invocations()[count:]}
+        self.assertEqual(reruns, {(0, 9), (20, 29)})
+        self.assertTrue((out_dir / "shards" / "shard-0000.report.json").is_file())
+        self.assertEqual((out_dir / "corpus.jsonl").read_bytes(), reference)
+
+    def test_resume_on_other_sha_or_dirty_state_is_rejected(self) -> None:
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        out_dir = self.root / "run"
+        # Прогон на грязном дереве, затем повтор на чистом дереве: шапка не должна стать «чистой».
+        (self.dev / "scratch.txt").write_text("x", encoding="utf-8")
+        self.assertEqual(self.drive(*self.argv(out_dir, "--allow-dirty"))[0], 0)
+        count = len(self.invocations())
+        (self.dev / "scratch.txt").unlink()
+        code, _, err = self.drive(*self.argv(out_dir))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("build-identity.json", err)
+        self.assertEqual(len(self.invocations()), count)
+        # Чистый прогон, затем новый коммит: другой SHA — тоже отказ, даже для полностью готового каталога.
+        clean = self.root / "clean"
+        self.assertEqual(self.drive(*self.argv(clean))[0], 0)
+        subprocess.run(["git", "-C", str(self.base), "commit", "-q", "--allow-empty", "-m", "next"],
+                       check=True, capture_output=True, env=env)
+        count = len(self.invocations())
+        code, _, err = self.drive(*self.argv(clean))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("build-identity.json", err)
+        self.assertEqual(len(self.invocations()), count)
+
+    def test_verdict_is_not_pass_without_recount_or_with_dirty_tree(self) -> None:
+        out_dir = self.root / "run"
+        self.drive(*self.argv(out_dir, seeds=5000, shard=500))
+        verdict = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))["verdict"]
+        self.assertEqual(verdict["status"], "FAIL")
+        self.assertIn("пересчёт", verdict["reason"])
+        (self.dev / "scratch.txt").write_text("x", encoding="utf-8")
+        dirty = self.root / "dirty"
+        self.drive(*self.argv(dirty, "--allow-dirty", "--recount-by", "test", seeds=5000, shard=500))
+        verdict = json.loads((dirty / "report.json").read_text(encoding="utf-8"))["verdict"]
+        self.assertEqual(verdict["status"], "FAIL")
+        self.assertIn("грязное дерево", verdict["reason"])
+
+    def test_wall_time_counts_overlap_once(self) -> None:
+        self.assertAlmostEqual(nb.merged_duration([(0, 10), (0, 10)]), 10)
+        self.assertAlmostEqual(nb.merged_duration([(0, 10), (5, 12), (20, 25)]), 17)
+        os.environ["NB_FAKE_SLEEP"] = "1.0"
+        out_dir = self.root / "run"
+        self.assertEqual(self.drive(*self.argv(out_dir, seeds=20, shard=10))[0], 0)
+        wall = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))["performance"]["wallTimeSec"]
+        shard_sum = sum(json.loads(p.read_text(encoding="utf-8"))["wallTimeSec"]
+                        for p in (out_dir / "shards").glob("*.done.json"))
+        self.assertLess(wall, shard_sum - 0.5, "параллельные шарды не должны суммироваться")
+        self.assertGreaterEqual(wall, 1.0)
+
+    def test_runner_log_has_no_absolute_paths(self) -> None:
+        os.environ["NB_FAKE_PRINT_PATHS"] = "1"
+        out_dir = self.root / "run"
+        self.assertEqual(self.drive(*self.argv(out_dir))[0], 0)
+        text = (out_dir / "runner.log").read_text(encoding="utf-8")
+        self.assertIn("jsonl:", text)
+        for forbidden in (str(self.root), os.path.realpath(self.root), str(Path.home())):
+            self.assertNotIn(forbidden, text)
 
     def test_changed_parameters_refuse_resume(self) -> None:
         out_dir = self.root / "run"

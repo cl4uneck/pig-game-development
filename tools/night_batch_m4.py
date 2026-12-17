@@ -217,6 +217,28 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
         campaign_id=args.campaign_id, include_assignments=True)
 
 
+def build_identity(base_state: dict[str, Any], dev_state: dict[str, Any]) -> dict[str, Any]:
+    """Происхождение сборки: SHA и чистота деревьев обоих репозиториев на момент первого шарда."""
+    return {k: {"commitSha": st["commitSha"], "treeDirty": st["treeDirty"]}
+            for k, st in (("repoBase", base_state), ("repoDevelopment", dev_state))}
+
+
+def check_identity(path: Path, identity: dict[str, Any], out_dir: Path) -> None:
+    """Возобновление (в том числе полностью готового каталога) только на той же сборке, что начала прогон."""
+    if path.is_file():
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            previous = None
+        if previous != identity:
+            raise DriverError(
+                f"{out_dir.name}: SHA или чистота деревьев отличаются от сборки, начавшей прогон "
+                "(build-identity.json); возобновление невозможно, возьмите новый --out-dir")
+    elif any((out_dir / "shards").glob(f"{SHARD_PREFIX}*.done.json")):
+        raise DriverError(f"{out_dir.name}: есть готовые шарды без build-identity.json; происхождение неизвестно, "
+                          "возьмите новый --out-dir")
+
+
 def config_fingerprint(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str, Any]:
     """Всё, от чего зависят результаты шардов; при смене параметров старые шарды не переиспользуются."""
     return {
@@ -233,6 +255,30 @@ def config_fingerprint(args: argparse.Namespace, manifest: dict[str, Any]) -> di
 
 # --------------------------------------------------------------------------- шарды
 
+def sanitize_log(text: str, out_dir: Path) -> str:
+    """Без абсолютных и личных путей в публикуемом runner.log: пути внутри out_dir -> относительные, домашний каталог -> ~."""
+    out_variants = {str(out_dir), str(out_dir.resolve()), out_dir.as_posix()}
+    for variant in sorted(out_variants, key=len, reverse=True):
+        text = text.replace(variant + os.sep, "").replace(variant + "/", "").replace(variant, ".")
+    home_variants = {str(Path.home()), str(Path.home().resolve())}
+    for variant in sorted(home_variants, key=len, reverse=True):
+        text = text.replace(variant, "~")
+    return text
+
+
+def merged_duration(intervals: list[tuple[float, float]]) -> float:
+    """Длина объединения интервалов [старт, конец]: перекрытие параллельных шардов считается один раз."""
+    total, current_end = 0.0, None
+    for start, end in sorted(intervals):
+        if current_end is None or start > current_end:
+            total += end - start
+            current_end = end
+        elif end > current_end:
+            total += end - current_end
+            current_end = end
+    return total
+
+
 def count_lines(path: Path) -> int:
     with path.open("rb") as handle:
         return sum(1 for line in handle if line.strip())
@@ -241,13 +287,16 @@ def count_lines(path: Path) -> int:
 def read_done(out_dir: Path, shard: dict[str, int], manifest_hash: str) -> dict[str, Any] | None:
     """Метка готового шарда, если она подтверждена: тот же манифест и диапазон, JSONL на месте с тем же SHA-256 и числом строк."""
     base = out_dir / "shards" / shard_name(shard["index"])
-    marker, jsonl = base.with_suffix(".done.json"), base.with_suffix(".jsonl")
+    marker, jsonl, report = base.with_suffix(".done.json"), base.with_suffix(".jsonl"), base.with_suffix(".report.json")
     try:
         data = json.loads(marker.read_text(encoding="utf-8"))
         if (data.get("manifestHash") != manifest_hash or data.get("first") != shard["first"]
                 or data.get("last") != shard["last"] or data.get("count") != shard["count"]):
             return None
         if count_lines(jsonl) != shard["count"] or sha256_file(jsonl) != data.get("jsonlSha256"):
+            return None
+        # Сырой отчёт раннера нужен для независимой проверки замеров (ADR-008): без него шард не готов.
+        if not report.is_file() or sha256_file(report) != data.get("reportSha256"):
             return None
         return data
     except (OSError, ValueError, AttributeError):
@@ -268,15 +317,16 @@ def run_shard(runner: list[str], out_dir: Path, manifest_path: Path, manifest_ha
     cmd = [*runner, "--mode", "corpus", "--manifest", str(manifest_path),
            "--seeds", f"{shard['first']}..{shard['last']}", "--jobs", str(jobs),
            "--jsonl", str(tmp_jsonl), "--report", str(tmp_report)]
-    started = time.monotonic()
+    started = time.time()
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         tmp_jsonl.unlink(missing_ok=True)
         tmp_report.unlink(missing_ok=True)
-        return {"ok": False, "shard": shard, "returncode": None, "log": f"таймаут {timeout} с: {exc}"}
-    wall = time.monotonic() - started
-    log = (proc.stdout or "") + (proc.stderr or "")
+        return {"ok": False, "shard": shard, "returncode": None,
+                "log": sanitize_log(f"таймаут {timeout} с: {exc}", out_dir)}
+    ended = time.time()
+    log = sanitize_log((proc.stdout or "") + (proc.stderr or ""), out_dir)
     # Раннер возвращает 4 при technical_failure у части сидов, но JSONL при этом записан полностью:
     # такой шард готов, отказы считаются в итоговом отчёте, а не повторяются (сид не переигрывается).
     produced = tmp_jsonl.is_file() and tmp_report.is_file() and count_lines(tmp_jsonl) == shard["count"]
@@ -294,7 +344,8 @@ def run_shard(runner: list[str], out_dir: Path, manifest_path: Path, manifest_ha
         "manifestHash": manifest_hash, "jsonlSha256": sha256_file(jsonl), "reportSha256": sha256_file(report),
         "runnerExitCode": proc.returncode,
         "contentVersion": run_info.get("contentVersion"), "gameVersion": run_info.get("gameVersion"),
-        "wallTimeSec": round(wall, 3), "seedTimeSecs": seed_secs,
+        "wallTimeSec": round(ended - started, 3), "startedAtEpoch": round(started, 3),
+        "endedAtEpoch": round(ended, 3), "seedTimeSecs": seed_secs,
     }
     write_json(marker, done)
     return {"ok": True, "shard": shard, "returncode": proc.returncode, "log": log, "done": done}
@@ -404,6 +455,10 @@ def build_report(args: argparse.Namespace, out_dir: Path, manifest: dict[str, An
         reasons.append(f"аномальных сидов: {anomalous}")
     if blockers:
         reasons.append("анализ нашёл блокирующие тревоги корректности")
+    if base_state["treeDirty"] or dev_state["treeDirty"]:
+        reasons.append("грязное дерево хотя бы одного репозитория")
+    if not str(args.recount_by).strip():
+        reasons.append("независимый пересчёт не выполнен (--recount-by)")
     verdict = {
         "status": "FAIL" if reasons else "PASS",
         "reason": "; ".join(reasons) if reasons else
@@ -437,7 +492,9 @@ def build_report(args: argparse.Namespace, out_dir: Path, manifest: dict[str, An
                   "listFile": None, "listSha256": None, "replaced": []},
         "distribution": {"byPlayers": by_players, "byBreed": by_breed},
         "performance": {
-            "wallTimeSec": round(sum(d.get("wallTimeSec", 0.0) for d in dones), 3),
+            # Интервал от старта первого шарда до конца последнего с учётом перекрытия (шаблон M4 §6), а не сумма шардов.
+            "wallTimeSec": round(merged_duration([(d["startedAtEpoch"], d["endedAtEpoch"]) for d in dones
+                                                  if "startedAtEpoch" in d and "endedAtEpoch" in d]), 3),
             "seedTimeSecP50": percentile(seed_secs, 1, 2), "seedTimeSecP95": percentile(seed_secs, 19, 20),
             "generationTimeSecP95": None, "simulationTimeSecP95": None,
         },
@@ -523,7 +580,12 @@ def drive(args: argparse.Namespace) -> int:
     if (base_state["treeDirty"] or dev_state["treeDirty"]) and not args.allow_dirty:
         raise DriverError("грязное дерево: доказательство с него не принимается; закоммитьте или укажите --allow-dirty")
 
+    identity = build_identity(base_state, dev_state)
+    identity_path = out_dir / "build-identity.json"
+    check_identity(identity_path, identity, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if not identity_path.is_file():
+        write_json(identity_path, identity)
     manifest_path = out_dir / "manifest.json"
     write_json(manifest_path, manifest)
     write_json(config_path, fingerprint)
