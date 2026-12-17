@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from model_check import check_model
-from session_log_validator import MAX_BYTES, STOP_REASONS, check_origin, git_bytes, validate_commit, validate_log
+from session_log_validator import MAX_BYTES, STOP_REASONS, check_origin, git_bytes, validate_commit, validate_log, validate_publication
 
 DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
 FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
@@ -380,9 +380,7 @@ def publish(root: Path, source: Path) -> dict:
     path = "/".join(source.parts[-3:])
     with source.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
-    validate_log(path, raw)
-    from session_usage import validate_snapshot
-    validate_snapshot(json.loads(raw))
+    validate_publication(path, raw)
 
     url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
     check_origin(root, url)
@@ -704,6 +702,8 @@ def main(argv: list[str] | None = None) -> int:
             from session_usage import record
             usage_status = record(root, data, finish=True)
             atomic_write_json(path, data)
+            if usage_status not in ("collected", "not_installed"):
+                raise ValueError("T3 collection failed; session retained, retry finish")
             analytics("session_finish", data, {"status": args.stop_reason},
                       unique_key=f"{data.get('session_id') or path.stem}:finish", occurred_at=data["finished_at"])
             try:

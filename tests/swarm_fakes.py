@@ -168,6 +168,8 @@ class FakeGitHub:
             return status, data, self._headers()
 
     def _route(self, method: str, route: str, query: dict, fields: dict):
+        if method == "GET" and route == f"repos/{self.repo}/commits" and query.get("path") == "tools/session_pr_gate.py":
+            return 200, []  # The fixture represents main before policy deployment.
         prefix = f"repos/{self.repo}/"
         if not route.startswith(prefix):
             return 404, {"message": "Not Found"}

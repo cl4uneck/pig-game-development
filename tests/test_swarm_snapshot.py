@@ -128,12 +128,14 @@ class SnapshotTests(unittest.TestCase):
         code, summary = self.poll("--out", str(out))
         self.assertEqual(code, 0)
         self.assertEqual(summary["out"], str(out))
-        for cmd in ("review-queue", "merge-queue", "next", "depth"):
+        for cmd in ("review-queue", "next", "depth"):
             args = [cmd, "--snapshot", str(out)]
             if cmd != "depth":
                 args += ["--handle", "tester"]
             code, result = queue.run(args, cfg=CFG)
             self.assertEqual(code, 0, (cmd, result))
+        code, result = queue.run(["merge-queue", "--snapshot", str(out), "--handle", "tester"], cfg=CFG)
+        self.assertEqual(code, 2)
 
     def test_poll_fast_accepts_unknown_and_rejects_invalid_or_missing_mergeable(self):
         orig_call = self.runner.__class__.__call__
@@ -438,6 +440,10 @@ class GitHubSim:
     def route(self, path: str, q: dict) -> tuple[int, object]:
         m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.*)", path)
         repo, tail = m.group(1), m.group(2)
+        if tail == "git/ref/heads/main":
+            return 200, {"object": {"sha": "a" * 40}}
+        if tail == "commits" and q.get("path") == "tools/session_pr_gate.py":
+            return 200, []
         if tail == "issues" and repo == DEV:
             items = [self.issues[n] for n in sorted(self.issues)]
             state = q.get("state", "open")

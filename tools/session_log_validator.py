@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True
 import json
 import re
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 MAX_BYTES = 512 * 1024
@@ -89,6 +89,30 @@ def validate_log(path: str, raw: bytes) -> None:
             raise ValueError("non-finite number")
 
 
+def validate_publication(path: str, raw: bytes) -> dict:
+    """Strict admission for a new publication; historical readers use validate_log."""
+    validate_log(path, raw)
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    try:
+        start = datetime.fromisoformat(data["started_at"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(data["finished_at"].replace("Z", "+00:00"))
+        if start.utcoffset() is None or end.utcoffset() is None or end < start:
+            raise ValueError("invalid session timestamps")
+        item = data["t3"]
+        if item != {"status": "not_installed"}:
+            if not isinstance(item, dict) or item.get("status") != "collected":
+                raise ValueError("T3 snapshot required")
+            # The hook invokes this script with -I, which removes its directory from sys.path.
+            tool_dir = str(Path(__file__).resolve().parent)
+            if tool_dir not in sys.path:
+                sys.path.insert(0, tool_dir)
+            from session_usage import validate_snapshot
+            validate_snapshot(data)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ValueError("invalid finished session or T3 snapshot") from exc
+    return data
+
+
 def git_bytes(root: Path, *args: str) -> bytes:
     result = subprocess.run(["git", "--no-replace-objects", *args], cwd=root, capture_output=True)
     if result.returncode:
@@ -120,7 +144,7 @@ def validate_commit(root: Path, old: str, new: str) -> tuple[str, bytes]:
     if path.lower().encode() in git("ls-tree", "-rz", "--name-only", old, "--", "logs/sessions").lower().split(b"\0"):
         raise ValueError("session already exists with different case")
     raw = git("cat-file", "blob", obj)
-    validate_log(path, raw)
+    validate_publication(path, raw)
     return path, raw
 
 

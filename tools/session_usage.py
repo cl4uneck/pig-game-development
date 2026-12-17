@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 import subprocess
 import tempfile
 from datetime import datetime, timezone
@@ -20,13 +21,22 @@ from session_log_validator import DEV_URL, MAX_BYTES, SECRET, git_bytes, validat
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_SNAPSHOT = 192 * 1024
-STATES = {"ready", "different_owner", "unavailable", "error", "oversize"}
+STATES = {"ready", "different_owner", "unavailable", "error", "oversize", "not_installed"}
 
 
 def binding_path(workspace):
     # Shared by a clone's worktrees, separate from the checkout and from ADR-018.
     key = hashlib.sha256(os.fsencode(os.path.normcase(str(workspace.resolve())))).hexdigest()[:24]
     return Path.home() / ".pig-game" / "statistics" / (key + ".json")
+
+
+def present(path):
+    """Absence is different from an inaccessible or broken path."""
+    try:
+        path.stat()
+        return True
+    except FileNotFoundError:
+        return False
 
 
 def utc(value):
@@ -44,14 +54,27 @@ def bind(root, handle, *, data_dir=None, history=False):
     common = git_bytes(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
     workspace = Path(common.decode().strip()).parent.parent
     path = binding_path(workspace)
-    previous = json.loads(path.read_bytes()) if path.exists() else None
+    marker = path.with_suffix(".detected")
+    previous = json.loads(path.read_bytes()) if present(path) else None
     if previous and previous["handle"] != handle:
         return "different_owner", None
     if data_dir is None:
         data_dir = Path(previous["data"]) if previous else usage.find_data_dir()
     data_dir = data_dir.expanduser().resolve()
-    if not (data_dir / "statev2.sqlite").is_file():
+    database = data_dir / "statev2.sqlite"
+    try:
+        database_mode = database.stat().st_mode
+    except FileNotFoundError:
+        database_mode = None
+    if database_mode is not None and not stat.S_ISREG(database_mode):
         return "unavailable", None
+    if database_mode is None:
+        configured = any(os.environ.get(var) for var in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME"))
+        if previous is not None or present(marker) or configured or present(data_dir) or present(Path.home() / ".t3"):
+            return "unavailable", None
+        return "not_installed", None
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch(exist_ok=True)
     same_source = previous and Path(previous["data"]) == data_dir
     since = previous["since"] if same_source else datetime.now(timezone.utc).isoformat()
     if history:
@@ -103,9 +126,12 @@ def validate_snapshot(data):
 
 
 def record(root, data, *, finish=False):
-    """No network or provider launches. Always return a usable session if T3 is offline."""
+    """Collect locally; failures remain in the session for a retry."""
     try:
         status, source = bind(root, data["contributor"])
+        previous_status = data.get("t3", {}).get("status")
+        if status == "not_installed" and previous_status not in (None, "not_installed"):
+            status = "unavailable"
         data["t3"] = {"status": status}
         if source and finish:
             directory, workspace, since = source

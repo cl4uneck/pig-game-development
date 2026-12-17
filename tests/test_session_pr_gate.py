@@ -1,0 +1,124 @@
+import base64
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import session_pr_gate as gate
+
+
+class Fake:
+    def __init__(self):
+        self.calls = []
+
+    def api(self, method, path, fields=None, paginate=True):
+        self.calls.append((path, fields))
+        if path.endswith("/git/ref/heads/main"):
+            return 200, {"object": {"sha": "a" * 40}}, {}
+        if path.endswith("/commits"):
+            return 200, [{"sha": "b" * 40}], {}
+        if path.endswith("/pulls"):
+            return 200, [{"merged_at": "2026-01-02T00:00:00Z", "base": {"ref": "main"}}], {}
+        if "/git/commits/" in path:
+            return 200, {"tree": {"sha": "a" * 40}}, {}
+        if "/git/trees/" in path:
+            entries = [{"path": name, "mode": mode, "type": kind, "sha": "b" * 40, "size": 3}
+                       for name, mode, kind in (("logs", "040000", "tree"), ("sessions", "040000", "tree"),
+                                                ("2026-01-03_person_swarm_abcdef.json", "100644", "blob"))]
+            return 200, {"tree": entries, "truncated": False}, {}
+        return 200, {"type": "file", "encoding": "base64", "content": base64.b64encode(b"log").decode()}, {}
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.gh = Fake()
+        self.pr = {"author": "person", "author_type": "User", "created_at": "2026-01-03T00:00:00Z",
+                   "body": '<!-- swarm:pr {"session":"2026-01-03_person_swarm_abcdef"} -->'}
+        self.log = {"contributor": "person", "finished_at": "2026-01-03T01:00:00Z"}
+
+    def check(self):
+        return gate.check(self.gh, "o/r", "a" * 40, "2026-01-02T00:00:00Z", self.pr)
+
+    def test_activation_is_merge_time(self):
+        self.assertEqual(gate.activation(self.gh, "o/r"), ("a" * 40, "2026-01-02T00:00:00Z"))
+
+    def test_activation_without_file_or_on_api_error(self):
+        original = self.gh.api
+        def api(method, path, fields=None, paginate=True):
+            if path.endswith("/commits"):
+                return 200, [], {}
+            return original(method, path, fields, paginate)
+        self.gh.api = api
+        self.assertEqual(gate.activation(self.gh, "o/r"), ("a" * 40, None))
+        self.gh.api = lambda *args, **kwargs: (503, {}, {})
+        with self.assertRaises(ValueError):
+            gate.activation(self.gh, "o/r")
+
+    def test_merge_and_squash_with_one_associated_pr(self):
+        # Both kinds of deployment expose the introducing commit and its merged PR.
+        for first_sha in ("b" * 40, "c" * 40):
+            with self.subTest(first_sha=first_sha):
+                original = Fake().api
+                def api(method, path, fields=None, paginate=True):
+                    if path.endswith("/commits"):
+                        return 200, [{"sha": first_sha}], {}
+                    return original(method, path, fields, paginate)
+                self.gh.api = api
+                self.assertEqual(gate.activation(self.gh, "o/r")[1], "2026-01-02T00:00:00Z")
+
+    def test_main_publication_and_reuse(self):
+        with patch.object(gate.validator, "validate_publication", return_value=self.log):
+            self.assertEqual(self.check(), "accepted")
+            self.assertTrue(any(path.endswith("/git/trees/" + "a" * 40) for path, _ in self.gh.calls))
+            self.log["finished_at"] = "2026-01-02T23:59:59Z"
+            self.assertEqual(self.check(), "old_publication")
+            self.log["finished_at"] = "2026-01-03T01:00:00Z"
+            self.log["contributor"] = "someone-else"
+            self.assertEqual(self.check(), "author_mismatch")
+
+    def test_existing_and_bots(self):
+        self.pr["created_at"] = "2026-01-01T00:00:00Z"
+        self.assertEqual(self.check(), "exempt_existing")
+        self.pr["author_type"] = "Bot"
+        self.assertEqual(self.check(), "exempt_bot")
+
+    def test_invalid_session_and_publication(self):
+        self.pr["body"] = "No marker"
+        self.assertEqual(self.check(), "missing_session")
+        self.pr["body"] = '<!-- swarm:pr {"session":"../bad"} -->'
+        self.assertEqual(self.check(), "invalid_session")
+        self.pr["body"] = '<!-- swarm:pr {"session":"2026-01-03_person_swarm_abcdef"} -->'
+        with patch.object(gate.validator, "validate_publication", side_effect=ValueError):
+            self.assertEqual(self.check(), "invalid_publication")
+
+    def test_symlink_and_missing_publication_are_rejected(self):
+        original = self.gh.api
+        def api(method, path, fields=None, paginate=True):
+            status, data, headers = original(method, path, fields, paginate)
+            if "/git/trees/" in path:
+                for entry in data["tree"]:
+                    if entry["path"].endswith(".json"):
+                        entry["mode"] = "120000"
+            return status, data, headers
+        self.gh.api = api
+        self.assertEqual(self.check(), "invalid_publication")
+
+    def test_unavailable_publication_api_fails_closed(self):
+        self.gh.api = lambda *args, **kwargs: (503, {}, {})
+        self.assertEqual(self.check(), "publication_unavailable")
+
+    def test_activation_ambiguous_fails_closed(self):
+        original = self.gh.api
+        def api(method, path, fields=None, paginate=True):
+            status, data, headers = original(method, path, fields, paginate)
+            if path.endswith("/pulls"):
+                data.append(data[0])
+            return status, data, headers
+        self.gh.api = api
+        with self.assertRaises(ValueError):
+            gate.activation(self.gh, "o/r")
+
+
+if __name__ == "__main__":
+    unittest.main()

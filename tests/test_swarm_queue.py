@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -52,6 +53,7 @@ def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_a
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
     row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
+           "session_publication": "exempt_existing",
            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
            "commit_authors_unlinked": False, "mergeable": mergeable, "base": base,
@@ -490,6 +492,15 @@ class TestNext(unittest.TestCase):
 
 
 class TestPrQueues(unittest.TestCase):
+    def test_session_publication_required_for_self_merge(self):
+        candidate = pr(901, C, files=("docs/a.md",))
+        candidate.pop("session_publication")
+        q = sq.Queue(snap(prs=[candidate]), CFG)
+        self.assertIn("session_publication_required", q.ev(candidate)["reasons"])
+        candidate["session_publication"] = "missing_publication"
+        self.assertFalse(q.ev(candidate)["ok"])
+        candidate["session_publication"] = "accepted"
+        self.assertTrue(q.ev(candidate)["ok"])
     def test_review_queue_excludes_own_approved_returned_and_taken(self):
         sha = "d" * 8
         prs = [
@@ -717,7 +728,11 @@ class TestUnblock(unittest.TestCase):
         gh.add_issue(2, labels=["status:in-review", "type:task"])
         gh.refs["refs/heads/claim/2"] = gh._make_commit(lib.render_claim_message(
             {"issue": 2, "holder": C, "session": "s", "kind": "claim"}), "tree", [])
-        code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+        with mock.patch.object(lib, "emit_event") as emit:
+            code, res = sq.run(["unblock", "--apply", "--handle", L], gh=gh, snapshot=s, cfg=CFG)
+        emit.assert_called_once()
+        event = emit.call_args.args[0]
+        self.assertEqual((event["type"], event["task_id"], event["issue"]), ("unblock", "Z1", 1))
         self.assertEqual((code, res["applied"]), (0, [1]))
         self.assertEqual(res["skipped"], [{"issue": 2, "reason": "live_claim"}])
         self.assertEqual(gh.cli_calls[0], ("issue", "edit", "1", "--repo", CFG["queue_repo"],
@@ -1053,7 +1068,7 @@ class TestSnapshotLayer(unittest.TestCase):
             ev = sq.Queue(loaded, CFG).ev(loaded["prs"][0])
             # одобрение на голову пережило snapshot -> файл; красные проверки мешают слиянию
             self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]),
-                             ([S], False, ["checks_red", "required_checks_not_passed"]))
+                         ([S], False, ["checks_red", "required_checks_not_passed", "session_publication_required"]))
             code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 

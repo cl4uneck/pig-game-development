@@ -1,0 +1,58 @@
+name: session publication
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+  push:
+    branches: [main]
+    paths: ["logs/sessions/**"]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      prs: ${{ steps.prs.outputs.prs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+      - id: prs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/session_pr_ci.py discover
+
+  evaluate:
+    needs: discover
+    if: ${{ needs.discover.outputs.prs != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.discover.outputs.prs) }}
+    concurrency:
+      group: session-publication-${{ github.repository }}-${{ matrix.pr.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr.number }}
+          EXPECTED_HEAD: ${{ matrix.pr.sha }}
+        run: python3 tools/session_pr_ci.py evaluate "$PR_NUMBER" "$EXPECTED_HEAD"
