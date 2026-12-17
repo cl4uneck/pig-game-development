@@ -83,13 +83,23 @@ class CachedGitHub(lib.GitHub):
             if (current.get("head") and current.get("base") and old.get("head") == current["head"]
                     and old.get("base") == current["base"] and isinstance(old.get("commits"), list)):
                 raw = super().cli(*args[:6], "headRefOid,mergeable", input_text=input_text)
-                details = json.loads(raw)
+                try:
+                    details = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise FetchError("invalid gh pr view json") from exc
+                if not isinstance(details, dict) or not queue.valid_mergeable(details.get("mergeable")):
+                    raise FetchError("invalid gh pr view response")
                 details["commits"] = old["commits"]
                 self.hits += 1
                 current["commits"] = old["commits"]
                 return json.dumps(details)
             raw = super().cli(*args, input_text=input_text)
-            details = json.loads(raw)
+            try:
+                details = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise FetchError("invalid gh pr view json") from exc
+            if not isinstance(details, dict) or not queue.valid_mergeable(details.get("mergeable")):
+                raise FetchError("invalid gh pr view response")
             if details.get("headRefOid") == current.get("head") and isinstance(details.get("commits"), list):
                 current["commits"] = details["commits"]
             return raw
@@ -124,12 +134,14 @@ def run(argv, runner=None, cfg=None, clock=None):
             cache, age = None, None
         gh = CachedGitHub(cfg, cache["entries"] if cache else {}, args.timeout, runner or lib.run_gh)
         stale = False
+        fresh = False
         reason = None
         if cache and age < args.ttl:
             snap = copy.deepcopy(cache["snapshot"])
             gh.hits += 1
             cached_at = cache["cached_at"]
         else:
+            fresh = True
             try:
                 snap = queue.collect_snapshot(gh, cfg)
                 cached_at = lib.iso((clock or lib.utc_now)())
@@ -138,14 +150,22 @@ def run(argv, runner=None, cfg=None, clock=None):
             except (FetchError, lib.GitHubError, queue.QueueError, subprocess.TimeoutExpired) as exc:
                 if not cache:
                     return 2, {"ok": False, "error": "snapshot fetch failed; no usable cache"}
+                fresh = False
                 stale, reason = True, "timeout" if isinstance(exc, subprocess.TimeoutExpired) or str(exc) == "gh timeout" else "network or GitHub request failed"
                 snap, cached_at = copy.deepcopy(cache["snapshot"]), cache["cached_at"]
-        snap.update(stale=stale, cached_at=cached_at, cache_age_seconds=max(0, age))
+        # `fresh` — снимок собран в этом вызове. Снимок из TTL-кэша или устаревший после сбоя
+        # (`stale`) свежим полным не считается: после claim, merge и нарезки нужен
+        # `swarm_queue.py snapshot` (или `--ttl 0`).
+        snap.update(stale=stale, fresh=fresh, cached_at=cached_at, cache_age_seconds=max(0, age))
+        if fresh:
+            snap["api"] = lib.api_budget(gh.stats)
+        else:
+            snap.pop("api", None)
         if stale:
             snap["stale_reason"] = reason
         if args.out:
             atomic_write(args.out, snap)
-            return 0, {"gh_calls": gh.calls, "cache_hits": gh.hits, "stale": stale, "out": args.out}
+            return 0, {"gh_calls": gh.calls, "cache_hits": gh.hits, "stale": stale, "fresh": fresh, "out": args.out}
         snap.update(gh_calls=gh.calls, cache_hits=gh.hits)
         return 0, snap
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
