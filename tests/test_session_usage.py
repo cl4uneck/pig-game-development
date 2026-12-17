@@ -90,8 +90,9 @@ class SessionUsageTests(unittest.TestCase):
 
     def test_nonblocking_without_t3_and_legacy_finish(self):
         log = {"contributor": "actor"}
-        with patch.object(usage, "find_data_dir", return_value=self.home / "none"):
-            self.assertEqual(sessions.record(self.repo, log), "unavailable")
+        with patch.object(usage, "find_data_dir", return_value=self.home / "none"), patch.dict(
+                "os.environ", {k: "" for k in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME")}):
+            self.assertEqual(sessions.record(self.repo, log), "not_installed")
         with patch.object(usage, "collect", side_effect=sqlite3.Error("private info")):
             self.assertEqual(sessions.record(self.repo, log, finish=True), "error")
             self.assertNotIn("private info", json.dumps(log))
@@ -100,6 +101,56 @@ class SessionUsageTests(unittest.TestCase):
             with patch.object(sessions, "MAX_SNAPSHOT", 30):
                 self.assertEqual(sessions.record(self.repo, log, finish=True), "oversize")
                 self.assertEqual(log["t3"], {"status": "oversize"})
+
+    def test_clean_absence_and_previously_detected_database_disappears(self):
+        missing = self.home / "absent"
+        log = {"contributor": "actor"}
+        with patch.object(usage, "find_data_dir", return_value=missing), patch.dict(
+                "os.environ", {k: "" for k in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME")}):
+            self.assertEqual(sessions.record(self.repo, log, finish=True), "not_installed")
+        self.assertEqual(sessions.record(self.repo, log), "ready")
+        self.data.joinpath("statev2.sqlite").unlink()
+        self.assertEqual(sessions.record(self.repo, log, finish=True), "unavailable")
+        workspace = self.repo.parent
+        sessions.binding_path(workspace).unlink()
+        with patch.object(usage, "find_data_dir", return_value=missing):
+            self.assertEqual(sessions.record(self.repo, log, finish=True), "unavailable")
+        self.data.joinpath("statev2.sqlite").touch()
+        with patch.object(usage, "collect", return_value=snapshot()):
+            self.assertEqual(sessions.record(self.repo, log, finish=True), "collected")
+
+    def test_failed_finish_keeps_session_and_retry(self):
+        path = self.repo / "logs/sessions/retry.json"
+        base = ["--root", str(self.repo)]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(log_session.main(base + ["init", "--contributor", "actor", "--milestone", "M1",
+                "--branch", "task", "--orchestrator-model", "example", "--out", str(path)]), 0)
+            with patch.object(usage, "collect", side_effect=sqlite3.Error("private")):
+                self.assertEqual(log_session.main(base + ["finish", "--session", str(path),
+                                                        "--stop-reason", "done"]), 2)
+            self.assertEqual(json.loads(path.read_bytes())["t3"], {"status": "error"})
+            with patch.object(usage, "collect", return_value=snapshot()):
+                self.assertEqual(log_session.main(base + ["finish", "--session", str(path),
+                                                        "--stop-reason", "done"]), 0)
+            self.assertEqual(json.loads(path.read_bytes())["t3"]["status"], "collected")
+
+    def test_strict_admission_does_not_change_historical_reader(self):
+        from session_log_validator import validate_log, validate_publication
+        sid = "2026-12-17_actor_M1_test"
+        path = f"logs/sessions/{sid}.json"
+        log = dict(schema_version=2, session_id=sid, date="2026-12-17", contributor="actor", milestone="M1",
+                   swarm={"stop_reason": "done"}, started_at="2026-12-17T00:00:00+00:00",
+                   finished_at="2026-12-17T01:00:00+00:00")
+        raw = json.dumps(log).encode()
+        validate_log(path, raw)
+        with self.assertRaises(ValueError):
+            validate_publication(path, raw)
+        for t3 in ({"status": "ready"}, {"status": "error"}, {"status": "oversize"},
+                   {"status": "collected"}, dict(item(snapshot()), since="")):
+            with self.subTest(t3=t3), self.assertRaises(ValueError):
+                validate_publication(path, json.dumps(dict(log, t3=t3)).encode())
+        for t3 in ({"status": "not_installed"}, item(snapshot())):
+            self.assertEqual(validate_publication(path, json.dumps(dict(log, t3=t3)).encode())["t3"], t3)
 
     def test_project_database_to_team_report(self):
         # Simulate three independent local homes. Only the session log directory is shared.

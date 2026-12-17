@@ -74,6 +74,18 @@ class FakeBoardGh:
 
 
 class TestRender(unittest.TestCase):
+    def test_live_board_uses_publication_gate_for_readiness(self):
+        for publication, expected in (("accepted", "готов к слиянию"),
+                                      ("missing_publication", "ждёт опубликованный журнал сессии")):
+            with self.subTest(publication=publication):
+                state = fixture()
+                state["prs"][0]["session_publication"] = publication
+                with mock.patch.object(sq, "collect_live_snapshot", return_value=state) as collect:
+                    code, result = sq.run(["board", "--handle", "tester"], gh=object(), cfg=CFG)
+                self.assertEqual(code, 0)
+                self.assertTrue(collect.call_args.kwargs["session_gate"])
+                self.assertIn(expected, result["markdown"])
+
     def render(self, **kw):
         code, res = run(["board", *sum(([k, v] for k, v in kw.items()), [])], fixture())
         self.assertEqual(code, 0)

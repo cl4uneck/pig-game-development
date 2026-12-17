@@ -52,6 +52,7 @@ def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_a
     marker = lib.render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
     row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
+           "session_publication": "exempt_existing",
            "labels": list(labels), "body": marker, "draft": draft, "created_at": created, "updated_at": created,
            "files": list(files), "reviews": list(reviews), "commit_authors": commit_authors if commit_authors is not None else [author],
            "commit_authors_unlinked": False, "mergeable": mergeable, "base": base,
@@ -490,6 +491,15 @@ class TestNext(unittest.TestCase):
 
 
 class TestPrQueues(unittest.TestCase):
+    def test_session_publication_required_for_self_merge(self):
+        candidate = pr(901, C, files=("docs/a.md",))
+        candidate.pop("session_publication")
+        q = sq.Queue(snap(prs=[candidate]), CFG)
+        self.assertIn("session_publication_required", q.ev(candidate)["reasons"])
+        candidate["session_publication"] = "missing_publication"
+        self.assertFalse(q.ev(candidate)["ok"])
+        candidate["session_publication"] = "accepted"
+        self.assertTrue(q.ev(candidate)["ok"])
     def test_review_queue_excludes_own_approved_returned_and_taken(self):
         sha = "d" * 8
         prs = [
@@ -1053,7 +1063,7 @@ class TestSnapshotLayer(unittest.TestCase):
             ev = sq.Queue(loaded, CFG).ev(loaded["prs"][0])
             # одобрение на голову пережило snapshot -> файл; красные проверки мешают слиянию
             self.assertEqual((ev["approved_by"], ev["self_merge"], ev["reasons"]),
-                             ([S], False, ["checks_red", "required_checks_not_passed"]))
+                         ([S], False, ["checks_red", "required_checks_not_passed", "session_publication_required"]))
             code, res = sq.run(["review-queue", "--handle", "carol", "--snapshot", str(path)], cfg=CFG)
             self.assertEqual((code, res["prs"]), (0, []))  # одобрено: ревью не нужно
 

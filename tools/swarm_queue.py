@@ -88,6 +88,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import swarm_claim as sc  # noqa: E402
 import swarm_lib as lib  # noqa: E402
 import swarm_rules as rules  # noqa: E402  (правила ревью и слияния: единственный источник)
+import session_pr_gate  # noqa: E402
 from swarm_lib import GitHub, GitHubError, globs_overlap, zones_overlap  # noqa: E402
 
 EXIT_OK, EXIT_PROBLEMS, EXIT_ERROR = 0, 1, 2
@@ -191,7 +192,7 @@ def _pr_row(repo: str, pr: dict) -> dict:
     base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
     return {
         "repo": repo, "number": pr["number"], "title": pr.get("title", ""),
-        "author": _login(pr.get("user")), "branch": head.get("ref"),
+        "author": _login(pr.get("user")), "author_type": (pr.get("user") or {}).get("type"), "branch": head.get("ref"),
         "head": head.get("sha"), "base": base.get("ref"), "base_sha": base.get("sha"),
         "labels": _names(pr.get("labels")), "body": pr.get("body") or "", "draft": bool(pr.get("draft")),
         "created_at": pr.get("created_at"), "updated_at": pr.get("updated_at"),
@@ -382,9 +383,11 @@ def collect_review_details(gh: Any, row: dict, live: dict | None = None, *,
     return details.get("mergeable")
 
 
-def collect_snapshot(gh: Any, cfg: dict) -> dict:
+def collect_snapshot(gh: Any, cfg: dict, *, session_gate: bool = False) -> dict:
     """Собрать снимок GitHub. Только чтение."""
     queue_repo = cfg["queue_repo"]
+    policy_sha, policy_time = (session_pr_gate.activation(gh, cfg["repos"]["development"])
+                               if session_gate else (None, None))
     # По возрастанию: новые issues дописываются в последнюю страницу, старые страницы остаются 304.
     raw_issues = _get(gh, f"repos/{queue_repo}/issues", {"state": "all", "sort": "created", "direction": "asc"})
     if not isinstance(raw_issues, list) or not all(isinstance(i, dict) and "number" in i for i in raw_issues):
@@ -433,6 +436,11 @@ def collect_snapshot(gh: Any, cfg: dict) -> dict:
             if not isinstance(status, dict) or "state" not in status:
                 raise QueueError(f"{repo}@{row['head']}: неполный ответ status")
             row["checks"] = summarize_checks(runs, status.get("state"), status.get("total_count", 0))
+            if session_gate and policy_time:
+                row["session_publication"] = session_pr_gate.check(
+                    gh, cfg["repos"]["development"], policy_sha, policy_time, row)
+            elif session_gate:
+                row["session_publication"] = "exempt_not_active"
             prs.append(row)
     ctx = sc.Ctx(gh, cfg, queue_repo, argparse.Namespace())
     try:
@@ -879,8 +887,13 @@ class Queue:
 
     def ev(self, pr: dict) -> dict:
         """Проверка S1 (`swarm_rules.merge_state`) с учётом `human-gate` связанной issue."""
-        return rules.merge_state(pr, self.cfg, load_humans(), self.cfg.get("default_branch", "main"),
-                                 gated=self.human_gated(pr))
+        ev = rules.merge_state(pr, self.cfg, load_humans(), self.cfg.get("default_branch", "main"),
+                               gated=self.human_gated(pr))
+        publication = pr.get("session_publication")
+        if publication not in ("accepted", "exempt_bot", "exempt_existing", "exempt_not_active"):
+            ev["reasons"].append("session_publication_required")
+            ev["ok"] = False
+        return ev
 
     def ready(self, pr: dict) -> tuple[bool, dict]:
         ev = self.ev(pr)
@@ -899,6 +912,7 @@ class Queue:
             "author": pr.get("author"), "author_model": marker.get("author_model"),
             "author_vendor": marker.get("author_vendor"), "session": marker.get("session"),
             "head": pr.get("head"), "labels": pr.get("labels", []), "checks": checks_state(pr),
+            "session_publication": pr.get("session_publication"),
             "required_checks_not_passed": ev["required_checks_not_passed"],
             "self_merge": ev["self_merge"], "human_gate": ev["human_gate"],
             "approvals": len(ev["approved_by"]),
@@ -1029,7 +1043,7 @@ def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
 
     `--session` оставлен для совместимости и ничего не исключает. Перед слиянием агент сверяет голову:
     `gh pr merge … --match-head-commit <SHA>`."""
-    rows, gated = [], []
+    rows, gated, session_blocked = [], [], []
     for pr in q.prs:
         ev = q.ev(pr)
         if ev["ok"]:
@@ -1037,11 +1051,15 @@ def cmd_merge_queue(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
                          "merge_command": rules.merge_command(pr, q.cfg)})
         elif ev["reasons"] == ["human_gate"]:
             gated.append({**q.pr_row(pr, ev), "approved_by": ev["approved_by"]})
+        if "session_publication_required" in ev["reasons"]:
+            session_blocked.append(q.pr_row(pr, ev))
     key = lambda r: (r["repo"], r["pr"])  # noqa: E731
     rows.sort(key=key)
     gated.sort(key=key)
+    session_blocked.sort(key=key)
     return EXIT_OK, {"ok": True, "handle": a.handle, "session": a.session, "count": len(rows),
                      "prs": rows, "human_gate": gated,
+                     "session_publication_blocked": session_blocked,
                      "note": "кандидаты по снимку; перед gh pr merge проверь голову, проверки и конфликты"}
 
 
@@ -1283,6 +1301,7 @@ BLOCKER_TEXT = {
     "draft": "черновик", "not_main": "PR не в main", "conflict": "конфликт с main",
     "checks_red": "красные проверки", "checks_pending": "проверки идут",
     "required_checks_not_passed": "нет успешного результата обязательных проверок",
+    "session_publication_required": "ждёт опубликованный журнал сессии",
     "human_gate": "human-gate: сливает человек", "needs_review": "ждёт ревью",
 }
 
@@ -1946,7 +1965,7 @@ def live_github(cfg: dict, args: argparse.Namespace) -> GitHub:
     return GitHub(cfg["queue_repo"], http_cache=cache)
 
 
-def collect_live_snapshot(gh: Any, cfg: dict, args: argparse.Namespace) -> dict:
+def collect_live_snapshot(gh: Any, cfg: dict, args: argparse.Namespace, *, session_gate: bool = False) -> dict:
     """Полный свежий сбор. Кэш записывается после сбора; успешный сбор отбрасывает ненужные записи.
 
     Кэш не заменяет сбор: каждый ресурс запрашивается заново, тело из кэша берётся только по ответу 304
@@ -1955,7 +1974,7 @@ def collect_live_snapshot(gh: Any, cfg: dict, args: argparse.Namespace) -> dict:
     cache = _http_cache(gh)
     ok = False
     try:
-        snap = collect_snapshot(gh, cfg)
+        snap = collect_snapshot(gh, cfg, session_gate=session_gate)
         ok = True
         return snap
     finally:
@@ -1985,6 +2004,8 @@ def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         parser.error("--parallel-slots должен быть положительным числом")
     try:
         cfg = cfg or lib.load_config(args.config)
+        if args.command == "merge-queue" and args.snapshot:
+            raise QueueError("merge-queue требует свежий снимок GitHub, --snapshot запрещён")
         if snapshot is None and args.snapshot:
             snapshot = load_snapshot_file(args.snapshot)
         if args.command == "snapshot":
@@ -2000,9 +2021,13 @@ def run(argv: list[str], gh: Any = None, snapshot: dict | None = None,
         live = None
         if snapshot is None:
             live = gh or live_github(cfg, args)
-            snapshot = collect_live_snapshot(live, cfg, args)
+            snapshot = collect_live_snapshot(live, cfg, args, session_gate=args.command in ("mine", "merge-queue", "board"))
         else:
             live = gh
+            if args.snapshot:
+                for pr in snapshot.get("prs") or []:
+                    if isinstance(pr, dict):
+                        pr.pop("session_publication", None)
         q = Queue(snapshot, cfg)
         if args.command == "unblock":
             return cmd_unblock(q, args, None if args.snapshot else live)

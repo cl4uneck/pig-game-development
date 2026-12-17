@@ -41,7 +41,10 @@ class TestInitWorktree(unittest.TestCase):
         log = self.tmp / "logs/sessions" / (sid + ".json")
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_bytes(json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
-                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"})).encode())
+                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"},
+                                        started_at="2026-12-13T00:00:00+00:00",
+                                        finished_at="2026-12-13T01:00:00+00:00",
+                                        t3={"status": "not_installed"})).encode())
         return log
 
     @patch.object(log_session, "check_origin")  # local bare fixture, URLs tested in test_guard_main

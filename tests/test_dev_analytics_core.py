@@ -78,7 +78,17 @@ class CoreTests(Sandbox):
         from tools.dev_analytics.metrics.agents_costs import compute_agents_costs
         with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]), redirect_stdout(io.StringIO()):
             import log_session
+            import session_usage
             import swarm_lib
+            fake_repo = self.root / "fake-repo"
+            (fake_repo / ".git").mkdir(parents=True)
+            (fake_repo / "logs/contributors").mkdir(parents=True)
+            (fake_repo / "logs/contributors/tester.json").write_text("{}")
+            def fake_git(root, *args):
+                if args == ("remote", "get-url", "origin"):
+                    return b"https://github.com/cl4uneck/pig-game-development.git"
+                return str(fake_repo / ".git").encode()
+            real_bind = session_usage.bind
             sid = "2026-03-05_tester_M1_case"
             path = self.logs / (sid + ".json")
             write_json(path, dict(schema_version=2, date=AT[:10], contributor="tester",
@@ -90,7 +100,13 @@ class CoreTests(Sandbox):
             self.assertEqual(log_session.main(["add-event", "--session", str(path), "--type", "claim"]), 0)
             self.assertTrue(swarm_lib.emit_event(dict(type="friction", details=dict(
                 kind="tool", where="test", what="delay")), path))
-            self.assertEqual(log_session.main(["finish", "--session", str(path), "--stop-reason", "done"]), 0)
+            with patch.object(session_usage, "bind", side_effect=lambda root, handle: real_bind(fake_repo, handle)), \
+                    patch.object(session_usage, "git_bytes", side_effect=fake_git), \
+                    patch.object(Path, "home", return_value=self.root), \
+                    patch.object(session_usage.usage, "find_data_dir", return_value=self.root / "no-t3"), \
+                    patch.dict(os.environ, {k: "" for k in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME")}):
+                self.assertEqual(log_session.main(["--root", str(self.root), "finish", "--session", str(path), "--stop-reason", "done"]), 0)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["t3"], {"status": "not_installed"})
             log_session.validate_log("logs/sessions/" + path.name, path.read_bytes())
         live = self.queue.pending()
         self.assertEqual(len(live), 5)
