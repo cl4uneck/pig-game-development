@@ -491,14 +491,17 @@ namespace Sim.Core
             return StableHash.Fnv1a64(buf, hash);
         }
 
+        /// <summary>Bits of a float with -0 folded into +0, so values equal under == hash equally.</summary>
+        private static int CanonicalBits(float f) => f == 0f ? 0 : BitConverter.SingleToInt32Bits(f);
+
         private static ulong HashOptionalVector(ulong hash, Vector3? value, Span<byte> buf)
         {
             Vector3 v = value ?? default;
             BinaryPrimitives.WriteInt32LittleEndian(buf, value.HasValue ? 1 : 0);
-            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), BitConverter.SingleToInt32Bits(v.X));
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), CanonicalBits(v.X));
             hash = StableHash.Fnv1a64(buf, hash);
-            BinaryPrimitives.WriteInt32LittleEndian(buf, BitConverter.SingleToInt32Bits(v.Y));
-            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), BitConverter.SingleToInt32Bits(v.Z));
+            BinaryPrimitives.WriteInt32LittleEndian(buf, CanonicalBits(v.Y));
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), CanonicalBits(v.Z));
             return StableHash.Fnv1a64(buf, hash);
         }
     }

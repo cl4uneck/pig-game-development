@@ -372,4 +372,19 @@ public class WorkerRuntimeStepTests
             new WorkerRuntimeSettings(3, 5, 4, 45, 3, 0m, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new WorkerRuntimeTick(-1, 0, DayPhase.Feeding));
     }
+
+    [Fact]
+    public void NegativeZeroTargetIsEqualHashesEquallyAndKeepsStepHash()
+    {
+        var pos = new WorkerRuntimeState(WorkerAlertPhase.Alert, new Vector3(1f, 0.5f, 0f), 5, true, 1);
+        var neg = new WorkerRuntimeState(WorkerAlertPhase.Alert, new Vector3(1f, 0.5f, -0f), 5, true, 1);
+        Assert.True(pos.Equals(neg));
+        Assert.Equal(pos.GetHashCode(), neg.GetHashCode());
+        Assert.Single(new HashSet<WorkerRuntimeState> { pos, neg });
+
+        var step = Create();
+        var a = step.Step(pos, At(9, 9), Walled(), Pose, NoPigs, Quiet);
+        var b = step.Step(neg, At(9, 9), Walled(), Pose, NoPigs, Quiet);
+        Assert.Equal(a.Hash, b.Hash);
+    }
 }
