@@ -1,0 +1,536 @@
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import worktree_cleanup as wc  # noqa: E402
+
+
+class FakeGh:
+    def __init__(self):
+        self.issues = {}      # N -> "CLOSED"/"OPEN"
+        self.prs = {}         # branch -> list[dict]
+        self.claims = {}      # N -> bool
+        self.broken = set()   # {"issue", "pulls", "claims"}
+        self.queue_repo = "o/r"
+
+    def issue_state(self, n):
+        return None if "issue" in self.broken else self.issues.get(n, "OPEN")
+
+    def pulls(self, slug, branch):
+        return None if "pulls" in self.broken else self.prs.get(branch, [])
+
+    def claim_refs(self, n):
+        if "claims" in self.broken:
+            return None
+        return [f"refs/heads/claim/{n}"] if self.claims.get(n) else []
+
+
+def g(cwd, *args):
+    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pig_wtc_")).resolve()
+        self.origin = self.tmp / "origin.git"
+        self.repo = self.tmp / "repo"
+        self.base = self.tmp / "worktrees"
+        self.base.mkdir()
+        g(self.tmp, "init", "--bare", "-b", "main", str(self.origin))
+        g(self.tmp, "clone", str(self.origin), str(self.repo))
+        g(self.repo, "config", "user.email", "t@example.com")
+        g(self.repo, "config", "user.name", "T")
+        g(self.repo, "checkout", "-b", "main")
+        (self.repo / ".gitignore").write_text("game/Library\nreports/\n", encoding="utf-8")
+        (self.repo / "README.md").write_text("x\n", encoding="utf-8")
+        g(self.repo, "add", "-A")
+        g(self.repo, "commit", "-m", "init")
+        g(self.repo, "push", "-u", "origin", "main")
+        self.gh = FakeGh()
+        self.procs = []
+        self.cwd = self.tmp
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def cleaner(self, library_only=False):
+        return wc.Cleaner(self.gh, library_only=library_only, snapshot=lambda: list(self.procs),
+                          slug_of=lambda _c: "o/r", cwd=self.cwd)
+
+    def make(self, name="wt-1401", n=1401, merged=True, library=True, closed=True, pr="merge"):
+        """Worktree задачи n. merged: слить в origin/main; pr: merge | squash | open | none."""
+        branch = f"task/{n}-x"
+        path = self.base / name
+        g(self.repo, "worktree", "add", "-b", branch, str(path), "main")
+        g(path, "config", "user.email", "t@example.com")
+        g(path, "config", "user.name", "T")
+        (path / f"f{n}.txt").write_text("work\n", encoding="utf-8")
+        g(path, "add", "-A")
+        g(path, "commit", "-m", f"work {n}")
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
+        if merged:
+            g(self.repo, "merge", "--ff-only", branch)
+            g(self.repo, "push", "origin", "main")
+        if library:
+            lib = path / "game" / "Library"
+            (lib / "PackageCache").mkdir(parents=True)
+            (lib / "PackageCache" / "a.bin").write_bytes(b"0" * 4096)
+        merge_oid = head
+        if pr == "squash":  # результат слияния: отдельный коммит в origin/main, HEAD ветки в main не входит
+            g(self.repo, "commit", "--allow-empty", "-m", f"squash {n}")
+            g(self.repo, "push", "origin", "main")
+            merge_oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        done = {"state": "MERGED", "mergedAt": "t", "headRefOid": head, "baseRefName": "main",
+                "isCrossRepository": False, "mergeCommit": {"oid": merge_oid}}
+        pulls = {"merge": [done], "squash": [done],
+                 "open": [{"state": "OPEN", "headRefOid": head}], "none": []}[pr]
+        self.gh.prs[branch] = pulls
+        self.gh.issues[n] = "CLOSED" if closed else "OPEN"
+        return path
+
+    def reasons(self, v):
+        return " | ".join(v.reasons)
+
+
+class TestProtections(Base):
+    def test_clean_merged_candidate_is_ok(self):
+        v = self.cleaner().evaluate(self.make())
+        self.assertTrue(v.ok, v.reasons)
+        self.assertEqual(v.action, "remove-worktree")
+        self.assertGreaterEqual(v.size_bytes, 4096)
+
+    def test_squash_merged_branch_not_in_main_but_pr_head_equals_head(self):
+        path = self.make(merged=False, pr="squash")
+        self.assertTrue(self.cleaner().evaluate(path).ok)
+
+    def test_unmerged_commits_block(self):
+        path = self.make(merged=False, pr="none")
+        v = self.cleaner().evaluate(path)
+        self.assertIn("нет слитого в main PR", self.reasons(v))
+
+    def test_new_commit_after_merged_pr_blocks(self):
+        path = self.make(merged=False, pr="squash")
+        (path / "late.txt").write_text("late\n", encoding="utf-8")
+        g(path, "add", "-A")
+        g(path, "commit", "-m", "late")
+        self.assertIn("HEAD не слит", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_open_pr_blocks(self):
+        self.assertIn("открытый PR", self.reasons(self.cleaner().evaluate(self.make(pr="open"))))
+
+    def test_open_issue_blocks(self):
+        self.assertIn("не закрыта", self.reasons(self.cleaner().evaluate(self.make(closed=False))))
+
+    def test_active_claim_blocks(self):
+        path = self.make()
+        self.gh.claims[1401] = True
+        self.assertIn("активный claim/1401", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_unavailable_checks_skip(self):
+        path = self.make()
+        for key, text in (("issue", "issue #1401"), ("pulls", "PR ветки"), ("claims", "claim/1401")):
+            self.gh.broken = {key}
+            self.assertIn(text, self.reasons(self.cleaner().evaluate(path)))
+
+    def test_fetch_failure_skips(self):
+        path = self.make()
+        g(self.repo, "remote", "set-url", "origin", str(self.tmp / "missing.git"))
+        self.assertIn("origin/main", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_missing_slug_skips(self):
+        path = self.make()
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: None, cwd=self.cwd)
+        self.assertIn("GitHub-репозиторий", self.reasons(c.evaluate(path)))
+
+    def test_dirty_tracked_and_untracked_block(self):
+        path = self.make()
+        (path / "README.md").write_text("changed\n", encoding="utf-8")
+        self.assertIn("изменения", self.reasons(self.cleaner().evaluate(path)))
+        g(path, "checkout", "--", "README.md")
+        self.assertTrue(self.cleaner().evaluate(path).ok)
+        (path / "logs" / "sessions").mkdir(parents=True)
+        (path / "logs" / "sessions" / "s.json").write_text("{}", encoding="utf-8")
+        self.assertIn("неотслеживаемые", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_ignored_test_reports_block_but_library_does_not(self):
+        path = self.make()
+        self.assertTrue(self.cleaner().evaluate(path).ok)  # игнорируемый game/Library не мешает
+        (path / "reports").mkdir()
+        (path / "reports" / "r.xml").write_text("<r/>", encoding="utf-8")
+        v = self.cleaner().evaluate(path)
+        self.assertIn("игнорируемые файлы", self.reasons(v))
+        self.assertIn("reports/", self.reasons(v))
+
+    def test_process_in_cwd_or_cmdline_blocks(self):
+        path = self.make()
+        self.procs = [{"pid": 999999, "cmd": f"Unity -projectPath {path}/game", "cwd": None}]
+        self.assertIn("процессы", self.reasons(self.cleaner().evaluate(path)))
+        self.procs = [{"pid": 999998, "cmd": "zsh", "cwd": str(path / "game")}]
+        self.assertIn("процессы", self.reasons(self.cleaner().evaluate(path)))
+        self.procs = [{"pid": 999997, "cmd": f"Unity -projectPath {path}0/game", "cwd": "/elsewhere"}]
+        self.assertTrue(self.cleaner().evaluate(path).ok)  # соседний путь с общим префиксом не мешает
+
+    def test_unknown_processes_skip(self):
+        path = self.make()
+        c = wc.Cleaner(self.gh, snapshot=lambda: None, slug_of=lambda _c: "o/r", cwd=self.cwd)
+        self.assertIn("проверить процессы", self.reasons(c.evaluate(path)))
+
+    @unittest.skipIf(os.name == "nt", "cwd процессов недоступен на Windows")
+    def test_real_process_probe_sees_cwd(self):
+        path = self.make()
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], cwd=path)
+        try:
+            time.sleep(0.5)
+            users = wc.processes_using(path)
+            if users is None:
+                self.skipTest("перечисление процессов недоступно")
+            self.assertTrue(any(str(proc.pid) in u for u in users), users)
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_evidence_and_dev_logs_and_foreign_dirs_protected(self):
+        for name in ("wt-1401-evidence", "dev-logs-2026-12-17_x"):
+            d = self.base / name
+            d.mkdir()
+            (d / "keep.json").write_text("{}", encoding="utf-8")
+            v = self.cleaner().evaluate(d)
+            self.assertFalse(v.ok)
+            self.assertEqual(v.kind, "protected")
+        plain = self.base / "random"
+        plain.mkdir()
+        self.assertEqual(self.cleaner().evaluate(plain).kind, "foreign")
+
+    def test_logs_branch_and_non_task_branch_protected(self):
+        d = self.base / "wt-logs"
+        g(self.repo, "worktree", "add", "-b", "logs/S1", str(d), "main")
+        self.assertIn("logs/*", self.reasons(self.cleaner().evaluate(d)))
+        d2 = self.base / "wt-feat"
+        g(self.repo, "worktree", "add", "-b", "feature/x", str(d2), "main")
+        self.assertIn("не `task/<N>-*`", self.reasons(self.cleaner().evaluate(d2)))
+
+    def test_detached_head_and_locked_and_cwd_block(self):
+        path = self.make()
+        g(path, "checkout", "--detach")
+        self.assertIn("detached", self.reasons(self.cleaner().evaluate(path)))
+        g(path, "checkout", "task/1401-x")
+        g(self.repo, "worktree", "lock", str(path))
+        self.assertIn("заблокирован", self.reasons(self.cleaner().evaluate(path)))
+        g(self.repo, "worktree", "unlock", str(path))
+        self.cwd = path
+        self.assertIn("текущий каталог", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_main_checkout_is_not_a_linked_worktree(self):
+        self.assertEqual(self.cleaner().evaluate(self.repo).kind, "foreign")
+
+
+    def test_pr_merged_into_other_base_blocks(self):
+        path = self.make()
+        self.gh.prs["task/1401-x"][0]["baseRefName"] = "release"
+        self.assertIn("нет слитого в main PR", self.reasons(self.cleaner().evaluate(path)))
+        path2 = self.make("wt-1402", 1402, merged=False, pr="squash")
+        self.gh.prs["task/1402-x"][0]["baseRefName"] = "release"
+        self.assertIn("нет слитого в main PR", self.reasons(self.cleaner().evaluate(path2)))
+
+    def test_squash_result_must_be_in_origin_main(self):
+        path = self.make(merged=False, pr="squash")
+        self.gh.prs["task/1401-x"][0]["mergeCommit"] = {"oid": "0" * 40}
+        self.assertIn("HEAD не слит", self.reasons(self.cleaner().evaluate(path)))
+        self.gh.prs["task/1401-x"][0]["mergeCommit"] = None
+        self.assertIn("HEAD не слит", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_cross_repository_pr_does_not_count(self):
+        path = self.make()
+        self.gh.prs["task/1401-x"][0]["isCrossRepository"] = True
+        self.assertIn("нет слитого в main PR", self.reasons(self.cleaner().evaluate(path)))
+
+    def test_foreign_origin_repository_skips_before_fetch(self):
+        path = self.make()
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "someone/else", cwd=self.cwd)
+        v = c.evaluate(path)
+        self.assertIn("не репозиторий очереди", self.reasons(v))
+        self.assertEqual(c._fetched, {})  # fetch не выполнялся
+
+    def test_ignored_reports_logs_backups_are_protected(self):
+        path = self.make()
+        with open(self.repo / ".git" / "info" / "exclude", "a", encoding="utf-8") as fh:
+            fh.write("game/Temp/\ngame/Logs/\nReports/\n")  # общий для всех worktree
+        for rel in ("game/Logs/EditMode-results.xml", "game/Temp/__Backupscenes/0.backup",
+                    "Reports/run__pycache__/result.xml"):
+            f = path / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("keep", encoding="utf-8")
+            v = self.cleaner().evaluate(path)
+            self.assertFalse(v.ok, rel)
+            self.assertIn("игнорируемые файлы", self.reasons(v), rel)
+            shutil.rmtree(f.parent if "Temp" not in rel and "Logs" not in rel else f.parents[1 if "Backup" in rel else 0])
+            for stale in (path / "game" / "Temp", path / "game" / "Logs", path / "Reports"):
+                shutil.rmtree(stale, ignore_errors=True)
+            v = self.cleaner().evaluate(path)
+            self.assertTrue(v.ok, (rel, v.reasons))
+        # настоящий кеш не блокирует
+        (path / "game" / "Temp").mkdir(parents=True)
+        (path / "game" / "Temp" / "cache.bin").write_bytes(b"0")
+        self.assertTrue(self.cleaner().evaluate(path).ok)
+        # защита работает и внутри кеша
+        (path / "game" / "Temp" / "Reports").mkdir()
+        (path / "game" / "Temp" / "Reports" / "r.xml").write_text("keep", encoding="utf-8")
+        self.assertFalse(self.cleaner().evaluate(path).ok)
+
+    def test_blocked_keeps_data_in_both_modes_for_ignored_reports(self):
+        path = self.make()
+        (path / "reports").mkdir()
+        (path / "reports" / "r.xml").write_text("keep", encoding="utf-8")
+        for lib_only in (False, True):
+            res = self.cleaner(library_only=lib_only).run([path], apply=True)
+            self.assertEqual(res[0].result, "skipped")
+            self.assertTrue((path / "reports" / "r.xml").exists())
+            self.assertTrue((path / "game" / "Library").exists())
+
+    def test_process_report_has_no_arguments(self):
+        path = self.make()
+        self.procs = [{"pid": 4242, "cmd": f"demo --token FAKE_VALUE {path}/game", "cwd": None}]
+        v = self.cleaner().evaluate(path)
+        self.assertIn("pid 4242", self.reasons(v))
+        self.assertNotIn("FAKE_VALUE", self.reasons(v))
+        self.assertNotIn("FAKE_VALUE", json.dumps(v.to_json(), ensure_ascii=False))
+
+    def test_lsof_failure_or_empty_output_is_unreliable(self):
+        real = wc.run
+        try:
+            for rc, out in ((1, ""), (2, "p1\nn/x\n"), (127, "")):
+                wc.run = lambda *_a, _rc=rc, _out=out, **_k: (_rc, _out, "")
+                self.assertIsNone(wc.lsof_cwds())
+            wc.run = lambda *_a, **_k: (1, "p7\nn/some/dir\n", "")  # частичный вывод при коде 1 допустим
+            self.assertEqual(wc.lsof_cwds(), {7: "/some/dir"})
+        finally:
+            wc.run = real
+
+    @unittest.skipIf(os.name == "nt", "символические ссылки")
+    def test_symlink_to_protected_or_other_worktree_blocked(self):
+        path = self.make()
+        ev = self.base / "x-evidence"
+        ev.mkdir()
+        (ev / "keep.json").write_text("{}", encoding="utf-8")
+        link = self.base / "plain-name"
+        link.symlink_to(ev)
+        v = self.cleaner().evaluate(link)
+        self.assertFalse(v.ok)
+        self.assertTrue((ev / "keep.json").exists())
+        link2 = self.base / "alias"
+        link2.symlink_to(path)
+        for lib_only in (False, True):
+            res = self.cleaner(library_only=lib_only).run([link2], apply=True)
+            self.assertEqual(res[0].result, "skipped")
+            self.assertTrue((path / "game" / "Library").exists())
+
+    @unittest.skipIf(os.name == "nt", "символические ссылки")
+    def test_library_only_blocks_symlinked_game_dir(self):
+        path = self.make(library=False)
+        other = self.make("wt-1402", 1402)
+        shutil.rmtree(path / "game", ignore_errors=True)
+        (path / "game").symlink_to(other / "game")
+        res = self.cleaner(library_only=True).evaluate(path)
+        self.assertFalse(res.ok)
+        self.assertTrue((other / "game" / "Library").exists())
+
+    def test_path_outside_base_is_blocked(self):
+        path = self.make()
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.cwd, base=self.tmp / "elsewhere")
+        self.assertIn("вне каталога worktree", self.reasons(c.evaluate(path)))
+
+    def test_process_started_after_network_checks_blocks_removal(self):
+        path = self.make()
+        c = self.cleaner()
+        real_fetch = c._fetch_main
+        calls = {"n": 0}
+
+        def fetch(common, fresh):
+            if fresh:  # Unity стартовал во время сетевых запросов повторной проверки
+                self.procs = [{"pid": 31337, "cmd": "Unity", "cwd": str(path / "game")}]
+            calls["n"] += 1
+            return real_fetch(common, fresh)
+
+        c._fetch_main = fetch
+        res = c.run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertIn("перепроверка", self.reasons(res[0]))
+        self.assertTrue(path.exists())
+        self.assertTrue((path / "game" / "Library").exists())
+
+    def test_branch_or_head_change_between_checks_blocks(self):
+        path = self.make()
+        c = self.cleaner()
+        real_fetch = c._fetch_main
+
+        def fetch(common, fresh):
+            if fresh:
+                g(path, "checkout", "--detach")
+            return real_fetch(common, fresh)
+
+        c._fetch_main = fetch
+        res = c.run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertTrue(path.exists())
+
+
+class TestApply(Base):
+    def test_dry_run_removes_nothing(self):
+        path = self.make()
+        res = self.cleaner().run([path], apply=False)
+        self.assertEqual(res[0].result, "dry-run")
+        self.assertTrue(path.exists())
+
+    def test_apply_removes_worktree_without_force(self):
+        path = self.make()
+        res = self.cleaner().run([path], apply=True)
+        self.assertEqual(res[0].result, "removed", res[0].detail)
+        self.assertFalse(path.exists())
+        self.assertGreaterEqual(res[0].freed_bytes, 4096)
+        # ветка не трогается
+        out = subprocess.run(["git", "branch", "--list", "task/1401-x"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertIn("task/1401-x", out)
+
+    def test_apply_skips_blocked_and_keeps_data(self):
+        path = self.make(closed=False)
+        res = self.cleaner().run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertTrue((path / "game" / "Library").exists())
+
+    def test_recheck_before_delete_catches_late_change(self):
+        path = self.make()
+        c = self.cleaner()
+        calls = {"n": 0}
+        real = c.evaluate
+
+        def late(p, fresh=False, with_size=True):
+            if fresh:  # между планом и удалением появилась правка
+                (Path(p) / "late.txt").write_text("x", encoding="utf-8")
+            calls["n"] += 1
+            return real(p, fresh=fresh, with_size=with_size)
+
+        c.evaluate = late
+        res = c.run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertIn("перепроверка", self.reasons(res[0]))
+        self.assertTrue(path.exists())
+
+    def test_git_refusal_reported_without_forced_retry(self):
+        path = self.make()
+        c = self.cleaner()
+        v = c.evaluate(path)
+        (path / "late.txt").write_text("x", encoding="utf-8")  # git откажет: неотслеживаемый файл
+        c.execute(v)
+        self.assertEqual(v.result, "failed")
+        self.assertIn("без --force", v.detail)
+        self.assertTrue(path.exists())
+
+    def test_library_only_removes_only_library(self):
+        path = self.make()
+        res = self.cleaner(library_only=True).run([path], apply=True)
+        self.assertEqual(res[0].result, "removed", res[0].detail)
+        self.assertEqual(res[0].action, "remove-library")
+        self.assertFalse((path / "game" / "Library").exists())
+        self.assertTrue((path / "f1401.txt").exists())
+        self.assertTrue((path / ".git").exists())
+
+    def test_library_only_dry_run_and_same_protections(self):
+        path = self.make()
+        res = self.cleaner(library_only=True).run([path], apply=False)
+        self.assertEqual(res[0].result, "dry-run")
+        self.assertTrue((path / "game" / "Library").exists())
+        self.gh.claims[1401] = True
+        res = self.cleaner(library_only=True).run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertTrue((path / "game" / "Library").exists())
+
+    def test_library_only_without_library_or_symlink_skips(self):
+        path = self.make(library=False)
+        self.assertIn("нет game/Library", self.reasons(self.cleaner(library_only=True).evaluate(path)))
+        if os.name != "nt":
+            (path / "game").mkdir(exist_ok=True)
+            target = self.tmp / "elsewhere"
+            target.mkdir()
+            (path / "game" / "Library").symlink_to(target)
+            self.assertIn("символическая ссылка", self.reasons(self.cleaner(library_only=True).evaluate(path)))
+
+
+class TestCli(Base):
+    def test_cli_dry_run_json_and_text(self):
+        path = self.make()
+        (self.base / "x-evidence").mkdir()
+        orig = wc.GhClient
+        wc.GhClient = lambda *_a, **_k: self.gh
+        real_init = wc.Cleaner.__init__
+
+        def init(s, gh=None, library_only=False, base=None, **_kw):
+            real_init(s, gh, library_only, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.tmp, base=base)
+
+        wc.Cleaner.__init__ = init
+        try:
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = wc.main(["--worktrees-dir", str(self.base), "--json"])
+            self.assertEqual(rc, 0)
+            data = json.loads(buf.getvalue())
+            self.assertEqual(data["mode"], "dry-run")
+            by = {Path(i["path"]).name: i for i in data["items"]}
+            self.assertEqual(by["wt-1401"]["result"], "dry-run")
+            self.assertEqual(by["x-evidence"]["result"], "skipped")
+            self.assertTrue(path.exists())
+            buf = StringIO()
+            with redirect_stdout(buf):
+                wc.main(["--worktrees-dir", str(self.base)])
+            text = buf.getvalue()
+            self.assertIn("dry-run", text)
+            self.assertIn("защищённый каталог", text)
+        finally:
+            wc.GhClient = orig
+            wc.Cleaner.__init__ = real_init
+
+    def test_cli_rejects_abbreviated_apply_and_hides_secret(self):
+        path = self.make()
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
+                wc.main(["--worktrees-dir", str(self.base), "--a"])
+        self.assertTrue(path.exists())
+        orig = wc.GhClient
+        wc.GhClient = lambda *_a, **_k: self.gh
+        real_init = wc.Cleaner.__init__
+        real_snap = wc.process_snapshot
+
+        def init(s, gh=None, library_only=False, base=None, **_kw):
+            real_init(s, gh, library_only, snapshot=lambda: [{"pid": 77, "cmd": f"demo --token FAKE_VALUE {path}/game", "cwd": None}],
+                      slug_of=lambda _c: "o/r", cwd=self.tmp, base=base)
+
+        wc.Cleaner.__init__ = init
+        try:
+            for extra in ([], ["--json"]):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    wc.main(["--worktrees-dir", str(self.base), *extra])
+                self.assertIn("pid 77", buf.getvalue())
+                self.assertNotIn("FAKE_VALUE", buf.getvalue())
+        finally:
+            wc.GhClient = orig
+            wc.Cleaner.__init__ = real_init
+            wc.process_snapshot = real_snap
+
+    def test_missing_dir_exit_2(self):
+        self.assertEqual(wc.main(["--worktrees-dir", str(self.tmp / "nope")]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
