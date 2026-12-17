@@ -468,7 +468,10 @@ def render(verdicts: list[Verdict], apply: bool, library_only: bool) -> str:
         if v.detail:
             lines.append(f"    ! {v.detail}")
     word = "освобождено" if apply else "можно освободить"
-    lines.append(f"Итого {word}: {human(total)} (оценка по размеру файлов; на APFS факт может отличаться)")
+    if any(v.size_bytes is not None for v in verdicts):
+        lines.append(f"Итого {word}: {human(total)} (оценка по размеру файлов; на APFS факт может отличаться)")
+    else:
+        lines.append("Размеры не считались (--no-size)")
     return "\n".join(lines)
 
 
