@@ -1,0 +1,8 @@
+{
+  "key": "scoring.stage_clear_bonus",
+  "unit": "score points",
+  "value": 25,
+  "min": 0,
+  "max": 100,
+  "source": "ZR-10 (design/game-direction/2026-12-12-scoring-and-early-escape.md, tunables v0); paid once per completed stage on the way to a full ending; Q12 is open: the killtest spec names no [min, max], so min and max are a hypothesis tuning range set by the agent (class A), not a team decision"
+}

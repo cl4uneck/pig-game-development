@@ -1,0 +1,8 @@
+{
+  "key": "herd.max_speed_mps",
+  "unit": "m/s",
+  "value": 1.0,
+  "min": 0.3,
+  "max": 3.0,
+  "source": "B5.1 (dev#53) T0 hypothesis, not a team decision; min and max are a tuning range (hypothesis). Mirrors HerdTunables defaults (sim/Sim.Core/Herd/HerdTunables.cs). Default equals body.move_speed_mps (ZR-12)."
+}

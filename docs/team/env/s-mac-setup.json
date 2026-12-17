@@ -1,0 +1,196 @@
+{
+  "checked_at_utc": "2026-12-13T12:07:40.918064+00:00",
+  "machine": "s-mac",
+  "source_commit": "d6d814d82d7b0936a7c7508f2a41215182bbf042",
+  "checks": [
+    {
+      "command": [
+        "unity",
+        "doctor",
+        "--format",
+        "json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "success": true,
+        "cliVersion": "1.3.0",
+        "checks": [
+          {
+            "id": "binary-on-path",
+            "status": "pass"
+          },
+          {
+            "id": "path-duplicates",
+            "status": "pass"
+          },
+          {
+            "id": "git-credential-helper",
+            "status": "pass"
+          },
+          {
+            "id": "credential-store",
+            "status": "pass"
+          },
+          {
+            "id": "credential-store-orphans",
+            "status": "pass"
+          },
+          {
+            "id": "fex-emu",
+            "status": "info"
+          }
+        ],
+        "auth": {
+          "loggedIn": true,
+          "sessionState": "stale"
+        },
+        "errors": [],
+        "warnings": []
+      }
+    },
+    {
+      "command": [
+        "unity",
+        "editors",
+        "verify",
+        "6000.3.30f1",
+        "--format",
+        "json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "success": true,
+        "version": "6000.3.30f1",
+        "ok": true,
+        "components": [
+          {
+            "component": "editor",
+            "status": "ok"
+          },
+          {
+            "component": "linux-il2cpp",
+            "status": "ok"
+          },
+          {
+            "component": "linux-mono",
+            "status": "ok"
+          },
+          {
+            "component": "mac-il2cpp",
+            "status": "ok"
+          },
+          {
+            "component": "windows-mono",
+            "status": "ok"
+          }
+        ]
+      }
+    },
+    {
+      "command": [
+        "unity",
+        "editors",
+        "modules",
+        "6000.3.30f1",
+        "--format",
+        "json"
+      ],
+      "exit_code": 0,
+      "result": {
+        "success": true,
+        "installed": [
+          "linux-il2cpp",
+          "linux-mono",
+          "mac-il2cpp",
+          "windows-mono"
+        ]
+      }
+    },
+    {
+      "command": [
+        "sw_vers"
+      ],
+      "exit_code": 0,
+      "result": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434"
+    },
+    {
+      "command": [
+        "uname",
+        "-m"
+      ],
+      "exit_code": 0,
+      "result": "arm64"
+    },
+    {
+      "command": [
+        "sysctl",
+        "-n",
+        "hw.memsize"
+      ],
+      "exit_code": 0,
+      "result": "25769803776"
+    },
+    {
+      "command": [
+        "df",
+        "-h",
+        "/System/Volumes/Data"
+      ],
+      "exit_code": 0,
+      "result": "Filesystem      Size    Used   Avail Capacity iused ifree %iused  Mounted on\n/dev/disk3s5   460Gi   364Gi    70Gi    84%     11M  734M    1%   /System/Volumes/Data"
+    },
+    {
+      "command": [
+        "xcode-select",
+        "-p"
+      ],
+      "exit_code": 0,
+      "result": "/Library/Developer/CommandLineTools"
+    },
+    {
+      "command": [
+        "arch",
+        "-x86_64",
+        "/usr/bin/true"
+      ],
+      "exit_code": 0,
+      "result": ""
+    },
+    {
+      "command": [
+        "dotnet",
+        "--list-sdks"
+      ],
+      "exit_code": 0,
+      "result": "10.0.405 [~/.dotnet/sdk]"
+    },
+    {
+      "command": [
+        "dotnet",
+        "tool",
+        "list",
+        "--global"
+      ],
+      "exit_code": 0,
+      "result": "Package Id      Version      Commands \n--------------------------------------\ncsharp-ls       0.28.0       csharp-ls"
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "--version"
+      ],
+      "exit_code": 0,
+      "result": "Python 3.9.6"
+    },
+    {
+      "command": [
+        "git",
+        "--version"
+      ],
+      "exit_code": 0,
+      "result": "git version 2.50.1 (Apple Git-155)"
+    }
+  ],
+  "unity_hub_app_present": false,
+  "note": "Unity doctor: сохранены только поля диагностики; пути аккаунта, recentLog и учётные данные не записаны."
+}

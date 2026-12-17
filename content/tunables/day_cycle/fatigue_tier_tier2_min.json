@@ -1,0 +1,8 @@
+{
+  "key": "day_cycle.fatigue_tiers.tier2.min",
+  "unit": "fatigue points",
+  "value": 40,
+  "min": 20,
+  "max": 40,
+  "source": "ZR-11 (design/game-direction/2026-12-12-day-fatigue-sleep.md, tunables v0): tier2 threshold F >= 40; tuning range [20, 40] is an agent hypothesis, not a team decision"
+}

@@ -1,0 +1,386 @@
+from __future__ import annotations
+import sys
+sys.dont_write_bytecode = True
+
+import contextlib
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import tempfile
+
+from . import SCHEMA_VERSION
+from .constants import (parse_utc, DEV_REPO_ID, EVENT_TYPES, VISIBILITY_SCOPES, format_utc,
+                        make_event_id, make_scoped_task_key, now_utc)
+from .security import redact_value, validate_safe_export
+
+
+class AnalyticsPaths:
+    def __init__(self, dev_root=None, base_root=None, team_store_dir=None, local_dir=None):
+        self.dev_root = Path(dev_root or Path(__file__).resolve().parents[2]).resolve()
+        parent = self.dev_root.parent
+        if parent.name == "worktrees":
+            parent = parent.parent
+        self.base_root = Path(base_root or parent / "pig-game-base").resolve()
+        self.team_store_dir = Path(team_store_dir or self.dev_root / "logs/analytics").resolve()
+        self.local_dir = Path(local_dir or os.getenv("DEV_ANALYTICS_LOCAL_DIR")
+                              or self.dev_root / ".analytics-local").resolve()
+        self.db_path = self.local_dir / "analytics.sqlite3"
+        self.team_events_dir = self.team_store_dir / "events"
+
+
+@contextlib.contextmanager
+def file_lock(directory, *, nonblocking=False):
+    """Lock a stable inode, independent of the file being replaced."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".analytics.lock").open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            mode = msvcrt.LK_NBLCK if nonblocking else msvcrt.LK_LOCK
+            msvcrt.locking(handle.fileno(), mode, 1)
+        else:
+            import fcntl
+            mode = (fcntl.LOCK_EX | fcntl.LOCK_NB) if nonblocking else fcntl.LOCK_EX
+            fcntl.flock(handle, mode)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def atomic_write(path, text):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w",
+                                     encoding="utf-8", newline="\n") as handle:
+        tmp = Path(handle.name)
+        try:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        except BaseException:
+            handle.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+        if os.name != "nt":
+            fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_json(path, default):
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def write_json(path, data):
+    atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+
+
+_COLUMNS = """event_id schema_version event_type occurred_at received_at source_id contributor
+machine repository_id milestone_id task_key task_id issue_id pr_id commit_sha build_id run_id
+session_id parent_run_id is_synthetic environment visibility_scope payload_json""".split()
+_TABLES = {
+    "events": "event_id TEXT PRIMARY KEY, " + ", ".join(
+        col + (" INTEGER" if col in ("schema_version", "is_synthetic") else " TEXT")
+        for col in _COLUMNS[1:]),
+    "watermarks": "source_key TEXT PRIMARY KEY, cursor TEXT, updated_at TEXT",
+    "manifests": """build_id TEXT PRIMARY KEY, game_version TEXT, release_id TEXT,
+                    created_at TEXT, payload_json TEXT""",
+    "sync_receipts": "event_id TEXT PRIMARY KEY, destination TEXT, confirmed_at TEXT",
+    "rejected_events": """id INTEGER PRIMARY KEY, source_id TEXT, contributor TEXT,
+                          occurred_at TEXT, reason TEXT, raw_hash TEXT""",
+}
+
+
+# Issue snapshots and individual timeline entries have distinct stable keys.
+_SNAPSHOTS = {("github_actions", "ci_workflow_run"), ("github_actions", "ci_job"),
+              ("github_actions", "check_run"), ("github", "pr_event"), ("github_issues", "task_event")}
+
+
+def _snapshot_version(occurred_at, payload):
+    finished = bool(payload.get("completed_at") or payload.get("status") == "completed")
+    return (finished, parse_utc(payload.get("updated_at") or payload.get("completed_at") or occurred_at),
+            payload.get("status") == "in_progress")
+
+
+def _normalize(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("Invalid event")
+    if "payload_json" in raw:
+        raw = dict(raw)
+        payload = json.loads(raw.pop("payload_json"))
+        raw.setdefault("payload", payload)
+    event = redact_value(raw)
+    if "environment" in raw and "environment" not in event:
+        raise ValueError("Invalid environment")
+    if not isinstance(event.get("payload", {}), dict):
+        raise ValueError("Invalid payload")
+    kind = event["event_type"]
+    if kind == "playtest_signal":
+        for fields in (event, event.get("payload", {})):
+            if "gameVersion" in fields:
+                fields.setdefault("game_version", fields.pop("gameVersion"))
+    if kind not in EVENT_TYPES:
+        raise ValueError("Unknown event type")
+    event.setdefault("schema_version", SCHEMA_VERSION)
+    event.setdefault("environment", "production")
+    event.setdefault("visibility_scope", "team")
+    event.setdefault("is_synthetic", False)
+    event.setdefault("repository_id", DEV_REPO_ID)
+    event.setdefault("source_id", event.get("source"))
+    if (event["schema_version"] != SCHEMA_VERSION
+            or event["visibility_scope"] not in VISIBILITY_SCOPES
+            or not isinstance(event["source_id"], str) or not event["source_id"]):
+        raise ValueError("Invalid envelope")
+    event["occurred_at"] = format_utc(event["occurred_at"])
+    event["received_at"] = format_utc(event.get("received_at") or now_utc())
+    for fields in (event, event.get("payload", {})):
+        for field, value in fields.items():
+            if field.endswith("_at") and isinstance(value, str):
+                fields[field] = format_utc(value)
+    task = event.get("task_id") or event.get("issue_id")
+    if task is not None:
+        event["task_key"] = make_scoped_task_key(event["repository_id"], task)
+    if not event.get("event_id"):
+        unique = event.get("unique_key") or {k: v for k, v in event.items() if k != "received_at"}
+        if (event["source_id"], kind) in _SNAPSHOTS and event.get("unique_key"):
+            # A queued job may acquire a different started_at on the next poll.
+            identity = [event["source_id"], kind, event["repository_id"], unique]
+            event["event_id"] = sha256(json.dumps(identity).encode()).hexdigest()[:32]
+        else:
+            event["event_id"] = make_event_id(event["source_id"], kind, event["repository_id"],
+                                              unique, event["occurred_at"])
+    if not isinstance(event["event_id"], str) or "[REDACTED]" in event["event_id"]:
+        raise ValueError("Invalid event ID")
+    validate_safe_export(event)
+    return event
+
+
+class AnalyticsStore:
+    def __init__(self, db_path=None):
+        if db_path is None or isinstance(db_path, AnalyticsPaths):
+            db_path = (db_path or AnalyticsPaths()).db_path
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.db_path)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA busy_timeout=5000")
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self._schema()
+
+    def _schema(self):
+        for table, fields in _TABLES.items():
+            self.conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({fields})")
+
+    def close(self):
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def upsert_events(self, events):
+        with self.conn:
+            return self._insert(events)
+
+    def _insert(self, events):
+        stats = dict(inserted=0, duplicated=0, rejected=0)
+        sql = f"INSERT OR IGNORE INTO events ({','.join(_COLUMNS)}) VALUES ({','.join('?' for _ in _COLUMNS)})"
+        for raw in events:
+            try:
+                event = _normalize(raw)
+                payload = event.get("payload", {})
+                extra = {k: v for k, v in event.items() if k not in _COLUMNS and k != "payload"}
+                event["payload_json"] = json.dumps({**extra, **payload}, ensure_ascii=False)
+                values = [event.get(k) for k in _COLUMNS]
+                if any(isinstance(v, (list, dict)) for v in values):
+                    raise ValueError("Invalid column")
+                if (event["source_id"], event["event_type"]) in _SNAPSHOTS:
+                    previous = self.conn.execute("SELECT occurred_at, payload_json, task_key, issue_id FROM events WHERE event_id=?",
+                                                 (event["event_id"],)).fetchone()
+                    if previous:
+                        old = json.loads(previous["payload_json"])
+                        current = _snapshot_version(event["occurred_at"], payload)
+                        prior = _snapshot_version(previous["occurred_at"], old)
+                        link_changed = False
+                        if event["event_type"] == "pr_event":
+                            if payload.get("issue_link_checked") is False:
+                                # Keep the last verified link while accepting newer REST fields.
+                                for column in ("issue_id", "task_key"):
+                                    values[_COLUMNS.index(column)] = previous[column]
+                            else:
+                                link_changed = event.get("task_key") != previous["task_key"] and (
+                                    payload.get("issue_link_checked") or event.get("task_key"))
+                        timeline_changed = (event["source_id"] == "github_issues" and
+                                            payload.get("timeline_status") != old.get("timeline_status"))
+                        if current > prior or (current == prior and (link_changed or timeline_changed)):
+                            self.conn.execute(sql.replace("OR IGNORE", "OR REPLACE"), values)
+                            stats["updated"] = stats.get("updated", 0) + 1
+                            continue
+                inserted = self.conn.execute(sql, values).rowcount
+            except (ValueError, KeyError, TypeError, OverflowError) as exc:
+                data = redact_value(raw) if isinstance(raw, dict) else {}
+                digest = sha256(repr(raw).encode("utf-8", "replace")).hexdigest()
+                try:
+                    timestamp = format_utc(data.get("occurred_at"))
+                except (ValueError, OverflowError):
+                    timestamp = None
+                self.conn.execute(
+                    "INSERT INTO rejected_events(source_id, contributor, occurred_at, reason, raw_hash) VALUES(?,?,?,?,?)",
+                    (str(data.get("source_id", "")), str(data.get("contributor", "")),
+                     timestamp, type(exc).__name__, digest))
+                stats["rejected"] += 1
+            else:
+                stats["inserted" if inserted else "duplicated"] += 1
+        return stats
+
+    def rebuild_from_sources(self, events):
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            for table in ("events", "watermarks", "manifests", "rejected_events"):
+                self.conn.execute(f"DROP TABLE IF EXISTS {table}")
+            self._schema()
+            return self._insert(events)
+
+
+def _lines(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def _jsonl(events):
+    return "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in events)
+
+
+def _deliver(events, team_events_dir):
+    root = Path(team_events_dir).resolve()
+    groups = {}
+    for raw in events:
+        event = _normalize(raw)
+        name = event.get("contributor", "")
+        if (not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", name)
+                or name.endswith(".") or (root / name).resolve().parent != root):
+            raise ValueError("Invalid contributor")
+        if event["is_synthetic"] or event["environment"] != "production":
+            raise ValueError("Non-production event cannot enter the team store")
+        if event["visibility_scope"] != "team":
+            raise ValueError("Event is not shared with team")
+        path = root / name / (event["occurred_at"][:7] + ".jsonl")
+        groups.setdefault(path, []).append(event)
+    inserted = 0
+    if not events:
+        return dict(inserted=0, duplicated=0)
+    with file_lock(root):
+        known = {e["event_id"] for p in root.glob("*/*.jsonl") for e in _lines(p)}
+        for path, batch in groups.items():
+            new = []
+            for event in batch:
+                if event["event_id"] not in known:
+                    known.add(event["event_id"])
+                    new.append(event)
+            if new:
+                atomic_write(path, _jsonl(_lines(path) + new))
+                inserted += len(new)
+    return dict(inserted=inserted, duplicated=len(events) - inserted)
+
+
+def _published_ids(team_events_dir, events):
+    """Only the fetched origin/main tree can acknowledge a Git shard."""
+    root = Path(team_events_dir).resolve()
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                              check=True, timeout=10).stdout.decode("utf-8").strip()
+    confirmed = set()
+    if not events:
+        return confirmed
+    try:
+        git("remote", "get-url", "origin")
+        prefix = git("rev-parse", "--show-prefix")
+        head = git("rev-parse", "--verify", "refs/remotes/origin/main")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return confirmed
+    shards = {(e["contributor"], e["occurred_at"][:7]) for e in events}
+    for name, month in shards:
+        try:
+            data = git("show", f"{head}:{prefix}{name}/{month}.jsonl")
+            confirmed.update(json.loads(line)["event_id"] for line in data.splitlines() if line.strip())
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            continue
+    return confirmed
+
+
+class OutboxQueue:
+    def __init__(self, local_dir=None):
+        if local_dir is None or isinstance(local_dir, AnalyticsPaths):
+            local_dir = (local_dir or AnalyticsPaths()).local_dir
+        self.local_dir = Path(local_dir)
+        self.outbox_path = self.local_dir / "outbox.jsonl"
+        self.receipts_path = self.local_dir / "receipts.json"
+        self.active_session_path = self.local_dir / "active_session.json"
+
+    def enqueue(self, event, *, nonblocking=False, fast_append=False):
+        event = _normalize(event)
+        line = _jsonl([event])
+        with file_lock(self.local_dir, nonblocking=nonblocking):
+            if fast_append:
+                self.outbox_path.parent.mkdir(parents=True, exist_ok=True)
+                with self.outbox_path.open("a", encoding="utf-8", newline="\n") as fh:
+                    fh.write(line)
+            else:
+                # Atomic append by replacement avoids a torn final record on power loss.
+                prefix = self.outbox_path.read_text(encoding="utf-8") if self.outbox_path.exists() else ""
+                atomic_write(self.outbox_path, prefix + line)
+        return event["event_id"]
+
+    def pending(self):
+        return _lines(self.outbox_path)
+
+    def flush_to_team_store(self, team_events_dir, *, simulate_ack_loss=False):
+        with file_lock(self.local_dir):
+            events = self.pending()
+            if Path(team_events_dir).resolve() == self.local_dir.resolve():
+                raise ValueError("Team and local directories must be distinct")
+            stats = _deliver(events, team_events_dir)
+            published = set() if simulate_ack_loss else _published_ids(team_events_dir, events)
+            pending = [e for e in events if e["event_id"] not in published]
+            if len(pending) < len(events):
+                receipts = read_json(self.receipts_path, {})
+                stamp = now_utc()
+                for event in events:
+                    if event["event_id"] in published:
+                        receipts.setdefault(event["event_id"], stamp)
+                write_json(self.receipts_path, receipts)
+                atomic_write(self.outbox_path, _jsonl(pending))
+            return dict(stats, confirmed=len(events)-len(pending), pending=len(pending))
+
+    def export_bundle(self, out_path):
+        with file_lock(self.local_dir):
+            events = [_normalize(e) for e in self.pending()]
+            if any(e["visibility_scope"] != "team" for e in events):
+                raise ValueError("Bundle contains private events")
+            write_json(out_path, dict(schema_version=SCHEMA_VERSION, events=events))
+            return len(events)
+
+    def import_bundle(self, in_path, team_events_dir):
+        bundle = read_json(in_path, None)
+        if not bundle or bundle.get("schema_version") != SCHEMA_VERSION:
+            raise ValueError("Unsupported bundle")
+        return _deliver(bundle["events"], team_events_dir)

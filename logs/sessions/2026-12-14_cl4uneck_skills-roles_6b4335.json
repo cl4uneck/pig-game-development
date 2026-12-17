@@ -1,0 +1,132 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_cl4uneck_skills-roles_6b4335",
+  "date": "2026-12-14",
+  "contributor": "cl4uneck",
+  "milestone": "skills-roles",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "feaaeb8fc1d393254aec173104c8fbe2da169d6e",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "SW-SKILLS-ROLES",
+      "title": "Каталог скиллов и ролей проекта",
+      "summary": "Задача #904, PR #940 (human-gate, слияние пользователем), HEAD b3856179616129315637a55b35e8012f58821238. Каталог содержит 21 навык: добавлены 3 новых, уточнены 2 существующих, добавлены 2 роли. Тесты и CI прошли (diff, python, dotnet). Клейм снят с переводом в in-review. Время не измерялось, 0 — значение по умолчанию инструмента",
+      "status": "in-review",
+      "runs": [
+        {
+          "role": "recorder",
+          "model": "gpt-6.2-sol",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "skill-creator",
+          "origin": "external"
+        },
+        {
+          "name": "t3-delegation",
+          "origin": "external"
+        },
+        {
+          "name": "t3-hand-in-pr",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "recorder",
+          "origin": "external"
+        },
+        {
+          "name": "build-runner",
+          "origin": "home"
+        },
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "c-win",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-14T16:28:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 904,
+      "pr": null,
+      "task_id": "SW-SKILLS-ROLES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/904-skills-roles",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T16:43:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 904,
+      "pr": null,
+      "task_id": "SW-SKILLS-ROLES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T16:53:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 904,
+      "pr": null,
+      "task_id": "SW-SKILLS-ROLES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T16:54:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 904,
+      "pr": null,
+      "task_id": "SW-SKILLS-ROLES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

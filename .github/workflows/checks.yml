@@ -1,0 +1,105 @@
+name: checks
+
+# Independent suites run as independent jobs, without fail-fast (AGENTS.md §4.2):
+# a red Python suite must not hide the dotnet result and vice versa — before this
+# split both ran as sequential steps of one job, so `dotnet test` was skipped
+# whenever the Python gate failed (review note on dev#361). Job names keep the
+# `checks` prefix so the run and its checks stay recognisable.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks-diff:
+    name: checks / diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
+      - name: git diff --check (PR)
+        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+
+  checks-python:
+    name: checks / python
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      # The full gate runs dotnet-based tests, so it needs the SDK pinned in global.json.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Compare the PR corpus with the base commit using that commit's tools.
+      - name: Localization against the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || -L content || -L content/loc ]]; then
+            echo "::error::Invalid PR base SHA or redirected localization directory."
+            exit 1
+          fi
+          gate=$(mktemp -d "$RUNNER_TEMP/loc.XXXXXXXX")
+          for tool in import_strings.py check_strings.py; do
+            git show "$BASE_SHA:tools/loc/$tool" > "$gate/$tool"
+          done
+          python3 -Es "$gate/import_strings.py" --baseline-ref "$BASE_SHA" \
+            --out "$gate/projection.json" --report "$gate/report.json"
+          if ! jq -e '.status == "pass" and (.findings | type == "array")' "$gate/report.json" >/dev/null; then
+            echo "::error::Invalid or failed localization report."
+            exit 1
+          fi
+
+      - name: Python tests (full gate)
+        if: ${{ !cancelled() }}
+        run: python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4
+
+      # provenance is also part of main-checks (tools/check --ci); without it here a PR with an
+      # asset that has no record in assets/provenance.jsonl is green and turns main red after merge
+      # (dev#977). LFS is not needed: content_sha256 reads the oid from the LFS pointer (lfs: false).
+      # Runs even when the test gate is red so both results are visible (no fail-fast, AGENTS.md §4.2).
+      - name: provenance (assets/provenance.jsonl)
+        if: ${{ !cancelled() }}
+        run: python3 tools/check.py --only provenance
+
+  checks-dotnet:
+    name: checks / dotnet
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: dotnet test
+        run: dotnet test sim/Sim.sln
+
+      - name: sim boundary
+        if: always()
+        run: python3 tools/check.py --only sim-boundary

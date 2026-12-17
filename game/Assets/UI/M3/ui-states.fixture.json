@@ -1,0 +1,43 @@
+{
+  "siblingAvailable": {
+    "screen": "sibling-selection.uxml",
+    "initialFocus": "choose-sibling",
+    "visible": ["sibling-available"],
+    "hidden": ["sibling-empty"],
+    "secondsRemaining": 14,
+    "siblings": [
+      {
+        "id": "fixture-pig-01",
+        "nameKey": "breed.landrace.name",
+        "weightKg": 42,
+        "locationKey": "ui_m3.sibling.fixture_location",
+        "traitKey": "ui_m3.sibling.fixture_trait"
+      }
+    ]
+  },
+  "siblingPoolEmpty": {
+    "screen": "sibling-selection.uxml",
+    "initialFocus": "leave-sibling-choice",
+    "visible": ["sibling-empty"],
+    "hidden": ["sibling-available"],
+    "siblings": []
+  },
+  "localPauseOverlay": {
+    "screen": "local-pause.uxml",
+    "initialFocus": "resume-game",
+    "visible": ["pause-menu", "pause-online-notice"],
+    "hidden": ["leave-session-confirmation"],
+    "sessionMode": "online",
+    "hostTickContinues": true,
+    "voteTimersContinue": true,
+    "castsVote": false,
+    "leaveConfirmation": {
+      "initialFocus": "cancel-leave-session",
+      "returnFocus": "request-leave-session",
+      "noticeByRole": {
+        "host": "leave-host-notice",
+        "guest": "leave-guest-notice"
+      }
+    }
+  }
+}
