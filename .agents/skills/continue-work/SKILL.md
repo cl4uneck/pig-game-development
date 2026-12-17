@@ -119,8 +119,8 @@ description: Основной цикл роя агентов «продолжи 
 
 Проверь, можно ли нарезать новые задачи; при `finish_only` нарезку пропусти. Затем оцени результат полного прогона по разделу «Цикл».
 
-1. `PY tools/swarm_queue.py depth` → `needs_slicing`. `false` — пропусти.
-2. Клейм служебной задачи `SW-SLICE` (номер — `PY tools/swarm_queue.py index`): `PY tools/swarm_claim.py claim <N> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V> --session-log <LOG>`. Код 3/4 — нарезает другой, пропусти.
+1. `PY tools/swarm_queue.py depth` → `needs_slicing`, `slicing_frozen`. При `needs_slicing: false` или `slicing_frozen: true` нарезку пропусти (при заморозке можно отразить `slicing_frozen_reason` в отчёте).
+2. Клейм служебной задачи `SW-SLICE` (номер — `PY tools/swarm_queue.py index`): `PY tools/swarm_claim.py claim <N> --handle <H> --session <S> --machine <M> --letter <LET> --vendor <V> --session-log <LOG>`. Код 3/4 — нарезает другой, пропусти; код 4 с `reason: slicing_frozen` — нарезку заморозили после `depth`, тоже пропусти.
 3. Seed-файл следующих задач **по графу роадмапы** (`pig-game-base/production/roadmap/…`): ID без выдумок, критерии приёмки из роадмапы, зависимости по ID, зона файлов по возможности без пересечения с задачами в работе и друг с другом (сцены, префабы, `.asset` и `ProjectSettings/` — явными путями или масками вида `game/Assets/Scenes/*.unity`; без масок `**` и `<каталог>/**` верхнего уровня, их отклоняет `validate`), размер ≤ 10–15 файлов, метки `repo:*`, `track:*`, `prio:*`, `unity-editor` при редакторе. Формат — `queue-seed-2026-12-10.json` в `pig-game-base/production/swarm/`. Пишет субагент `researcher` (Balanced, `medium`).
 4. `PY tools/swarm_seed.py validate --seed <файл>` → `plan --seed <файл>` → `apply --seed <файл> --session-log <LOG>`.
 5. `PY tools/swarm_claim.py release <N> --handle <H> --machine <M> --to ready --session-log <LOG>`.

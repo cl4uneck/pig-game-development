@@ -503,6 +503,13 @@ class Queue:
         cap = self.limit(name, default)
         return cap is not None and value >= cap
 
+    def slicing_frozen(self) -> tuple[bool, str | None]:
+        """Статус заморозки нарезки из конфига (`slicing.frozen`, `slicing.reason`)."""
+        try:
+            return lib.slicing_frozen(self.cfg)
+        except ValueError as exc:
+            raise QueueError(str(exc)) from exc
+
     def __init__(self, snapshot: dict, cfg: dict) -> None:
         self.snap, self.cfg = snapshot, cfg
         self.now = lib.parse_iso(snapshot["now"])
@@ -1553,12 +1560,14 @@ def cmd_depth(q: Queue, a: argparse.Namespace) -> tuple[int, dict]:
             excluded.append(_refused(q, n, reasons, conflict))
     minimum = q.limit("queue_min_ready", 50) or 0
     available = len(labelled) - len(excluded)
+    frozen, reason = q.slicing_frozen()
     return EXIT_OK, {
         "ready_labelled": len(labelled), "available": available, "excluded": excluded,
         "ok": True, "ready": len(ready), "by_letter": by_letter,
         "unaddressed": sum(1 for n in ready if q.for_letter(n) is None), "by_milestone": by_ms,
         # Нарезка нужна, когда мало задач, которые агент реально может взять, а не просто с меткой ready.
-        "queue_min_ready": minimum, "needs_slicing": available < minimum,
+        "queue_min_ready": minimum, "needs_slicing": False if frozen else available < minimum,
+        "slicing_frozen": frozen, "slicing_frozen_reason": reason,
         "blocked": count("status:blocked"), "claimed": count("status:claimed"),
         "in_review": count("status:in-review"),
         "needs_human": sum(1 for n in opened if q.needs_human(n)),
