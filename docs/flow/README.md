@@ -4,13 +4,13 @@ Status (2026-12-19): Flow Team is the sole development queue. Use the team's sha
 
 [Team policy](../../.orchestration/team.json) · [Coordination decision](decision.md) · [Agent rules](../../AGENTS.md) · [Task brief](../../templates/task-brief.md)
 
+## Reusable setup prompt
+
+> Set up or update Flow Team for Pig Game. Read `AGENTS.md` and `docs/flow/README.md` at the current team-approved revision of `cl4uneck/pig-game-development`. Preserve local work. Use the project policy for the required version and the operator’s trusted instructions for connection details. Show me changes to Team rules and telemetry separately. Wait for my decision on each and ask before installing a login worker. Keep credentials outside Git and chat. Follow the current guide, verify local setup, authenticated shared queue access and a delivery receipt separately, and report any blockers. Do not take or resume a task.
+
 ## Connect or update one computer
 
 Use the trusted primary checkout at the reviewed commit. Save current work and the latest lease receipt first. Back up your private profile and stop any old delivery worker before replacing its release. For an update, reuse your own dedicated Team profile, including its journal and installation ID. On a different computer create a fresh profile. Never copy profiles or credentials between participants. A GitHub assignee or a historical claim alone grants no lease.
-
-### Short prompt for a local agent
-
-> Set up 180 DAYS using docs/flow/README.md and my private settings file. Show me the rules and telemetry changes separately. Wait for my approval before each acceptance or login service installation. Verify delivery and my identity. Never claim a task or reveal private values.
 
 ### Private settings
 
@@ -157,3 +157,8 @@ Use `python3 tools/parallel_test_runner.py` for the required `parallel-tests` ch
 Run `node --test --test-reporter=tap tools/flow_parallel.test.mjs` in a complete trusted checkout with Python 3 and the .NET SDK pinned by `global.json` on PATH. The entry point runs the same four-worker Python full gate as CI. It rejects incomplete suite reports and failures. The 29-minute child timeout leaves time to report failure within the 30-minute runner limit. This registration does not expand Flow permissions, change its run budget or launch an editor. The independent CI jobs and Unity requirements still apply.
 
 If setup reports an invalid suite, compare the entry point, arguments and required test name with the example. If integrity verification fails, stop and confirm the release against the operator's trusted digest. For a policy mismatch, compare the checked-out declaration, the accepted SHA and the operator's binding before taking work. If the full gate fails, inspect the direct `python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` report in the trusted environment. Do not substitute a partial run as evidence.
+
+
+## Dashboard access
+
+Open the HTTPS dashboard address received privately from the operator. Use your own authorized Google account. A viewer can see only granted projects. Ask the operator to verify your viewer grant if sign-in fails. A receiver token grants no browser access. Compare the latest installation's delivered totals and receipt times with `python3 tools/flow.py status` and `python3 tools/flow.py telemetry-test`. Offline events are visible locally until acknowledged. The dashboard cannot assign tasks or approve changes.
