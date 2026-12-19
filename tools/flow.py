@@ -16,9 +16,11 @@ import subprocess
 import tempfile
 
 PROJECT = "pig-game-development"
+VERSION = "1.6.0"
+SETTINGS = ("FLOW_HOME", "FLOW_MANIFEST_SHA256", "T3_FLOW_PROFILE")
 PILOT = "synthetic-pilot"
 SOURCE = "github:github.com:999001:10001"
-OPERATIONS = ("doctor", "list", "next", "resume", "renew", "release", "transfer",
+OPERATIONS = ("doctor", "status", "telemetry-test", "list", "next", "resume", "renew", "release", "transfer",
               "checkpoint", "start", "submit", "review", "evidence", "approve",
               "finish", "pause", "activate", "defer-handoff", "resolve", "migrate", "ingest")
 RUNTIME = {"engine", "workflows", "paths", "shared", "cli", "telemetry", "server",
@@ -64,23 +66,40 @@ def regular(path):
     return path
 
 
+def settings():
+    # Never mix an explicit environment with a different stored installation.
+    if any(name in os.environ for name in SETTINGS):
+        return os.environ
+    path = checked_path(Path.home() / ".180-days-flow" / "active.json", external=True)
+    if not path.exists():
+        return {}
+    for entry in (path.parent, regular(path)):
+        st = entry.stat()
+        require(os.name == "nt" or (st.st_uid == os.getuid() and not st.st_mode & 0o077),
+                "PRIVATE_FILE_REQUIRED")
+    data = parse_json(path.read_bytes())
+    require(isinstance(data, dict) and data.keys() == set(SETTINGS), "INVALID_SETTINGS")
+    return data
+
+
 def configured(name, *, external=False):
-    path = Path(os.environ.get(name, ""))
+    path = Path(settings().get(name, ""))
     require(path.is_absolute(), "MISSING_" + name)
     path = checked_path(path, external=external)
     require(path.is_dir(), "INVALID_" + name)
     return path
 
 
-def verify_release():
-    home = configured("FLOW_HOME")
-    expected = os.environ.get("FLOW_MANIFEST_SHA256", "")
+def verify_release(home=None, expected=None):
+    if home is None:
+        home = configured("FLOW_HOME")
+        expected = settings().get("FLOW_MANIFEST_SHA256", "")
     require(re.fullmatch("[0-9a-f]{64}", expected), "MISSING_MANIFEST_DIGEST")
     raw = regular(home / "flow-manifest.json").read_bytes()
     require(digest(raw) == expected, "MANIFEST_MISMATCH")
     manifest = parse_json(raw)
     require(manifest["schemaVersion"] == 1 and manifest["name"] == "t3-multi-agent-workflow"
-            and manifest["version"] == "1.5.2"
+            and manifest["version"] == VERSION
             and re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", manifest["sourceSha"]), "UNSUPPORTED_RELEASE")
     files = manifest["files"]
     require(isinstance(files, dict) and REQUIRED <= files.keys(), "INCOMPLETE_RELEASE")
@@ -208,9 +227,30 @@ def ingest(run, home, args):
                 totals=result["totals"])
 
 
+def delivery(run, profile, probe=False):
+    report = run("telemetry", "test" if probe else "status", "--project", PROJECT, "--profile", profile)
+    if probe:
+        require(report["projectId"] == PROJECT and report["status"] == "verified", "PROBE_NOT_VERIFIED")
+        totals = report["comparison"]
+        return dict(status="verified", eventId=report["eventId"], totalsMatch=totals["matches"],
+                    localEvents=totals["events"], received=totals["receiver"]["count"],
+                    probes=totals["receiver"]["probes"])
+    project, = report["projects"]
+    require(project["projectId"] == PROJECT and project["mode"] == "team", "PROJECT_MISMATCH")
+    keys = ("queued", "delivered", "overflow", "conflicts", "oldestPendingAgeMs", "lastDeliveryAgeMs",
+            "nextAttemptAt", "lastError")
+    queue = project["queue"] or {}
+    return dict(enabled=project["enabled"], journalOk=project["journal"]["ok"],
+                queue={k: queue[k] for k in keys if k in queue})
+
+
 def coordinate(run, args):
     require(not args.state_dir and bool(args.worktree) == (args.op in ("start", "submit")), "COORDINATE_ARGS")
     profile = configured("T3_FLOW_PROFILE", external=True)
+    if args.op in ("status", "telemetry-test"):
+        require(not args.input, "COORDINATE_ARGS")
+        return dict(ok=True, command=args.op, project=PROJECT,
+                    delivery=delivery(run, profile, probe=args.op == "telemetry-test"))
     command = ["--project", PROJECT, "--op", args.op, "--profile", profile]
     if args.input:
         command.extend(["--input", regular(checked_path(args.input))])
@@ -219,7 +259,7 @@ def coordinate(run, args):
     result = run("coordinate", *command)
     require(result.get("project") == PROJECT, "PROJECT_MISMATCH")
     if args.op == "doctor":
-        require(result.get("version") == "1.5.2", "UNSUPPORTED_RELEASE")
+        require(result.get("version") == VERSION, "UNSUPPORTED_RELEASE")
     else:
         require(result.get("op") == args.op, "OP_MISMATCH")
     # Exclude arbitrary issue metadata, inherited history and service diagnostics.
@@ -233,6 +273,8 @@ def coordinate(run, args):
             rows = result[key] if key == "tasks" else [result[key]]
             brief = [{k: row[k] for k in keys if k in row} for row in rows]
             public[key] = brief if key == "tasks" else brief[0]
+    if args.op == "doctor":
+        public["delivery"] = delivery(run, profile)
     return public
 
 
@@ -258,7 +300,7 @@ def main():
         code = str(exc)
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, subprocess.SubprocessError):
         code = "FLOW_UNAVAILABLE_OR_INVALID"
-    recovery = ("Check the trusted Flow 1.5.2 installation, FLOW_HOME, independent FLOW_MANIFEST_SHA256 "
+    recovery = ("Review tools/flow_setup.py --help. Check Flow " + VERSION + ", FLOW_HOME, FLOW_MANIFEST_SHA256 "
                 "and Node.js 24+. For Team, check T3_FLOW_PROFILE and the coordinator, then run "
                 "python3 tools/flow.py doctor and list before retrying a write.")
     print(json.dumps({"ok": False, "code": code, "recovery": recovery}), file=sys.stderr)

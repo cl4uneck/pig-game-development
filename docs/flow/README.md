@@ -6,53 +6,86 @@ Status (2026-12-19): Flow Team is the sole development queue. Use the team's sha
 
 ## Reusable setup prompt
 
-> Set up or update Flow Team for Pig Game. Read `AGENTS.md` and `docs/flow/README.md` at the current team-approved revision of `cl4uneck/pig-game-development`. Preserve local work. Use the project policy for the required version and the operator’s trusted instructions for connection details. Show me the rules for personal acceptance. Keep credentials outside Git and chat. Follow the current guide, verify local setup and shared queue access separately, and report any blockers. Do not take or resume a task.
+> Set up or update Flow Team for Pig Game. Read `AGENTS.md` and `docs/flow/README.md` at the current team-approved revision of `cl4uneck/pig-game-development`. Preserve local work. Use the project policy for the required version and the operator’s trusted instructions for connection details. Show me changes to Team rules and telemetry separately. Wait for my decision on each and ask before installing a login worker. Keep credentials outside Git and chat. Follow the current guide, verify local setup, authenticated shared queue access and a delivery receipt separately, and report any blockers. Do not take or resume a task.
 
-## Upgrading an existing checkout
+## Connect or update one computer
 
-Stop previous dispatch jobs on every machine and preserve any uncommitted changes. Fetch the development origin and update the primary checkout to the adopted main revision. Do not run scripts from older task branches. Use a new private Team profile, review the rules yourself, then run `doctor` and `list` as below. A GitHub assignee or a historical claim alone grants no lease.
+Use the trusted primary checkout at the reviewed commit. Save current work and the latest lease receipt first. Back up your private profile and stop any old delivery worker before replacing its release. For an update, reuse your own dedicated Team profile, including its journal and installation ID. On a different computer create a fresh profile. Never copy profiles or credentials between participants. A GitHub assignee or a historical claim alone grants no lease.
+
+### Private settings
+
+Use Git, Node.js 24+ and the project's Python 3 environment. Obtain the approved Flow 1.6.0 archive and both SHA-256 pins from the operator over authenticated channels. Verify the expected pins independently of the archive. Ask for your own coordinator and receiver credentials for this project. Store each token in a separate file. Never include tokens in arguments or JSON.
+
+Create a private directory outside every checkout. Keep the archive, both token files and a UTF-8 JSON settings file there. On Linux and macOS use owner-only permissions (0700 for the directory, 0600 for files). On Windows use a short directory under your protected user profile, with access limited to your account, SYSTEM and Administrators. Use absolute paths with forward slashes or escaped backslashes. Use the two approved HTTPS origins with no path, query or credentials. The following example contains placeholders only.
+
+```json
+{
+  "archive": "<ABSOLUTE_ARCHIVE_PATH>",
+  "archiveSha256": "<TRUSTED_ARCHIVE_SHA256>",
+  "manifestSha256": "<TRUSTED_MANIFEST_SHA256>",
+  "profile": "<ABSOLUTE_DEDICATED_PROFILE_PATH>",
+  "actor": "<YOUR_COORDINATOR_LOGIN>",
+  "coordinator": "https://coordinator.example.invalid",
+  "coordinatorTokenFile": "<ABSOLUTE_COORDINATOR_TOKEN_FILE>",
+  "receiver": "https://receiver.example.invalid",
+  "receiverTokenFile": "<ABSOLUTE_RECEIVER_TOKEN_FILE>",
+  "recipient": "<APPROVED_TEAM_NAME>"
+}
+```
+
+Supply a new profile directory name under the private directory or your existing dedicated profile. Apply the same permissions to existing files and directories. Set `SETTINGS` to the absolute JSON path. Use `python3` on Linux and macOS. In Windows PowerShell use `py -3` and set `$SETTINGS` in your current shell. Unset any old `FLOW_HOME`, `FLOW_MANIFEST_SHA256` and `T3_FLOW_PROFILE` overrides, including in the environment used by Git hooks.
+
+### Two separate decisions
+
+1. Run the preview locally. Check the game commit, participant, coordinator, changed sections, previous and proposed rules hashes, scope and test commands. The installer uses the [reviewed setup template](setup.example.json) from the commit. It checks the archive, manifest, release version and every runtime file before running Flow. A preview cannot accept anything or change a profile.
+
+   ```sh
+   python3 tools/flow_setup.py --config "$SETTINGS"
+   ```
+
+2. If you accept the rules, use the displayed `rulesDigest`. This approval is bound to the reviewed revision and configuration. The command installs the verified runtime outside Git, updates the profile and displays the data contract, changes, receiver and recipient. Inspect them before proceeding.
+
+   ```sh
+   python3 tools/flow_setup.py --config "$SETTINGS" --accept-rules "<RULES_DIGEST>"
+   ```
+
+   On update, Flow reuses identical test registrations. If a registered suite differs, stop and have the operator review the change. Finish open T3 runs before updating. If T3 is offline and you have personally confirmed this profile has no open runs, you may append `--no-active-t3-runs` to the rules acceptance command. An agent must never assume this.
+
+3. Only if you agree to delivery, use the displayed `telemetryDigest`. Include `--install-watch` only if you also authorize a per-user retry service at login. The command checks coordinator identity with a read-only list, enables delivery and verifies a synthetic event by reading it back. No assignment is requested. A paused coordinator leaves `ready` false.
+
+   ```sh
+   python3 tools/flow_setup.py --config "$SETTINGS" --accept-telemetry "<TELEMETRY_DIGEST>" --install-watch
+   python3 tools/flow.py doctor
+   python3 tools/flow.py list
+   python3 tools/flow.py status
+   python3 tools/flow.py telemetry-test
+   ```
+
+Never let an agent give consent for a person. If terms change, start with preview again. Withhold approval and stop Team work if either policy is unacceptable. Never fall back to Solo. Check that the live coordinator returns your own actor, is active and accepts the proposed rules hash before resuming an assignment.
+
+The installer records your verified path, profile and manifest pin in a private `.180-days-flow/active.json` under your home directory. It keeps the old runtime. A matching cache is checked on every launch. You can then omit both archive fields from the settings for future updates to the same release. Supplying any explicit environment override disables automatic discovery. For a manual environment set all three variables above to the verified release directory, trusted manifest digest and private profile respectively.
+
+### Delivery and recovery
+
+The local journal is mandatory. After consent Flow sends only the allowlisted Team event fields, version and policy hash, pseudonymous installation and run identities, stages, outcomes, durations, failure categories, retries, calls, checks, model and provider categories, tokens and known costs. Unavailable cost stays unknown. Source, issue and checkpoint text, prompts, responses, raw logs, paths and credentials are excluded. The receiver retains events for 30 days. No prior journal is uploaded. Consult the operator for deletion or revocation. Keep the separate project session log and ADR-018 process unchanged. Never forward its records as Flow events.
+
+For agent results, a trusted adapter may include a structured `usage` object in a checkpoint, submission, review or evidence request. Supply measured counts and known costs only. For example, a synthetic result might include `"usage":{"outcome":"ok","model":"deterministic","provider":"local","durationMs":12,"calls":1,"retries":0,"checks":1,"costUsd":0}`. Omit unavailable counters. Never infer model usage from prompts or pass free-form logs. Flow records the counters locally and strips them from the assignment request.
+
+`doctor` checks the local installation, pinned rules and delivery settings. `status` shows pending and delivered counts, conflicts, queue limits and retry timing. A successful `telemetry-test` shows a verified event ID and compares non-probe counts for this installation. Allow pending events to drain and repeat the test if `totalsMatch` is false. Investigate persistent mismatches, conflicts or overflow with the operator. Preserve the profile and queue during outages. Retry the failed installer step after recovery. Repeating the last step with unchanged credentials and agreement preserves the delivery boundary. New agreements keep older pending events local.
+
+Flow attempts delivery after Team actions. To retry during idle periods, use the login service or run the following in the verified release directory, substituting the absolute profile directory. Use a short path on Windows. If login service setup fails, check the user session and scheduler, then rerun the final step. Removing the service stops background retry. The last command withdraws delivery consent for this profile. It retains local records.
+
+```sh
+node cli/main.ts telemetry watch --project pig-game-development --profile "<PROFILE>"
+node tools/watch-service.ts remove --project pig-game-development --profile "<PROFILE>"
+node cli/main.ts telemetry disable --project pig-game-development --profile "<PROFILE>" --yes
+```
 
 For a confirmed handoff, resume the same task with its listed fence (initially 0). Save the newly returned fence. If work was returned for changes, synchronize the linked task branch with the adopted main revision while retaining the submitted head as an ancestor. Bind that clean synchronized revision with `start`, then make and submit a new commit. Leave a held or disputed assignment to the operator. Never acquire a second task to bypass a hold.
 
-## Prerequisites
-
-Use a trusted installation of Flow 1.5.2, Node.js 24 and the project's Python environment. The runtime, credentials and coordinator state live outside this repository. Obtain the installation and the expected release manifest SHA-256 from a trusted operator. Never derive a trust decision from a digest supplied by the installation being checked.
-
-Set these environment variables in the local process.
-
-| Variable | Value |
-| --- | --- |
-| `FLOW_HOME` | Absolute path to the verified runtime directory containing the CLI and release manifest |
-| `FLOW_MANIFEST_SHA256` | Expected SHA-256 of the release manifest, supplied independently |
-| `T3_FLOW_PROFILE` | Absolute path to a dedicated Team profile outside Git |
-
-## Configure one participant
-
-Copy [setup.example.json](setup.example.json) to a private file outside Git and set `ANSWERS` to its absolute path. Replace both placeholders with the absolute primary checkout path and the full reviewed commit SHA. Verify that the revision contains the [Team declaration](../../.orchestration/team.json), [test entry point](../../tools/flow_parallel.test.mjs), Python runner and complete test tree. Use a disposable synthetic repository for rehearsal. Keep the profile and credentials separate for each participant.
-
-Review the declaration and trusted suite at the pinned SHA. Confirm that journal delivery is disabled, the project is in Team mode and the scope is appropriate. Only the participant who reviewed and accepts the policy may run the following installation command. Set the verified environment variables above first.
-
-```sh
-node "$FLOW_HOME/cli/main.ts" setup --answers "$ANSWERS" --profile "$T3_FLOW_PROFILE" \
-  --expect-manifest "$FLOW_MANIFEST_SHA256" --accept-team-rules --yes --json
-python3 tools/flow.py doctor
-```
-
-The doctor checks the profile, project, release and rules locally. A successful result is independent of service reachability. Compare the returned rules hash with the operator's configured hash. A changed digest requires another review and coordinated reconfiguration. Never accept rules on behalf of another participant or fall back to Solo.
-
-## Connect to the coordinator
-
-Keep `coordinator.json` under the profile directory. Its entire content has the following shape, with a reserved example host and an absolute token file path.
-
-```json
-{"endpoint":"https://coordinator.example.invalid","tokenFile":"/private/flow/token"}
-```
-
-Keep both files outside Git, readable and writable only by the owner (0600), in a private directory. Use HTTPS. The endpoint must be an origin with no path, credentials, query or fragment. Plain HTTP is accepted only for a test at `127.0.0.1`. Do not put credentials in task JSON, arguments, examples, logs or issue comments. An unavailable service, invalid credential, failed integrity check or policy mismatch stops coordination. Preserve the failure and check the installation with the operator.
-
 ## Offline import smoke test
 
-Set the two release variables above. Use a new private state directory outside every checkout. This explicit command accepts only the synthetic [fixture](../../tests/fixtures/flow/issue.json).
+Use the activated installation or set `FLOW_HOME` and `FLOW_MANIFEST_SHA256` explicitly. Use a new private state directory outside every checkout. This explicit command accepts only the synthetic [fixture](../../tests/fixtures/flow/issue.json).
 
 ```sh
 python3 tools/flow.py ingest --input tests/fixtures/flow/issue.json --state-dir "$FLOW_TEST_STATE"
@@ -114,7 +147,7 @@ The adapter delegates to the verified CLI for project `pig-game-development`. Te
 
 ## Scope and checks
 
-The Team declaration governs automated work. Human-operated changes still require the full repository gates. The initial Team declaration permits proposals and research notes for tooling only. It grants no right to patch the game, simulation, policy or secrets. Broader scopes require separate review and acceptance. The role and concurrency limits in the declaration govern Flow runs. The local journal is mandatory and external journal delivery is disabled. This leaves the separate project session log and development analytics requirements in [AGENTS.md](../../AGENTS.md) intact.
+The Team declaration governs automated work. Human-operated changes still require the full repository gates. The initial Team declaration permits proposals and research notes for tooling only. It grants no right to patch the game, simulation, policy or secrets. Broader scopes require separate review and acceptance. The role and concurrency limits in the declaration govern Flow runs. Team delivery requires separate participant consent. This leaves the separate project session log and development analytics requirements in [AGENTS.md](../../AGENTS.md) intact.
 
 Use `python3 tools/parallel_test_runner.py` for the required `parallel-tests` check. Record the exit code and tested SHA. Apply the additional repository checks from §8 for each affected category. Report a blocked or missing check accurately. Never turn a local smoke test into production evidence.
 
@@ -124,3 +157,8 @@ Use `python3 tools/parallel_test_runner.py` for the required `parallel-tests` ch
 Run `node --test --test-reporter=tap tools/flow_parallel.test.mjs` in a complete trusted checkout with Python 3 and the .NET SDK pinned by `global.json` on PATH. The entry point runs the same four-worker Python full gate as CI. It rejects incomplete suite reports and failures. The 29-minute child timeout leaves time to report failure within the 30-minute runner limit. This registration does not expand Flow permissions, change its run budget or launch an editor. The independent CI jobs and Unity requirements still apply.
 
 If setup reports an invalid suite, compare the entry point, arguments and required test name with the example. If integrity verification fails, stop and confirm the release against the operator's trusted digest. For a policy mismatch, compare the checked-out declaration, the accepted SHA and the operator's binding before taking work. If the full gate fails, inspect the direct `python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` report in the trusted environment. Do not substitute a partial run as evidence.
+
+
+## Dashboard access
+
+Open the HTTPS dashboard address received privately from the operator. Use your own authorized Google account. A viewer can see only granted projects. Ask the operator to verify your viewer grant if sign-in fails. A receiver token grants no browser access. Compare the latest installation's delivered totals and receipt times with `python3 tools/flow.py status` and `python3 tools/flow.py telemetry-test`. Offline events are visible locally until acknowledged. The dashboard cannot assign tasks or approve changes.

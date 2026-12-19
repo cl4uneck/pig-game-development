@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "t3-flow-team",
   "projectId": "pig-game-development",
-  "flowVersion": "=1.5.2",
+  "flowVersion": "=1.6.0",
   "roles": { "required": ["research_reproduction", "research_impact", "author", "reviewer"] },
   "models": {},
   "paths": {
@@ -12,7 +12,7 @@
   "actions": { "allowed": ["propose", "research_note"] },
   "tests": { "required": ["parallel-tests"] },
   "review": { "independent": true, "distinctModelFamily": false, "minReviewers": 1 },
-  "journal": { "local": "required", "delivery": "none", "retentionDays": 30 },
+  "journal": { "local": "required", "delivery": "team-receiver", "retentionDays": 30 },
   "limits": {
     "maxCalls": 4,
     "maxDurationMs": 300000,

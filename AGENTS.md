@@ -13,7 +13,7 @@
 
 Локальный путь к базе знаний — `~/work/project-pig/pig-game-base`; относительные ссылки `../pig-game-base` рассчитаны на соседние основные клоны репозиториев.
 
-**Flow Team** is the only task coordinator. Follow the [participant guide](docs/flow/README.md) and [coordination decision](docs/flow/decision.md). Update old checkouts and stop any previous polling jobs before continuing. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the coordinator is unavailable or paused. Resume existing assignments before requesting new work. Only operators perform [cutover or rollback](docs/flow/cutover.md).
+**Flow Team** is the only task coordinator. Follow the [participant guide](docs/flow/README.md) and [coordination decision](docs/flow/decision.md). Update old checkouts and stop any previous polling jobs before continuing. Use the [private setup procedure](docs/flow/README.md#connect-or-update-one-computer) on each computer. The participant must review Team rules and telemetry separately. Never accept either on their behalf. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the coordinator is unavailable or paused. Resume existing assignments before requesting new work. Only operators perform [cutover or rollback](docs/flow/cutover.md).
 
 Keep [the participant guide](docs/flow/README.md) current in the same change whenever Flow requirements, setup, coordinator access, telemetry, Dashboard access or verification steps change. Keep the reusable setup prompt independent of release numbers and deployment settings. Check it against both a fresh install and an existing checkout.
 

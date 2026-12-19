@@ -27,7 +27,7 @@ class AdapterTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.home, self.profile = self.root / "Flow release", self.root / "Team profile"
         self.profile.mkdir()
-        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.5.2",
+        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.6.0",
                          "name": "t3-multi-agent-workflow", "files": {}}
         for rel in flow.REQUIRED | {name + "/stub.ts" for name in flow.RUNTIME}:
             path = self.home / rel
@@ -67,11 +67,20 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("--json", argv)
         if self.response:
             return self.response
-        if argv[2] == "ingest":
+        if argv[2:4] == ["telemetry", "status"]:
+            reply = dict(ok=True, command="telemetry", projects=[
+                dict(projectId=flow.PROJECT, mode="team", enabled=True, endpointHost=self.secret,
+                     journal=dict(ok=True, reason=self.secret), queue=dict(queued=2, delivered=5, hidden=self.secret))
+            ])
+        elif argv[2:4] == ["telemetry", "test"]:
+            reply = dict(ok=True, command="telemetry", projectId=flow.PROJECT, status="verified",
+                         eventId="test", comparison=dict(matches=True, events=2,
+                             receiver=dict(count=3, probes=1, other=self.secret)))
+        elif argv[2] == "ingest":
             reply = self.ingest_reply(argv)
         else:
             reply = dict(ok=True, command="coordinate", op=argv[argv.index("--op") + 1],
-                         project="pig-game-development", version="1.5.2", token=self.secret,
+                         project="pig-game-development", version="1.6.0", token=self.secret,
                          task=dict(id="DEMO", fence=1, owner="fixture", history=[self.secret]))
         return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), self.secret.encode())
 
@@ -101,7 +110,14 @@ class AdapterTests(unittest.TestCase):
         self.invoke("start", rc=1)
         self.invoke("submit", "--input", request, rc=1)
         self.invoke("list", "--state-dir", self.state, rc=1)
-        self.assertEqual(len(self.sent), 9)
+        self.assertEqual(len(self.sent), 10)
+
+    def test_delivery_diagnostics_do_not_print_private_settings(self):
+        delivery = self.invoke("doctor")["delivery"]
+        self.assertEqual(delivery["queue"], {"queued": 2, "delivered": 5})
+        self.assertEqual(self.invoke("status")["delivery"], delivery)
+        self.assertEqual(self.invoke("telemetry-test")["delivery"]["received"], 3)
+        self.invoke("telemetry-test", "--input", FIXTURE, rc=1)
 
     def test_untrusted_manifest_version_paths_and_malformed_data_never_launch(self):
         os.environ["FLOW_MANIFEST_SHA256"] = "0" * 64
