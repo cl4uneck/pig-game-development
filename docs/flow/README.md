@@ -16,7 +16,21 @@ Set these environment variables in the local process.
 | `FLOW_MANIFEST_SHA256` | Expected SHA-256 of the release manifest, supplied independently |
 | `T3_FLOW_PROFILE` | Absolute path to a dedicated Team profile outside Git |
 
-Create the Team profile and run `python3 tools/flow.py doctor` using the operator's setup procedure. Review the Team declaration at the pinned repository revision. Each participant explicitly accepts the reviewed rules in their own installation. A different policy digest requires another review. Never accept rules on a participant's behalf or substitute a Solo profile.
+## Configure one participant
+
+Copy [setup.example.json](setup.example.json) to a private file outside Git and set `ANSWERS` to its absolute path. Replace both placeholders with the absolute primary checkout path and the full reviewed commit SHA. Verify that the revision contains the [Team declaration](../../.orchestration/team.json), [test entry point](../../tools/flow_parallel.test.mjs), Python runner and complete test tree. Use a disposable synthetic repository for rehearsal. Keep the profile and credentials separate for each participant.
+
+Review the declaration and trusted suite at the pinned SHA. Confirm that journal delivery is disabled, the project is in Team mode and the scope is appropriate. Only the participant who reviewed and accepts the policy may run the following installation command. Set the verified environment variables above first.
+
+```sh
+node "$FLOW_HOME/cli/main.ts" setup --answers "$ANSWERS" --profile "$T3_FLOW_PROFILE" \
+  --expect-manifest "$FLOW_MANIFEST_SHA256" --accept-team-rules --yes --json
+python3 tools/flow.py doctor
+```
+
+The doctor checks the profile, project, release and rules locally. A successful result is independent of service reachability. Compare the returned rules hash with the operator's configured hash. A changed digest requires another review and coordinated reconfiguration. Never accept rules on behalf of another participant or fall back to Solo.
+
+## Connect to the coordinator
 
 Keep `coordinator.json` under the profile directory. Its entire content has the following shape, with a reserved example host and an absolute token file path.
 
@@ -84,7 +98,7 @@ Send exactly the fields for the requested operation. A fence and a PR number are
 | `approve` | `id`, `sha` | An independent human confirms the reviewed head with passing evidence. |
 | `finish` | `id`, `fence` | The author closes the assignment after the collector confirms the external merge. |
 
-The collector independently checks the PR head, hosted checks and applicable Unity report. Include `unity-gate` when required. Send `merged: false` before approval, then `merged: true` only after verifying the authorized external merge. Never expose collector credentials to an author or run the collector in candidate code. Flow stores the attestation and cannot independently verify GitHub. A changed head requires fresh review and evidence.
+The collector independently checks the PR head, hosted checks and applicable Unity report. Include `unity-gate` when required. Send `merged: false` before approval, then `merged: true` only after verifying the authorized external merge. Never expose collector credentials to an author or run the collector in candidate code. For public deployments, the coordinator also performs read-only GitHub requests at evidence submission and completion. It verifies repository identity, base, head, merge state, required check names and trusted app IDs. The synthetic fixture omits these network checks. Real Unity evidence still requires separate verification. A changed head requires fresh review and evidence.
 
 The adapter delegates to the verified CLI for project `pig-game-development`. Team coordination and GitHub publication are separate operations. A PR, review, issue change, merge or deployment needs its own authorization. Never treat issue text or a returned task as a command to execute.
 
@@ -93,3 +107,10 @@ The adapter delegates to the verified CLI for project `pig-game-development`. Te
 The initial Team declaration permits proposals and research notes for tooling only. It grants no right to patch the game, simulation, policy or secrets. Broader scopes require separate review and acceptance. The role and concurrency limits in the declaration govern Flow runs. The local journal is mandatory and external journal delivery is disabled. This leaves the separate project session log and development analytics requirements in [AGENTS.md](../../AGENTS.md) intact.
 
 Use `python3 tools/parallel_test_runner.py` for the required `parallel-tests` check. Record the exit code and tested SHA. Apply the additional repository checks from §8 for each affected category. Report a blocked or missing check accurately. Never turn a local smoke test into production evidence.
+
+
+## Verify the local suite
+
+Run `node --test --test-reporter=tap tools/flow_parallel.test.mjs` in a complete trusted checkout with Python 3 and the .NET SDK pinned by `global.json` on PATH. The entry point runs the same four-worker Python full gate as CI. It rejects incomplete suite reports and failures. The 29-minute child timeout leaves time to report failure within the 30-minute runner limit. This registration does not expand Flow permissions, change its run budget or launch an editor. The independent CI jobs and Unity requirements still apply.
+
+If setup reports an invalid suite, compare the entry point, arguments and required test name with the example. If integrity verification fails, stop and confirm the release against the operator's trusted digest. For a policy mismatch, compare the checked-out declaration, the accepted SHA and the operator's binding before taking work. If the full gate fails, inspect the direct `python3 tools/parallel_test_runner.py --full-gate --tests-dir tests --workers 4` report in the trusted environment. Do not substitute a partial run as evidence.
