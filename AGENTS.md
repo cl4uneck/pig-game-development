@@ -15,6 +15,8 @@
 
 **Flow Team** is the only task coordinator. Follow the [participant guide](docs/flow/README.md) and [coordination decision](docs/flow/decision.md). Update old checkouts and stop any previous polling jobs before continuing. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the coordinator is unavailable or paused. Resume existing assignments before requesting new work. Only operators perform [cutover or rollback](docs/flow/cutover.md).
 
+Keep [the participant guide](docs/flow/README.md) current in the same change whenever Flow requirements, setup, coordinator access, telemetry, Dashboard access or verification steps change. Keep the reusable setup prompt independent of release numbers and deployment settings. Check it against both a fresh install and an existing checkout.
+
 **Принцип (указание Oleksandr 12.12.2026):** скорость важнее формальностей. Проверки оставлены только там, где ошибка причиняет реальный вред: секреты, сломанные тесты и сборка, `.meta`/GUID, неверный код или данные, решения команды. Всё остальное агент решает сам и не ждёт других. Правило мешает — исправь его PR-ом.
 
 **Обязательные спутники (без дублирования, каждый отвечает за своё):**

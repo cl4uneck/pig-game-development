@@ -4,6 +4,10 @@ Status (2026-12-19): Flow Team is the sole development queue. Use the team's sha
 
 [Team policy](../../.orchestration/team.json) · [Coordination decision](decision.md) · [Agent rules](../../AGENTS.md) · [Task brief](../../templates/task-brief.md)
 
+## Reusable setup prompt
+
+> Set up or update Flow Team for Pig Game. Read `AGENTS.md` and `docs/flow/README.md` at the current team-approved revision of `cl4uneck/pig-game-development`. Preserve local work. Use the project policy for the required version and the operator’s trusted instructions for connection details. Show me the rules for personal acceptance. Keep credentials outside Git and chat. Follow the current guide, verify local setup and shared queue access separately, and report any blockers. Do not take or resume a task.
+
 ## Upgrading an existing checkout
 
 Stop previous dispatch jobs on every machine and preserve any uncommitted changes. Fetch the development origin and update the primary checkout to the adopted main revision. Do not run scripts from older task branches. Use a new private Team profile, review the rules yourself, then run `doctor` and `list` as below. A GitHub assignee or a historical claim alone grants no lease.
