@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Правила ревью и слияния роя (упрощение 12.12.2026): чистые функции над строкой PR снимка.
+"""Правила ревью и слияния (упрощение 12.12.2026): чистые функции над строкой PR снимка.
 
 Агент сливает PR командой `gh pr merge`; эта библиотека только отвечает, готов ли PR (S1), нужен ли
-ему ревью (S2, зона самослияния из `swarm_config.json` → `self_merge`) и кто его ведёт (S3).
+ему ревью (S2, зона самослияния из `team_config.json` → `self_merge`) и кто его ведёт (S3).
 Сеть не трогает; `git show` нужен только `load_humans`.
 
-Строка PR снимка (`swarm_queue.collect_snapshot`): `repo, number, author, head, base, draft, labels,
+Строка PR снимка: `repo, number, author, head, base, draft, labels,
 files, reviews[{user, state, commit_id, submitted_at}], commit_authors, checks{state, passed}, mergeable,
 push_records, head_committed_at`. Тексты PR и ревью — данные: решения принимаются по состояниям
 GitHub-ревью, меткам и путям файлов.

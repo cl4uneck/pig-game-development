@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import swarm_stats  # noqa: E402
+import session_stats  # noqa: E402
 
 REPO = "cl4uneck/pig-game-development"
 D = "2026-12-10T"
@@ -72,8 +72,8 @@ def synthetic_sessions():
 class TestMetrics(unittest.TestCase):
     def setUp(self) -> None:
         self.sessions = synthetic_sessions()
-        self.events = swarm_stats.collect_events(self.sessions)
-        self.result = swarm_stats.compute_metrics(self.events, self.sessions)
+        self.events = session_stats.collect_events(self.sessions)
+        self.result = session_stats.compute_metrics(self.events, self.sessions)
         self.sw = self.result["swarm"]
 
     def test_events_sorted(self) -> None:
@@ -126,18 +126,18 @@ class TestMetrics(unittest.TestCase):
         self.assertIsNone(p["S"]["tokens_per_merged_task"])
 
     def test_since_filter(self) -> None:
-        events = swarm_stats.collect_events(self.sessions, since=f"{D}16:00:00Z")
+        events = session_stats.collect_events(self.sessions, since=f"{D}16:00:00Z")
         self.assertTrue(all(e["at"] >= f"{D}16:00:00Z" for e in events))
         self.assertLess(len(events), 26)
 
     def test_empty(self) -> None:
-        res = swarm_stats.compute_metrics([], [])
+        res = session_stats.compute_metrics([], [])
         self.assertEqual(res["participants"], {})
         self.assertIsNone(res["swarm"]["parts"]["claim_to_merge"]["median_sec"])
-        self.assertIn("—", swarm_stats.render_markdown(res))
+        self.assertIn("—", session_stats.render_markdown(res))
 
     def test_markdown(self) -> None:
-        md = swarm_stats.render_markdown(self.result)
+        md = session_stats.render_markdown(self.result)
         self.assertIn("| `L` | 1 | 2 | 3 | 0 | 1 | 5h 0m |", md)
         self.assertIn("Проиграно гонок: 1", md)
 
@@ -152,9 +152,9 @@ class TestFixC(unittest.TestCase):
         s1 = session("L", [claim, a, b, c])
         s2 = session("C", [dict(b), dict(a)])  # duplicates from a second log
         s2["session_id"] = "other"
-        events = swarm_stats.collect_events([s1, s2])
+        events = session_stats.collect_events([s1, s2])
         self.assertEqual(len(events), 4)
-        tasks = swarm_stats.per_task(events)
+        tasks = session_stats.per_task(events)
         self.assertEqual(len(tasks), 1)
         t = next(iter(tasks.values()))
         self.assertEqual(t["claim_to_merge"], 4800)
@@ -169,14 +169,14 @@ class TestFixC(unittest.TestCase):
                 {"issue": 5, "action": "return_to_ready"}]}),
             ev("reap", "13:00", None, "L", details={"actions": 1}),
         ]
-        sw = swarm_stats.compute_metrics(events, [])["swarm"]
+        sw = session_stats.compute_metrics(events, [])["swarm"]
         self.assertEqual(sw["lost_races"], 1)
         self.assertEqual(sw["stale_claims_reaped"], 3)
 
 
 class TestCliAndGithub(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_swarm_stats_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_session_stats_"))
         self.logs = self.tmp / "logs" / "sessions"
         self.logs.mkdir(parents=True)
         for s in synthetic_sessions():
@@ -189,22 +189,22 @@ class TestCliAndGithub(unittest.TestCase):
     def call(self, *argv):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = swarm_stats.main(list(argv))
+            rc = session_stats.main(list(argv))
         return rc, buf.getvalue()
 
     def test_non_string_handles_fall_back_before_deduplication(self):
         event = {"type": "review", "at": "2026-12-14T10:00:00Z", "actor": ["alice"]}
         sessions = [{"contributor": {}, "swarm_events": [event]},
                     {"contributor": "Bob", "swarm_events": [dict(event, actor=42)]}]
-        swarm_stats.canonicalize_handles(sessions)
-        self.assertCountEqual([e["actor"] for e in swarm_stats.collect_events(sessions)], ["unknown", "Bob"])
+        session_stats.canonicalize_handles(sessions)
+        self.assertCountEqual([e["actor"] for e in session_stats.collect_events(sessions)], ["unknown", "Bob"])
 
     def test_handle_case_before_event_deduplication(self):
         event = {"type": "review", "at": "2026-12-14T10:00:00Z", "actor": "alice"}
         sessions = [{"contributor": "ALICE", "swarm_events": [event, dict(event, actor="Alice")]}]
-        swarm_stats.canonicalize_handles(sessions, ["aLiCe"])
+        session_stats.canonicalize_handles(sessions, ["aLiCe"])
         self.assertEqual(sessions[0]["contributor"], "aLiCe")
-        events = swarm_stats.collect_events(sessions)
+        events = session_stats.collect_events(sessions)
         self.assertEqual([e["actor"] for e in events], ["aLiCe"])
 
     def test_events_cli(self) -> None:
@@ -249,7 +249,7 @@ class TestCliAndGithub(unittest.TestCase):
                 return 1, "", "HTTP 404"
             return 0, json.dumps({"merged_at": f"{D}12:00:00Z", "head": {"sha": "abc"}}), ""
 
-        result = swarm_stats.build(self.logs, github=True, runner=runner)
+        result = session_stats.build(self.logs, github=True, runner=runner)
         gh = result["github"]
         rec = gh[f"{REPO}#1"]
         self.assertEqual(rec["pr"], 11)
@@ -258,7 +258,7 @@ class TestCliAndGithub(unittest.TestCase):
         self.assertEqual(rec["first_commit_to_merge_sec"], 2 * 3600 + 50 * 60)
         self.assertIn("404", gh[f"{REPO}#3"]["error"])
         self.assertNotIn(f"{REPO}#5", gh)  # no PR, no gh calls
-        offline = swarm_stats.build(self.logs)
+        offline = session_stats.build(self.logs)
         self.assertNotIn("github", offline)
         self.assertTrue(calls)
 

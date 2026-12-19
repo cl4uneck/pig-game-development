@@ -59,7 +59,7 @@
   "machine": "o-mac",
   "vendor": "anthropic",
   "swarm": {
-    "skill": "continue-work",
+    "skill": "flow",
     "stop_reason": "queue-empty",
     "limits": {
       "start_left_pct": 92.0,

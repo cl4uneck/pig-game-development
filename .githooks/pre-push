@@ -1,14 +1,18 @@
 #!/bin/sh
 # Preserve even empty input and trailing newlines for Git LFS.
-input=$(mktemp) || exit 1
-trap 'rm -f "$input"' EXIT
+scratch=$(mktemp -d) || exit 1
+input=$scratch/refs
+trap 'rm -f "$input" "$scratch/flow_push_guard.py" "$scratch/flow.py"; rmdir "$scratch"' EXIT
 cat >"$input" || exit 1
-validate_log() {
-    test "$1" = origin && test -s tools/session_log_validator.py || return 1
+development_remote() {
+    test "$1" = origin || return 1
     case "${2%.git}" in
         https://github.com/cl4uneck/pig-game-development|git@github.com:cl4uneck/pig-game-development|ssh://git@github.com/cl4uneck/pig-game-development) ;;
         *) return 1 ;;
     esac
+}
+validate_log() {
+    development_remote "$@" && test -s tools/session_log_validator.py || return 1
     if command -v py >/dev/null 2>&1; then
         py -3 -I tools/session_log_validator.py "$@"
     else
@@ -26,8 +30,8 @@ pre-push: push в main запрещён.
 
 Лог публикует tools/log_session.py publish. В main код попадает только через pull request:
   1. работайте в ветке задачи (например task/123-short-name) и пушьте её;
-  2. откройте PR с доказательствами и маркером swarm:pr;
-  3. ревью делает агент другого участника, если PR не в зоне самослияния;
+  2. откройте PR с доказательствами проверок для текущего SHA;
+  3. Obtain independent review, verified checks and human approval for the head SHA.
   4. слияние: gh pr merge <PR> --repo <owner/name> --squash --delete-branch
      --match-head-commit <SHA головы>.
 
@@ -35,6 +39,33 @@ pre-push: push в main запрещён.
 
 MSG
         exit 1
+    fi
+fi
+
+# Use the adopted main revision, never a task branch's copy of the client.
+tasks=$(awk '$3 ~ /^refs\/heads\/task\// {print "yes"}' "$input") || exit 1
+if [ -n "$tasks" ]; then
+    baseline=$(git --no-replace-objects rev-parse --verify 'refs/remotes/origin/main^{commit}') || {
+        echo "pre-push: fetch origin/main before pushing a task branch." >&2
+        exit 1
+    }
+    declaration=$(git --no-replace-objects ls-tree "$baseline" -- .orchestration/team.json) || exit 1
+    if [ -n "$declaration" ]; then
+        fetch_url=$(git remote get-url --all origin) || exit 1
+        push_url=$(git remote get-url --push --all origin) || exit 1
+        if ! development_remote "$@" || ! development_remote origin "$fetch_url" || [ "$push_url" != "$2" ]; then
+            echo "pre-push: a Flow task requires the development origin." >&2
+            exit 1
+        fi
+        for script in flow_push_guard.py flow.py; do
+            git --no-replace-objects cat-file blob "$baseline:tools/$script" >"$scratch/$script" || exit 1
+            test -s "$scratch/$script" || exit 1
+        done
+        if command -v py >/dev/null 2>&1; then
+            py -3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
+        else
+            python3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
+        fi
     fi
 fi
 

@@ -7,9 +7,9 @@ deterministically; `--github` optionally adds facts from GitHub via `gh`
 (behind a replaceable `runner`).
 
 Usage:
-    python3 tools/swarm_stats.py events  --logs logs/sessions
-    python3 tools/swarm_stats.py metrics --logs logs/sessions [--since ISO] [--github] [--markdown]
-    python3 tools/swarm_stats.py frictions --logs logs/sessions [--since YYYY-MM-DD] [--markdown]
+    python3 tools/session_stats.py events  --logs logs/sessions
+    python3 tools/session_stats.py metrics --logs logs/sessions [--since ISO] [--github] [--markdown]
+    python3 tools/session_stats.py frictions --logs logs/sessions [--since YYYY-MM-DD] [--markdown]
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / ".agents" / "skills" / "continue-work" / "scripts"
+SCRIPTS = ROOT / "tools"
 sys.path.insert(0, str(SCRIPTS))
 
 import unity_slots  # noqa: E402
@@ -115,7 +115,7 @@ class Compute(unittest.TestCase):
             root = Path(tmp)
             (root / "tools").mkdir()
             (root / "docs" / "team").mkdir(parents=True)
-            (root / "tools" / "swarm_config.json").write_text(json.dumps({"unity": UNITY}), encoding="utf-8")
+            (root / "tools" / "team_config.json").write_text(json.dumps({"unity": UNITY}), encoding="utf-8")
             (root / "docs" / "team" / "machines.yaml").write_text(MACHINES, encoding="utf-8")
             res = unity_slots.compute(root, "mid", 1)
             self.assertEqual((res["slots_total"], res["running_editors"], res["slots_free"]), (2, 1, 1))
@@ -154,7 +154,7 @@ class Whoami(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "tools").mkdir()
-            (root / "tools" / "swarm_config.json").write_text(
+            (root / "tools" / "team_config.json").write_text(
                 json.dumps({"participants": {"cl4uneck": "C"}}), encoding="utf-8")
             marker = root / "m.json"
             marker.write_text('{"label": "pc"}', encoding="utf-8")

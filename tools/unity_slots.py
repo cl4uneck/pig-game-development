@@ -2,12 +2,12 @@
 """Свободные слоты редактора Unity на этой машине (только stdlib).
 
 Всего слотов: поле `unity_editor_slots` записи машины в docs/team/machines.yaml, иначе
-max(1, (ram_gb - ram_reserve_gb) // ram_per_editor_gb) из tools/swarm_config.json.
+max(1, (ram_gb - ram_reserve_gb) // ram_per_editor_gb) из tools/team_config.json.
 Занято: число запущенных редакторов Unity. На Windows tasklist не показывает
 аргументы, поэтому все Unity.exe считаются консервативно, включая worker-процессы.
 
   python3 unity_slots.py [--label МЕТКА] [--repo-root DIR] [--running N]
-Вывод: один JSON. Код 0 всегда, если данные прочитаны; 2 — нет swarm_config.json.
+Вывод: один JSON. Код 0 всегда, если данные прочитаны; 2 — нет team_config.json.
 Метка по умолчанию — из отметки машины (merge_inventory.py --mark), см. whoami.py.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-DEFAULT_ROOT = HERE.parents[3]
+DEFAULT_ROOT = HERE.parent
 
 
 def parse_machines(text: str) -> list[dict]:
@@ -106,7 +106,7 @@ def count_running_editors(ps_output: str | None = None) -> int:
 
 
 def compute(root: Path, label: str | None, running: int | None, ps_output: str | None = None) -> dict:
-    cfg = json.loads((root / "tools" / "swarm_config.json").read_text(encoding="utf-8"))
+    cfg = json.loads((root / "tools" / "team_config.json").read_text(encoding="utf-8"))
     if label is None:
         from whoami import machine_label
         label = machine_label()
