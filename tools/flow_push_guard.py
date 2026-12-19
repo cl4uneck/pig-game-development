@@ -1,12 +1,14 @@
 """Validate task branch updates against a live Flow lease before handing off to LFS."""
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True
+
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import time
 
 BRANCH = re.compile(r"refs/heads/task/([1-9][0-9]*)-[A-Za-z0-9_.-]+")
