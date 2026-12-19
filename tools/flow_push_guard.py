@@ -42,7 +42,9 @@ def receipt():
     require(path.is_file() and path.stat().st_nlink == 1 and path.stat().st_size <= 4096)
     data = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
     require(isinstance(data, dict) and set(data) == {"id", "fence"})
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", data["id"]))
+    # Historic task IDs are opaque JSON values. Never use them as paths or commands.
+    require(isinstance(data["id"], str) and re.fullmatch(r"[^\W_][\w.+/-]{0,199}", data["id"]))
+    require(all(part and part not in (".", "..") for part in data["id"].split("/")))
     require(type(data["fence"]) is int and 0 < data["fence"] < 2**53)
     return path, data
 

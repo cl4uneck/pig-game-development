@@ -27,7 +27,7 @@ class AdapterTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.home, self.profile = self.root / "Flow release", self.root / "Team profile"
         self.profile.mkdir()
-        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.5.1",
+        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.5.2",
                          "name": "t3-multi-agent-workflow", "files": {}}
         for rel in flow.REQUIRED | {name + "/stub.ts" for name in flow.RUNTIME}:
             path = self.home / rel
@@ -71,7 +71,7 @@ class AdapterTests(unittest.TestCase):
             reply = self.ingest_reply(argv)
         else:
             reply = dict(ok=True, command="coordinate", op=argv[argv.index("--op") + 1],
-                         project="pig-game-development", version="1.5.1", token=self.secret,
+                         project="pig-game-development", version="1.5.2", token=self.secret,
                          task=dict(id="DEMO", fence=1, owner="fixture", history=[self.secret]))
         return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), self.secret.encode())
 

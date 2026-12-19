@@ -16,7 +16,7 @@ DOUBLE = """
 import json, os, sys
 from pathlib import Path
 assert sys.argv[1:] == ['renew','--input',os.environ['FLOW_LEASE_FILE']]
-assert json.loads(Path(sys.argv[3]).read_text()) == {'id':'DEMO','fence':3}
+assert json.loads(Path(sys.argv[3]).read_text()) == {'id':os.environ.get('SYNTHETIC_ID','DEMO'),'fence':3}
 Path(os.environ['RENEWED']).touch()
 print(os.environ['RESPONSE'])
 sys.exit(int(os.environ.get('FAIL',0)))
@@ -91,6 +91,15 @@ class FlowPushGuard(unittest.TestCase):
     def test_accept_current_lease_and_forward_exact_input(self):
         self.check_push(ok=True, renew=True)
         self.check_push(ok=True, renew=True, status="rework", lines=self.update.replace(REF, "HEAD", 1))
+
+    def test_opaque_task_id_must_match_renewal(self):
+        self.env["SYNTHETIC_ID"] = key = "TÉST-7/A+B"
+        self.lease.write_text(json.dumps({"id": key, "fence": 3}))
+        self.check_push(ok=True, renew=True, id=key)
+        self.check_push(renew=True, id="TEST-7/A+B")
+        for invalid in ("A/../B", "A//B", "/A", "A$(echo B)", "A\nB"):
+            self.lease.write_text(json.dumps({"id": invalid, "fence": 3}))
+            self.check_push()
 
     def test_adoption_depends_on_tracking_baseline(self):
         self.git("update-ref", "refs/remotes/origin/main", self.legacy)

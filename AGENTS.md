@@ -13,7 +13,7 @@
 
 Локальный путь к базе знаний — `~/work/project-pig/pig-game-base`; относительные ссылки `../pig-game-base` рассчитаны на соседние основные клоны репозиториев.
 
-**Flow Team** is the only task coordinator in this revision. Read the [operator guide](docs/flow/README.md) and [proposed decision](docs/flow/decision.md). Until the team approves and completes the [cutover](docs/flow/cutover.md), use an isolated synthetic deployment only. This checkout does not change ownership of any live task.
+**Flow Team** is the only task coordinator. Follow the [participant guide](docs/flow/README.md) and [coordination decision](docs/flow/decision.md). Update old checkouts and stop any previous polling jobs before continuing. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the coordinator is unavailable or paused. Resume existing assignments before requesting new work. Only operators perform [cutover or rollback](docs/flow/cutover.md).
 
 **Принцип (указание Oleksandr 12.12.2026):** скорость важнее формальностей. Проверки оставлены только там, где ошибка причиняет реальный вред: секреты, сломанные тесты и сборка, `.meta`/GUID, неверный код или данные, решения команды. Всё остальное агент решает сам и не ждёт других. Правило мешает — исправь его PR-ом.
 

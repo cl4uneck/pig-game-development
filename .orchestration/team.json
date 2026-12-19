@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "t3-flow-team",
   "projectId": "pig-game-development",
-  "flowVersion": "=1.5.1",
+  "flowVersion": "=1.5.2",
   "roles": { "required": ["research_reproduction", "research_impact", "author", "reviewer"] },
   "models": {},
   "paths": {

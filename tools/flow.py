@@ -80,7 +80,7 @@ def verify_release():
     require(digest(raw) == expected, "MANIFEST_MISMATCH")
     manifest = parse_json(raw)
     require(manifest["schemaVersion"] == 1 and manifest["name"] == "t3-multi-agent-workflow"
-            and manifest["version"] == "1.5.1"
+            and manifest["version"] == "1.5.2"
             and re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", manifest["sourceSha"]), "UNSUPPORTED_RELEASE")
     files = manifest["files"]
     require(isinstance(files, dict) and REQUIRED <= files.keys(), "INCOMPLETE_RELEASE")
@@ -219,7 +219,7 @@ def coordinate(run, args):
     result = run("coordinate", *command)
     require(result.get("project") == PROJECT, "PROJECT_MISMATCH")
     if args.op == "doctor":
-        require(result.get("version") == "1.5.1", "UNSUPPORTED_RELEASE")
+        require(result.get("version") == "1.5.2", "UNSUPPORTED_RELEASE")
     else:
         require(result.get("op") == args.op, "OP_MISMATCH")
     # Exclude arbitrary issue metadata, inherited history and service diagnostics.
@@ -258,7 +258,7 @@ def main():
         code = str(exc)
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, subprocess.SubprocessError):
         code = "FLOW_UNAVAILABLE_OR_INVALID"
-    recovery = ("Check the trusted Flow 1.5.1 installation, FLOW_HOME, independent FLOW_MANIFEST_SHA256 "
+    recovery = ("Check the trusted Flow 1.5.2 installation, FLOW_HOME, independent FLOW_MANIFEST_SHA256 "
                 "and Node.js 24+. For Team, check T3_FLOW_PROFILE and the coordinator, then run "
                 "python3 tools/flow.py doctor and list before retrying a write.")
     print(json.dumps({"ok": False, "code": code, "recovery": recovery}), file=sys.stderr)

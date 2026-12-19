@@ -32,7 +32,7 @@ pre-push: push в main запрещён.
   1. работайте в ветке задачи (например task/123-short-name) и пушьте её;
   2. откройте PR с доказательствами проверок для текущего SHA;
   3. Obtain independent review, verified checks and human approval for the head SHA.
-  4. слияние: gh pr merge <PR> --repo <owner/name> --squash --delete-branch
+  4. слияние: gh pr merge <PR> --repo cl4uneck/pig-game-development --merge --delete-branch
      --match-head-commit <SHA головы>.
 
 Аварийный обход для человека: PIG_ALLOW_MAIN_PUSH=1 git push ...
