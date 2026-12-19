@@ -27,7 +27,7 @@ class AdapterTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.home, self.profile = self.root / "Flow release", self.root / "Team profile"
         self.profile.mkdir()
-        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.5.0",
+        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.5.1",
                          "name": "t3-multi-agent-workflow", "files": {}}
         for rel in flow.REQUIRED | {name + "/stub.ts" for name in flow.RUNTIME}:
             path = self.home / rel
@@ -71,7 +71,7 @@ class AdapterTests(unittest.TestCase):
             reply = self.ingest_reply(argv)
         else:
             reply = dict(ok=True, command="coordinate", op=argv[argv.index("--op") + 1],
-                         project="pig-game-development", version="1.5.0", token=self.secret,
+                         project="pig-game-development", version="1.5.1", token=self.secret,
                          task=dict(id="DEMO", fence=1, owner="fixture", history=[self.secret]))
         return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), self.secret.encode())
 
@@ -94,14 +94,14 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.sent[0][2:], ["coordinate", "--project", "pig-game-development",
                                            "--op", "start", "--profile", str(self.profile),
                                            "--input", str(request), "--worktree", str(worktree), "--json"])
-        for op in ("doctor", "list", "next", "resolve", "migrate", "pause", "activate"):
+        for op in ("doctor", "list", "next", "resolve", "defer-handoff", "migrate", "pause", "activate"):
             self.assertEqual(self.invoke(op)["op"], op)
         self.invoke("run", rc=1)
         self.invoke("telemetry", rc=1)
         self.invoke("start", rc=1)
         self.invoke("submit", "--input", request, rc=1)
         self.invoke("list", "--state-dir", self.state, rc=1)
-        self.assertEqual(len(self.sent), 8)
+        self.assertEqual(len(self.sent), 9)
 
     def test_untrusted_manifest_version_paths_and_malformed_data_never_launch(self):
         os.environ["FLOW_MANIFEST_SHA256"] = "0" * 64

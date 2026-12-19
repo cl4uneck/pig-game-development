@@ -11,11 +11,12 @@ Status (2026-12-19): Runbook for an operator-approved maintenance window. The co
 
 ## Operator controls
 
-The coordinator starts paused. Only the administrator may use `pause`, `migrate` or `activate` through the wrapper. Use the separate admin profile. Commands are deliberately excluded from normal startup.
+The coordinator starts paused. Only the administrator may use `pause`, `migrate`, `defer-handoff` or `activate` through the wrapper. Use the separate admin profile. Commands are deliberately excluded from normal startup.
 
 - `pause` takes no fields and blocks member updates. Before a backup, stop the process and preserve the database including WAL, or take a consistent SQLite online backup.
 - `migrate` takes one reconciled array under `issues` or `tasks`. Include terminal dependencies. For issues, match a unique task marker to the title and reconcile each state, holder, PR, SHA, checkpoint and history. The [issue form](../../.github/ISSUE_TEMPLATE/task.yml) documents the metadata. The title must start with the marker ID in brackets. Reconcile new issue state in the exported record, for example `"flowState":{"status":"ready"}` for eligible, unassigned work. A new form alone does not determine scheduling status. Identical imports preserve progress. Resolve conflicting identities before trying again.
 - Imported active work remains held. Only after the original holder agrees, an administrator can `transfer` a held task with `id`, `fence` 0 and `to`. For ordinary blocked work the administrator uses `resolve` with `id` and verifiable `proof` to allow assignment. Only a human principal can resolve a human step, recording completion directly. Never assign such a step to an agent. A cancelled closure cannot satisfy a dependency. Check every incoming dependency separately from the informational `blocks` list.
+- For a confirmed return to the same owner while paused, use `defer-handoff` with `id`, `fence` 0, `to` and a sanitized confirmation reference as `proof`. The owner keeps the PR and stage without consuming a worker slot. After activation, that participant resumes with the current fence when capacity and dependencies permit. This operation cannot resolve unknown or disputed holders.
 - `activate` requires `legacyStopped` set to true. Verify the old writer has actually stopped before attesting to it. A changed policy requires explicit acceptance and a coordinated database rebind while stopped.
 
 ## Freeze and reconcile
