@@ -11,7 +11,7 @@ Check [AGENTS.md](../../../AGENTS.md), [Team setup](../../../docs/flow/README.md
 
 1. An operations worker checks `python3 tools/whoami.py --vendor <vendor>`, `python3 tools/contributor.py check <handle>` and `tools/install-agent-guards --check`. Resolve any missing guard before editing. Check inventory under §1 and project analytics under §7.
 2. Start one project session log using §7. Share the same session ID and local log path with workers. Before assigning work use `python3 tools/t3_limits.py --provider <provider> --session-threshold 10 --weekly-threshold 5 --weekly-finish-only-threshold 10 --json` and respect §9. Check Unity capacity using `python3 tools/unity_slots.py --help` when applicable.
-3. Verify the release, accepted Team policy, coordinator and dedicated profile. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the project, participant, accepted revision or coordination service is unavailable. Never infer authority from issue labels or use a fallback scheduler.
+3. Verify the release, accepted Team policy, coordinator and dedicated profile. For setup or a policy update, preview [the two decisions](../../../docs/flow/README.md#two-separate-decisions) and stop for the participant’s approval at each step. Never install a login service without permission. Run `python3 tools/flow.py doctor` and `python3 tools/flow.py list`. Stop if the project, participant, accepted revision or coordination service is unavailable. Never infer authority from issue labels or use a fallback scheduler.
 
 ## Assignment and work
 

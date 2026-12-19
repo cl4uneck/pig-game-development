@@ -9,6 +9,12 @@ Status (2026-12-19): Runbook for an operator-approved maintenance window. The co
 3. Test a synthetic task with two separate identities. Verify that a second writer is rejected, stale generations cannot mutate state, review follows the submitted SHA, rejected requests preserve state and blocked gates prevent completion. Exercise restart and recovery. Keep the test service separate from live work.
 4. Verify participant access, explicit Team acceptance, independent review, local journal retention, project checks and rollback access. Stop if any required participant or evidence is missing.
 
+## Updating Team policy
+
+In an approved window, pause assignments and back up the database, service configuration and current rules hash. Keep the existing tasks, owners, fences, checkpoints and review evidence. Test the candidate against a restored copy first. Provision separate revocable credentials per participant for the coordinator and receiver. Distribute the verified package pins privately. Use the Flow operator procedure to replace the bound policy hash with the exact value from the reviewed declaration while the writer is stopped. Never reset the database or disable policy binding.
+
+Restart paused. Check that stale clients are refused. Have each participant follow the [upgrade procedure](README.md#connect-or-update-one-computer), confirm both agreements, verify the delivery probe and compare their assignments with the backup. Reconcile the roster and active leases before activation. If any check fails, keep writes stopped, preserve new diagnostics and restore the matching policy, database and release under the rollback procedure. Do not mix a new policy with a restored old profile.
+
 ## Operator controls
 
 The coordinator starts paused. Only the administrator may use `pause`, `migrate`, `defer-handoff` or `activate` through the wrapper. Use the separate admin profile. Commands are deliberately excluded from normal startup.
