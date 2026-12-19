@@ -1,0 +1,2 @@
+key,context,slot,max_chars,en,ru,en_one,en_other,ru_one,ru_few,ru_many,ru_other,origin_en,origin_ru,status,source_ref,notes
+tag.result.days,Сломанная форма: нет ru_many,tag,32,,,{n} day,{n} days,{n} день,{n} дня,,{n} дня,ai_translated,ai_draft,draft,,

@@ -1,0 +1,1289 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_cl4uneck_swarm_384d50",
+  "date": "2026-12-14",
+  "contributor": "cl4uneck",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "antigravity/gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [],
+  "machine": "c-win",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "review",
+      "at": "2026-12-14T18:13:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": 984,
+      "task_id": "B6",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "322e831902e7e10947b2b1ded0d1237f95fdf657",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:13:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 941,
+      "pr": 976,
+      "task_id": "FIX-MAIN-DEATHCLIP-PROVENANCE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "8d51be4964033e8c2c8cb864f9c78110a3912f24",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:13:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 941,
+      "pr": 976,
+      "task_id": "FIX-MAIN-DEATHCLIP-PROVENANCE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "8d51be4964033e8c2c8cb864f9c78110a3912f24"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:13:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": 770,
+      "task_id": "A6b.1",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "ad5eda42ec249edb6a781e42e12dd60152226792",
+        "reviewer_model": "codex/gpt-6.3-astra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:13:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 36,
+      "pr": 770,
+      "task_id": "A6b.1",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "ad5eda42ec249edb6a781e42e12dd60152226792"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:13:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 56,
+      "pr": 984,
+      "task_id": "B6",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "322e831902e7e10947b2b1ded0d1237f95fdf657"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T18:14:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": 990,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "cd263e4a302e11b1b4e9e9959e6bc87249ecc228",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:17:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": 980,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "d40bc4abfdd388ac344a9186455ceeaba0d55141",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:17:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": 980,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "d40bc4abfdd388ac344a9186455ceeaba0d55141"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:17:25Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 939,
+      "pr": 988,
+      "task_id": "M3-CONTENT-DAY-HUD",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "c90eec2e2014b0c21a9dffab43f8222bb66284bf",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:17:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 939,
+      "pr": 988,
+      "task_id": "M3-CONTENT-DAY-HUD",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "c90eec2e2014b0c21a9dffab43f8222bb66284bf"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:18:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 933,
+      "pr": 981,
+      "task_id": "M3-SIM-PHASE-EDGES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "1445f4052ce2d2d3c0fbe608bfc38f1ec25c138e",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:18:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 933,
+      "pr": 981,
+      "task_id": "M3-SIM-PHASE-EDGES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "1445f4052ce2d2d3c0fbe608bfc38f1ec25c138e"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:20:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 934,
+      "pr": 982,
+      "task_id": "M3-SIM-FATIGUE-SPAN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "7310bbd841c67709c351474e2a8a07bea14e0784",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:20:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 934,
+      "pr": 982,
+      "task_id": "M3-SIM-FATIGUE-SPAN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "7310bbd841c67709c351474e2a8a07bea14e0784"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T18:20:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": 983,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "221afada09aa6f2c8fef2006d47ea60faa9c2719",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T18:20:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": 987,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "43da192ac2df91d2f7d7153447544cb1f76f3d0b",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:21:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 936,
+      "pr": 986,
+      "task_id": "M3-SIM-ROUTE-WITNESS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "001f11966d3c4c42e5d2b4315a63e5fe770a24fc",
+        "reviewer_model": "codex/gpt-6.3-astra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:21:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 936,
+      "pr": 986,
+      "task_id": "M3-SIM-ROUTE-WITNESS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "001f11966d3c4c42e5d2b4315a63e5fe770a24fc"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:22:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": 819,
+      "task_id": "2.5+",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "4ed3bc3917f3b75eb346fc8d62ab8d53fdc49dd5",
+        "reviewer_model": "codex/gpt-6.3-astra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:22:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 138,
+      "pr": 819,
+      "task_id": "2.5+",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "4ed3bc3917f3b75eb346fc8d62ab8d53fdc49dd5"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:43:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": 1009,
+      "task_id": "2.10",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "93118a7c10db10688f8e1d6e88fa9ee8caac0091",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:43:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 118,
+      "pr": 1009,
+      "task_id": "2.10",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "93118a7c10db10688f8e1d6e88fa9ee8caac0091"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:43:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": 999,
+      "task_id": "2.17",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "1355cff6e8ec65cf5489c446dec3db99167494ca",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:43:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 124,
+      "pr": 999,
+      "task_id": "2.17",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "1355cff6e8ec65cf5489c446dec3db99167494ca"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:45:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": 983,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "38a70b5c049b79ed403bcd27b099f7a6f9ce022f",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:45:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 935,
+      "pr": 983,
+      "task_id": "M3-SIM-NOISE-RECEIPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "38a70b5c049b79ed403bcd27b099f7a6f9ce022f"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:45:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": 987,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "4b2f6cc6150773f0d520459f7d81f3156846890b",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:45:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 937,
+      "pr": 987,
+      "task_id": "M3-SIM-CLIP-OWNERSHIP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "4b2f6cc6150773f0d520459f7d81f3156846890b"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T18:45:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 979,
+      "pr": 990,
+      "task_id": "FU-L1-COUNTERMEASURE-SIZECLASS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "d82f94b9b00e9201c74a9c9ec50c7faf83f8a201",
+        "reviewer_model": "codex/gpt-6.1-terra",
+        "round": 2
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T18:45:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 128,
+      "pr": 1018,
+      "task_id": "2.7",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "4da32aab4655555511abd1e2e71c4417c580ff75",
+        "reviewer_model": "antigravity/claude-sonnet-5-5",
+        "reason": "conflict_and_no_ci"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:46:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": 1005,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "54463d96631bbe25819f7a690439e9042eb5a2fd",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:46:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 993,
+      "pr": 1005,
+      "task_id": "M4-SIM-PARTY-JOURNAL",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "54463d96631bbe25819f7a690439e9042eb5a2fd"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:46:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": 1008,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "ccb41357fa7daed7ca719a9ef4061b429f0d2228",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:46:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 992,
+      "pr": 1008,
+      "task_id": "M3-SIM-CAPTION-SCHEDULER",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "ccb41357fa7daed7ca719a9ef4061b429f0d2228"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:46:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": 1012,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "c9b6f490d48bae3d0c7edf524728df6d847f02dd",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:46:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 996,
+      "pr": 1012,
+      "task_id": "M4-QA-LINEAGE-PERSISTENCE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "c9b6f490d48bae3d0c7edf524728df6d847f02dd"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:47:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": 1006,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "ce9371a4fdd9dc67f8d274c5db56566eb94989ac",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:47:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 997,
+      "pr": 1006,
+      "task_id": "M3-CONTENT-LOBBY-JOIN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "ce9371a4fdd9dc67f8d274c5db56566eb94989ac"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:47:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": 1010,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "6a04bd10a3d1600f3bfb2d1b6a899f22ec7c1e3a",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:47:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 995,
+      "pr": 1010,
+      "task_id": "M4-QA-FARM-MEMORY-FINALIZATION",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "6a04bd10a3d1600f3bfb2d1b6a899f22ec7c1e3a"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:47:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": 1007,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "5514dfee904256e632fb3f5460635beca878d962",
+        "reviewer_model": "codex/gpt-6.1-terra"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:47:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 994,
+      "pr": 1007,
+      "task_id": "M4-SIM-BOAR-CARD",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "5514dfee904256e632fb3f5460635beca878d962"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:47:44Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": 1011,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "9a6b34a27d47cd9181b74f9d3cde86ded542caf2",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:47:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 998,
+      "pr": 1011,
+      "task_id": "M3-CONTENT-RUN-EXIT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "9a6b34a27d47cd9181b74f9d3cde86ded542caf2"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:47:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": 1013,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "be8769aa10646239c87142b7ef20f29f63082fa5",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:47:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1001,
+      "pr": 1013,
+      "task_id": "M3-CONTENT-SNOUT-HINTS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "be8769aa10646239c87142b7ef20f29f63082fa5"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:48:03Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 37,
+      "pr": null,
+      "task_id": "A6b.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:48:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": 1014,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "cb496bd2d7e80a76c756d28785674681b512c997",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:48:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1000,
+      "pr": 1014,
+      "task_id": "M3-CONTENT-DEATH-REASONS",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "cb496bd2d7e80a76c756d28785674681b512c997"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:48:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": 1015,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "f9376c8c5a1021a8b07923860cc256f3e2f1f2c8",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:48:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1003,
+      "pr": 1015,
+      "task_id": "M3-CONTENT-ESCAPE-ATTEMPT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "f9376c8c5a1021a8b07923860cc256f3e2f1f2c8"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:48:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": 1016,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "79ea79ea1b27e9b171c367d02534ef5f56f1a427",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:48:34Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1004,
+      "pr": 1016,
+      "task_id": "M3-CONTENT-LOADOUT-NAMES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "79ea79ea1b27e9b171c367d02534ef5f56f1a427"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:48:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/82-182-setup-c-env-check",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:48:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 938,
+      "pr": null,
+      "task_id": "M4-SIM-BREED-DISCOVERIES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:48:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": 1017,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "a3b351eab5cfa043c3cc81593997316ca31ffdef",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:48:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1002,
+      "pr": 1017,
+      "task_id": "M3-CONTENT-CAMERA-INPUT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "a3b351eab5cfa043c3cc81593997316ca31ffdef"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T18:51:48Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 82,
+      "pr": null,
+      "task_id": "1.8.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T18:53:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 710,
+      "pr": null,
+      "task_id": "M3-CONTENT-WELDED-GAP",
+      "actor": "cl4uneck",
+      "machine": "DESKTOP-1C6LDQO",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:blocked"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:55:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1023,
+      "pr": null,
+      "task_id": "M3-SIM-COUNTERMEASURE-BINDING",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1023-m3-sim-countermeasure-binding",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:56:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1026,
+      "pr": null,
+      "task_id": "M3-SIM-AUDIO-CAPTION-BRIDGE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:56:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1027,
+      "pr": null,
+      "task_id": "M4-SIM-RUN-END-JOURNAL",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:57:29Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1034,
+      "pr": null,
+      "task_id": "M3-CONTENT-NET-CONNECT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1034-m3-content-net-connect",
+        "result": "won"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:57:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 977,
+      "pr": 989,
+      "task_id": "FU-CI-PROVENANCE-PR",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "704b3a70b0b7495490fad19ffe3e0d72b2df91ab",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:57:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 977,
+      "pr": 989,
+      "task_id": "FU-CI-PROVENANCE-PR",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "704b3a70b0b7495490fad19ffe3e0d72b2df91ab"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:57:42Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 938,
+      "pr": 1020,
+      "task_id": "M4-SIM-BREED-DISCOVERIES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "8051304590496e6943975939ec186c32cba567e4",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:57:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 938,
+      "pr": 1020,
+      "task_id": "M4-SIM-BREED-DISCOVERIES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "8051304590496e6943975939ec186c32cba567e4"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T18:58:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 1019,
+      "task_id": "SW-RENAME-LEAD-ROLE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "cb421d697c38dfac26f8e7d6300137bb8001bbc4",
+        "reviewer_model": "antigravity/claude-sonnet-5-5"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T18:58:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": 1019,
+      "task_id": "SW-RENAME-LEAD-ROLE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "cb421d697c38dfac26f8e7d6300137bb8001bbc4"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T18:58:41Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1035,
+      "pr": null,
+      "task_id": "M3-CONTENT-GUEST-LEAVE-RETURN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1035-m3-content-guest-leave-return",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T19:02:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1034,
+      "pr": null,
+      "task_id": "M3-CONTENT-NET-CONNECT",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T19:02:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1035,
+      "pr": null,
+      "task_id": "M3-CONTENT-GUEST-LEAVE-RETURN",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T19:04:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1032,
+      "pr": null,
+      "task_id": "M3-QA-SAVE-BROKEN-FILES",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T19:04:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1033,
+      "pr": null,
+      "task_id": "M3-QA-SAVE-ROUNDTRIP-HASH",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "result": "lost",
+        "stage": "precheck",
+        "kind": "claim",
+        "holder": "o-e-lytvynskyi"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T19:04:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1035,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T19:05:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1023,
+      "pr": null,
+      "task_id": "M3-SIM-COUNTERMEASURE-BINDING",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T19:05:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1034,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "return",
+      "at": "2026-12-14T19:09:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 37,
+      "pr": 1021,
+      "task_id": "A6b.2",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "REQUEST_CHANGES",
+        "head": "fd3fcfc8ed2a634fafbf19ea72dfb61e1b4fccf9",
+        "reviewer_model": "codex/gpt-6.3-astra"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T19:10:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1022,
+      "pr": 1036,
+      "task_id": "M3-SIM-DAY-PHASE-DRIVER",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "476243b0eb0f38dbe6eaf8f6f3b570ad1386e3ac",
+        "reviewer_model": "antigravity/gemini-4-hydrogen"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T19:10:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1022,
+      "pr": 1036,
+      "task_id": "M3-SIM-DAY-PHASE-DRIVER",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "476243b0eb0f38dbe6eaf8f6f3b570ad1386e3ac"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T19:11:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1026,
+      "pr": 1040,
+      "task_id": "M3-SIM-AUDIO-CAPTION-BRIDGE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "5c908fac5f8055cddcefd5eb32e0bb3e2c47b321",
+        "reviewer_model": "antigravity/gemini-4-hydrogen"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T19:11:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1026,
+      "pr": 1040,
+      "task_id": "M3-SIM-AUDIO-CAPTION-BRIDGE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "5c908fac5f8055cddcefd5eb32e0bb3e2c47b321"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T19:11:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1025,
+      "pr": 1039,
+      "task_id": "M3-SIM-WORKER-STEP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "9301b29279d2869bcc6e84e4ecf04782709d6c5d",
+        "reviewer_model": "antigravity/gemini-4-hydrogen"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T19:11:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1025,
+      "pr": 1039,
+      "task_id": "M3-SIM-WORKER-STEP",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "9301b29279d2869bcc6e84e4ecf04782709d6c5d"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T19:12:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1027,
+      "pr": 1038,
+      "task_id": "M4-SIM-RUN-END-JOURNAL",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "08c07b947d6693f9900cb918c1c95cd48f5f36bc",
+        "reviewer_model": "pi_packet_ai_token_factory/deepseek-v4-1-flash-1017"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T19:12:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1027,
+      "pr": 1038,
+      "task_id": "M4-SIM-RUN-END-JOURNAL",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "08c07b947d6693f9900cb918c1c95cd48f5f36bc"
+      }
+    },
+    {
+      "type": "review",
+      "at": "2026-12-14T19:14:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1024,
+      "pr": 1037,
+      "task_id": "M3-SIM-ACTION-NOISE-BRIDGE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "verdict": "APPROVE",
+        "head": "f8b46027f9d3c88e26a4616c2f7e0fc5b5c20b6f",
+        "reviewer_model": "pi_packet_ai_token_factory/deepseek-v4-1-flash-1017"
+      }
+    },
+    {
+      "type": "merge",
+      "at": "2026-12-14T19:14:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1024,
+      "pr": 1037,
+      "task_id": "M3-SIM-ACTION-NOISE-BRIDGE",
+      "actor": "cl4uneck",
+      "machine": "c-win",
+      "details": {
+        "head": "f8b46027f9d3c88e26a4616c2f7e0fc5b5c20b6f"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

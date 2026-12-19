@@ -1,0 +1,8 @@
+{
+  "key": "farm_memory.duration_runs",
+  "unit": "runs",
+  "value": 1,
+  "min": 1,
+  "max": 1,
+  "source": "killtest-spec ?6, ??-13: duration is one run; min=max=1 fixes this decision, not a Q12 tuning range."
+}

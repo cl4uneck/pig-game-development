@@ -1,0 +1,1466 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-14_o-e-lytvynskyi_swarm_7dbd65",
+  "date": "2026-12-14",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "task_id": "swarm-start",
+      "title": "Старт новой сессии роя",
+      "summary": "Переход после публикации сессии 2026-12-14_o-e-lytvynskyi_swarm_c88f25 в 05d4b67; прежняя локальная копия не изменяется, события не копируются. Только старт и диагностика без клеймов; для #74 и #118 безопасное окно Unity отсутствует.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "library-supervisor",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "library-supervisor",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "RESEARCH-Q1-R34",
+      "title": "Анализ принятия Q1 и зависимостей E11",
+      "summary": "Проверены Р34, Q1, base PR 169 и dev issues 1095, 1030, 1102; proposal не подтверждает приёмку, выявлена встречная зависимость тестов и реализации.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "research-1030-1102",
+      "title": "Исследование зависимостей и API M4 scoring",
+      "summary": "Проверены критерии #1030 и #1102, прецеденты #1096/#1103, API и ограничения восстановления seed; guards прошли, лимиты unknown. Тесты не запускались.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "RESEARCH-Q1-SUFFICIENCY",
+      "title": "Сверка достаточности Q1 для E11",
+      "summary": "Структурные E11 допускают параметры и фиктивные числа; приёмка реализации R12–R14 требует утверждённых конечных таблиц и границ Q1. #1095 и #1120 закрывают предложения, Q1 остаётся proposal; Q2 — отдельная калибровка. Модель 2.15 использует константы cfg для множителей и не выводит их из набора. Нужна отдельная задача на принятие Q1; без запуска замеров.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "QA-SWARM-7DBD65-PASS2",
+      "title": "Пассивная проверка роя, проход 2",
+      "summary": "Guards прошли; limits codex gpt-6.3-astra и gpt-6-luna unknown. Создан pass2 snapshot. Queue: mine claim #1142 + partial revisions #118,#1030,#1033; review #1143 SHA 5e7ca40c61c4091d1bed95d86d0c8e3c44554911; merge candidates 0, human-gate #163. Check выявил in_review_without_pr #74 (partial PR #1141). Слепки: 704 issues неизменно, PR 5→6. Swap 7.93/9.0 GiB использовано, диск 82 GiB свободно, Unity/Blender установлены, не запущены. Детали нагрузки и issue изменений — в ответе.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 90,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "system-readonly",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE",
+      "title": "Проверка нарезки M4",
+      "summary": "Захват #17 отклонён: конфликт ext:замок с #18; штатный export завершился KeyError id. Изменения issues не выполнялись.",
+      "status": "blocked",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "FU-SIM-RUN-SAVE-FILE-D1",
+      "title": "Р13: файловая граница одного слота RunSave на забег",
+      "summary": "#1142 → PR https://github.com/cl4uneck/pig-game-development/pull/1145, b62644d467064f04534bf35d0ce6c16b30deaf64, in-review. D1 Red 3/4 упали → Green 5/5, хеш 31057c4b8e342791; профильные 32/32; Sim.sln 1606 прошли, 17 skip; sim-boundary, meta, diff OK. Unity blocked/not run (NO-GO, своп).",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "check.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 49,
+        "suites_passed": 49,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SW-SLICE-export-diagnosis",
+      "title": "Диагностика swarm_seed export",
+      "summary": "Воспроизведён KeyError id на issue 247; подтверждены hash и render 1102 и 1030; validate online и plan точечного seed проверены, plan меняет status:blocked на status:ready.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "REVIEW-1143-5e7ca40",
+      "title": "Ревью #1143 по #711: альтернативные модули стадии 1",
+      "summary": "APPROVE на 5e7ca40c61c4091d1bed95d86d0c8e3c44554911: 10 схем, 18 ID по #1140, 42 ребра, 67 профильных тестов, L1 на 16 сидах × 10, CI зелёный. Без публикации.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "pr-reviewer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "tools/check.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "QA-QUEUE-SLICE-1143",
+      "title": "QA-срез очереди после merge #1143 и закрытия #711",
+      "summary": "Подтверждён origin/main=16723cd551fa61ea9787a4b9ca2ab43ac4bbea86 (merge #1143); guard ok; t3_limits gpt-6.3-astra/gpt-6-luna unknown (API never). unblock --apply по штатному continue-work разблокировал #1107. Свежий снимок /tmp/swarm-queue-2026-12-15-o-e-lytvynskyi-post1143.json: mine показывает partial revisions #118/#1030/#1033 и needs-human #337; review-queue=0; merge-queue=0 (human-gate #163); check выявил #74 in_review_without_pr с partial PR #1141; depth ready=14, available=6, needs_slicing=true; next без выдачи новых задач из-за квоты unknown; humans O: #337. Не было новых claims, merge/review/Unity/tests.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE",
+      "title": "Нарезка Q1 M4 и устранение циклической зависимости",
+      "summary": "Обновлена зависимость #1102, создана #1146; Q1 остаётся proposal.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "title": "Контрмера latch_splint",
+      "summary": "Остановлено: схема не допускает tag.passage.prepare, runtime не реализует 12-секундную подготовку с шумом; нужные файлы вне зоны.",
+      "status": "blocked",
+      "runs": [
+        {
+          "role": "level-designer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "level-designer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "title": "Исследование контракта и зависимостей шплинта",
+      "summary": "Проверены критерии, схема, L1, runtime, карточки и восстановление seed; выявлена необходимость реализации подготовки и контракта данных.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "researcher",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_seed",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M3-CONTENT-LATCH-SPLINT-RESOURCE-AUDIT",
+      "title": "Read-only audit ссылок ресурсов для #1107",
+      "summary": "Проверены #1107, #711/#1143 и #1137/#1140, контракт geometryRef/collisionRef, текущие module.pen_gate refs и генератор alt ресурсов на origin/main потомке 16723cd551fa61ea9787a4b9ca2ab43ac4bbea86. Пробел: нет отдельной пары ресурсов шплинта; предложена минимальная зона и зависимости.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "research",
+          "model": "gpt-6-luna",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "research",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "nl",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "SW-SLICE",
+      "title": "Нарезка подготовки шплинта #1148",
+      "summary": "Создана #1148; #1107 занята другим участником и не изменялась; #17 освобождена в ready.",
+      "status": "done",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "title": "Q1 экономики M4: множители и воспроизводимая бирка",
+      "summary": "dev#1146 → cl4uneck/pig-game-base#174, 3e5323b. Проект решения Р34 до merge. Проверки ссылок, diff --check и расчёт 1440 комбинаций, повтор снимка v1 — 0. Q2 отдельно.",
+      "status": "in_review",
+      "runs": [
+        {
+          "role": "game-designer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "game-designer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "apply_patch",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M3-QA-SAVE-ROUNDTRIP-HASH",
+      "title": "Завершение приёмки #1033",
+      "summary": "origin/main 40e0cc6eac5b00551e5fa41c5f3bf15a037ef5f9: SaveRoundtripHash 11/11, 400/400 cycles per body across 200 seeds and two save points, 200/200 corruptions rejected per body; RunSaveFileSlots 5/5, D1 refusal and on-disk preservation/hash restoration verified. In-process headless only; no real game client exit/load.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "qa-tester",
+          "model": "gpt-6-luna",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "exact"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet test SaveRoundtripHash; dotnet test RunSaveFileSlotsTests; T3 read/comment/state",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "title": "Подготовка шплинта щеколды в симуляции",
+      "summary": "PR https://github.com/cl4uneck/pig-game-development/pull/1149 (1815f0c47bc02074e8cfc8f1065153a9b643027b): params.latch_splint, StageCatalog, 360 тиков подготовки и шум 20. Точечные 69/69, контент 20/20, L1 6 large и 7 small, Sim.sln 1620 passed/17 skipped, sim-boundary, meta, diff OK. Unity not run по брифу. Интеграция данных отдельно #1107.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "check.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 49,
+        "suites_passed": 49,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "task_id": "SESSION-FINISH",
+      "title": "Остановка сессии по просьбе пользователя",
+      "summary": "Новые задачи не брать; открытые PR development #1110 и #1149 и base #174 переданы на независимое ревью. Все записанные клеймы освобождены.",
+      "status": "completed",
+      "runs": [
+        {
+          "role": "tools-programmer",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "unblock",
+      "at": "2026-12-14T22:26:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 526,
+      "pr": null,
+      "task_id": "ЗР-15.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "partial-delivery",
+        "to": null
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T22:26:12Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1032,
+      "pr": null,
+      "task_id": "M3-QA-SAVE-BROKEN-FILES",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "partial-delivery",
+        "to": null
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:31:06Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1142,
+      "pr": null,
+      "task_id": "FU-SIM-RUN-SAVE-FILE-D1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1142-run-save-file-d1",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:35:56Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1142,
+      "pr": null,
+      "task_id": "FU-SIM-RUN-SAVE-FILE-D1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:36:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1142,
+      "pr": null,
+      "task_id": "FU-SIM-RUN-SAVE-FILE-D1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:40:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-14T22:42:10Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:blocked",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:42:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "created": 0,
+        "updated": 1,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:43:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "id": "M4-BASE-Q1-ACCEPT",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:43:49Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:44:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:44:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:45:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1107-m3-content-latch-splint",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:46:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1107,
+      "pr": null,
+      "task_id": "M3-CONTENT-LATCH-SPLINT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:46:15Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "created": 0,
+        "updated": 1,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:46:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:49:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1146-m4-q1-accept",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:49:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:51:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:53:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1148,
+      "pr": null,
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:53:47Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:54:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T22:54:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:55:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T22:55:43Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-14T22:55:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "created": 0,
+        "updated": 1,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:56:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 17,
+      "pr": null,
+      "task_id": "SW-SLICE",
+      "actor": "cl4uneck",
+      "machine": "o-mac",
+      "details": {
+        "to": "ready"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T22:56:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1146,
+      "pr": null,
+      "task_id": "M4-BASE-Q1-ACCEPT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-14T23:00:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1148,
+      "pr": null,
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1148-latch-splint-preparation",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:08:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1148,
+      "pr": null,
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-14T23:09:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1148,
+      "pr": null,
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-14T23:10:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1148,
+      "pr": null,
+      "task_id": "M3-SIM-LATCH-SPLINT-PREPARATION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  }
+}

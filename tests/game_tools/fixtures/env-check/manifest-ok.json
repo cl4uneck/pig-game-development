@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "python",
+      "expected": "3.0",
+      "match": "min",
+      "required_for": ["all", "ci"],
+      "detect": { "cmd": ["{python}", "--version"], "regex": "Python (\\d+\\.\\d+\\.\\d+)" }
+    },
+    {
+      "id": "optional-missing",
+      "expected": "1.0.0",
+      "match": "exact",
+      "required_for": ["full"],
+      "detect": { "cmd": ["pig-no-such-tool-xyz", "--version"], "regex": "(\\d+\\.\\d+\\.\\d+)" }
+    }
+  ]
+}
