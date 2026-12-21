@@ -212,6 +212,35 @@ public sealed class EscapeRunSnapshotTests
         Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(badGroupEndingFlag));
     }
 
+    [Theory]
+    [InlineData(true, RunEndReason.Abandoned)]
+    [InlineData(true, RunEndReason.AllDead)]
+    [InlineData(false, RunEndReason.Abandoned)]
+    [InlineData(false, RunEndReason.AllDead)]
+    public void InterruptedRunRoundTripsBeforeAndAfterClosure(bool groupEnding, RunEndReason reason)
+    {
+        RunFlowSnapshot origin = groupEnding
+            ? Apply(StartDay(), RunFlowInput.GroupEndingAccepted())
+            : Apply(RunFlow.Start(1), RunFlowInput.LayoutAccepted());
+        RunFlowSnapshot ended = Apply(origin, reason == RunEndReason.Abandoned
+            ? RunFlowInput.AbandonRunAccepted()
+            : RunFlowInput.AllPigsDeadPoolEmpty());
+
+        void Check(RunFlowSnapshot snapshot, RunFlowState state)
+        {
+            byte[] bytes = snapshot.Serialize();
+            RunFlowSnapshot restored = RunFlowSnapshot.Deserialize(bytes);
+            Assert.Equal(state, restored.State);
+            Assert.Equal(reason, restored.EndReason);
+            Assert.Equal(groupEnding, restored.GroupEnding);
+            Assert.Equal(bytes, restored.Serialize());
+        }
+
+        Check(ended, RunFlowState.RunEnded);
+        Check(Apply(ended, RunFlowInput.LegacyRecorded(false)), RunFlowState.SessionClosed);
+        Check(Apply(ended, RunFlowInput.HostExited()), RunFlowState.SessionClosed);
+    }
+
     [Fact]
     public void RunFlowDeserializeRejectsImpossibleStates()
     {
@@ -232,9 +261,14 @@ public sealed class EscapeRunSnapshotTests
         Reject(FlowBytes(RunFlowState.Prologue, phase: DayPhase.Freedom));
         Reject(FlowBytes(RunFlowState.Prologue, wariness: 1));
         Reject(FlowBytes(RunFlowState.RunEnded, endReason: -1));
-        Reject(FlowBytes(RunFlowState.RunEnded, endReason: 2, groupEnding: 1));
-        Reject(FlowBytes(RunFlowState.SessionClosed, stage: 0, day: 0, endReason: 0));
-        Reject(FlowBytes(RunFlowState.SessionClosed, stage: 0, day: 0, wariness: 1));
+        Reject(FlowBytes(RunFlowState.RunEnded, stage: 0, day: 0));
+        Reject(FlowBytes(RunFlowState.Prologue, stage: 0, day: 0, endReason: (int)RunEndReason.Abandoned));
+        foreach (var state in new[] { RunFlowState.RunEnded, RunFlowState.SessionClosed })
+        {
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.Escaped));
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.AllDead, wariness: 1));
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.Abandoned, groupEnding: 1));
+        }
         Reject(FlowBytes(RunFlowState.SessionClosed, stage: 1, day: 0));
 
         Assert.Equal(RunFlowState.RunEnded,

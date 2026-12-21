@@ -258,11 +258,17 @@ namespace Sim.Core
             {
                 if (stage != 0 || day != 0)
                     throw new FormatException($"RunFlow stage {stage} and day {day} must both be zero or positive.");
+                // The prologue can be interrupted before the first day, but no pig can escape yet.
                 if (state != RunFlowState.Generation && state != RunFlowState.GenerationError &&
-                    state != RunFlowState.Prologue && state != RunFlowState.SessionClosed)
-                    throw new FormatException($"RunFlow state {state} cannot exist before the prologue.");
-                if (phase != DayPhase.Feeding || wariness != 0 || groupEnding || endReason.HasValue)
-                    throw new FormatException($"RunFlow state {state} before the prologue has impossible day fields.");
+                    state != RunFlowState.Prologue && state != RunFlowState.RunEnded &&
+                    state != RunFlowState.SessionClosed)
+                    throw new FormatException($"RunFlow state {state} requires a started day.");
+                if (phase != DayPhase.Feeding || wariness != 0 || groupEnding)
+                    throw new FormatException($"RunFlow state {state} has impossible fields before day one.");
+                if (endReason == RunEndReason.Escaped ||
+                    (state == RunFlowState.RunEnded && !endReason.HasValue) ||
+                    (state != RunFlowState.RunEnded && state != RunFlowState.SessionClosed && endReason.HasValue))
+                    throw new FormatException($"Invalid end reason for {state} before day one.");
                 if ((state == RunFlowState.Generation || state == RunFlowState.GenerationError) && killTestNotCounted)
                     throw new FormatException("KillTestNotCounted is only set after a reserve layout is accepted.");
                 return;
@@ -292,12 +298,7 @@ namespace Sim.Core
                 case RunFlowState.RunEnded:
                     if (!endReason.HasValue)
                         throw new FormatException("RunFlow RunEnded requires an end reason.");
-                    if (groupEnding && endReason.Value != RunEndReason.Escaped)
-                        throw new FormatException("GroupEnding only ends a run by escape.");
-                    break;
-                case RunFlowState.SessionClosed:
-                    if (groupEnding && endReason.HasValue && endReason.Value != RunEndReason.Escaped)
-                        throw new FormatException("SessionClosed cannot end a group ending by non-escape.");
+                    // Abandonment and pool exhaustion preserve the vote flag when interrupting Ending.
                     break;
             }
         }
