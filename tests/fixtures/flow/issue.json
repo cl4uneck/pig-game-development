@@ -1,0 +1,24 @@
+{
+  "id": 10001,
+  "number": 42,
+  "title": "[SYNTHETIC] Literal $(echo inert)",
+  "body": "[SYNTHETIC] This is fixture text. `echo inert`\n\n<!-- swarm:task {\"id\":\"SYNTHETIC\",\"depends_on\":[],\"files\":[\"tools/demo.py\"],\"unity_editor\":false,\"repo\":\"development\",\"role\":\"tool-engineer\",\"size\":\"S\",\"for\":null} -->",
+  "state": "open",
+  "html_url": "https://github.com/example/synthetic/issues/42",
+  "repository": {
+    "id": 999001,
+    "full_name": "example/synthetic"
+  },
+  "labels": [
+    {
+      "name": "type:task"
+    },
+    {
+      "name": "status:ready"
+    }
+  ],
+  "user": {
+    "login": "synthetic-user"
+  },
+  "updated_at": "2026-12-19T12:00:00Z"
+}

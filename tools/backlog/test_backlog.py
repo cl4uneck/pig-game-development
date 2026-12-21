@@ -1,4 +1,4 @@
-"""Проверки CLI бэклога и совместимости плана с seed роя."""
+"""Backlog CLI and offline card compatibility tests."""
 
 import json
 import os
@@ -74,6 +74,11 @@ class BacklogTests(unittest.TestCase):
         self.card("B0")["priority"] = True
         self.assertIn("priority", " ".join(self.validate()["errors"]))
 
+    def test_unmapped_definition_of_done_is_rejected(self):
+        self.data["tasks"][0]["dod"] = "tools/dod/not-a-real-template.json"
+        result = self.validate()
+        self.assertTrue(any("not-a-real-template" in msg for msg in result["errors"]))
+
     def test_missing_roadmap_row(self):
         self.data["tasks"].remove(self.card("2.11"))
         report = self.validate()
@@ -146,11 +151,8 @@ class BacklogTests(unittest.TestCase):
             for dep in card["depends_on"]:
                 if dep in positions:
                     self.assertLess(positions[dep], positions[card["id"]])
-        seed, snapshot = self.temp / "seed.json", self.temp / "snapshot.json"
-        seed.write_text(json.dumps(plan), encoding="utf-8")
-        snapshot.write_text(json.dumps(plan["external_dependencies"]), encoding="utf-8")
-        self.assertTrue(self.run_cli("swarm_seed.py", "validate", "--seed", seed,
-                                     "--queue-snapshot", snapshot)["ok"])
+        from card_validation import validate_seed
+        self.assertTrue(validate_seed(cards, known_ids=set(plan["external_dependencies"]))["ok"])
 
 
 class SyncTests(unittest.TestCase):
@@ -416,10 +418,10 @@ class SyncTests(unittest.TestCase):
         env = self.utf8_env()
         cases = {
             ("wip", "--json"): "ровно один источник",
-            ("wip", "--snapshot", snapshot, "--live", "--json"): "ровно один источник",
+            ("wip", "--snapshot", snapshot, "--live", "--json"): "--live",
             ("--backlog", self.real_backlog, "--json"): "ровно один источник",
-            ("--backlog", self.real_backlog, "--snapshot", snapshot, "--live", "--json"): "ровно один источник",
-            ("graph", "--backlog", self.real_backlog, "--live", "--json"): "graph",
+            ("--backlog", self.real_backlog, "--snapshot", snapshot, "--live", "--json"): "--live",
+            ("graph", "--backlog", self.real_backlog, "--live", "--json"): "--live",
         }
         for args, needle in cases.items():
             with self.subTest(args=args):
