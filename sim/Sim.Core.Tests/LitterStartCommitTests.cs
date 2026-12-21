@@ -226,6 +226,35 @@ public class LitterStartCommitTests
     }
 
     [Fact]
+    public void ReturningPlayerCannotTakeFifthSeatButKeepsOwnReservedSeat()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8);
+        LitterRelayState relay = commit.Relay!;
+
+        // Peer 4 leaves, a guest takes the last seat while the pig of peer 4 lives on as an NPC.
+        Assert.True(relay.DisconnectPlayer(4UL));
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(500, 1).Outcome);
+        Assert.Equal(0, commit.JoinableSlots);
+
+        // The guest already holds a reserved seat, so its own reconnect is not a fifth player.
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig,
+            commit.RequestLobbyJoin(gate, 500, 2, returningToLiveNpc: true).Reason);
+
+        SafeJoinDecision refused = commit.RequestLobbyJoin(gate, 4, 3, returningToLiveNpc: true);
+        Assert.Equal(SafeJoinStatus.Rejected, refused.Status);
+        Assert.False(gate.IsPending(4));
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(4, 3).Outcome);
+        Assert.Equal(LitterSpawn.MaxPlayers, commit.OccupiedSeats);
+
+        // Once a seat frees up the player returns at once.
+        Assert.True(relay.DisconnectPlayer(3UL));
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig,
+            commit.RequestLobbyJoin(gate, 4, 4, returningToLiveNpc: true).Reason);
+    }
+
+    [Fact]
     public void LitterSizeTenKeepsPoolAndCoopLimit()
     {
         var commit = new LitterStartCommit();

@@ -192,6 +192,9 @@ namespace Sim.Core
         /// <summary>Peers holding a pig or awaiting a sibling choice (a reserved seat).</summary>
         public int OccupiedSeats => Relay == null ? 0 : OccupiedSeatCount(Relay);
 
+        private static bool IsSeated(LitterRelayState relay, ulong peerId) =>
+            relay.GetControlledPigId(peerId).HasValue || relay.IsAwaitingChoice(peerId);
+
         private int OccupiedSeatCount(LitterRelayState relay)
         {
             var seated = new HashSet<ulong>();
@@ -217,8 +220,7 @@ namespace Sim.Core
         {
             LitterRelayState relay = Relay ?? throw new InvalidOperationException("Litter start is not committed.");
             if (peerId == 0) throw new ArgumentOutOfRangeException(nameof(peerId));
-            bool alreadySeated = relay.GetControlledPigId(peerId).HasValue || relay.IsAwaitingChoice(peerId);
-            if (!alreadySeated && JoinableSlots == 0)
+            if (!IsSeated(relay, peerId) && JoinableSlots == 0)
                 return new JoinResult(JoinOutcome.RejectedPoolEmpty, null, FreeSiblingCount, "Coop player limit reached (R21).");
 
             JoinResult result = relay.JoinPlayer(peerId, currentTick);
@@ -323,6 +325,7 @@ namespace Sim.Core
         /// Forwards a lobby guest join request to <paramref name="gate"/> using <see cref="JoinableSlots"/>
         /// (free siblings capped by the coop limit, R21 / ADR-002). Pass <see cref="JoinableSlots"/> to
         /// <see cref="SafeJoinGate.Tick"/> as well so concurrent requests cannot exceed the limit.
+        /// A returning player skips the wait only if a seat is free or already theirs.
         /// </summary>
         public SafeJoinDecision RequestLobbyJoin(
             SafeJoinGate gate,
@@ -331,7 +334,9 @@ namespace Sim.Core
             bool returningToLiveNpc = false)
         {
             if (gate == null) throw new ArgumentNullException(nameof(gate));
-            return gate.Request(peerId, requestTick, JoinableSlots, HasCommitted && returningToLiveNpc);
+            int slots = JoinableSlots;
+            bool hasSeat = slots > 0 || (Relay != null && IsSeated(Relay, peerId));
+            return gate.Request(peerId, requestTick, slots, returningToLiveNpc && hasSeat);
         }
 
         public bool TryGetAssignedPigId(ulong peerId, out int pigId)
