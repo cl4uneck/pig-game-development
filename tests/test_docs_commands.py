@@ -3,7 +3,7 @@
 1. Every `python3 <path>` / `PY <path>` / `py -3 <path>` names an existing file that
    ast.parse reads (tools/install-agent-guards is a sh wrapper: python3 on it is a
    SyntaxError, the documents must say `tools/install-agent-guards --check`).
-2. Every `tools/...` and `gh pr merge ...` command of continue-work/SKILL.md and
+2. Every `tools/...` and `gh pr merge ...` command of flow/SKILL.md and
    AGENTS.md (placeholders <...> replaced by stubs) passes .claude/hooks/guard_bash.py
    with code 0 in a clean checkout.
 """
@@ -118,7 +118,7 @@ class DocCommandsPassGuardTest(unittest.TestCase):
 
     def test_commands_pass_the_guard(self):
         total = 0
-        for doc in ("AGENTS.md", ".agents/skills/continue-work/SKILL.md"):
+        for doc in ("AGENTS.md", ".agents/skills/flow/SKILL.md"):
             for cmd in command_spans(doc):
                 total += 1
                 with self.subTest(doc=doc, cmd=cmd):
@@ -130,7 +130,7 @@ class DocCommandsPassGuardTest(unittest.TestCase):
             ("cl4uneck/pig-game-development", "--merge"),
             ("cl4uneck/pig-game-base", "--squash"),
         }
-        for doc in ("AGENTS.md", ".agents/skills/continue-work/SKILL.md"):
+        for doc in ("AGENTS.md", ".agents/skills/flow/SKILL.md"):
             methods = set()
             for cmd in command_spans(doc):
                 if not cmd.startswith("gh pr merge "):

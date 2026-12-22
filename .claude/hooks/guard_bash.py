@@ -620,7 +620,7 @@ def check_push(args, cwd):
         if dst in MAIN_REFS:
             reasons.append("push в main запрещён" + (" (удаление)" if delete or not src else ""))
         if dst.startswith(("claim/", "refs/heads/claim/", "heads/claim/")):
-            reasons.append("ветки-замки claim/* меняет только tools/swarm_claim.py")
+            reasons.append("Historical claim refs are read-only")
     if not refspecs and not delete:
         if current_branch(cwd) == "main":
             reasons.append("git push без refspec из ветки main запишет в main")
@@ -869,7 +869,7 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
     if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm) and any(
             name == "ref" and value.startswith(("refs/heads/claim/", "heads/claim/", "claim/"))
             for name, value in refs)):
-        return ["ветки-замки claim/* меняет только tools/swarm_claim.py, не напрямую"]
+        return ["Historical claim refs are read-only"]
     return []
 
 

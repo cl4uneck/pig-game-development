@@ -70,7 +70,7 @@ ALLOWED = [
     "gh api repos/o/r/issues --raw-field 'labels[]=accepted'",
     "gh api -X POST repos/o/r/issues/12/labels -f labels='[\"accepted\"]'",
     "gh api -X POST repos/o/r/issues --input body-does-not-exist.json",
-    "python3 tools/swarm_claim.py claim 12",
+    "python3 tools/whoami.py --vendor openai",
     "grep PIG_ALLOW_MAIN_PUSH .githooks/pre-push",
     "rg -n PIG_GUARD_MAINTENANCE docs",
     "cat .claude/hooks/guard_bash.py | grep PIG_ALLOW_MAIN_PUSH",
@@ -103,7 +103,7 @@ class GuardReviewFixesTest(unittest.TestCase):
                 self.assertEqual(guard_bash.evaluate(cmd, str(self.repo)), [], cmd)
 
     def test_claim_ref_creation_stays_blocked_for_direct_gh_api(self):
-        # unchanged by this fix: claims are created by tools/swarm_claim.py, not by raw gh api
+        # unchanged by this fix: historical claim refs remain protected against raw gh api writes
         self.assertTrue(guard_bash.evaluate(
             "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/claim/12 -f sha=abc",
             str(self.repo)))
@@ -147,19 +147,19 @@ class GuardReviewFixesTest(unittest.TestCase):
                                         capture_output=True, encoding="utf-8")
         (repo / "tools").mkdir()
         (repo / ".agents/skills/s/scripts").mkdir(parents=True)
-        for rel in ("tools/swarm_claim.py", "tools/swarm_queue.py", ".agents/skills/s/scripts/w.py"):
+        for rel in ("tools/whoami.py", "tools/flow.py", ".agents/skills/s/scripts/w.py"):
             (repo / rel).write_text("x = 'pulls/1/merge'  # git push origin HEAD:main\n",
                                     encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "tools")
-        for cmd in ("python3 tools/swarm_claim.py claim 12",
-                    "python3 tools/swarm_queue.py next --handle x",
+        for cmd in ("python3 tools/whoami.py --vendor openai",
+                    "python3 tools/flow.py --help",
                     "python3 .agents/skills/s/scripts/w.py"):
             with self.subTest(cmd=cmd):
                 self.assertEqual(guard_bash.evaluate(cmd, str(repo)), [], cmd)
-        (repo / "tools/swarm_claim.py").write_text("x = 'pulls/1/merge'  # changed\n",
+        (repo / "tools/whoami.py").write_text("x = 'pulls/1/merge'  # changed\n",
                                                    encoding="utf-8")
-        self.assertTrue(guard_bash.evaluate("python3 tools/swarm_claim.py claim 12", str(repo)))
+        self.assertTrue(guard_bash.evaluate("python3 tools/whoami.py --vendor openai", str(repo)))
         (repo / "tools/other.py").write_text("x = 'pulls/1/merge'\n", encoding="utf-8")  # untracked
         self.assertTrue(guard_bash.evaluate("python3 tools/other.py", str(repo)))
         (repo / "other.py").write_text("x = 'pulls/1/merge'\n", encoding="utf-8")  # outside tools/
