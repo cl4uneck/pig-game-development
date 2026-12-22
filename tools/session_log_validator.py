@@ -39,6 +39,17 @@ def unique_fields(pairs):
     return result
 
 
+def session_json(data, *, compact=False):
+    options = {"separators": (",", ":")} if compact else {"indent": 2}
+    return json.dumps(data, ensure_ascii=False, allow_nan=False, **options)
+
+
+def session_bytes(data, *, compact=False):
+    """Use the exact bytes that finish will write when checking the publication limit."""
+    raw = session_json(data, compact=compact)
+    return (raw + "\n").encode("utf-8")
+
+
 def validate_log(path: str, raw: bytes) -> None:
     match = PATH.fullmatch(path)
     if not match or len(raw) > MAX_BYTES:

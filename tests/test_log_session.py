@@ -19,6 +19,15 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+class TestCompactLog(unittest.TestCase):
+    def test_compact_write_preserves_daily_objects(self):
+        data = {"t3": {"snapshot": {"daily": [{"day": "2026-01-01", "through": "2026-01-31", "turns": 3}]}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.json"
+            log_session.atomic_write_json(path, data, compact=True)
+            self.assertEqual(path.read_bytes(), (json.dumps(data, separators=(",", ":")) + "\n").encode())
+
+
 class TestInitWorktree(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_logwt_")).resolve()

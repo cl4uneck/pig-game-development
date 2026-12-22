@@ -9,7 +9,7 @@ import os
 import re
 
 import session_pr_gate as gate
-import swarm_lib as lib
+import github_reader as lib
 
 REPO = "cl4uneck/pig-game-development"
 OK = {"accepted", "exempt_bot", "exempt_existing"}
@@ -28,7 +28,7 @@ def pull(gh, number):
     if data.get("state") != "open" or base.get("ref") != "main":
         return None
     return {"number": number, "head": sha, "base": base["ref"], "body": data.get("body") or "",
-            "created_at": data.get("created_at"), "updated_at": data.get("updated_at"),
+            "created_at": data.get("created_at"),
             "author": user.get("login"), "author_type": user.get("type")}
 
 
@@ -67,7 +67,7 @@ def evaluate(gh, number, expected_head):
         current = pull(gh, number)
         if current is None:
             return "closed"
-        if current != pr:
+        if any(current[key] != pr[key] for key in ("head", "base", "body", "author", "author_type")):
             continue
         status(gh, pr, "success" if result in OK else "failure", result)
         return result
@@ -116,8 +116,7 @@ def discover(gh, event_name, event):
         raise ValueError("incomplete open PR list")
     selected = []
     for pr in prs:
-        marker = lib.parse_marker(pr.get("body") or "", "pr") or {}
-        sid = marker.get("session")
+        sid = gate.session_id(pr.get("body"))
         user = pr.get("user")
         if (isinstance(sid, str) and sid in publications and isinstance(user, dict)
                 and isinstance(user.get("login"), str)

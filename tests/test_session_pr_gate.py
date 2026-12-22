@@ -25,7 +25,7 @@ class Fake:
         if "/git/trees/" in path:
             entries = [{"path": name, "mode": mode, "type": kind, "sha": "b" * 40, "size": 3}
                        for name, mode, kind in (("logs", "040000", "tree"), ("sessions", "040000", "tree"),
-                                                ("2026-01-03_person_swarm_abcdef.json", "100644", "blob"))]
+                                                ("2026-01-03_person_M1_abcdef.json", "100644", "blob"))]
             return 200, {"tree": entries, "truncated": False}, {}
         return 200, {"type": "file", "encoding": "base64", "content": base64.b64encode(b"log").decode()}, {}
 
@@ -34,11 +34,20 @@ class GateTests(unittest.TestCase):
     def setUp(self):
         self.gh = Fake()
         self.pr = {"author": "person", "author_type": "User", "created_at": "2026-01-03T00:00:00Z",
-                   "body": '<!-- swarm:pr {"session":"2026-01-03_person_swarm_abcdef"} -->'}
+                   "body": 'Session-ID: 2026-01-03_person_M1_abcdef'}
         self.log = {"contributor": "person", "finished_at": "2026-01-03T01:00:00Z"}
 
     def check(self):
         return gate.check(self.gh, "o/r", "a" * 40, "2026-01-02T00:00:00Z", self.pr)
+
+    def test_flow_template_has_one_unambiguous_session_field(self):
+        template = Path(__file__).resolve().parents[1] / ".github/pull_request_template.md"
+        sid = "2026-01-03_person_M1_abcdef"
+        body = template.read_text(encoding="utf-8").replace("<session_id>", sid).replace("\n", "\r\n")
+        self.assertEqual(gate.session_id(body), sid)
+        self.assertIsNone(gate.session_id("> Session-ID: quoted\n~~~text\nSession-ID: code\n~~~"))
+        self.pr["body"] = body + "\nSession-ID: " + sid
+        self.assertEqual(self.check(), "invalid_session")
 
     def test_activation_is_merge_time(self):
         self.assertEqual(gate.activation(self.gh, "o/r"), ("a" * 40, "2026-01-02T00:00:00Z"))
@@ -86,9 +95,9 @@ class GateTests(unittest.TestCase):
     def test_invalid_session_and_publication(self):
         self.pr["body"] = "No marker"
         self.assertEqual(self.check(), "missing_session")
-        self.pr["body"] = '<!-- swarm:pr {"session":"../bad"} -->'
+        self.pr["body"] = 'Session-ID: ../bad'
         self.assertEqual(self.check(), "invalid_session")
-        self.pr["body"] = '<!-- swarm:pr {"session":"2026-01-03_person_swarm_abcdef"} -->'
+        self.pr["body"] = 'Session-ID: 2026-01-03_person_M1_abcdef'
         with patch.object(gate.validator, "validate_publication", side_effect=ValueError):
             self.assertEqual(self.check(), "invalid_publication")
 

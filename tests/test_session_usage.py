@@ -2,12 +2,13 @@
 import contextlib
 import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -50,6 +51,7 @@ class SessionUsageTests(unittest.TestCase):
             self.assertEqual(args, ("rev-parse", "--path-format=absolute", "--git-common-dir"))
             return str(self.repo / ".git").encode()
 
+        self.find_data_dir = usage.find_data_dir
         for mock in (patch.object(sessions, "git_bytes", side_effect=git),
                      patch.object(Path, "home", return_value=self.home),
                      patch.object(usage, "find_data_dir", return_value=self.data)):
@@ -64,6 +66,39 @@ class SessionUsageTests(unittest.TestCase):
                    finished_at=datetime.now(timezone.utc).isoformat(), t3=item(doc))
         path.write_text(json.dumps(log))
         return path
+
+    def test_default_userdata_without_environment_or_binding(self):
+        default = self.home / ".t3" / "userdata"
+        default.mkdir(parents=True)
+        (default / "statev2.sqlite").touch()
+        with patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)}, clear=True), \
+                patch.object(usage, "find_data_dir", self.find_data_dir):
+            self.assertEqual(usage.find_data_dir(), default)
+            status, source = sessions.bind(self.repo, "actor")
+            self.assertEqual(status, "ready")
+            self.assertEqual(source[0], default)
+            with patch.object(usage, "collect", return_value=snapshot()):
+                self.assertEqual(sessions.record(self.repo, {"contributor": "actor"}, finish=True), "collected")
+
+    def test_dangling_binding_is_rejected_without_link_retry(self):
+        path = sessions.binding_path(self.repo.parent)
+        path.parent.mkdir(parents=True)
+        target = self.home / "missing"
+        try:
+            path.symlink_to(target)
+        except OSError:
+            # Windows can require developer mode for symlinks.
+            is_symlink = Path.is_symlink
+            self.enterContext(patch.object(Path, "is_symlink", lambda p: p == path or is_symlink(p)))
+        with patch.object(os, "link") as link:
+            self.assertEqual(sessions.bind(self.repo, "actor"), ("unavailable", None))
+            link.assert_not_called()
+        self.assertFalse(target.exists())
+
+    def test_concurrent_binding_does_not_recurse(self):
+        with patch.object(os, "link", side_effect=FileExistsError) as link:
+            self.assertEqual(sessions.bind(self.repo, "actor"), ("unavailable", None))
+        self.assertEqual(link.call_count, 1)
 
     def test_session_cli_automatic_enrollment_and_cutoff(self):
         path = self.repo / "logs/sessions/s.json"
@@ -133,6 +168,102 @@ class SessionUsageTests(unittest.TestCase):
                 self.assertEqual(log_session.main(base + ["finish", "--session", str(path),
                                                         "--stop-reason", "done"]), 0)
             self.assertEqual(json.loads(path.read_bytes())["t3"]["status"], "collected")
+
+    def test_finish_explains_each_failure_and_keeps_log(self):
+        path = self.session("retry", snapshot())
+        args = ["--root", str(self.repo), "finish", "--session", str(path), "--stop-reason", "quota"]
+        for status, step in (("unavailable", "session_usage.py enroll --contributor <handle> --data-dir <path>"),
+                             ("different_owner", "own OS account"), ("error", "database access")):
+            err = io.StringIO()
+            with self.subTest(status=status), contextlib.redirect_stderr(err), \
+                    patch.object(sessions, "bind", return_value=(status, None)):
+                self.assertEqual(log_session.main(args), 2)
+                message = json.loads(err.getvalue())["error"]
+                self.assertIn(status, message)
+                self.assertIn(step, message)
+                self.assertIn("finish --session <LOG> --stop-reason quota", message)
+                self.assertNotIn(str(self.home), message)
+                self.assertEqual(json.loads(path.read_bytes())["t3"], {"status": status})
+
+    def test_oversize_compact_retry_keeps_counters_and_passes_local_check(self):
+        doc = snapshot()
+        row = doc["daily"][0]
+        doc["daily"] = [dict(row, model=f"gpt-model-{i}") for i in range(1000)]
+        doc["daily"][0]["opencode_log"] = 1
+        self.assertGreater(len(json.dumps(item(doc)).encode()), sessions.MAX_SNAPSHOT)
+        path = self.session("large", snapshot())
+        log = json.loads(path.read_bytes())
+        log["started_at"] = datetime.now(timezone.utc).isoformat()
+        path.write_text(json.dumps(log))
+        finish = ["--root", str(self.repo), "finish", "--session", str(path), "--stop-reason", "done"]
+        check = ["--root", str(self.repo), "publish", "--session", str(path), "--check"]
+        err = io.StringIO()
+        with patch.object(usage, "collect", return_value=doc), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()), patch.object(log_session, "git_bytes", side_effect=AssertionError):
+            self.assertEqual(log_session.main(finish), 2)
+            self.assertIn("oversize", err.getvalue())
+            self.assertIn("--compact", err.getvalue())
+            self.assertEqual(log_session.main(check), 2)
+            self.assertEqual(log_session.main(finish + ["--compact"]), 0)
+            self.assertEqual(log_session.main(check), 0)
+        self.assertEqual(sessions.reports(self.repo)[("actor", doc["machine"])], doc)
+        data = json.loads(path.read_bytes())
+        self.assertEqual(data["session_id"], log["session_id"])
+        self.assertEqual(data["t3"]["since"], sessions.bind(self.repo, "actor")[1][2])
+        data["t3"]["snapshot"]["daily"][0]["unexpected"] = 1
+        with self.assertRaises(ValueError):
+            sessions.validate_snapshot(data)
+
+    def test_log_limit_can_be_recovered_without_a_t3_installation(self):
+        data = {"contributor": "actor", "tasks": [{"summary": "ok"}] * 15000}
+        with patch.object(sessions, "bind", return_value=("not_installed", None)):
+            self.assertEqual(sessions.record(self.repo, data, finish=True), "oversize")
+            self.assertEqual(sessions.record(self.repo, data, finish=True, compact=True), "not_installed")
+        self.assertEqual(len(data["tasks"]), 15000)
+
+    def test_compact_long_history_preserves_dashboard_rows_and_measured_totals(self):
+        from supervisor_sync import t3_delivery
+        doc = snapshot()
+        row = doc["daily"][0]
+        start = datetime(2010, 1, 1, tzinfo=timezone.utc)
+        doc["daily"] = [dict(row, day=(start + timedelta(days=i)).date().isoformat()) for i in range(3500)]
+        doc["daily"][0].update(complete=0, input=0)
+        doc["daily"][1].update(turns=2, partial=1, cached=10, output=20, priced=1,
+                               micro_usd=123, opencode_log=1)
+        latest = datetime.fromisoformat(doc["daily"][-1]["day"]).date()
+        cutoff = (latest - timedelta(days=30)).isoformat()
+        recent_days = [r["day"] for r in doc["daily"] if r["day"] >= cutoff]
+        older_months = {r["day"][:7] for r in doc["daily"] if r["day"] < cutoff}
+        default_limit = sessions.MAX_SNAPSHOT
+        for limit, count in ((default_limit, len(older_months) + 1 + len(recent_days)), (1000, 2)):
+            data = {"contributor": "actor"}
+            with self.subTest(limit=limit), patch.object(sessions, "MAX_SNAPSHOT", limit), \
+                    patch.object(sessions, "bind", return_value=("ready", (self.data, self.repo.parent, None))), \
+                    patch.object(usage, "collect", return_value=doc):
+                self.assertEqual(sessions.record(self.repo, data, finish=True, compact=True), "collected")
+                result = sessions.validate_snapshot(data)
+                rows = data["t3"]["snapshot"]["daily"]
+                self.assertEqual(len(rows), count)
+                for r in rows:
+                    self.assertEqual(usage.iso_day(r["day"]), r["day"])
+                    if "through" in r:
+                        self.assertGreaterEqual(usage.iso_day(r["through"]), r["day"])
+                    self.assertEqual((r["provider"], r["model"]), (row["provider"], row["model"]))
+                    self.assertGreater(r["turns"], 0)
+                    if limit == default_limit and "through" in r:
+                        self.assertEqual(r["day"][:7], r["through"][:7])
+                if limit == default_limit:
+                    self.assertEqual([r["day"] for r in rows if r["day"] >= cutoff], recent_days)
+                for field in usage.FIELDS:
+                    self.assertEqual(sum(r[field] for r in rows), sum(r[field] for r in doc["daily"]))
+                self.assertEqual(usage.summarize(result), usage.summarize(doc))
+                snapshots = {("actor", doc["machine"]): result}
+                rendered = usage.render_usage(self.repo, [], lambda _: [], snapshots)
+                self.assertIn("2010-01-02", "\n".join(rendered))
+                self.assertEqual(t3_delivery([], ["actor"], snapshots)[0][2], doc["daily"][-1]["day"])
+                rows[0]["through"] = "2000-01-01"
+                with self.assertRaises(ValueError):
+                    sessions.validate_snapshot(data)
 
     def test_strict_admission_does_not_change_historical_reader(self):
         from session_log_validator import validate_log, validate_publication

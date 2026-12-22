@@ -21,7 +21,7 @@ from contributor import empty_profile
 from log_session import estimate_cost_usd, is_banned_subagent_model, is_historical_pr_review, load_pricing
 from stats_roadmap import ROADMAP, STAGES, canonical_stage, gate_label, load_gates
 from session_usage import reports
-from t3_usage import api_summary, render_usage
+from t3_usage import api_summary, render_usage, report_rows
 import session_stats
 
 START_MARKER = "<!-- STATS:START -->"
@@ -566,11 +566,12 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     # Session snapshots are sufficient even before the first logs/usage export.
     snapshots = reports(root)
     for doc in snapshots.values():
-        for row in doc["daily"]:
-            if row["complete"] or row["partial"]:
-                observe("t3", row["day"])
-            if row.get("provider") and row["turns"]:
-                observe("providers", row["day"])
+        for row in report_rows(doc):
+            for day in {row["day"], row.get("through", row["day"])}:
+                if row["complete"] or row["partial"]:
+                    observe("t3", day)
+                if row.get("provider") and row["turns"]:
+                    observe("providers", day)
     summary["t3_delivery"] = t3_delivery(sessions, profiles, snapshots)
     profiles_sorted = ordered_profiles(summary)
 
@@ -588,7 +589,7 @@ def t3_delivery(sessions, profiles, snapshots):
     """Separate a participant's last attempt from the last usable cumulative report."""
     labels = {"collected": "снимок получен", "different_owner": "другой владелец",
               "unavailable": "хранилище недоступно", "error": "ошибка сбора",
-              "oversize": "превышен размер журнала", "ready": "сбор настроен"}
+              "oversize": "превышен размер журнала", "ready": "сбор настроен", "not_installed": "T3 не установлен"}
     latest = {}
     for session in sessions:
         handle = session.get("contributor")
@@ -602,7 +603,8 @@ def t3_delivery(sessions, profiles, snapshots):
         docs = [doc for (owner, _), doc in snapshots.items() if owner == handle]
         machines = sum("machine" in doc for doc in docs)
         count = str(machines) if machines or not docs else "н/д"
-        end = max((r["day"] for doc in docs for r in doc["daily"] if r["turns"]), default="н/д")
+        end = max((r.get("through", r["day"]) for doc in docs for r in report_rows(doc) if r["turns"]),
+                  default="н/д")
         attempt = "нет записи о сборе"
         if handle in latest:
             stamp, status = latest[handle]

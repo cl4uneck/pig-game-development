@@ -1,4 +1,4 @@
-"""Read-only session publication gate for pull requests in the swarm queue."""
+"""Read-only session publication gate for pull requests targeting main."""
 from __future__ import annotations
 
 import sys
@@ -9,8 +9,7 @@ import binascii
 import re
 
 import session_log_validator as validator
-import swarm_lib as lib
-import swarm_rules as rules
+from review_policy import ts
 
 POLICY_PATH = "tools/session_pr_gate.py"
 
@@ -45,21 +44,40 @@ def activation(gh, repo):
         raise ValueError("invalid policy pull requests")
     matches = [p for p in pulls if isinstance(p, dict) and p.get("merged_at")
                and (p.get("base") or {}).get("ref") == "main"]
-    if len(matches) != 1 or rules.ts(matches[0]["merged_at"]) is None:
+    if len(matches) != 1 or ts(matches[0]["merged_at"]) is None:
         raise ValueError("cannot determine unique policy merge time")
     return sha, matches[0]["merged_at"]
+
+
+def session_id(body):
+    """One standalone field in the PR template. Ignore quoted or fenced examples."""
+    found = None
+    fence = None
+    for line in (body or "").splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + r"[ \t]*", line):
+                fence = None
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            marker = opening[1]
+            fence = marker[0] + "{" + str(len(marker)) + ",}"
+        elif line.startswith("Session-ID:"):
+            if found is not None:
+                return ""  # ambiguous
+            found = line.removeprefix("Session-ID:").strip()
+    return found
 
 
 def check(gh, repo, main_sha, activated, pr):
     if pr.get("author_type") == "Bot":
         return "exempt_bot"
-    created, cutoff = rules.ts(pr.get("created_at")), rules.ts(activated)
+    created, cutoff = ts(pr.get("created_at")), ts(activated)
     if not created or not cutoff:
         return "invalid_pr_time"
     if created < cutoff:
         return "exempt_existing"
-    marker = lib.parse_marker(pr.get("body"), "pr") or {}
-    sid = marker.get("session")
+    sid = session_id(pr.get("body"))
     if not isinstance(sid, str):
         return "missing_session"
     path = f"logs/sessions/{sid}.json"
@@ -93,7 +111,7 @@ def check(gh, repo, main_sha, activated, pr):
         log = validator.validate_publication(path, raw)
         if str(log["contributor"]).casefold() != str(pr.get("author") or "").casefold():
             return "author_mismatch"
-        finished = rules.ts(log.get("finished_at"))
+        finished = ts(log.get("finished_at"))
         if not finished or finished < created:
             return "old_publication"
     except GateUnavailable:

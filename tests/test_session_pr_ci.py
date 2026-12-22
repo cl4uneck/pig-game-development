@@ -26,7 +26,7 @@ class Fake:
             return 200, {"base_commit": {"sha": "b" * 40}, "merge_base_commit": {"sha": "b" * 40},
                          "status": "ahead", "total_commits": 1,
                          "commits": [{"sha": "c" * 40}], "files": [{"status": "added",
-                         "filename": "logs/sessions/2026-01-03_alice_swarm_abcdef.json"}]}, {}
+                         "filename": "logs/sessions/2026-01-03_alice_M1_abcdef.json"}]}, {}
         if "/commits/" in path and path.endswith("/pulls"):
             return 200, [self.pr.copy()], {}
         if path.endswith("/pulls"):
@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
     def test_events(self):
         gh = Fake()
         self.assertEqual(ci.discover(gh, "pull_request_target", {"pull_request": {"number": 7}}), [{"number": 7, "sha": "a" * 40}])
-        gh.pr["body"] = '<!-- swarm:pr {"session":"2026-01-03_alice_swarm_abcdef"} -->'
+        gh.pr["body"] = 'Session-ID: 2026-01-03_alice_M1_abcdef'
         event = {"ref": "refs/heads/main", "before": "b" * 40, "after": "c" * 40,
                  "commits": [{"id": "c" * 40}]}
         self.assertEqual(ci.discover(gh, "push", event), [{"number": 7, "sha": "a" * 40}])
@@ -86,6 +86,32 @@ class Tests(unittest.TestCase):
         self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "failure", "pending", "success"])
         self.assertTrue(all(path.endswith("/" + "a" * 40) for path, _ in gh.updates))
         self.assertEqual(gh.updates[-1][1]["context"], "session publication")
+
+    def test_comments_and_labels_do_not_restart_evaluation(self):
+        gh = Fake()
+
+        def comment(*args):
+            gh.pr.update(updated_at="later", comments=1, labels=[{"name": "verified"}])
+            return "accepted"
+
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "check", side_effect=comment):
+            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "accepted")
+        self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "success"])
+
+    def test_changed_session_is_rechecked(self):
+        gh = Fake()
+
+        def edit_body(*args):
+            if gh.pr["body"] == "body":
+                gh.pr["body"] = "Session-ID: other"
+                return "accepted"
+            return "invalid_session"
+
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "check", side_effect=edit_body):
+            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "invalid_session")
+        self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "pending", "failure"])
 
     def test_api_error_fails_closed(self):
         gh = Fake()

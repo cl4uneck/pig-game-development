@@ -159,8 +159,7 @@ def seed_cache(stage, out, rel, *, source=None):
             older, newer = (t3_usage.summarize(doc, allow_empty=True) for doc in (previous, remote))
             if (newer["turns"] >= older["turns"] and newer["complete"] >= older["complete"]
                     and newer["input"] + newer["output"] >= older["input"] + older["output"]
-                    and max((r["day"] for r in remote["daily"]), default="") >=
-                        max((r["day"] for r in previous["daily"]), default="")):
+                    and t3_usage.report_end(remote) >= t3_usage.report_end(previous)):
                 return
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)

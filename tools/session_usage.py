@@ -13,11 +13,11 @@ import sqlite3
 import stat
 import subprocess
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import t3_usage as usage
-from session_log_validator import DEV_URL, MAX_BYTES, SECRET, git_bytes, validate_log
+from session_log_validator import DEV_URL, MAX_BYTES, SECRET, git_bytes, session_bytes, session_json, validate_log
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_SNAPSHOT = 192 * 1024
@@ -33,7 +33,7 @@ def binding_path(workspace):
 def present(path):
     """Absence is different from an inaccessible or broken path."""
     try:
-        path.stat()
+        path.lstat()
         return True
     except FileNotFoundError:
         return False
@@ -55,6 +55,8 @@ def bind(root, handle, *, data_dir=None, history=False):
     workspace = Path(common.decode().strip()).parent.parent
     path = binding_path(workspace)
     marker = path.with_suffix(".detected")
+    if path.is_symlink() or marker.is_symlink():
+        return "unavailable", None
     previous = json.loads(path.read_bytes()) if present(path) else None
     if previous and previous["handle"] != handle:
         return "different_owner", None
@@ -94,10 +96,45 @@ def bind(root, handle, *, data_dir=None, history=False):
                 try:
                     os.link(f.name, path)
                 except FileExistsError:
-                    return bind(root, handle, data_dir=data_dir, history=history)
+                    # A concurrent enrollment won. Re-read it once without replacing it.
+                    if path.is_symlink() or not path.is_file():
+                        return "unavailable", None
+                    winner = json.loads(path.read_bytes())
+                    if winner["handle"] != handle:
+                        return "different_owner", None
+                    if winner["data"] != str(data_dir) or (history and winner["since"] is not None):
+                        return "unavailable", None
+                    since = winner["since"]
+                    if since is not None:
+                        utc(since)
         finally:
             Path(f.name).unlink(missing_ok=True)
     return "ready", (data_dir, workspace, since)
+
+
+def compact_snapshot(doc, *, monthly=True, keep_recent_days=0):
+    """Roll up daily objects without mixing measured and unmeasured date ranges."""
+    usage.summarize(doc, allow_empty=True)
+    cutoff = None
+    if keep_recent_days > 0 and doc["daily"]:
+        latest = max(date.fromisoformat(usage.row_end(row)) for row in doc["daily"])
+        cutoff = (latest - timedelta(days=keep_recent_days - 1)).isoformat()
+    kept = []
+    groups = {}
+    for row in doc["daily"]:
+        if cutoff and row["day"] >= cutoff:
+            kept.append(row.copy())
+            continue
+        month = row["day"][:7] if monthly else None
+        key = month, row["provider"], row["model"], bool(row["complete"] or row["partial"])
+        total = groups.setdefault(key, dict(provider=row["provider"], model=row["model"],
+                                            day=row["day"], through=row["day"]))
+        total["day"] = min(total["day"], row["day"])
+        total["through"] = max(total["through"], usage.row_end(row))
+        for field in (*usage.FIELDS, "opencode_log"):
+            if field in row:
+                total[field] = total.get(field, 0) + row[field]
+    return dict(doc, daily=list(groups.values()) + kept)
 
 
 def validate_snapshot(data):
@@ -115,17 +152,23 @@ def validate_snapshot(data):
             raise ValueError
         if item["since"] is not None:
             start = utc(item["since"]).date().isoformat()
-            if any(row["day"] < start for row in doc["daily"]):
+            if any(row["day"] < start for row in usage.report_rows(doc)):
                 raise ValueError
-        raw = json.dumps(item, ensure_ascii=False, allow_nan=False)
+        raw = session_json(item, compact=True)
         if len(raw.encode()) > MAX_SNAPSHOT or SECRET.search(raw):
             raise ValueError
         usage.summarize(doc, allow_empty=True)
+        return doc
     except (TypeError, ValueError, AttributeError, KeyError, OverflowError) as exc:
         raise ValueError("Invalid T3 session snapshot") from exc
 
 
-def record(root, data, *, finish=False):
+def exceeds_limits(data, compact):
+    return (len(session_bytes(data, compact=compact)) > MAX_BYTES
+            or len(session_json(data["t3"], compact=compact).encode()) > MAX_SNAPSHOT)
+
+
+def record(root, data, *, finish=False, compact=False):
     """Collect locally; failures remain in the session for a retry."""
     try:
         status, source = bind(root, data["contributor"])
@@ -137,12 +180,19 @@ def record(root, data, *, finish=False):
             directory, workspace, since = source
             doc = usage.collect(directory, workspace, data["contributor"], since=since)
             data["t3"] = {"status": "collected", "since": since, "snapshot": doc}
-            # Match atomic_write_json, including native Windows newline expansion.
-            text = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").replace("\n", os.linesep)
-            if (len(text.encode()) > MAX_BYTES
-                    or len(json.dumps(data["t3"], ensure_ascii=False).encode()) > MAX_SNAPSHOT):
+            oversized = exceeds_limits(data, compact)
+            if compact:
+                for monthly, keep_days in ((True, 31), (True, 0), (False, 0)):
+                    if not oversized:
+                        break
+                    data["t3"]["snapshot"] = compact_snapshot(doc, monthly=monthly, keep_recent_days=keep_days)
+                    oversized = exceeds_limits(data, compact)
+            if oversized:
                 data["t3"] = {"status": "oversize"}
             validate_snapshot(data)
+        elif finish and status == "not_installed" and len(session_bytes(data, compact=compact)) > MAX_BYTES:
+            # Retain the absence result so a compact retry can still verify it.
+            return "oversize"
     except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError,
             sqlite3.Error, subprocess.SubprocessError):
         data["t3"] = {"status": "error"}
@@ -178,9 +228,9 @@ def reports(root):
         if not data.get("finished_at") or "t3" not in data:
             continue
         validate_log("logs/sessions/" + path.name, raw)
-        validate_snapshot(data)
-        if data["t3"]["status"] == "collected":
-            consider(data["t3"]["snapshot"], utc(data["finished_at"]).timestamp())
+        doc = validate_snapshot(data)
+        if doc is not None:
+            consider(doc, utc(data["finished_at"]).timestamp())
     known = {handle for handle, machine in chosen if machine != "unknown"}
     return {key: entry[1] for key, entry in sorted(chosen.items())
             if key[1] != "unknown" or key[0] not in known}
