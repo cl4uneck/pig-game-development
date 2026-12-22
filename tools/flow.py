@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 
 PROJECT = "pig-game-development"
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 SETTINGS = ("FLOW_HOME", "FLOW_MANIFEST_SHA256", "T3_FLOW_PROFILE")
 PILOT = "synthetic-pilot"
 SOURCE = "github:github.com:999001:10001"
