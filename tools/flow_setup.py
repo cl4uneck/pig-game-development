@@ -41,8 +41,9 @@ $acl=Get-Acl -LiteralPath $env:FLOW_ACL_PATH
 $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $sid=[Security.Principal.SecurityIdentifier]
 if ($acl.GetOwner($sid).Value -ne $me) {exit 1}
+# Windows Python 3.12+ mkdtemp grants OWNER RIGHTS (S-1-3-4) only to the owner verified above.
 foreach ($r in $acl.GetAccessRules($true,$true,$sid)) {
-  if ($r.AccessControlType -eq 'Allow' -and $r.IdentityReference.Value -notin @($me,'S-1-5-18','S-1-5-32-544','S-1-3-0')) {exit 1}
+  if ($r.AccessControlType -eq 'Allow' -and $r.IdentityReference.Value -notin @($me,'S-1-5-18','S-1-5-32-544','S-1-3-0','S-1-3-4')) {exit 1}
 }
 """
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"

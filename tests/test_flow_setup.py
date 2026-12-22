@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -18,6 +19,22 @@ setup = importlib.util.module_from_spec(SPEC)
 with patch.object(sys, "path", sys.path.copy()):
     SPEC.loader.exec_module(setup)
 flow = setup.flow
+
+
+@unittest.skipUnless(os.name == "nt" and sys.version_info >= (3, 12), "Windows Python 3.12+ ACLs")
+class WindowsAclTests(unittest.TestCase):
+    def test_accepts_temporary_directory_with_owner_rights(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            self.assertEqual(setup.restricted(path), path)
+
+    def test_rejects_read_access_for_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            subprocess.run([Path(os.environ["SystemRoot"]) / "System32/icacls.exe",
+                            path, "/grant", "*S-1-5-32-545:R"], check=True, capture_output=True)
+            with self.assertRaisesRegex(flow.Refused, "PRIVATE_ACL_REQUIRED"):
+                setup.restricted(path)
 
 
 class SetupTests(unittest.TestCase):
