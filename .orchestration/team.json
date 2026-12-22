@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "t3-flow-team",
+  "projectId": "pig-game-development",
+  "flowVersion": "=1.6.1",
+  "roles": { "required": ["research_reproduction", "research_impact", "author", "reviewer"] },
+  "models": {},
+  "paths": {
+    "allowed": ["tools/"],
+    "blocked": [".orchestration/", "game/", "sim/", "secrets/"]
+  },
+  "actions": { "allowed": ["propose", "research_note"] },
+  "tests": { "required": ["parallel-tests"] },
+  "review": { "independent": true, "distinctModelFamily": false, "minReviewers": 1 },
+  "journal": { "local": "required", "delivery": "team-receiver", "retentionDays": 30 },
+  "limits": {
+    "maxCalls": 4,
+    "maxDurationMs": 300000,
+    "maxConcurrency": 1,
+    "approvalTtlSec": 3600,
+    "maxCostUsd": 0
+  }
+}

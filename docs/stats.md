@@ -71,7 +71,7 @@ python tools/refresh_stats.py --repo /work/pig-game-development --output /work/s
 
 ## Обновление GitHub
 
-Для командного отчёта используй регламент `library-maintenance` и отдельную задачу под замком SW-SYNC. В чистой рабочей копии от актуальной main выполни команды ниже. Для обычной сводки достаточно второй и третьей команд. Первая нужна владельцу локальной базы для отдельного агрегата. Ограничь его датой подключения через `--since`, если владелец не разрешал полную историю. Поддерживаются имена `logs/usage/HANDLE.json` и `logs/usage/HANDLE.MACHINE.json`, где MACHINE — псевдоним из агрегата.
+Use the `library-maintenance` skill for an authorized Flow reporting task. Confirm the assignment before updating shared statistics. В чистой рабочей копии от актуальной main выполни команды ниже. Для обычной сводки достаточно второй и третьей команд. Первая нужна владельцу локальной базы для отдельного агрегата. Ограничь его датой подключения через `--since`, если владелец не разрешал полную историю. Поддерживаются имена `logs/usage/HANDLE.json` и `logs/usage/HANDLE.MACHINE.json`, где MACHINE — псевдоним из агрегата.
 
 ```text
 python tools/t3_usage.py --contributor HANDLE --workspace /work --data-dir /path/to/userdata --since "2026-12-17T12:00:00+00:00"

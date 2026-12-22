@@ -343,7 +343,7 @@ ALLOWED = [
     "gh pr edit 12 --add-label accepted",
     "gh pr comment 12 --body '/accept'",
     "gh pr comment 12 --body '<!-- swarm:merge {\"pr\":12} -->'",
-    "python3 tools/swarm_claim.py claim 12",
+    "python3 tools/whoami.py --vendor openai",
     "tools/install-agent-guards --check",
     "gh pr edit 12 --add-label status:in-review",
     "git push origin claim-notes",
@@ -475,7 +475,7 @@ class GuardBashTest(unittest.TestCase):
         self.assertEqual(self.file_hook("Write", {"file_path": "/x/.git/hooks/pre-push"}), 2)
         self.assertEqual(self.file_hook("NotebookEdit", {"notebook_path": ".codex/x.ipynb"}), 2)
         for path in ("sim/Sim.Core/SimTick.cs", ".github/workflows/checks.yml",
-                     ".gitattributes", "tools/swarm_claim.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml",
+                     ".gitattributes", "tools/whoami.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml",
                      # the merge script and the main audit are gone (12.12.2026)
                      "tools/merge.py", "tools/merge_policy.json", ".github/scripts/x.py",
                      "docs/team/audit-exceptions.txt"):
