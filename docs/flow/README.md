@@ -14,7 +14,7 @@ Use the trusted primary checkout at the reviewed commit. Save current work and t
 
 ### Private settings
 
-Use Git, Node.js 24+ and the project's Python 3 environment. Obtain the approved Flow 1.6.0 archive and both SHA-256 pins from the operator over authenticated channels. Verify the expected pins independently of the archive. Ask for your own coordinator and receiver credentials for this project. Store each token in a separate file. Never include tokens in arguments or JSON.
+Use Git, Node.js 24+ and the project's Python 3 environment. Obtain the approved Flow 1.6.1 archive and both SHA-256 pins from the operator over authenticated channels. Verify the expected pins independently of the archive. Ask for your own coordinator and receiver credentials for this project. Store each token in a separate file. Never include tokens in arguments or JSON.
 
 Create a private directory outside every checkout. Keep the archive, both token files and a UTF-8 JSON settings file there. On Linux and macOS use owner-only permissions (0700 for the directory, 0600 for files). On Windows use a short directory under your protected user profile, with access limited to your account, SYSTEM and Administrators. Use absolute paths with forward slashes or escaped backslashes. Use the two approved HTTPS origins with no path, query or credentials. The following example contains placeholders only.
 
@@ -112,6 +112,8 @@ python3 tools/flow.py submit --input "$SUBMIT_REQUEST" --worktree "$TASK_WORKTRE
 ```
 
 Use a clean linked worktree on `task/<issue-number>-<slug>` at the verified base. The coordinator checks the branch and records its base on `start`. Open the separately authorized PR before submitting its number with the new head. Keep renewing independently during long checks. Check the current assignment before writing or resuming. Refresh the request from the current result after a handoff. If the assignment is no longer yours or a request times out, inspect `list` and reconcile before retrying. Never invent a fence, change the assignee locally or infer ownership from GitHub labels.
+
+After `submit` releases the author's working slot, `review`, `evidence`, `approve`, and `finish` do not require an active working lease. A `review --verdict changes` moves the task to `rework`, reserved for its owner until `resume` -> `start` -> `submit`.
 
 ## Task branch pushes
 
