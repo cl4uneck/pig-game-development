@@ -7,7 +7,9 @@ namespace Sim.Core
     public static class PlayerDeathCommit
     {
         /// <summary>
-        /// Pass the player registered with this lifecycle and the world backing its assignments.
+        /// Pass the player instance registered in this exact <paramref name="lifecycle"/> (and same session)
+        /// and the world backing its assignments; lookup is performed by <see cref="PlayerLifecycle.Player.PeerId"/>,
+        /// which does not distinguish player instances from different sessions.
         /// The lifecycle schedules the controller change for the next tick.
         /// </summary>
         public static bool TryCommit(SimWorldState world, PlayerLifecycle lifecycle,
