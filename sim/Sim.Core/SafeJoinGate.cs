@@ -226,7 +226,7 @@ namespace Sim.Core
             return resolved ?? NoResolutions;
         }
 
-        private void AdvanceClock(long tick, string paramName)
+        internal void AdvanceClock(long tick, string paramName)
         {
             if (tick < 0 || tick < _lastTick) throw new ArgumentOutOfRangeException(paramName);
             _lastTick = tick;
