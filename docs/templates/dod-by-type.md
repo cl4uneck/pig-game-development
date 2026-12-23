@@ -8,7 +8,7 @@
 - **Тип задачи** стоит в issue меткой `type:<type>`. Продюсер ставит его при разборе майлстоуна (PROD-L1).
 - **Агент не говорит «готово»**, пока Stop-хук (`stop_gate.py`) не увидел в манифесте `.evidence/<issue>/manifest.json` все обязательные проверки зелёными.
 - **Красный, потом зелёный.** У каждой новой проверки есть прогон на подложенной ошибке. Без него проверка не считается.
-- **Ревью PR** вне зоны самослияния выполняет один агент другого участника по [AGENTS.md §8](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). Менеджер публикует `APPROVE` или `REQUEST_CHANGES` на проверенном SHA.
+- **Independent review** covers the submitted SHA under [AGENTS.md §8](../../AGENTS.md). Flow requires evidence and human approval before completion.
 - **Приёмка человека** — пакетом в дайджесте (PROD-S1): не больше 3 итераций, ответ одной строкой.
 
 ## Общее для всех типов
@@ -16,9 +16,9 @@
 | Что | Где | Кто проверяет |
 |---|---|---|
 | Манифест доказательств: команды, коды возврата, пути к отчётам, sha256, красный и зелёный прогон | `.evidence/<issue>/manifest.json` | `stop_gate.py` |
-| Сырой вывод проверок, а не пересказ | `.evidence/<issue>/*.log`, `*.json` | ревьюер PR, если ревью нужно |
+| Сырой вывод проверок, а не пересказ | `.evidence/<issue>/*.log`, `*.json` | ревьюер PR |
 | Ссылка на issue и карточку | описание PR | автор PR |
-| Вердикт ревью на проверенном SHA, если PR вне зоны самослияния | ревью в GitHub | менеджер сессии |
+| Independent verdict on the submitted SHA | Flow review and GitHub review | Authorized participant |
 | Запись в `progress.md`, если задача меняет план | `progress.md` | агент |
 
 ## Сводная таблица
