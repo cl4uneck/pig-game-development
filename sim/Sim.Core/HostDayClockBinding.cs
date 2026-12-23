@@ -1,0 +1,48 @@
+using System;
+
+namespace Sim.Core
+{
+    /// <summary>Binds day_cycle timings and tick-stamped pause inputs to the host clock (R13, R27).</summary>
+    public static class HostDayClockBinding
+    {
+        /// <summary>
+        /// Starts a host clock at tick zero using day_cycle.phases_seconds values.
+        /// A supplied vote session must also be at tick zero and advanced only by this clock.
+        /// Each duration is rounded down to whole simulation ticks before accumulating boundaries.
+        /// </summary>
+        public static HostDayClock FromPhaseSeconds(
+            double feedingSeconds, double inspectionSeconds, double freedomSeconds, double cleaningSeconds,
+            RunFlowSnapshot initialFlow, CoopVoteSession? voteSession = null)
+        {
+            if (initialFlow == null) throw new ArgumentNullException(nameof(initialFlow));
+            var schedule = new DayPhaseClock(
+                DurationTicks(feedingSeconds, nameof(feedingSeconds)),
+                DurationTicks(inspectionSeconds, nameof(inspectionSeconds)),
+                DurationTicks(freedomSeconds, nameof(freedomSeconds)),
+                DurationTicks(cleaningSeconds, nameof(cleaningSeconds)));
+            return new HostDayClock(schedule, initialFlow: initialFlow, voteSession: voteSession);
+        }
+
+        /// <summary>
+        /// Input.Tick identifies the total host tick before the step, including during solo pause.
+        /// HostDayClock applies PausePolicy once and drives votes and DayPhaseDriver for the same interval.
+        /// </summary>
+        public static HostDayClockStepResult Step(this HostDayClock clock, PauseInput input, long ticks = 1)
+        {
+            if (clock == null) throw new ArgumentNullException(nameof(clock));
+            if (input.Tick != clock.TotalTicks)
+                throw new ArgumentException("Pause input must match the current host tick.", nameof(input));
+
+            return clock.Step(input.Mode, input.OverlayOpen, ticks);
+        }
+
+        private static long DurationTicks(double seconds, string name)
+        {
+            // Reject non-finite and out-of-range values before SimTick's floating-point cast.
+            double ticks = seconds * SimTick.Hz;
+            if (!(ticks >= 1 && ticks < (double)long.MaxValue))
+                throw new ArgumentOutOfRangeException(name);
+            return SimTick.FromSeconds(seconds);
+        }
+    }
+}
