@@ -30,7 +30,7 @@ def _workers(rows):
 
 
 def compute_team(events, config_path=None):
-    config = read_json(config_path or Path(__file__).resolve().parents[2]/"swarm_config.json", {})
+    config = read_json(config_path or Path(__file__).resolve().parents[2]/"team_config.json", {})
     slots = config.get("limits", {}).get("subagents_per_session")
     runs = [overlay(rs) for rs in group(select(events, "agent_run"), "repository_id", "task_key", "run_id").values()]
     peak, occupied, elapsed = _workers(runs)

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "widgets": [
+    {"id": "roadmap-progress", "kind": "roadmap-progress", "title": "180 DAYS · Прогресс и узкие места", "commitWindowDays": 14},
+    {
+      "id": "roadmap",
+      "kind": "milestones",
+      "title": "180 DAYS roadmap",
+      "milestones": [
+        {"id": "M0", "title": "Решения и выбор движка", "label": "M0", "gateIssue": null},
+        {"id": "M1a", "title": "Можно работать", "label": "M1a", "gateIssue": 73},
+        {"id": "M1b", "title": "Полная среда", "label": "M1b", "gateIssue": 99},
+        {"id": "M2", "title": "Технические пробы", "label": "M2", "gateIssue": 130},
+        {"id": "M3", "title": "Kill-тест в greybox", "label": "M3", "gateIssue": 142},
+        {"id": "M4", "title": "MVP · стадия 1", "label": "M4", "gateIssue": 145},
+        {"id": "M5", "title": "Внутренний EA · стадии 1–2", "label": "M5", "gateIssue": 146},
+        {"id": "M6", "title": "Релиз 1.0", "label": "M6", "gateIssue": 147}
+      ],
+      "active": {"rule": "first-open-gate"},
+      "exclude": {"labels": ["duplicate", "invalid", "wontfix"], "closedAsNotPlanned": true},
+      "techDebt": {"labels": ["bug"]},
+      "failedRuns": {"sources": ["flow-runs", "coordinator-rework"]},
+      "executors": true
+    }
+  ]
+}
