@@ -11,21 +11,21 @@ NavMeshProjectSettings:
     cost: 1
   - name: Jump
     cost: 2
-  - name: 
+  - name: narrow_gap
     cost: 1
-  - name: 
+  - name: soft_ground
     cost: 1
-  - name: 
+  - name: latch
     cost: 1
-  - name: 
+  - name: high_threshold
     cost: 1
-  - name: 
+  - name: crowd
     cost: 1
-  - name: 
+  - name: electric_fence
     cost: 1
-  - name: 
+  - name: crowd_conditional
     cost: 1
-  - name: 
+  - name: electric_fence_conditional
     cost: 1
   - name: 
     cost: 1

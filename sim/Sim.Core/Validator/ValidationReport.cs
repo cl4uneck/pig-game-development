@@ -34,7 +34,7 @@ namespace Sim.Core.Validator
         public IReadOnlyList<string> MandatoryRoutes { get; }
         /// <summary>Routes usable when conditional edges happen to be open.</summary>
         public IReadOnlyList<string> OptionalRoutes { get; }
-        internal ProfileRoutes(string id, bool reachesExit, IEnumerable<string> mandatory, IEnumerable<string> optional)
+        public ProfileRoutes(string id, bool reachesExit, IEnumerable<string> mandatory, IEnumerable<string> optional)
         {
             (ProfileId, ReachesExit) = (id, reachesExit);
             MandatoryRoutes = Array.AsReadOnly(mandatory.OrderBy(r => r, StringComparer.Ordinal).ToArray());
@@ -42,10 +42,11 @@ namespace Sim.Core.Validator
         }
     }
 
-    /// <summary>Deterministic, machine-readable Validator L1 result for one layout and context.</summary>
+    /// <summary>Deterministic, machine-readable Validator result for one layout and context.</summary>
     public sealed class ValidationReport
     {
         public const string ValidatorVersion = "validator_l1_v1";
+        public string Version { get; }
         public string StageId { get; }
         public ulong RunSeed { get; }
         /// <summary>FNV-1a 64 of the layout's canonical JSON (StableHash), lower-case hex.</summary>
@@ -54,8 +55,10 @@ namespace Sim.Core.Validator
         public IReadOnlyList<ProfileRoutes> Profiles { get; }
         public bool Passed => Issues.Count == 0;
 
-        internal ValidationReport(LayoutDescriptor layout, List<ValidationIssue> issues, IEnumerable<ProfileRoutes> profiles)
+        public ValidationReport(LayoutDescriptor layout, IEnumerable<ValidationIssue> issues,
+            IEnumerable<ProfileRoutes> profiles, string version = ValidatorVersion)
         {
+            Version = version ?? throw new ArgumentNullException(nameof(version));
             StageId = layout.StageId;
             RunSeed = layout.RunSeed;
             LayoutHash = StableHash.Fnv1a64(layout.CanonicalBytes()).ToString("x16", CultureInfo.InvariantCulture);
@@ -103,7 +106,7 @@ namespace Sim.Core.Validator
             json.Append("],\"runSeed\":");
             Str(json, RunSeed.ToString(CultureInfo.InvariantCulture)).Append(",\"stageId\":");
             Str(json, StageId).Append(",\"validatorVersion\":");
-            Str(json, ValidatorVersion).Append('}');
+            Str(json, Version).Append('}');
             return Encoding.UTF8.GetBytes(json.ToString());
         }
 
