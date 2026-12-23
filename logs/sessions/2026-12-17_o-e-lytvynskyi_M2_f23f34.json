@@ -1,0 +1,887 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34",
+  "date": "2026-12-17",
+  "started_at": "2026-12-17T10:55:15.197998+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M2",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "Gemini 4 Neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-17T11:08:40.066029+00:00",
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "title": "Доработка PR #1474 по ревью: маскирование Unity licensing",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:0:0",
+          "at": "2026-12-17T11:08:40.066029+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T11:10:58.884010+00:00",
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "title": "Доработка PR #1488 по ревью Serafym-lab",
+      "summary": "4 замечания: identity сборки, проверка сырого отчёта, wallTime по интервалам, пути в runner.log; 21 тест, full-gate pass",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:1:0",
+          "at": "2026-12-17T11:10:58.884010+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:12:23.463143+00:00",
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "title": "Доработка PR #1487 по возврату ревью",
+      "summary": "6 замечаний Serafym-lab исправлены, +14 тестов, HEAD b7181b1e, release в in-review",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:2:0",
+          "at": "2026-12-17T11:12:23.463143+00:00",
+          "role": "tool-engineer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:15:11.056829+00:00",
+      "task_id": "1452",
+      "title": "M3-SIM-PHASE-EVENT-COMMIT (revision unity-proof)",
+      "summary": "Unity gate proof for aecffb89bc4f35a3fd1a29f17df586784559f586 published in PR #1481",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:3:0",
+          "at": "2026-12-17T11:15:11.056829+00:00",
+          "role": "build-runner",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T11:15:43.383484+00:00",
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE-rev1",
+      "title": "Правка PR #1476: отметка снятия внешнего удержания (стадия 1, без Unity gate)",
+      "summary": "Сброс cleared-метки в FilterHeld, тест ReleaseMark..., убран inner-конструктор; dotnet 2122 pass, full-gate и meta ok; push 601b16b3",
+      "status": "in_progress",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:4:0",
+          "at": "2026-12-17T11:15:43.383484+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:15:43.770015+00:00",
+      "task_id": "B4.4.1",
+      "title": "Revision PR #1485 (#1358): Unity gate report for 5208e82e",
+      "summary": "Ran unity_gate.py on 5208e82e6e4a386894fd3c3bc588daf28b7eeea2 (pass, 92/92 EditMode, 39/39 PlayMode, build pass), privacy-checked and posted 14-part tar.xz archive to PR #1485, released to in-review.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:5:0",
+          "at": "2026-12-17T11:15:43.770015+00:00",
+          "role": "build-runner",
+          "model": "gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T11:16:40.932229+00:00",
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "title": "Доработка PR #1475: потеря маршрута при одновременной смене схемы и контента (стадия 1)",
+      "summary": "Шаг схемы получает null-каталог при объявленном пути контента; убран дубль _contentSteps; регрессионный тест с LineageProfileMigrationStepV1ToV2. unity_gate и release — на стадии 2.",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:6:0",
+          "at": "2026-12-17T11:16:40.932229+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:19:19.831589+00:00",
+      "task_id": "M3-SIM-LITTER-START",
+      "title": "Правка PR #1477: лимит 4 игроков в лобби (стадия 1)",
+      "summary": "JoinableSlots/JoinGuest, регрессионные тесты; unity_gate в стадии 2",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:7:0",
+          "at": "2026-12-17T11:19:19.831589+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T11:21:03.412567+00:00",
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "title": "Стадия 1 доработки PR #1478: RunSave restorable-check и сверка фермы активного забега",
+      "summary": "Правка по ревью Serafym-lab, dotnet 2013 pass, full-gate и meta ok, push 1c3bc783; unity_gate и release в стадии 2",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:8:0",
+          "at": "2026-12-17T11:21:03.412567+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:28:42.606758+00:00",
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "title": "Доработка PR #1480: -0f в хэше WorkerRuntimeState + полный Unity gate",
+      "summary": "CanonicalBits для +0/-0, регрессионный тест, unity_gate pass на c65bfa7f, отчёт в PR",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:9:0",
+          "at": "2026-12-17T11:28:42.606758+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-17T11:45:20.325323+00:00",
+      "task_id": "PR-1483",
+      "title": "Review PR #1483 (SW-STATS-REFRESH)",
+      "summary": "Reviewed and merged PR #1483 (SW-STATS-REFRESH)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:10:0",
+          "at": "2026-12-17T11:45:20.325323+00:00",
+          "role": "build-runner",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-17T11:45:20.406682+00:00",
+      "task_id": "PR-1245",
+      "title": "Review PR #1245 (C6)",
+      "summary": "Reviewed and merged PR #1245 (Refs #63, C6)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-17_o-e-lytvynskyi_M2_f23f34:11:0",
+          "at": "2026-12-17T11:45:20.406682+00:00",
+          "role": "build-runner",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "google",
+  "swarm_events": [
+    {
+      "type": "reap",
+      "at": "2026-12-17T10:56:00Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 1422,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:02:24Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1472-sw-unity-proof-redaction",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:02:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1401-sw-worktree-cleanup",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:02:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1297,
+      "pr": null,
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1297-m4-night-batch-driver",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:04:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1452-m3-sim-phase-event-commit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:04:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1358-b4-4-1-layoutdescriptor-v1",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:08:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1454,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1454-m4-sim-save-alias-migrate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:08:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:09:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1450,
+      "pr": null,
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1450-m3-sim-snout-hold-gate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:10:55Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1297,
+      "pr": null,
+      "task_id": "M4-TOOLS-NIGHT-BATCH-DRIVER",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:11:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1451,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-START",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1451-m3-sim-litter-start",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:12:20Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:13:21Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1453,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1453-m4-sim-save-lineage-migrate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:15:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:15:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:16:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1449-m3-sim-worker-runtime-step",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:24:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1450,
+      "pr": null,
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:28:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:37:17Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1451,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-START",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-17T11:38:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "actions": [
+          {
+            "issue": 1362,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1460,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:38:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1454,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:43:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1452-m3-sim-phase-event-commit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:45:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1453,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-17T11:46:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1358-b4-4-1-layoutdescriptor-v1",
+        "result": "won"
+      }
+    },
+    {
+      "type": "unblock",
+      "at": "2026-12-17T11:46:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 63,
+      "pr": null,
+      "task_id": "C6",
+      "actor": "o-e-lytvynskyi",
+      "machine": "Oleksandrs-MacBook-Pro.local",
+      "details": {
+        "from": "status:in-review",
+        "to": "status:ready"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:53:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-17T11:55:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-17T12:05:37.412554+00:00",
+  "t3": {
+    "status": "unavailable"
+  }
+}

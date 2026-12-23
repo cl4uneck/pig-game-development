@@ -7,7 +7,8 @@ import re
 import time
 from pathlib import Path
 from hashlib import sha256
-from swarm_lib import GitHub, GitHubError, parse_marker
+from github_reader import GitHub, GitHubError
+from team_data import parse_marker
 from ..constants import make_scoped_task_key, parse_utc
 from ..security import redact_value, validate_safe_export
 from ..storage import write_json
@@ -95,7 +96,7 @@ def collect_github(repo_id: str, *, runner=None, offline: bool = False, cache_di
     if cache and cache.exists() and time.time() - cache.stat().st_mtime < ttl_sec:
         return result(cached(), 'cached')
     try:
-        # Accept the swarm_lib CLI runner or a path -> decoded JSON fixture map.
+        # Accept the github_reader CLI runner or a path -> decoded JSON fixture map.
         fixtures = runner if isinstance(runner, dict) else None
         gh = GitHub(repo_id, runner=runner) if fixtures is None else None
         def get(path, fields=None, *, optional=False, paginate=False):

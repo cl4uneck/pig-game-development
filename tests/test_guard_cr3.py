@@ -105,8 +105,8 @@ BLOCKED = [
 ]
 
 ALLOWED = [
-    "python3 tools/swarm_queue.py next --handle x",
-    "python3 tools/swarm_claim.py claim 5 --handle x",
+    "python3 tools/flow.py --help",
+    "python3 tools/whoami.py --handle x",
     f"gh pr merge 12 --repo cl4uneck/pig-game-development --squash --delete-branch "
     "--match-head-commit 0123abc",
     "python3 tools/install-agent-guards.py --check",
@@ -183,7 +183,7 @@ class GuardCr3Test(unittest.TestCase):
         run("init", "-q", "-b", "task/1")
         (cls.repo / "README.md").write_text("x\n", encoding="utf-8")
         (cls.repo / "tools").mkdir()
-        (cls.repo / "tools/swarm_queue.py").write_text("x = 'repos/o/r/pulls/1/merge'\n",
+        (cls.repo / "tools/flow.py").write_text("x = 'repos/o/r/pulls/1/merge'\n",
                                                        encoding="utf-8")
         run("add", "-A")
         run("commit", "-q", "-m", "init")
@@ -431,11 +431,11 @@ class GuardCr3Test(unittest.TestCase):
         finally:
             os.environ.pop("PIG_GUARD_MAINTENANCE", None)
 
-    def test_hook_exit_code_for_swarm_tools_is_zero(self):
+    def test_hook_exit_code_for_flow_help_is_zero(self):
         # the whole hook protocol, not just evaluate(): tools of the repository run with code 0
         env = dict(os.environ, PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8")
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
-                              "tool_input": {"command": "python3 tools/swarm_queue.py merge-queue"}})
+                              "tool_input": {"command": "python3 tools/flow.py --help"}})
         out = subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
                              capture_output=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)

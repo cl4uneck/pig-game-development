@@ -5,12 +5,12 @@
 - **Майлстоун / задача:** `M# / M#-T#`
 - **Issue / ID задачи роадмапы:** `cl4uneck/pig-game-development#<N>` / `<ID>`
 - **Машина:** `<метка из docs/team/machines.yaml>`
-- **Состояние клейма:** `fresh` / `stale` / `expired` / `released (in-review)` / `n/a` *(последнее продление: `YYYY-MM-DD HH:MM`)*
+- **Flow assignment** — task ID, holder, current fence, last acknowledged update and any pending operation
 - **PR (если открыт):** `<URL или none>`
 - **Worktree:** `<path>`
 - **Ветка / `HEAD` SHA:** `<branch>` @ `<full-sha>`
 - **Состояние дерева:** `clean` / `dirty (перечислить файлы)` / `unpushed commits: N`
-- **Причина паузы:** `quota` / `handoff` / `end-of-session` / `blocked` / `claim-takeover`
+- **Причина паузы:** `quota` / `handoff` / `end-of-session` / `blocked` / `transfer`
 
 ## 1. Выполнено и проверено
 - [x] Пункт 1 (подтверждение: команда и код возврата)
@@ -25,4 +25,4 @@
 1. Что сделать первым при продолжении.
 
 ---
-*В рое чекпоинт публикуется комментарием в issue: `tools/swarm_claim.py checkpoint`; рабочая ветка пушится до публикации. Состояние задачи — ветка на GitHub плюс последний чекпоинт в issue.*
+Use the [handoff skill](../.agents/skills/checkpoint-handoff/SKILL.md) and verify the coordinator response before resuming. Keep local paths and unpublished details out of shared requests.

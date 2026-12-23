@@ -7,7 +7,7 @@ description: Один раз на каждой машине снять опис�
 
 Задача 0.7 роадмапы: опись машин команды. По решению встречи 9 декабря 2026 (РА-13 в `pig-game-base/production/roadmap/meeting-2026-12-09/README.md`) опись снимается автоматически, один раз на машину, и сама попадает в `docs/team/machines.yaml`.
 
-Проверка в начале сессии идёт через git: `AGENTS.md` и скилл `milestone-kickoff` просят запустить `merge_inventory.py --check`. Хук `~/work/project-pig/tools/pig-sync.sh` дополнительно напоминает об описи, если на машине нет отметки. После описи отметка ставится, и просьба больше не появляется.
+Check local inventory at startup with `merge_inventory.py --check` under AGENTS §1. Record the inventory marker only after the approved update.
 
 ## Где работаем
 
