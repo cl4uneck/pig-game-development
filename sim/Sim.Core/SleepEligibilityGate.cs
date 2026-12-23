@@ -293,9 +293,8 @@ namespace Sim.Core
 
             while (Status == SleepSessionStatus.Voting && ElapsedDayTicks < targetDayTicks)
             {
-                long nextEventTick = FindNextVoteEventTick(targetDayTicks);
-                bool hasEventAtNextTick = nextEventTick < long.MaxValue && IsVoteEventTick(nextEventTick);
-                long jumpEnd = hasEventAtNextTick ? nextEventTick - 1 : nextEventTick;
+                long? nextEventTick = FindNextVoteEventTick(targetDayTicks);
+                long jumpEnd = nextEventTick.HasValue ? nextEventTick.Value - 1 : targetDayTicks;
 
                 if (jumpEnd > ElapsedDayTicks)
                 {
@@ -307,7 +306,7 @@ namespace Sim.Core
                     }
                 }
 
-                if (ElapsedDayTicks < targetDayTicks && hasEventAtNextTick)
+                if (nextEventTick.HasValue)
                 {
                     ElapsedDayTicks++;
                     StepVoteTick();
@@ -389,56 +388,39 @@ namespace Sim.Core
             return count;
         }
 
-        private long FindNextVoteEventTick(long targetDayTicks)
+        private long? FindNextVoteEventTick(long targetDayTicks)
         {
-            long earliest = targetDayTicks;
+            long? earliest = null;
 
             foreach (PlayerState player in _players.Values)
             {
                 if (!player.IsNpc && player.Active && !player.Abstained && player.Choice == VoteChoice.None)
                 {
-                    long silenceAt = player.WindowStartTick <= long.MaxValue - _silenceTicks
-                        ? player.WindowStartTick + _silenceTicks
-                        : long.MaxValue;
-                    if (silenceAt <= ElapsedDayTicks) silenceAt = ElapsedDayTicks + 1;
-                    if (silenceAt < earliest) earliest = silenceAt;
+                    long? silenceAt = player.WindowStartTick <= long.MaxValue - _silenceTicks
+                        ? (long?)(player.WindowStartTick + _silenceTicks)
+                        : null;
+                    earliest = SelectEarlierEventTick(earliest, silenceAt, targetDayTicks);
                 }
             }
 
             if (CountdownMode != VoteCountdownMode.None)
             {
-                long countdownZeroAt = RemainingCountdownTicks <= long.MaxValue - ElapsedDayTicks
-                    ? ElapsedDayTicks + RemainingCountdownTicks
-                    : long.MaxValue;
-                if (countdownZeroAt <= ElapsedDayTicks) countdownZeroAt = ElapsedDayTicks + 1;
-                if (countdownZeroAt < earliest) earliest = countdownZeroAt;
+                long? countdownZeroAt = RemainingCountdownTicks <= long.MaxValue - ElapsedDayTicks
+                    ? (long?)(ElapsedDayTicks + RemainingCountdownTicks)
+                    : null;
+                earliest = SelectEarlierEventTick(earliest, countdownZeroAt, targetDayTicks);
             }
 
             return earliest;
         }
 
-        private bool IsVoteEventTick(long tick)
+        private long? SelectEarlierEventTick(long? earliest, long? candidate, long targetDayTicks)
         {
-            foreach (PlayerState player in _players.Values)
-            {
-                if (!player.IsNpc && player.Active && !player.Abstained && player.Choice == VoteChoice.None)
-                {
-                    long silenceAt = player.WindowStartTick <= long.MaxValue - _silenceTicks
-                        ? player.WindowStartTick + _silenceTicks
-                        : long.MaxValue;
-                    if (silenceAt <= tick) return true;
-                }
-            }
-
-            if (CountdownMode != VoteCountdownMode.None)
-            {
-                long countdownZeroAt = RemainingCountdownTicks <= long.MaxValue - ElapsedDayTicks
-                    ? ElapsedDayTicks + RemainingCountdownTicks
-                    : long.MaxValue;
-                if (countdownZeroAt <= tick) return true;
-            }
-
-            return false;
+            if (!candidate.HasValue) return earliest;
+            long eventTick = candidate.Value <= ElapsedDayTicks ? ElapsedDayTicks + 1 : candidate.Value;
+            if (eventTick > targetDayTicks) return earliest;
+            if (!earliest.HasValue || eventTick < earliest.Value) return eventTick;
+            return earliest;
         }
 
         private void OpenVote()
@@ -530,13 +512,17 @@ namespace Sim.Core
             return true;
         }
 
-        private VoteCountdownMode ComputeDesiredCountdownMode()
+        private VoteCountdownMode ComputeDesiredCountdownMode() =>
+            ComputeCountdownMode(VotingPoolCount, YesCount, MinimumYes);
+
+        /// <summary>
+        /// Shared R26 countdown mode rule matching CoopVoteSession and SleepSession.
+        /// </summary>
+        internal static VoteCountdownMode ComputeCountdownMode(int votingPool, int yesCount, int minimumYes = 1)
         {
-            int pool = VotingPoolCount;
-            int yes = YesCount;
-            if (pool == 0 || yes < 1 || yes < MinimumYes) return VoteCountdownMode.None;
-            if (yes == pool) return VoteCountdownMode.Unanimous;
-            if (yes * 2 > pool) return VoteCountdownMode.Slow;
+            if (votingPool == 0 || yesCount < 1 || yesCount < minimumYes) return VoteCountdownMode.None;
+            if (yesCount == votingPool) return VoteCountdownMode.Unanimous;
+            if (yesCount * 2 > votingPool) return VoteCountdownMode.Slow;
             return VoteCountdownMode.None;
         }
 

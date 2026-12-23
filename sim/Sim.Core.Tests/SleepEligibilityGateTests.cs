@@ -757,4 +757,44 @@ public class SleepEligibilityGateTests
         Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
         Assert.Equal(session.IsAsleep(0), gate.IsAsleep(0));
     }
+
+    [Fact]
+    public void AdvanceTo_ProcessesEventExactlyAtLongMaxValue()
+    {
+        const long silenceTicks = 10;
+        const long startTick = long.MaxValue - silenceTicks;
+        var gate = new SleepEligibilityGate(
+            SleepSessionMode.Online,
+            FeedingTicks,
+            InspectionTicks,
+            FreedomTicks,
+            CleaningTicks,
+            silenceTicks,
+            SlowTicks,
+            UnanimousTicks,
+            minimumYes: 1,
+            elapsedDayTicks: startTick);
+        gate.SetPlayer(0, isNpc: false, active: true);
+        gate.SetPlayer(1, isNpc: false, active: true);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+
+        SleepSessionStatus status = gate.AdvanceTo(long.MaxValue);
+
+        Assert.Equal(SleepSessionStatus.Voting, status);
+        Assert.Equal(long.MaxValue, gate.ElapsedDayTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+    }
+
+    [Fact]
+    public void ComputeCountdownMode_MatchesExpectedBoundaries()
+    {
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 0, yesCount: 0, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 1, minimumYes: 2));
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 1, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.Slow, SleepEligibilityGate.ComputeCountdownMode(votingPool: 3, yesCount: 2, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.Unanimous, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 2, minimumYes: 1));
+    }
 }
