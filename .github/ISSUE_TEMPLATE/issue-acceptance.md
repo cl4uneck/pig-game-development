@@ -34,4 +34,4 @@ assignees: []
 - `<id> нет: …` — следующая итерация
 - `<id> позже`
 
-После `ok` агент переносит ответ в описание PR. Менеджер публикует вердикт ревью, если оно требуется, и сливает PR через `gh pr merge` по [AGENTS.md §8, п. 4–6](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). PR с `human-gate` сливает человек кнопкой GitHub.
+Record the human verdict in the PR and attach the evidence to the Flow task. Apply [AGENTS.md §8](../../AGENTS.md). Only a human may merge a PR marked `human-gate`.
