@@ -42,15 +42,15 @@ py -3.12 -B tools/parallel_test_runner.py --full-gate --tests-dir tests --worker
 
 ```sh
 python3.12 -B tools/parallel_test_runner.py --rerun-failed /tmp/pig-test-report.json
-python3.12 -B tools/parallel_test_runner.py --only 'test_swarm_rules,test_swarm_queue'
-python3.12 -B tools/parallel_test_runner.py --changed-files 'tests/test_swarm_queue.py,tools/swarm_claim.py'
+python3.12 -B tools/parallel_test_runner.py --only 'test_flow,test_skill_catalog'
+python3.12 -B tools/parallel_test_runner.py --changed-files 'tests/test_flow.py,tools/flow.py'
 ```
 
 В PowerShell используй `py -3.12` и путь к отчёту `"$env:TEMP/pig-test-report.json"`.
 
 - `--rerun-failed` читает имена из `failed_suites`. Пустой список даёт успешный отчёт с нулём сьютов. Сохрани этот прогон в отдельный файл, если требуется сохранить доказательство полного прогона.
 - `--only` принимает точные имена сьютов через запятую. Имена пакетов в отчёте заканчиваются на `/`.
-- `--changed-files` выбирает сьюты по путям через запятую относительно корня репозитория. Для `tests/test_X.py` и `tools/X.py` выбираются сьюты, в имени которых после `test_` встречается `X`. Фильтр не видит импортёров модуля. Изменение `tools/swarm_lib.py`, `tools/swarm_rules.py` или пути без соответствия включает полный прогон. При сомнении запускай все сьюты.
+- `--changed-files` uses comma-separated paths relative to the repository. It does not infer every importer. Run the full suite for shared modules and before submission.
 - `--config` задаёт пользовательские сьюты JSON-списком или объектом с ключом `suites`. Для каждого сьюта укажи `name` и `command`, при необходимости `cwd` и `isolation`. По умолчанию пользовательский сьют запускается параллельно.
 - `--workers` ограничивает число параллельных сьютов. По умолчанию используется до 4, в пределах числа доступных CPU. `--timeout` задаёт тайм-аут одного сьюта в секундах, по умолчанию 300. Этот же лимит применяется отдельно к ожиданию эксклюзивной блокировки.
 
