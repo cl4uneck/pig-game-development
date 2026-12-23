@@ -66,7 +66,7 @@ public class HostSessionLoopTests
             Assert.True(_loop.Apply(RunFlowInput.ForkZoneGathered()).Accepted);
         }
         Assert.Equal(voting ? RunFlowState.ForkVote : RunFlowState.StageDay, _loop.Flow.State);
-        Trace(before);
+        Trace("before", before);
 
         var exit = _loop.Apply(RunFlowInput.HostExited());
         Assert.True(exit.Accepted);
@@ -101,7 +101,7 @@ public class HostSessionLoopTests
             }
             Assert.Equal(3, _collections);
             Assert.Equal(3, _applied.Count);
-            Trace(after);
+            Trace("after", after);
         }
     }
 
@@ -135,8 +135,8 @@ public class HostSessionLoopTests
         Assert.Equal(RunFlowState.StageDay, _loop.Flow.State);
     }
 
-    private void Trace(SimSnapshot snapshot) =>
-        _output.WriteLine($"R4 {_loop.Flow.State} tick={snapshot.Tick} hash={snapshot.ComputeWorldHash():x16} " +
+    private void Trace(string phase, SimSnapshot snapshot) =>
+        _output.WriteLine($"R4 {phase} {_loop.Flow.State} tick={snapshot.Tick} hash={snapshot.ComputeWorldHash():x16} " +
             $"collections={_collections} applied={_applied.Count} ack={snapshot.GetConfirmedInputTick(2)}");
 
     private sealed record Source(HostSessionLoopTests Fixture, int PlayerSlot, ControllerKind Kind) : IController
