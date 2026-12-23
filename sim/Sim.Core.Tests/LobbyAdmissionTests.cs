@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Xunit;
 
@@ -96,5 +97,22 @@ public class LobbyAdmissionTests
         Assert.Equal(SafeJoinReason.NoFreeSiblings, next.Decision.Reason);
         Assert.Equal(0, lobby.PendingCount);
         Assert.Equal(3, lobby.ConnectedCount);
+    }
+
+    [Fact]
+    public void EarlyReturnsValidateAndAdvanceRequestTick()
+    {
+        var fullLobby = new LobbyAdmission(Spawn(4), hostPeerId: 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(1, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(5, -1));
+
+        Assert.Equal(SafeJoinStatus.Admitted, fullLobby.Request(1, 5).Decision.Status);
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(1, 4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(5, 4));
+
+        Assert.True(fullLobby.Request(5, 7).SessionFull);
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(1, 6));
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Request(5, 6));
+        Assert.Throws<ArgumentOutOfRangeException>(() => fullLobby.Tick(6, JoinUnsafeFlags.None));
     }
 }

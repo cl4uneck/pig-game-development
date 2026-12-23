@@ -56,6 +56,7 @@ namespace Sim.Core
         public LobbyAdmissionResult Request(ulong peerId, long requestTick, bool returningToLiveNpc = false)
         {
             if (peerId == 0) throw new ArgumentOutOfRangeException(nameof(peerId));
+            _gate.AdvanceClock(requestTick, nameof(requestTick));
             int free = _litter.LobbyFreeSlots;
             if (_connected.Contains(peerId))
                 return new LobbyAdmissionResult(new SafeJoinDecision(
