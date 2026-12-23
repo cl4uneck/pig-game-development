@@ -2,6 +2,7 @@
 
 Репозиторий разработки кооперативной 3D-игры **180 DAYS** на Unity.
 
+- [Flow setup and task lifecycle](docs/flow/README.md) · [Cutover and rollback](docs/flow/cutover.md) · [Decision proposal](docs/flow/decision.md)
 - **Правила оркестрации (точка входа для агентов):** [AGENTS.md](AGENTS.md)
 - **Библиотека-навигатор и таблица шаблонов:** [library.md](library.md)
 - **Команда гейм-студии (субагенты):** [subagents.md](subagents.md)
@@ -10,6 +11,7 @@
 - **Исследования, ADR и роадмапа:** живут в `pig-game-base` (`research/`, `decisions/adr/`, `production/roadmap/`); репозиторий `project-pig-research` выведен из работы 10 декабря 2026.
 - **Локальная раскладка:** два репозитория лежат рядом в `~/work/project-pig/` (`pig-game-development/`, `pig-game-base/`); на этом построены относительные пути в `library.md` и `tools/kb_lookup.py`.
 
+> Historical statistics preserve tool and skill names as recorded. Use the Flow guide above for current commands.
 > Секция статистики ниже поддерживается **`library-supervisor`** и пересобирается автоматически скриптом `tools/supervisor_sync.py` из по-сессионных логов `logs/sessions/`. Не редактируйте таблицы вручную.
 
 ---
@@ -578,7 +580,7 @@ T3 Code считает ходы агентов и субагентов с дан
 | rule | tools/swarm_config.json | 1 | 1 | 30 | Пределы 5 PR и 3 клейма остановили взятие задач, когда ревьюить было… |
 | tool | tests/test_merge.py | 1 | 1 | 21 | tools/merge --full-gate timed out at 1200s on Windows solely on test_… |
 
-Лимиты параллельности по `tools/swarm_config.json`: майлстоуны: без предела (снят); таски на участника: без предела (снят); до 6 субагентов на сессию; открытые PR на участника: без предела (снят); см. `docs/swarm/calibration.md`
+Лимиты параллельности по `tools/team_config.json`: майлстоуны: без предела (снят); таски на участника: без предела (снят); до 6 субагентов на сессию; открытые PR на участника: без предела (снят); см. `docs/swarm/calibration.md`
 
 </details>
 <!-- STATS:END -->
