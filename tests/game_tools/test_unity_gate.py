@@ -207,6 +207,13 @@ class ClassifyTest(unittest.TestCase):
                          {"success": True, "data": {}})
         self.assertIsNone(unity_gate.parse_json_output("not json"))
 
+    def test_parse_json_output_ignores_non_envelope_values(self):
+        for text in ("[1, 2]", '"text"', "42", ""):
+            with self.subTest(text=text):
+                self.assertIsNone(unity_gate.parse_json_output(text))
+                self.assertIsNone(unity_gate.parse_json_output(text, single_envelope=True))
+        self.assertIsNone(unity_gate.parse_json_output('banner\n{"data": {}}\n'))
+
 
 class NunitTest(unittest.TestCase):
     def test_failed_and_passed(self):
