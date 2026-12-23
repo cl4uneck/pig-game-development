@@ -9,11 +9,13 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
+import argparse
 import contextlib
 import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -96,10 +98,21 @@ class NightBatchTests(unittest.TestCase):
             self.addCleanup(os.environ.pop, key, None)
         self.addCleanup(os.environ.pop, "NB_FAKE_LOG", None)
 
+    GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+    def git(self, repo: Path, *cmd: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), *cmd], check=True, capture_output=True, text=True,
+                              env={**os.environ, **self.GIT_ENV}).stdout.strip()
+
+    def head(self, repo: Path) -> str:
+        return self.git(repo, "rev-parse", "HEAD")
+
     def argv(self, out: Path, *extra: str, seeds: int = 40, shard: int = 10) -> list[str]:
         runner = f"{shlex.quote(sys.executable)} -B {shlex.quote(str(self.fake))}"
         return ["--out-dir", str(out), "--seeds", str(seeds), "--shard-size", str(shard), "--workers", "2",
-                "--jobs", "1", "--runner-cmd", runner, "--dev-repo", str(self.dev),
+                "--jobs", "1", "--runner-cmd", runner, "--runner-commit", self.head(self.dev),
+                "--dev-repo", str(self.dev),
                 "--base-repo", str(self.base), *extra]
 
     def drive(self, *argv: str) -> tuple[int, str, str]:
@@ -312,6 +325,169 @@ class NightBatchTests(unittest.TestCase):
         code, _, err = self.drive(*self.argv(out_dir, "--planner-seed", "7"))
         self.assertEqual(code, nb.EXIT_ENV)
         self.assertIn("другими параметрами", err)
+
+    # --- каталог прогона внутри репозитория
+
+    def run_in_repo_out_dir(self, repo: Path, out_arg: str, *extra: str, cwd: Path | None = None) -> tuple[int, str, str]:
+        previous = Path.cwd()
+        os.chdir(cwd or repo)
+        try:
+            return self.drive(*self.argv(Path(out_arg), *extra))
+        finally:
+            os.chdir(previous)
+
+    def test_out_dir_inside_repo_does_not_make_tree_dirty(self) -> None:
+        for repo in (self.dev, self.base):
+            out_dir = repo / "night-out"
+            code, out, err = self.drive(*self.argv(out_dir))
+            self.assertEqual(code, 0, out + err)
+            report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+            self.assertFalse(report["reproducibility"]["repoBase"]["treeDirty"])
+            self.assertFalse(report["reproducibility"]["repoDevelopment"]["treeDirty"])
+            self.assertTrue(self.git(repo, "status", "--porcelain"), "выходные файлы действительно лежат в репозитории")
+            # Повторный запуск в том же каталоге внутри репозитория возобновляется (раньше падал на «грязном» дереве).
+            count = len(self.invocations())
+            self.assertEqual(self.drive(*self.argv(out_dir))[0], 0)
+            self.assertEqual(len(self.invocations()), count)
+            shutil.rmtree(out_dir)  # следующий репозиторий проверяем на чистом дереве
+
+    def test_relative_out_dir_inside_repo_is_excluded(self) -> None:
+        code, out, err = self.run_in_repo_out_dir(self.dev, "rel/out")
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue((self.dev / "rel" / "out" / "report.json").is_file())
+        shutil.rmtree(self.dev / "rel")
+        # Относительный путь из подкаталога репозитория, указывающий внутрь него же через "..".
+        (self.dev / "sub").mkdir()
+        code, out, err = self.run_in_repo_out_dir(self.dev, "../rel2", cwd=self.dev / "sub")
+        self.assertEqual(code, 0, out + err)
+
+    def test_other_dirty_files_still_rejected_with_out_dir_inside_repo(self) -> None:
+        (self.dev / "scratch.txt").write_text("x", encoding="utf-8")
+        code, _, err = self.drive(*self.argv(self.dev / "night-out"))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("грязное дерево", err)
+        # Своё имя каталога не прячет посторонний файл с похожим префиксом.
+        (self.dev / "scratch.txt").unlink()
+        (self.dev / "night-out2").mkdir()
+        (self.dev / "night-out2" / "x").write_text("x", encoding="utf-8")
+        code, _, err = self.drive(*self.argv(self.dev / "night-out"))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("грязное дерево", err)
+
+    def test_dirty_flag_reported_with_allow_dirty_and_out_dir_inside_repo(self) -> None:
+        (self.dev / "scratch.txt").write_text("x", encoding="utf-8")
+        out_dir = self.dev / "night-out"
+        self.assertEqual(self.drive(*self.argv(out_dir, "--allow-dirty"))[0], 0)
+        report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+        self.assertTrue(report["reproducibility"]["repoDevelopment"]["treeDirty"])
+        self.assertFalse(report["reproducibility"]["repoBase"]["treeDirty"])
+
+    def test_unsafe_out_dirs_are_rejected(self) -> None:
+        for bad in (self.dev, self.root):  # корень репозитория и каталог, содержащий репозиторий
+            code, _, err = self.drive(*self.argv(bad))
+            self.assertEqual(code, nb.EXIT_ENV, str(bad))
+            self.assertIn("--out-dir", err)
+        (self.dev / "tracked").mkdir()
+        (self.dev / "tracked" / "f.txt").write_text("x", encoding="utf-8")
+        self.git(self.dev, "add", "tracked/f.txt")
+        self.git(self.dev, "commit", "-q", "-m", "tracked")
+        code, _, err = self.drive(*self.argv(self.dev / "tracked"))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("отслеживаемые файлы", err)
+        self.assertEqual(self.invocations(), [])
+
+    # --- происхождение раннера
+
+    def test_runner_cmd_requires_matching_runner_commit(self) -> None:
+        argv = self.argv(self.root / "run")
+        index = argv.index("--runner-commit")
+        without = argv[:index] + argv[index + 2:]
+        code, _, err = self.drive(*without)
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("--runner-commit", err)
+        stale = argv[:index + 1] + ["0" * 40] + argv[index + 2:]
+        code, _, err = self.drive(*stale)
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("--runner-commit", err)
+        self.assertEqual(self.invocations(), [])
+
+    def test_runner_binary_change_between_runs_rejects_resume(self) -> None:
+        out_dir = self.root / "run"
+        self.assertEqual(self.drive(*self.argv(out_dir, "--stop-after-shards", "1"))[0], nb.EXIT_INTERRUPT)
+        count = len(self.invocations())
+        self.fake.write_text(FAKE_RUNNER + "\n# другая сборка\n", encoding="utf-8")
+        code, _, err = self.drive(*self.argv(out_dir))
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("build-identity.json", err)
+        self.assertEqual(len(self.invocations()), count)
+
+    def make_dll_repo(self) -> Path:
+        (self.dev / ".gitignore").write_text("/sim/.artifacts/\n", encoding="utf-8")
+        (self.dev / "sim" / "Sim.Runner").mkdir(parents=True)
+        (self.dev / "sim" / "Sim.Runner" / "Program.cs").write_text("// v1\n", encoding="utf-8")
+        self.git(self.dev, "add", "-A")
+        self.git(self.dev, "commit", "-q", "-m", "sim")
+        dll = self.dev / nb.RUNNER_DLL_REL
+        dll.parent.mkdir(parents=True)
+        dll.write_bytes(b"runner-v1")
+        dll.with_name("Sim.Core.dll").write_bytes(b"core-v1")
+        return dll
+
+    def dll_args(self, *extra: str) -> "argparse.Namespace":
+        return nb.parse_args(["--out-dir", str(self.root / "o"), "--dev-repo", str(self.dev), "--no-build", *extra])
+
+    def test_no_build_requires_stamp_matching_head_and_files(self) -> None:
+        dll = self.make_dll_repo()
+        args = self.dll_args()
+        with self.assertRaisesRegex(nb.DriverError, "штамп"):  # бинарник неизвестного происхождения
+            nb.runner_command(args, self.dev)
+        nb.write_runner_stamp(dll, self.dev)
+        cmd, info = nb.runner_command(args, self.dev)
+        self.assertEqual(cmd[-1], str(dll))
+        self.assertEqual(info["simTree"], self.git(self.dev, "rev-parse", "HEAD:sim"))
+        self.assertEqual(set(info["files"]), {"Sim.Runner.dll", "Sim.Core.dll"})
+        # DLL подменён после сборки.
+        dll.write_bytes(b"tampered")
+        with self.assertRaisesRegex(nb.DriverError, "изменены после сборки"):
+            nb.runner_command(args, self.dev)
+        dll.write_bytes(b"runner-v1")
+        nb.runner_command(args, self.dev)
+        # Исходники sim/ ушли вперёд, а бинарник старый: устаревший раннер не принимается.
+        (self.dev / "sim" / "Sim.Runner" / "Program.cs").write_text("// v2\n", encoding="utf-8")
+        self.git(self.dev, "commit", "-q", "-am", "sim v2")
+        with self.assertRaisesRegex(nb.DriverError, "устарел"):
+            nb.runner_command(args, self.dev)
+        # Коммит вне sim/ раннер не устаревает.
+        nb.write_runner_stamp(dll, self.dev)
+        (self.dev / "README.md").write_text("r\n", encoding="utf-8")
+        self.git(self.dev, "add", "README.md")
+        self.git(self.dev, "commit", "-q", "-m", "docs")
+        nb.runner_command(args, self.dev)
+
+    def test_no_build_without_dll_is_rejected_before_any_shard(self) -> None:
+        argv = ["--out-dir", str(self.root / "run"), "--seeds", "20", "--shard-size", "10", "--no-build",
+                "--dev-repo", str(self.dev), "--base-repo", str(self.base)]
+        code, _, err = self.drive(*argv)
+        self.assertEqual(code, nb.EXIT_ENV)
+        self.assertIn("не найден", err)
+
+    def test_runner_cmd_provenance_is_recorded_in_build_identity(self) -> None:
+        out_dir = self.root / "run"
+        self.assertEqual(self.drive(*self.argv(out_dir))[0], 0)
+        runner = json.loads((out_dir / "build-identity.json").read_text(encoding="utf-8"))["runner"]
+        self.assertEqual(runner["mode"], "runner-cmd")
+        self.assertEqual(runner["runnerCommit"], self.head(self.dev))
+        self.assertEqual(runner["files"]["fake_runner.py"], nb.sha256_file(self.fake))
+        self.assertNotIn(str(self.root), json.dumps(runner))
+
+    # --- разбор --runner-cmd
+
+    def test_split_command_handles_windows_and_posix(self) -> None:
+        self.assertEqual(nb.split_command(r'C:\sim\Runner.exe --x "a b"', posix=False), [r"C:\sim\Runner.exe", "--x", "a b"])
+        self.assertEqual(nb.split_command(r'"C:\Program Files\dotnet\dotnet.exe" r.dll', posix=False),
+                         [r"C:\Program Files\dotnet\dotnet.exe", "r.dll"])
+        self.assertEqual(nb.split_command("python -B 'my runner.py'", posix=True), ["python", "-B", "my runner.py"])
+        self.assertEqual(nb.split_command("a b"), ["a", "b"])
 
     # --- ошибки
 

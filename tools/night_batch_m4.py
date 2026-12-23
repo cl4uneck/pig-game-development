@@ -32,6 +32,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -54,6 +55,8 @@ DEFAULT_SECONDS_PER_SEED = 0.05  # консервативное допущени
 SHARD_PREFIX = "shard-"
 RUNNER_DLL_REL = Path("sim/.artifacts/bin/Sim.Runner/release/Sim.Runner.dll")
 RUNNER_CSPROJ_REL = Path("sim/Sim.Runner/Sim.Runner.csproj")
+RUNNER_STAMP_NAME = "Sim.Runner.build-stamp.json"
+RUNNER_STAMPED_DLLS = ("Sim.Runner.dll", "Sim.Core.dll")
 GENERATOR_VERSION_FILE = Path("sim/Sim.Core/LevelGen/LayoutDescriptor.cs")
 SHA1_RE = re.compile(r"[0-9a-f]{40}")
 
@@ -164,13 +167,39 @@ def _git(repo: Path, *cmd: str) -> str:
     return proc.stdout.strip()
 
 
-def repo_state(repo: Path, name: str) -> dict[str, Any]:
-    """SHA, ветка и чистота дерева; грязное дерево отражается честно (verify такой отчёт не примет)."""
+def out_dir_exclusion(repo: Path, out_dir: Path) -> str | None:
+    """Pathspec-исключение для каталога прогона, если он лежит внутри репозитория; иначе None.
+
+    Выходные файлы драйвера (шарды, отчёт, runner.log) не должны делать дерево «грязным» и ломать повторный запуск.
+    Каталог, совпадающий с корнем репозитория, содержащий репозиторий или отслеживаемые файлы, отклоняется: иначе
+    исключение скрыло бы настоящие правки проекта.
+    """
+    top = Path(_git(repo, "rev-parse", "--show-toplevel")).resolve()
+    out = out_dir.resolve()
+    if out == top or top.is_relative_to(out):
+        raise DriverError(f"--out-dir ({out.name}) совпадает с репозиторием {repo.name} или содержит его; выберите отдельный каталог")
+    if not out.is_relative_to(top):
+        return None
+    rel = out.relative_to(top).as_posix()
+    if _git(repo, "ls-files", "--", f":(top,literal){rel}"):
+        raise DriverError(f"--out-dir ({rel}) содержит отслеживаемые файлы {repo.name}; выберите каталог без них")
+    return f":(top,exclude,literal){rel}"
+
+
+def repo_state(repo: Path, name: str, out_dir: Path | None = None) -> dict[str, Any]:
+    """SHA, ветка и чистота дерева; грязное дерево отражается честно (verify такой отчёт не примет).
+
+    Каталог прогона (`out_dir`), если он внутри репозитория, из проверки чистоты исключается.
+    """
     sha = _git(repo, "rev-parse", "HEAD").lower()
     if not SHA1_RE.fullmatch(sha):
         raise DriverError(f"{name}: HEAD не похож на полный SHA: {sha!r}")
     branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-    dirty = bool(_git(repo, "status", "--porcelain"))
+    status = ["status", "--porcelain"]
+    exclusion = out_dir_exclusion(repo, out_dir) if out_dir is not None else None
+    if exclusion:
+        status += ["--", ":(top)", exclusion]
+    dirty = bool(_git(repo, *status))
     return {"name": name, "commitSha": sha, "branch": branch, "treeDirty": dirty}
 
 
@@ -192,21 +221,85 @@ def generator_version(dev_repo: Path) -> str:
     return match.group(1) if match else "unknown"
 
 
-def runner_command(args: argparse.Namespace, dev_repo: Path) -> list[str]:
-    """Команда раннера: --runner-cmd либо `dotnet <Sim.Runner.dll>` (сборка при необходимости, если не --no-build)."""
+def split_command(text: str, posix: bool | None = None) -> list[str]:
+    """Разбор --runner-cmd: POSIX-кавычки на Unix, на Windows обратные слэши пути остаются нетронутыми."""
+    if posix is None:
+        posix = os.name != "nt"
+    parts = shlex.split(text, posix=posix)
+    if not posix:  # shlex в не-POSIX режиме оставляет кавычки внутри токена
+        parts = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
+    return parts
+
+
+def sim_tree(dev_repo: Path) -> str:
+    """Git-объект дерева sim/ на HEAD: идентифицирует исходники, из которых должен быть собран раннер."""
+    return _git(dev_repo, "rev-parse", "HEAD:sim").lower()
+
+
+def runner_files(dll: Path) -> dict[str, str]:
+    return {name: sha256_file(dll.with_name(name)) for name in RUNNER_STAMPED_DLLS if dll.with_name(name).is_file()}
+
+
+def write_runner_stamp(dll: Path, dev_repo: Path) -> dict[str, Any]:
+    """Штамп сборки рядом с DLL: из какого дерева sim/ и с какими хэшами собран раннер (пишет только драйвер после build)."""
+    stamp = {"devCommitSha": _git(dev_repo, "rev-parse", "HEAD").lower(), "simTree": sim_tree(dev_repo),
+             "files": runner_files(dll)}
+    write_json(dll.with_name(RUNNER_STAMP_NAME), stamp)
+    return stamp
+
+
+def verify_runner_stamp(dll: Path, dev_repo: Path) -> dict[str, Any]:
+    """Бинарник можно запускать, только если он собран из sim/ текущего HEAD и не изменён после сборки."""
+    hint = "соберите раннер без --no-build"
+    try:
+        stamp = json.loads(dll.with_name(RUNNER_STAMP_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise DriverError(f"у {RUNNER_DLL_REL.as_posix()} нет штампа сборки: происхождение неизвестно, {hint}") from None
+    if stamp.get("simTree") != sim_tree(dev_repo):
+        raise DriverError(f"раннер собран из другого sim/ (устарел относительно HEAD): {hint}")
+    files = runner_files(dll)
+    if not files or stamp.get("files") != files:
+        raise DriverError(f"DLL раннера изменены после сборки, штамп не совпадает: {hint}")
+    return stamp
+
+
+def runner_command(args: argparse.Namespace, dev_repo: Path) -> tuple[list[str], dict[str, Any]]:
+    """Команда раннера и сведения о его происхождении.
+
+    `--runner-cmd`: нужен `--runner-commit` (полный SHA dev HEAD, из которого собран раннер); хэши исполняемых
+    файлов команды фиксируются. Иначе `dotnet <Sim.Runner.dll>`: сборка (если не --no-build) оставляет штамп,
+    а запуск проверяет штамп против текущего HEAD, поэтому устаревший бинарник не принимается.
+    """
+    head = _git(dev_repo, "rev-parse", "HEAD").lower()
     if args.runner_cmd:
-        return shlex.split(args.runner_cmd)
+        declared = (args.runner_commit or "").strip().lower()
+        if declared != head:
+            raise DriverError("--runner-cmd требует --runner-commit, равный полному SHA HEAD pig-game-development "
+                              f"({head[:12]}…): раннер должен быть собран из проверяемого коммита")
+        cmd = split_command(args.runner_cmd)
+        if not cmd:
+            raise DriverError("--runner-cmd пуст")
+        files: dict[str, str] = {}
+        for index, token in enumerate(cmd):
+            path = Path(shutil.which(token) or token) if index == 0 else Path(token)
+            if path.is_file():
+                files[path.name if path.name not in files else f"{index}:{path.name}"] = sha256_file(path)
+        return cmd, {"mode": "runner-cmd", "runnerCommit": declared, "files": files}
     dotnet = os.environ.get("DOTNET_HOST_PATH") or "dotnet"
     dll = dev_repo / RUNNER_DLL_REL
+    built = False
     if not args.no_build:
         proc = subprocess.run(
             [dotnet, "build", str(dev_repo / RUNNER_CSPROJ_REL), "-c", "Release", "--nologo", "-v", "q"],
             cwd=str(dev_repo), capture_output=True, text=True, timeout=600)
         if proc.returncode != 0:
             raise DriverError(f"dotnet build завершился кодом {proc.returncode}:\n{proc.stdout}\n{proc.stderr}")
+        built = True
     if not dll.is_file():
         raise DriverError(f"не найден {RUNNER_DLL_REL.as_posix()}: соберите раннер или уберите --no-build")
-    return [dotnet, str(dll)]
+    stamp = write_runner_stamp(dll, dev_repo) if built else verify_runner_stamp(dll, dev_repo)
+    return [dotnet, str(dll)], {"mode": "dotnet-build" if built else "dotnet-no-build",
+                                "simTree": stamp["simTree"], "files": stamp["files"]}
 
 
 # --------------------------------------------------------------------------- манифест
@@ -217,10 +310,14 @@ def build_manifest(args: argparse.Namespace) -> dict[str, Any]:
         campaign_id=args.campaign_id, include_assignments=True)
 
 
-def build_identity(base_state: dict[str, Any], dev_state: dict[str, Any]) -> dict[str, Any]:
-    """Происхождение сборки: SHA и чистота деревьев обоих репозиториев на момент первого шарда."""
-    return {k: {"commitSha": st["commitSha"], "treeDirty": st["treeDirty"]}
-            for k, st in (("repoBase", base_state), ("repoDevelopment", dev_state))}
+def build_identity(base_state: dict[str, Any], dev_state: dict[str, Any],
+                   runner_info: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Происхождение сборки: SHA и чистота деревьев обоих репозиториев и хэши раннера на момент первого шарда."""
+    identity: dict[str, Any] = {k: {"commitSha": st["commitSha"], "treeDirty": st["treeDirty"]}
+                                for k, st in (("repoBase", base_state), ("repoDevelopment", dev_state))}
+    if runner_info is not None:
+        identity["runner"] = runner_info
+    return identity
 
 
 def check_identity(path: Path, identity: dict[str, Any], out_dir: Path) -> None:
@@ -531,8 +628,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--jobs", type=int, default=2, help="--jobs каждого раннера")
     parser.add_argument("--shard-timeout", type=int, default=3600, help="таймаут одного шарда, с")
     parser.add_argument("--seconds-per-seed", type=float, default=DEFAULT_SECONDS_PER_SEED, help="допущение для оценки длительности")
-    parser.add_argument("--runner-cmd", help="команда раннера вместо `dotnet Sim.Runner.dll` (shlex)")
-    parser.add_argument("--no-build", action="store_true", help="не вызывать dotnet build")
+    parser.add_argument("--runner-cmd", help="команда раннера вместо `dotnet Sim.Runner.dll` (shlex; на Windows без POSIX-экранирования)")
+    parser.add_argument("--runner-commit", help="полный SHA pig-game-development, из которого собран --runner-cmd (обязателен вместе с ним)")
+    parser.add_argument("--no-build", action="store_true", help="не вызывать dotnet build (нужен штамп сборки от этого драйвера, совпадающий с HEAD)")
     parser.add_argument("--dev-repo", default=str(REPO_DIR), help="репозиторий pig-game-development (по умолчанию — этот)")
     parser.add_argument("--base-repo", help="репозиторий pig-game-base (иначе PIG_BASE_REPO или соседний каталог)")
     parser.add_argument("--recount-by", default="", help="кто и чем независимо пересчитал сводные числа (нужно для PASS в verify)")
@@ -576,11 +674,13 @@ def drive(args: argparse.Namespace) -> int:
 
     # Версии раннера/контента — одна на весь прогон (ADR-003): шарды из разных сборок смешивать нельзя.
     base_repo = find_base_repo(args.base_repo, dev_repo)
-    base_state, dev_state = repo_state(base_repo, "pig-game-base"), repo_state(dev_repo, "pig-game-development")
+    base_state = repo_state(base_repo, "pig-game-base", out_dir)
+    dev_state = repo_state(dev_repo, "pig-game-development", out_dir)
     if (base_state["treeDirty"] or dev_state["treeDirty"]) and not args.allow_dirty:
         raise DriverError("грязное дерево: доказательство с него не принимается; закоммитьте или укажите --allow-dirty")
 
-    identity = build_identity(base_state, dev_state)
+    runner, runner_info = runner_command(args, dev_repo)
+    identity = build_identity(base_state, dev_state, runner_info)
     identity_path = out_dir / "build-identity.json"
     check_identity(identity_path, identity, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -593,7 +693,6 @@ def drive(args: argparse.Namespace) -> int:
     log_path = out_dir / "runner.log"
     log_path.touch()
 
-    runner = runner_command(args, dev_repo)
     todo = [s for s in shards if s["index"] not in done_ix]
     print(f"Шардов всего {len(shards)}, готовых {len(done_ix)}, к запуску {len(todo)}", flush=True)
     if args.stop_after_shards is not None:
