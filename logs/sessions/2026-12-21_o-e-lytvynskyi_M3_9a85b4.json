@@ -1,0 +1,280 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4",
+  "date": "2026-12-21",
+  "started_at": "2026-12-21T23:52:02.061353+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "claude-opus-5-6",
+  "orchestrator_effort": "medium",
+  "tasks": [
+    {
+      "at": "2026-12-22T00:21:36.137010+00:00",
+      "task_id": "M3-SIM-ESCAPE-RESUME",
+      "title": "Повторное ревью PR 1457",
+      "summary": "APPROVE на fdc5beaf в GitHub и Flow. Отчёт Unity ревьюером не проверен.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:0:0",
+          "at": "2026-12-22T00:21:36.137010+00:00",
+          "role": "pr-reviewer",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-22T00:21:36.204087+00:00",
+      "task_id": "1.11",
+      "title": "Ревью PR 1494",
+      "summary": "APPROVE на 9eab9153 в GitHub. Во Flow задача blocked.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:1:0",
+          "at": "2026-12-22T00:21:36.204087+00:00",
+          "role": "pr-reviewer",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-22T00:21:36.265362+00:00",
+      "task_id": "REQUIRE-SESSION-STATS",
+      "title": "Ревью PR 1496",
+      "summary": "REQUEST_CHANGES на 1667619a в GitHub. Аренды во Flow нет.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:2:0",
+          "at": "2026-12-22T00:21:36.265362+00:00",
+          "role": "pr-reviewer",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-22T00:21:36.326533+00:00",
+      "task_id": "SELF-REVIEW",
+      "title": "Самопроверка десяти возвращённых PR",
+      "summary": "Готовы 1475, 1476, 1478, 1480, 1481, 1485, 1488. Дефекты в 1474 и 1477, устаревшая инструкция в 1487.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:3:0",
+          "at": "2026-12-22T00:21:36.326533+00:00",
+          "role": "pr-reviewer",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-22T00:21:36.392947+00:00",
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "title": "Исправление PR 1474",
+      "summary": "Локальный коммит 03755d2f, полный прогон 90/90. Ждёт changes во Flow.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:4:0",
+          "at": "2026-12-22T00:21:36.392947+00:00",
+          "role": "tool-engineer",
+          "model": "claudeAgent/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-22T00:21:36.459403+00:00",
+      "task_id": "M3-SIM-LITTER-START",
+      "title": "Исправление PR 1477",
+      "summary": "Локальный коммит 9dd43259, Sim.Core.Tests 2130 passed. Ждёт changes во Flow, затем unity_gate.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-21_o-e-lytvynskyi_M3_9a85b4:5:0",
+          "at": "2026-12-22T00:21:36.459403+00:00",
+          "role": "gameplay-programmer",
+          "model": "claudeAgent/claude-opus-5-6",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "anthropic",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "disabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-21",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "needs-human-only",
+    "limits": {
+      "start_left_pct": 96.0,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-22T00:21:36.675683+00:00"
+}
