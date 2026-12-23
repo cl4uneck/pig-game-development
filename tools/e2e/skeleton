@@ -1,0 +1,76 @@
+#!/usr/bin/env python3.12
+"""C6 contract smoke test. Install tools/recount/requirements.txt first."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/recount"))
+from recount import as_object, finite_number, validate_report
+
+TEST = "Pig.Skeleton.SkeletonTests.TwoPigs"
+
+
+def check_pair(host, client):
+    if host["network"] != client["network"] or not host["network"]["lobby_key"]:
+        raise ValueError("unmatched C6 session")
+    for field in ("contentVersion", "gameVersion", "seeds"):
+        if host["run"][field] != client["run"][field]:
+            raise ValueError(f"mismatched {field}")
+    states = []
+    for role, report in (("host", host), ("client", client)):
+        batch = report["run"]
+        run, = batch["runs"]
+        probe, actual, world_tick = run["route"]
+        point, = run["state_hashes"]
+        if (probe != "C6" or actual != role or batch["mode"] != "game"
+                or batch.get("pig_count") != 2 or run["outcome"] != "completed" or run["errors"]
+                or run["ticks"] < 15 or point["tick"] != run["ticks"] or int(world_tick) < run["ticks"]):
+            raise ValueError(f"invalid C6 {role} evidence")
+        states.append((world_tick, point))
+    if states[0] != states[1]:
+        raise ValueError(f"C6 state mismatch: {states}")
+    return states[0]
+
+
+def main():
+    directory = ROOT / "Reports/C6"
+    directory.mkdir(parents=True, exist_ok=True)
+    xml = directory / "playmode.xml"
+    reports = [directory / f"{role}.json" for role in ("host", "client")]
+    for path in [xml, *reports]:
+        path.unlink(missing_ok=True)
+    game = str(ROOT / "game")
+    env = os.environ.copy()
+    env.pop("UNITY_PROJECT_PATH", None)
+    result = subprocess.run([
+        sys.executable, str(ROOT / "tools/unity_slot.py"), "run", "--project-path", game,
+        "--timeout", "600", "--", "unity", "test", game, "--mode", "PlayMode",
+        "--filter", TEST, "--output", str(xml), "--timeout", "900", "--format", "json",
+        "--", "-logFile", str(directory / "Editor.log")
+    ], env=env, timeout=1620)
+    if result.returncode:
+        return result.returncode
+    case, = ET.parse(xml).iter("test-case")
+    if case.get("fullname") != TEST or case.get("result") != "Passed":
+        raise ValueError("missing successful C6 PlayMode result")
+    pair = []
+    for path in reports:
+        with path.open(encoding="utf-8-sig") as source:
+            report = json.load(source, object_pairs_hook=as_object, parse_float=finite_number,
+                               parse_constant=finite_number)
+        print(path.name, "schema + recount OK", validate_report(report))
+        pair.append(report)
+    tick, point = check_pair(*pair)
+    print(f"C6 OK world_tick={tick} hash={point['hash']} pigs=2")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, ArithmeticError, ET.ParseError, subprocess.TimeoutExpired) as exc:
+        sys.exit(f"C6 FAIL: {exc}")

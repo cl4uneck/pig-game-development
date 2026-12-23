@@ -1,18 +1,19 @@
 Closes cl4uneck/pig-game-development#<N>
 
-## Что сделано
+## Change
 
-## Проверки
-Команды и коды возврата (тесты, `unity_meta_check`, `git diff --check` — по категориям диффа, `AGENTS.md` §8 п. 2).
+- Task ID and scope
+- Outcome, limitations and rollback
 
-<!-- Для game/** или sim/** автор запускает локально python3 tools/checks/unity_gate.py без сокращения шагов. Обнови после каждого изменения головы. Для прочих PR удали строку. -->
-Unity: SHA `<head>` · отчёт (`gate.json`, XML тестов и логи) <вложение или ссылка без личных данных и секретов> · статус `<status>` · код `<exit_code>`
+## Verification
 
-## Остаток
-<!-- Только для частичной поставки: строка `Refs` вместо `Closes` в первой строке. Иначе удали раздел.
-Каждый невыполненный критерий — пункт списка со статусом в конце:
-- <критерий> — можно делать
-- <критерий> — ждёт: #<N> | [<ID задачи>] | <YYYY-MM-DD>
-После слияния `tools/swarm_queue.py unblock --apply` переводит задачу по этому разделу (AGENTS.md §8 п. 1). -->
+- Tested head SHA
+- Commands and exit codes
+- Sanitized evidence and independent review
+- Human decision, if required
 
-<!-- swarm:pr {"task_id":"","issue":0,"session":""} -->
+<!-- For game/** or sim/** changes include the clean-head Unity gate result, exit code and sanitized report for this SHA. Repeat after every head change. Never include local credentials, journal contents or private paths. -->
+
+## Remaining work
+
+<!-- For partial delivery change Closes to Refs and list each outstanding criterion, dependency and next step. Record the checkpoint through Flow. Delete this section for complete delivery. -->
