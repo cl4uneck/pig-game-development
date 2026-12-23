@@ -2,7 +2,7 @@
 
 Правила — [AGENTS.md](../AGENTS.md) §8 п. 4 (упрощение 12.12.2026). Ревью короткое: проверяем то, что может навредить, остальное — замечания. Модель ревьюера любая; ревьюер — участник, не автор PR.
 
-Субагент `pr-reviewer` работает read-only. В первой сдаче верни заполненный блок `REVIEW_BODY` по форме ниже с вердиктом на проверенном SHA. Менеджер принимает и публикует вердикт. Слияние выполняет менеджер по §8 п. 5 (`--merge` в `pig-game-development`, `--squash` в `pig-game-base`).
+The reviewer returns a read-only `REVIEW_BODY` on the exact head. The authorized participant records the decision via Flow and separately publishes it when permitted. Follow AGENTS §8 for publication gates.
 
 - **PR / SHA головы:** `#<N>` @ `<full-sha>`
 - **Задача / автор PR:** `cl4uneck/pig-game-development#<N>` (`<ID роадмапы>`) / `<handle>`

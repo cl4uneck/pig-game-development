@@ -2,7 +2,7 @@
 name: Задача агенту
 about: Одна задача для агента с типом, «готово» и доказательствами
 title: "[<type>] <что сделать>"
-labels: ["type:code", "status:ready"]
+labels: ["type:code"]
 assignees: []
 ---
 
@@ -30,7 +30,7 @@ assignees: []
 
 - [ ] Все проверки из `tools/dod/<type>.yaml` зелёные, манифест `.evidence/<issue>/manifest.json` приложен.
 - [ ] У каждой новой проверки есть красный прогон на подложенной ошибке.
-- [ ] Если PR вне зоны самослияния, агент другого участника проверил текущий SHA. Вердикт опубликован в GitHub по [AGENTS.md §8](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main).
+- [ ] An independent participant verified the current SHA under [AGENTS.md §8](../../AGENTS.md).
 - [ ] Приёмка человека: <S | O | C | не нужна>. Если нужна, приложен ответ человека.
 
 ## Ресурсы
