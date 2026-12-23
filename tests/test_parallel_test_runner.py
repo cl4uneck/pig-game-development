@@ -14,7 +14,7 @@ from unittest.mock import patch
 from tools import parallel_test_runner as runner
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import swarm_lib
+import session_events
 
 
 PASSING_SUITE = """
@@ -57,17 +57,17 @@ class ParallelTestRunnerTests(unittest.TestCase):
             import sys
             import unittest
             sys.path.insert(0, {str(tools_dir)!r})
-            import swarm_lib
+            import session_events
 
             class Suite(unittest.TestCase):
                 def test_events(self):
-                    event = swarm_lib.make_event('claim', 'test/repo', 1, 'test', 'test', 'test')
-                    swarm_lib.emit_event(event)
-                    self.assertTrue(swarm_lib.emit_event(event, {str(explicit_log)!r}))
+                    event = session_events.make_event('claim', 'test/repo', 1, 'test', 'test', 'test')
+                    session_events.emit_event(event)
+                    self.assertTrue(session_events.emit_event(event, {str(explicit_log)!r}))
         """)
         with patch.dict(os.environ, {"PIG_SESSION_LOG": str(parent_log)}):
-            parent_event = swarm_lib.make_event('claim', 'test/repo', 2, 'parent', 'test', 'test')
-            self.assertTrue(swarm_lib.emit_event(parent_event))
+            parent_event = session_events.make_event('claim', 'test/repo', 2, 'parent', 'test', 'test')
+            self.assertTrue(session_events.emit_event(parent_event))
             original = parent_log.read_bytes()
             for args in ((), ("--full-gate",)):
                 with self.subTest(args=args):
@@ -318,8 +318,8 @@ class ParallelTestRunnerTests(unittest.TestCase):
             ("--changed-files", "tests/test_alpha.py", names[:2]),
             ("--changed-files", r"tools\alpha.py", names[:2]),
             ("--changed-files", "tools/alpha.py,tests/test_beta.py", names),
-            ("--changed-files", "tools/alpha.py,tools/swarm_lib.py", names),
-            ("--changed-files", "tools/swarm_rules.py", names),
+            ("--changed-files", "tools/alpha.py,tools/session_events.py", names),
+            ("--changed-files", "tools/review_policy.py", names),
             ("--changed-files", "tools/unknown.py", names),
             ("--changed-files", "README.md", names),
         ]
