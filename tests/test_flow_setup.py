@@ -20,6 +20,37 @@ with patch.object(sys, "path", sys.path.copy()):
 flow = setup.flow
 
 
+class CheckoutVersionTests(unittest.TestCase):
+    def test_review_requires_supported_version_policy(self):
+        rules = json.loads((ROOT / ".orchestration/team.json").read_bytes())
+        answers = {"project": {"id": flow.PROJECT, "mode": "team"}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            team = root / ".orchestration/team.json"
+            team.parent.mkdir()
+
+            def git(*args, **kwargs):
+                command = args[0]
+                if "rev-parse" in command:
+                    body = b"a" * 40
+                elif command[-1].endswith("team.json"):
+                    body = json.dumps(rules).encode()
+                else:
+                    body = json.dumps(answers).encode()
+                return type("Result", (), {"stdout": body})()
+
+            with patch.object(setup, "ROOT", root), patch.object(setup.subprocess, "run", side_effect=git):
+                for version in ("=1.6.1", "~1.6.1", "~1.6.0", "^1.6.1", ">=1.6.1 <1.7.0"):
+                    with self.subTest(version=version):
+                        rules["flowVersion"] = version
+                        team.write_text(json.dumps(rules), encoding="utf-8")
+                        if version in ("=1.6.1", "~1.6.1"):
+                            setup.checkout()
+                        else:
+                            with self.assertRaisesRegex(flow.Refused, "REVIEW_TEAM_RULES"):
+                                setup.checkout()
+
+
 class SetupTests(unittest.TestCase):
     def setUp(self):
         stack = contextlib.ExitStack()

@@ -156,7 +156,7 @@ def checkout():
     require(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha), "UNPINNED_REPOSITORY")
     rules = parse_json(git("show", sha + ":.orchestration/team.json"))
     require(rules == parse_json(regular(ROOT / ".orchestration/team.json").read_bytes())
-            and rules["projectId"] == PROJECT and rules["flowVersion"] == "=" + VERSION
+            and rules["projectId"] == PROJECT and rules["flowVersion"] in ("=" + VERSION, "~1.6.1")
             and rules["journal"]["delivery"] == "team-receiver", "REVIEW_TEAM_RULES")
     answers = parse_json(git("show", sha + ":docs/flow/setup.example.json"))
     require(answers["project"]["id"] == PROJECT and answers["project"]["mode"] == "team", "TEAM_REQUIRED")
