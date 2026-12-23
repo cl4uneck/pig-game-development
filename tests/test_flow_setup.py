@@ -479,7 +479,7 @@ class SetupTests(unittest.TestCase):
         self.pins.update({k: self.data[k] for k in ("archiveSha256", "manifestSha256")})
 
         def source(home):
-            return setup.private_json(home / "flow-manifest.json")["sourceSha"]
+            return json.loads((home / "flow-manifest.json").read_bytes())["sourceSha"]
 
         def runtime(home):
             def cli(*args):
@@ -545,6 +545,9 @@ class SetupTests(unittest.TestCase):
             result = self.upgrade("--archive", str(self.archive), rc=1)
             self.assertEqual(result["code"], "WATCH_INSTALL_FAILED")
             self.assertEqual(self.active.read_bytes(), before)
+            if os.name != "nt":
+                for path in (self.active, self.profile / "profile.json"):
+                    self.assertEqual(path.stat().st_mode & 0o077, 0)
             self.assertTrue(runtime(flow.verify_release())("coordinate", "--op", "list")["active"])
             self.assertTrue(self.upgrade()["ready"])
             self.assertEqual(source(flow.verify_release()), "4" * 40)
