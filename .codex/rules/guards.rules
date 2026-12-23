@@ -199,5 +199,5 @@ prefix_rule(
 # `gh pr merge 12 --admin|--auto`, `.../reviews/ID/dismissals`, `git push origin
 # :claim/N`, `git push --delete origin claim/N`, unity under an absolute path.
 # They are blocked by the shared PreToolUse hook (.claude/hooks/guard_bash.py)
-# and by permissions.deny in .claude/settings.json. Claim locks claim/* are changed
-# only by tools/swarm_claim.py.
+# and by permissions.deny in .claude/settings.json.
+# Historical claim/* refs must remain read-only.
