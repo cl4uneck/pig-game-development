@@ -72,11 +72,11 @@
 
 ## Ревью и слияние PR
 
-Порядок описан в [AGENTS.md §8, п. 4–6](../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main) и [ADR-017](https://github.com/cl4uneck/pig-game-base/blob/main/decisions/adr/ADR-017-swarm-simplification.md).
+Follow [AGENTS.md §8](../../AGENTS.md) and the [Flow procedure](../flow/README.md) for the current submission.
 
 1. Зафиксируйте ответ человека по карточке и приложите к PR результаты проверок.
-2. За пределами зоны самослияния PR проверяет один агент другого участника. Он передаёт менеджеру вердикт на проверенном SHA по [шаблону ревью](../../templates/pr-review.md). Менеджер публикует в GitHub `APPROVE` или `REQUEST_CHANGES`.
-3. Менеджер сливает открытый PR в `main` при отсутствии конфликтов, красных проверок, метки `human-gate` и `REQUEST_CHANGES` на текущей голове. PR должен попасть в зону самослияния или иметь `APPROVE` другого участника на текущей голове. Для репозитория разработки используется следующая команда.
+2. An independent participant provides a [review](../../templates/pr-review.md) for the exact submitted head. The evidence collector checks all required results before the human approval step.
+3. A separately authorized manager may merge the tested SHA only after approval, when all required checks pass and no conflicts, changes requested or human gate remain.
 
    `gh pr merge <PR> --repo cl4uneck/pig-game-development --merge --delete-branch --match-head-commit <SHA>`
 

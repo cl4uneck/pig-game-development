@@ -33,7 +33,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / ".agents/skills/continue-work/scripts"))
+sys.path.insert(0, str(ROOT / "tools"))
 from checks.common import machine_label  # noqa: E402
 from unity_slots import parse_machines, total_slots  # noqa: E402
 
