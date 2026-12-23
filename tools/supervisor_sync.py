@@ -22,7 +22,7 @@ from log_session import estimate_cost_usd, is_banned_subagent_model, is_historic
 from stats_roadmap import ROADMAP, STAGES, canonical_stage, gate_label, load_gates
 from session_usage import reports
 from t3_usage import api_summary, render_usage
-import swarm_stats
+import session_stats
 
 START_MARKER = "<!-- STATS:START -->"
 END_MARKER = "<!-- STATS:END -->"
@@ -46,7 +46,7 @@ def normalize_task_id(value: object) -> str | None:
 
 
 def load_limits(root: Path) -> dict:
-    path = root / "tools" / "swarm_config.json"
+    path = root / "tools" / "team_config.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -68,9 +68,9 @@ LIMIT_LABELS = (
 
 
 def limits_text(limits: dict) -> str:
-    """Текст о пределах строится из swarm_config.json: число, `null` (снят) или нет ключа (нет данных)."""
+    """Текст о пределах строится из team_config.json: число, `null` (снят) или нет ключа (нет данных)."""
     if not limits:
-        return "Лимиты параллельности: нет данных в `tools/swarm_config.json`"
+        return "Лимиты параллельности: нет данных в `tools/team_config.json`"
     parts = []
     for key, capped, free in LIMIT_LABELS:
         if key not in limits:
@@ -81,7 +81,7 @@ def limits_text(limits: dict) -> str:
             parts.append(f"до {limits[key]} {capped}")
         else:
             parts.append(f"{free}: нет данных")
-    return f"Лимиты параллельности по `tools/swarm_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
+    return f"Лимиты параллельности по `tools/team_config.json`: {'; '.join(parts)}; см. `{CALIBRATION_DOC}`"
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -289,7 +289,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     full_cost_total = 0.0
 
     sessions = [json.loads(path.read_text(encoding="utf-8")) for path in session_files]
-    swarm_stats.canonicalize_handles(sessions, profiles)
+    session_stats.canonicalize_handles(sessions, profiles)
     home = home_resources(root)
     milestones = defaultdict(lambda: {"sessions": 0, "tasks": 0, "done": 0, "sec": 0, "models": Counter()})
     roles = defaultdict(Counter)
@@ -301,7 +301,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     first = {}
 
     def observe(metric, value):
-        stamp = swarm_stats.parse_iso(value)
+        stamp = session_stats.parse_iso(value)
         if stamp:
             day = stamp.astimezone(timezone.utc).date().isoformat()
             first[metric] = min(day, first.get(metric, day))
@@ -521,7 +521,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
             prof["top_effort"] = top_e
             prof["models_breakdown"] = {f"{m} ({e})": c for (m, e), c in counts.most_common()}
 
-    events = swarm_stats.collect_events(sessions)
+    events = session_stats.collect_events(sessions)
     for event in events:
         observe("swarm", event.get("at"))
         if event.get("type") in {"claim", "pr_open", "review", "merge", "return", "takeover", "needs_human", "friction"}:
@@ -541,8 +541,8 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
         "active_milestones": [name for name in STAGES if name in active_milestones],
         "total_sessions": total_sessions,
         "parallel_stats": parallel_stats,
-        "swarm": swarm_stats.compute_metrics(events, sessions),
-        "frictions": swarm_stats.compute_frictions(events),
+        "swarm": session_stats.compute_metrics(events, sessions),
+        "frictions": session_stats.compute_frictions(events),
         "period": f"{min(dates)} — {max(dates)}" if dates else "н/д",
         "machines": machines,
         "milestones": milestones, "roles": roles, "models": models, "stops": stops,
@@ -592,7 +592,7 @@ def t3_delivery(sessions, profiles, snapshots):
     latest = {}
     for session in sessions:
         handle = session.get("contributor")
-        stamp = swarm_stats.parse_iso(session.get("finished_at"))
+        stamp = session_stats.parse_iso(session.get("finished_at"))
         if not stamp or handle not in profiles or not isinstance(session.get("t3"), dict):
             continue
         if handle not in latest or stamp > latest[handle][0]:
@@ -796,10 +796,10 @@ def render_flow(lines, summary):
         ("События роя", sw["events_total"], f"Клеймы {claims} · слияния {sw['tasks_merged']} · ревью {reviews}"),
         ("Возвраты", sw["returns"], f"{percent(sw['pr_return_share'])} открытых PR"),
     ]
-    for key, label in zip(swarm_stats.PARTS, ("claim → PR", "PR → 1-е ревью", "ревью → merge", "claim → merge")):
+    for key, label in zip(session_stats.PARTS, ("claim → PR", "PR → 1-е ревью", "ревью → merge", "claim → merge")):
         part = sw["parts"][key]
-        med = swarm_stats.fmt_dur(part["median_sec"]) if part["n"] else "н/д"
-        tail = swarm_stats.fmt_dur(part["p90_sec"]) if part["n"] else "н/д"
+        med = session_stats.fmt_dur(part["median_sec"]) if part["n"] else "н/д"
+        tail = session_stats.fmt_dur(part["p90_sec"]) if part["n"] else "н/д"
         rows.append((label, f"Медиана {med}", f"p90 {tail} · n = {part['n']}"))
     stops = " · ".join(f"{cell(reason)} {n}" for reason, n in summary["stops"].most_common())
     rows.extend([
@@ -854,7 +854,7 @@ def efficiency_rows(summary):
                 tokens = format_int(round(stats["tokens"] / merged)) + f" ({stats['reported']}/{stats['runs']})"
             cost = cost_cell(stats["cost"] / merged, stats["known"], stats["runs"])
         yield (f"`{cell(handle, code=True)}`", person["claims"], merged, person["reviews"], person["returns"], person["takeovers"],
-               swarm_stats.fmt_dur(person["claim_to_merge_median_sec"]), tokens, cost)
+               session_stats.fmt_dur(person["claim_to_merge_median_sec"]), tokens, cost)
 
 
 MODEL_HEADER = "Модель | Запуски | Активное время | Доля | API-оценка"
@@ -915,7 +915,7 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     ts, cs = summary["task_stats"], summary["cost_stats"]
     sw, people = summary["swarm"]["swarm"], summary["swarm"]["participants"]
     cycle = sw["parts"]["claim_to_merge"]
-    timing = (f"{swarm_stats.fmt_dur(cycle['median_sec'])} · p90 {swarm_stats.fmt_dur(cycle['p90_sec'])}"
+    timing = (f"{session_stats.fmt_dur(cycle['median_sec'])} · p90 {session_stats.fmt_dur(cycle['p90_sec'])}"
               if cycle["n"] else "н/д")
     sessions = summary["total_sessions"]
     lines = ["## 📊 Статистика проекта", "",

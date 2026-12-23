@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Собирает локальный план карточек в формате swarm_seed.py."""
+"""Собирает локальный план карточек без публикации."""
 
 import json
 import sys
 
 sys.dont_write_bytecode = True
 
-from validate_backlog import command_parser, swarm_seed, validate
+from validate_backlog import command_parser, card_validation, validate
 
 
 def main() -> int:
@@ -19,7 +19,7 @@ def main() -> int:
         return 1
 
     tasks, excluded = [], []
-    for task in swarm_seed.topo_order(data["tasks"]):
+    for task in card_validation.topo_order(data["tasks"]):
         if task["status"] in ("done", "deferred"):
             excluded.append(task)
         else:

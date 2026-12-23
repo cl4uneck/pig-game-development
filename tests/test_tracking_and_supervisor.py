@@ -26,9 +26,10 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             shutil.copy2(ROOT / fname, self.tmp / fname)
         (self.tmp / "tools").mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools" / "pricing.json", self.tmp / "tools" / "pricing.json")
-        shutil.copytree(ROOT / "templates", self.tmp / "templates")
-        if (ROOT / "tools" / "swarm_config.json").is_file():
-            shutil.copy2(ROOT / "tools" / "swarm_config.json", self.tmp / "tools" / "swarm_config.json")
+        for folder in ("templates", ".agents", ".orchestration"):
+            shutil.copytree(ROOT / folder, self.tmp / folder)
+        if (ROOT / "tools" / "team_config.json").is_file():
+            shutil.copy2(ROOT / "tools" / "team_config.json", self.tmp / "tools" / "team_config.json")
         if (ROOT / ".github").is_dir():
             shutil.copytree(ROOT / ".github", self.tmp / ".github")
         if (ROOT / "docs").is_dir():  # цели ссылок из library.md/AGENTS.md (docs/swarm/calibration.md)
@@ -38,12 +39,12 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_invalid_event_target_reports_loss_without_overwriting(self):
-        import swarm_lib
+        import session_events
         log = self.tmp / "session.json"
         log.write_text("[]")
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
-            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+            self.assertFalse(session_events.emit_event({"type": "stop"}, log))
         self.assertIn(str(log), errors.getvalue())
         self.assertEqual(log.read_text(), "[]")
 
@@ -340,7 +341,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         data = json.loads(sfile.read_text(encoding="utf-8"))
         self.assertEqual(len(data["swarm_events"]), 2)
         self.assertEqual(data["swarm_events"][0]["machine"], "o-mac")  # inherited from the session
-        self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
+        self.assertEqual(data["swarm"], {"skill": "flow", "stop_reason": "quota",
                                          "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
         self.assertEqual(list(sfile.parent.glob("*.tmp")), [])
 
@@ -354,15 +355,12 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(json.loads(sfile.read_text(encoding="utf-8"))["schema_version"], 2)
 
     def test_emit_event_compatible_format(self) -> None:
-        try:
-            import swarm_lib
-        except ImportError:
-            self.skipTest("swarm_lib is not available")
+        import session_events
         import os
         sfile = self._init("sw_emit")
         os.environ["PIG_SESSION_LOG"] = str(sfile)
         try:
-            self.assertTrue(swarm_lib.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
+            self.assertTrue(session_events.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
                                                   "task_id": "A", "actor": "l", "machine": None, "details": {}}))
         finally:
             os.environ.pop("PIG_SESSION_LOG", None)
@@ -697,7 +695,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("до 4 тасков", capped)
         self.assertIn("до 6 субагентов на сессию", capped)
         self.assertNotIn("сняты", capped)
-        (self.tmp / "tools" / "swarm_config.json").write_text(
+        (self.tmp / "tools" / "team_config.json").write_text(
             json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None, "subagents_per_session": 6}}), encoding="utf-8")
         summary, _ = supervisor_sync.aggregate(self.tmp)
         text = supervisor_sync.render_stats_markdown(summary)
