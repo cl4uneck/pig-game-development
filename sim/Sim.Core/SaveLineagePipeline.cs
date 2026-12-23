@@ -129,7 +129,8 @@ namespace Sim.Core
                 if (!lineage.IsSuccess)
                     return Fail(lineage.ErrorCode, lineage.ErrorMessage, migrated.Logs);
 
-                string? problem = FindCommittedConflict(profile)
+                string? problem = FindUnknownStatus(profile)
+                    ?? FindCommittedConflict(profile)
                     ?? FindActiveRunFarmMismatch(profile)
                     ?? (legacy != null ? FindLoss(legacy, profile, migrated.Logs) : null);
                 if (problem != null)
@@ -271,6 +272,19 @@ namespace Sim.Core
         {
             [DataMember(Name = "snapshot")]
             public string? Snapshot { get; set; }
+        }
+
+        // DeserializeV2 keeps any stored integer as the status; an unknown one would carry no event key
+        // and slip past the conflict check, so the same outcome could be paid again.
+        private static string? FindUnknownStatus(MigratedProfileV2 profile)
+        {
+            foreach (MigratedHistoryEntryV2 entry in profile.History)
+            {
+                if (entry.Status != MigrationRecordStatus.CommittedLegacy &&
+                    entry.Status != MigrationRecordStatus.LegacyUnresolved)
+                    return "Incompatible history entry '" + entry.EntryId + "': unknown status " + (int)entry.Status + ".";
+            }
+            return null;
         }
 
         private static string? FindActiveRunFarmMismatch(MigratedProfileV2 profile)

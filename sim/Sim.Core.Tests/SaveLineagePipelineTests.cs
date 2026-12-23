@@ -206,6 +206,46 @@ public sealed class SaveLineagePipelineTests
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData(99)]
+    [InlineData(2)]
+    [InlineData(-1)]
+    public void UnknownHistoryStatusIsRejectedOnReadAndWriteAndFilesStayByteIdentical(int status)
+    {
+        var migrated = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        SaveEnvelope healthy = migrated.Value.Envelope;
+        string payload = healthy.Payload;
+        const string committed = "\"status\":0";
+        int at = payload.IndexOf(committed, StringComparison.Ordinal);
+        Assert.True(at >= 0);
+        // Recompute the checksum so only the status check can reject the envelope.
+        SaveEnvelope tampered = healthy.WithUpdatedState(2, "c1",
+            payload.Remove(at, committed.Length).Insert(at, "\"status\":" + status));
+        Assert.True(tampered.Validate().IsSuccess);
+
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, tampered);
+        byte[] before = File.ReadAllBytes(path);
+        AssertRejected(SaveLineagePipeline.Read(path, "c1"));
+        AssertRejected(SaveLineagePipeline.MigrateFile(path, "c1"));
+        AssertRejected(SaveLineagePipeline.Write(path, tampered));
+        Assert.Equal(before, File.ReadAllBytes(path));
+
+        // A healthy slot must not be overwritten by the incompatible envelope either.
+        WriteFile(slot, healthy);
+        byte[] healthyBytes = File.ReadAllBytes(path);
+        AssertRejected(SaveLineagePipeline.Write(path, tampered));
+        Assert.Equal(healthyBytes, File.ReadAllBytes(path));
+
+        void AssertRejected(SaveOperationResult<SaveLineageMigration> result)
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+            Assert.Contains("unknown status " + status, result.ErrorMessage);
+        }
+    }
+
     [Fact]
     public void WriteMigratesLegacyEnvelopeToCurrentSchemaAndRunSavePassesThrough()
     {
