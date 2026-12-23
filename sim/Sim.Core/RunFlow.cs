@@ -281,6 +281,9 @@ namespace Sim.Core
             if (day > RunScoringCalculator.MaxFarmDays)
                 throw new FormatException($"RunFlow day {day} is outside 1..{RunScoringCalculator.MaxFarmDays}.");
 
+            if (state == RunFlowState.NightWrite && phase != DayPhase.FreeTime)
+                throw new FormatException("NightWrite requires FreeTime.");
+
             switch (state)
             {
                 case RunFlowState.StageDay:

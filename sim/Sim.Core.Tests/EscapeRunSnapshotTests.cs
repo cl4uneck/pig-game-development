@@ -253,7 +253,9 @@ public sealed class EscapeRunSnapshotTests
         Reject(FlowBytes(RunFlowState.StageDay, day: 181));
         Reject(FlowBytes(RunFlowState.StageDay, phase: DayPhase.Freedom, endReason: 0));
         Reject(FlowBytes(RunFlowState.StageDay, phase: DayPhase.Freedom, groupEnding: 1));
-        Reject(FlowBytes(RunFlowState.NightWrite, groupEnding: 1));
+        Reject(FlowBytes(RunFlowState.NightWrite, phase: DayPhase.FreeTime, groupEnding: 1));
+        foreach (var phase in new[] { DayPhase.Feeding, DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning })
+            Reject(FlowBytes(RunFlowState.NightWrite, phase: phase));
         Reject(FlowBytes(RunFlowState.Generation, stage: 1));
         Reject(FlowBytes(RunFlowState.Generation, killTestNotCounted: 1));
         Reject(FlowBytes(RunFlowState.GenerationError, stage: 2));
@@ -280,6 +282,11 @@ public sealed class EscapeRunSnapshotTests
             killTestNotCounted: 1)).KillTestNotCounted);
         Assert.Equal(RunFlowState.SessionClosed, RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.SessionClosed,
             stage: 1, day: 3, phase: DayPhase.Cleaning, wariness: 2, groupEnding: 1)).State);
+        byte[] nightWrite = FlowBytes(RunFlowState.NightWrite, phase: DayPhase.FreeTime);
+        var restoredNightWrite = RunFlowSnapshot.Deserialize(nightWrite);
+        Assert.Equal(RunFlowState.NightWrite, restoredNightWrite.State);
+        Assert.Equal(DayPhase.FreeTime, restoredNightWrite.Phase);
+        Assert.Equal(nightWrite, restoredNightWrite.Serialize());
     }
 
     [Fact]
