@@ -10,19 +10,34 @@ Status (2026-12-19): Flow Team is the sole development queue. Use the team's sha
 
 ## Connect or update one computer
 
-Use the trusted primary checkout at the reviewed commit. Save current work and the latest lease receipt first. Back up your private profile and stop any old delivery worker before replacing its release. For an update, reuse your own dedicated Team profile, including its journal and installation ID. On a different computer create a fresh profile. Never copy profiles or credentials between participants. A GitHub assignee or a historical claim alone grants no lease.
+Use the trusted primary checkout at the reviewed commit. Save current work and the latest lease receipt first. Back up your private profile and finish open T3 runs before replacing its release. For an update, reuse your own dedicated Team profile, including its journal and installation ID. On a different computer create a fresh profile. Never copy profiles or credentials between participants. A GitHub assignee or a historical claim alone grants no lease.
+
+### Upgrade an existing installation
+
+Run this from the reviewed checkout with old environment overrides unset.
+
+```sh
+python3 tools/flow_setup.py --upgrade
+```
+
+The installer reads the active profile from the private activation record and the settings path from its sibling `setup-meta.json`. For an older installation it looks for a restricted `settings.json` beside the profile. If necessary, pass `--config "$SETTINGS"` once. Leave old archive fields alone. Upgrades use the [release pins](../../.orchestration/flow-release.json) at the reviewed commit. A verified installation or matching cached archive avoids downloading. Otherwise the installer requests `/v1/release` from the HTTPS coordinator using your coordinator credential. It refuses redirects and verifies the archive, manifest and runtime files. For offline package transfer, append `--archive "<ABSOLUTE_ARCHIVE_PATH>"`. Activation still needs an authenticated coordinator check.
+
+With unchanged canonical Team rules, matching registered suites and valid unchanged telemetry consent, the installer checks the coordinator identity and availability before updating the runtime and refreshes an existing login service automatically. A new service requires a separate confirmation in `--interactive` mode. Non-interactive runtime updates skip new installations even with `--install-watch`. It keeps the old release. If a runtime-only watch refresh fails, the installer restores both the profile and the active release. Retry the upgrade after fixing the service error. On `DEFERRED_T3_OFFLINE`, start the profile's T3 server or personally verify there are no open runs before retrying with `--no-active-t3-runs`. During rules acceptance, `--upgrade --interactive` asks for this confirmation separately. If settings are missing, runtime-only updates require a saved participant identity and matching consent.
+
+A nonzero `consent_required` preview leaves the active release unchanged. Even a change to `flowVersion` alone needs fresh Team approval. Check the changed sections and test commands. A person can complete the review in a terminal with `python3 tools/flow_setup.py --upgrade --interactive`. Review Team rules when changed, then the telemetry contract, recipient and changes. Answer each prompt explicitly. Login service installation or refresh is a separate choice. Agents must stop at the preview and must never supply consent or pipe answers.
+
+For separate human decisions, use `python3 tools/flow_setup.py --upgrade --accept-rules "<RULES_DIGEST>"` and then `python3 tools/flow_setup.py --upgrade --accept-telemetry "<TELEMETRY_DIGEST>"` with the displayed digests. A telemetry-only change starts at the second review. Approval of rules updates the profile even if delivery is later declined. Finish the review before resuming work. A checkout change during pending telemetry review restarts rules review. A conflicting registered test command requires operator review. Replacement preserves local write, block and snapshot paths, actions, test suite selections and limits. On `REVIEW_LOCAL_RESTRICTIONS`, compare the previous and proposed effective review requirements. Setup cannot reproduce custom review settings and stops before approval. Deterministic profiles stay deterministic. On `REVIEW_MODEL_SETTINGS`, review execution modes, role assignments and the local model catalog before retrying.
+
+If delivery status or the probe fails after enablement, keep the private settings and retry `--upgrade`. With the same agreement, setup resumes verification without enabling delivery again or moving the event boundary.
 
 ### Private settings
 
-Use Git, Node.js 24+ and the project's Python 3 environment. Obtain the approved Flow 1.6.0 archive and both SHA-256 pins from the operator over authenticated channels. Verify the expected pins independently of the archive. Ask for your own coordinator and receiver credentials for this project. Store each token in a separate file. Never include tokens in arguments or JSON.
+Use Git, Node.js 24+ and the project's Python 3 environment. Use the reviewed repository release pins for automatic download. Ask for your own coordinator and receiver credentials for this project. Store each token in a separate file. Never include tokens in arguments or JSON.
 
-Create a private directory outside every checkout. Keep the archive, both token files and a UTF-8 JSON settings file there. On Linux and macOS use owner-only permissions (0700 for the directory, 0600 for files). On Windows use a short directory under your protected user profile, with access limited to your account, SYSTEM and Administrators. Use absolute paths with forward slashes or escaped backslashes. Use the two approved HTTPS origins with no path, query or credentials. The following example contains placeholders only.
+Create a private directory outside every checkout. Keep both token files and a UTF-8 JSON settings file there. On Linux and macOS use owner-only permissions (0700 for the directory, 0600 for files). On Windows use a short directory under your protected user profile, with access limited to your account, SYSTEM and Administrators. Use absolute paths with forward slashes or escaped backslashes. Use the two approved HTTPS origins with no path, query or credentials. The following example contains placeholders only.
 
 ```json
 {
-  "archive": "<ABSOLUTE_ARCHIVE_PATH>",
-  "archiveSha256": "<TRUSTED_ARCHIVE_SHA256>",
-  "manifestSha256": "<TRUSTED_MANIFEST_SHA256>",
   "profile": "<ABSOLUTE_DEDICATED_PROFILE_PATH>",
   "actor": "<YOUR_COORDINATOR_LOGIN>",
   "coordinator": "https://coordinator.example.invalid",
@@ -32,6 +47,8 @@ Create a private directory outside every checkout. Keep the archive, both token 
   "recipient": "<APPROVED_TEAM_NAME>"
 }
 ```
+
+For a first install use `--config "$SETTINGS"` at each step below. Add `--archive "<ABSOLUTE_ARCHIVE_PATH>"` for a locally supplied package. Older configurations with explicit `archive`, `archiveSha256` and `manifestSha256` remain supported in this mode.
 
 Supply a new profile directory name under the private directory or your existing dedicated profile. Apply the same permissions to existing files and directories. Set `SETTINGS` to the absolute JSON path. Use `python3` on Linux and macOS. In Windows PowerShell use `py -3` and set `$SETTINGS` in your current shell. Unset any old `FLOW_HOME`, `FLOW_MANIFEST_SHA256` and `T3_FLOW_PROFILE` overrides, including in the environment used by Git hooks.
 
@@ -63,7 +80,9 @@ Supply a new profile directory name under the private directory or your existing
 
 Never let an agent give consent for a person. If terms change, start with preview again. Withhold approval and stop Team work if either policy is unacceptable. Never fall back to Solo. Check that the live coordinator returns your own actor, is active and accepts the proposed rules hash before resuming an assignment.
 
-The installer records your verified path, profile and manifest pin in a private `.180-days-flow/active.json` under your home directory. It keeps the old runtime. A matching cache is checked on every launch. You can then omit both archive fields from the settings for future updates to the same release. Supplying any explicit environment override disables automatic discovery. For a manual environment set all three variables above to the verified release directory, trusted manifest digest and private profile respectively.
+On `MISSING_PREVIOUS_ACTIVATION`, restore `.180-days-flow/active.json` from a trusted private backup for this profile and retry `--upgrade`. Without a backup, ask the operator to verify the previous release and restore activation. Do not infer its manifest pin from a cache directory name or source SHA.
+
+The installer records only your verified runtime path, profile and manifest pin in a private `.180-days-flow/active.json` under your home directory. The private `setup-meta.json` beside it stores the settings file path. It keeps the old runtime. A matching cache is checked on every launch. Supplying any explicit environment override disables automatic discovery. For a manual environment set all three variables above to the verified release directory, trusted manifest digest and private profile respectively.
 
 ### Delivery and recovery
 
@@ -112,6 +131,8 @@ python3 tools/flow.py submit --input "$SUBMIT_REQUEST" --worktree "$TASK_WORKTRE
 ```
 
 Use a clean linked worktree on `task/<issue-number>-<slug>` at the verified base. The coordinator checks the branch and records its base on `start`. Open the separately authorized PR before submitting its number with the new head. Keep renewing independently during long checks. Check the current assignment before writing or resuming. Refresh the request from the current result after a handoff. If the assignment is no longer yours or a request times out, inspect `list` and reconcile before retrying. Never invent a fence, change the assignee locally or infer ownership from GitHub labels.
+
+After `submit` releases the author's working slot, `review`, `evidence`, `approve`, and `finish` do not require an active working lease. A `review --verdict changes` moves the task to `rework`, reserved for its owner until `resume` -> `start` -> `submit`.
 
 ## Task branch pushes
 
@@ -162,3 +183,7 @@ If setup reports an invalid suite, compare the entry point, arguments and requir
 ## Dashboard access
 
 Open the HTTPS dashboard address received privately from the operator. Use your own authorized Google account. A viewer can see only granted projects. Ask the operator to verify your viewer grant if sign-in fails. A receiver token grants no browser access. Compare the latest installation's delivered totals and receipt times with `python3 tools/flow.py status` and `python3 tools/flow.py telemetry-test`. Offline events are visible locally until acknowledged. The dashboard cannot assign tasks or approve changes.
+
+## Dashboard widgets
+
+The manifest at [dashboard-widgets.json](dashboard-widgets.json) declares `roadmap-progress` for progress and bottlenecks and `milestones` for gates, task counts, failed runs, technical debt and executors. The dashboard reads GitHub data read-only; the project does not push data to it with scripts. When adding or renaming a milestone, update `STAGES` in `tools/stats_roadmap.py`, `logs/milestone-gates.json`, and this manifest together.
