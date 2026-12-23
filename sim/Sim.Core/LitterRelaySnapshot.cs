@@ -323,7 +323,7 @@ namespace Sim.Core
                     eliminatedPeers.Add(peerId);
                 }
 
-                ValidateRelationships(controlledPigs, lastPigByPeer, pendingPeers, eliminatedSet);
+                ValidateRelationships(siblings, controlledPigs, lastPigByPeer, pendingPeers, eliminatedSet);
 
                 var restored = new LitterRelayState(
                     runSeed, rngState, offscreenFactor, choiceTimeoutTicks,
@@ -352,11 +352,18 @@ namespace Sim.Core
         }
 
         private static void ValidateRelationships(
+            List<SiblingState> siblings,
             Dictionary<ulong, int> controlledPigs,
             List<KeyValuePair<ulong, int>> lastPigByPeer,
             HashSet<ulong> pendingPeers,
             HashSet<ulong> eliminatedPeers)
         {
+            var siblingsById = new Dictionary<int, SiblingState>(siblings.Count);
+            for (int i = 0; i < siblings.Count; i++)
+            {
+                siblingsById.Add(siblings[i].Id, siblings[i]);
+            }
+
             var lastByPeer = new Dictionary<ulong, int>(lastPigByPeer.Count);
             for (int i = 0; i < lastPigByPeer.Count; i++)
             {
@@ -364,7 +371,11 @@ namespace Sim.Core
                 if (eliminatedPeers.Contains(binding.Key))
                     throw new FormatException($"Eliminated peer {binding.Key} cannot keep a last-pig binding.");
                 if (pendingPeers.Contains(binding.Key))
-                    throw new FormatException($"Peer {binding.Key} awaiting choice cannot keep a last-pig binding.");
+                {
+                    SiblingState lastPig = siblingsById[binding.Value];
+                    if (lastPig.IsAlive && lastPig.ControllerPeerId == 0)
+                        throw new FormatException($"Peer {binding.Key} awaiting choice cannot keep a binding to free sibling {binding.Value}.");
+                }
                 lastByPeer.Add(binding.Key, binding.Value);
             }
 

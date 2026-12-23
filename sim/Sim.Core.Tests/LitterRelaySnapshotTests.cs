@@ -390,6 +390,75 @@ public class LitterRelaySnapshotTests
         AssertSameSnapshot(source, target);
     }
 
+    [Fact]
+    public void RunSaveSnapshot_ReconnectAfterPreviousPigClaimed_RoundTripsAwaitingChoiceAndSelection()
+    {
+        LitterRelayState state = CreateState(siblingCount: 2, choiceTimeoutTicks: 100L);
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(10, 0).Outcome);
+        Assert.True(state.TrySelectSibling(10, 1));
+        Assert.True(state.DisconnectPlayer(10));
+
+        // Peer 20 claims peer 10's previous pig while sibling 2 remains free.
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(20, 5).Outcome);
+        Assert.True(state.TrySelectSibling(20, 1));
+
+        // Peer 10 reconnects and must enter AwaitingChoice without keeping its stale binding to pig 1.
+        JoinResult reconnect = state.JoinPlayer(10, 10);
+        Assert.Equal(JoinOutcome.AwaitingChoice, reconnect.Outcome);
+        Assert.Equal(1, reconnect.FreeSiblingCount);
+        Assert.True(state.IsAwaitingChoice(10));
+
+        LitterRelayState restored = RoundTripThroughRunSave(state);
+        AssertSameState(state, restored);
+        AssertSameSnapshot(state, restored);
+        Assert.True(restored.IsAwaitingChoice(10));
+        Assert.Equal(1, restored.GetControlledPigId(20));
+        Assert.Null(restored.GetControlledPigId(10));
+
+        // Selection after RunSave restore must behave identically to the continuous path.
+        Assert.True(state.TrySelectSibling(10, 2));
+        Assert.True(restored.TrySelectSibling(10, 2));
+        AssertSameState(state, restored);
+        AssertSameSnapshot(state, restored);
+    }
+
+    [Fact]
+    public void RunSaveSnapshot_ReconnectAfterPreviousPigClaimed_TimeoutEliminationRoundTrips()
+    {
+        LitterRelayState state = CreateState(siblingCount: 2, choiceTimeoutTicks: 50L);
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(10, 0).Outcome);
+        Assert.True(state.TrySelectSibling(10, 1));
+        Assert.True(state.DisconnectPlayer(10));
+
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(20, 5).Outcome);
+        Assert.True(state.TrySelectSibling(20, 1));
+
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(10, 10).Outcome);
+        LitterRelayState restored = RoundTripThroughRunSave(state);
+        AssertSameState(state, restored);
+
+        // The only remaining free sibling dies before peer 10's choice deadline (tick 60).
+        Assert.Equal(DeathOutcome.NpcDied, state.ReportPigDeath(2, 20).Outcome);
+        Assert.Equal(DeathOutcome.NpcDied, restored.ReportPigDeath(2, 20).Outcome);
+
+        var positions = new Dictionary<int, Vector3> { [1] = Vector3.Zero };
+        IReadOnlyList<AutoSelectionEvent> continuousEvents = state.AdvanceTick(60, positions);
+        IReadOnlyList<AutoSelectionEvent> restoredEvents = restored.AdvanceTick(60, positions);
+        Assert.Empty(continuousEvents);
+        Assert.Empty(restoredEvents);
+        Assert.True(state.IsPlayerEliminated(10));
+        Assert.True(restored.IsPlayerEliminated(10));
+        Assert.False(restored.IsAwaitingChoice(10));
+        AssertSameState(state, restored);
+        AssertSameSnapshot(state, restored);
+
+        // The eliminated state after timeout must also survive RunSaveSnapshot round-trip.
+        LitterRelayState afterElimination = RoundTripThroughRunSave(restored);
+        AssertSameState(restored, afterElimination);
+        AssertSameSnapshot(restored, afterElimination);
+        Assert.True(afterElimination.IsPlayerEliminated(10));
+    }
+
     private static void AssertSameState(LitterRelayState expected, LitterRelayState actual)
     {
         Assert.Equal(expected.OffscreenGrowthFactor, actual.OffscreenGrowthFactor);

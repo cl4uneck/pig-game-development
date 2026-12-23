@@ -579,6 +579,7 @@ namespace Sim.Core
                 }
                 else
                 {
+                    _lastPigByPeer.Remove(peerId);
                     _eliminatedPeers.Add(peerId);
                 }
             }
