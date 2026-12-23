@@ -173,8 +173,9 @@ namespace Sim.Core
 
         /// <summary>
         /// Seats still admissible under the coop limit <see cref="LitterSpawn.MaxPlayers"/> (R21, ADR-002):
-        /// <c>min(free siblings, MaxPlayers - occupied seats)</c>. Occupied seats are peers controlling a living pig
-        /// plus known peers awaiting a sibling choice. <see cref="LobbyFreeSlots"/> only displays free siblings.
+        /// <c>min(free siblings - pending choices, MaxPlayers - occupied seats)</c>, never below zero.
+        /// Occupied seats are peers controlling a living pig plus known peers awaiting a sibling choice.
+        /// Each pending choice also reserves one free sibling. <see cref="LobbyFreeSlots"/> only displays free siblings.
         /// </summary>
         public int JoinableSlots
         {
@@ -184,7 +185,8 @@ namespace Sim.Core
                 if (relay == null) return 0;
                 int seats = LitterSpawn.MaxPlayers - OccupiedSeatCount(relay);
                 if (seats < 0) seats = 0;
-                int free = LobbyFreeSlots;
+                int free = LobbyFreeSlots - PendingChoiceCount(relay);
+                if (free < 0) free = 0;
                 return seats < free ? seats : free;
             }
         }
@@ -194,6 +196,17 @@ namespace Sim.Core
 
         private static bool IsSeated(LitterRelayState relay, ulong peerId) =>
             relay.GetControlledPigId(peerId).HasValue || relay.IsAwaitingChoice(peerId);
+
+        private int PendingChoiceCount(LitterRelayState relay)
+        {
+            int count = 0;
+            foreach (ulong peer in _knownPeers)
+            {
+                if (relay.IsAwaitingChoice(peer)) count++;
+            }
+
+            return count;
+        }
 
         private int OccupiedSeatCount(LitterRelayState relay)
         {

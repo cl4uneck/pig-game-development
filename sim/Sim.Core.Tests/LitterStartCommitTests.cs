@@ -255,6 +255,34 @@ public class LitterStartCommitTests
     }
 
     [Fact]
+    public void PendingChoiceReservesLastFreeSibling()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        commit.Commit(new RngStreams(Seed), Breeds, 2, StartWeightKg, 8);
+        LitterRelayState relay = commit.Relay!;
+        foreach (int pigId in commit.FreePigIds.Skip(1).ToArray())
+            relay.ReportPigDeath(pigId, 1);
+        Assert.Equal(1, commit.JoinableSlots);
+
+        // Two requests in a row, both before the first guest has picked a sibling.
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(601, 2).Outcome);
+        Assert.Equal(1, commit.LobbyFreeSlots);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, commit.RequestLobbyJoin(gate, 602, 3).Reason);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(602, 3).Outcome);
+        Assert.False(relay.IsAwaitingChoice(602));
+
+        // A repeated request from the first guest keeps its reservation.
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(601, 3).Outcome);
+
+        // Leaving without a choice releases the reserved sibling.
+        Assert.True(relay.DisconnectPlayer(601UL));
+        Assert.Equal(1, commit.JoinableSlots);
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(602, 4).Outcome);
+    }
+
+    [Fact]
     public void LitterSizeTenKeepsPoolAndCoopLimit()
     {
         var commit = new LitterStartCommit();
