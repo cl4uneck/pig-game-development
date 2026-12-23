@@ -41,48 +41,83 @@ ASSIGNED = re.compile(r"(--?" + KEY + r"[:=]).*", re.I | re.S)
 # Unity logs one argument per line. Spaces on the value line belong to the argument.
 LINE_SECRET = re.compile(rf"^([ \t]*--?{KEY}[ \t]*\r?\n)[^\r\n]+", re.I | re.M)
 # Diagnostic answers after a label ("License key: not found") are messages, not values: keep them.
-DIAG = r"(?i:(?:not[ \t]+(?:found|set|available|present|configured|activated)|missing|none|null|unset|empty|unavailable|n/a)(?![\w/-]))"
+DIAG = r"(?i:(?:not[ \t]+(?:found|set|available|present|configured|activated)|invalid|missing|none|null|unset|empty|unavailable|n/a)(?=[.,;:!?]?(?:\s|$)))"
+SECRET_KEY = (rf"""(?ix:--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+"""
+              r"""| \bAuthorization:\s*Basic\s+)""")
+# The value is never another key with its own value ("-token :" then "-password bob"): that key masks it.
 SECRET = re.compile(
-    rf"""(?ix)(--?{KEY}\b["']?(?:\s*[:=,]\s*|\s+) | \b{KEY}["']?\s*[:=]\s* | \bBearer\s+ | \bAuthorization:\s*Basic\s+)"""
-    rf"""(?!{DIAG})"""
-    rf"""(?:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|{UNQUOTED_PATH}|\S+)"""
+    rf"""({SECRET_KEY})(?!{SECRET_KEY}\S)"""
+    rf"""(?ix:<redacted\ by\ unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|{UNQUOTED_PATH}|\S+)"""
 )
 # Unity licensing prints values after these phrases, sometimes truncated ("<prefix>...") and
-# without ":" or "=". The value must stay on the same line: a phrase that ends the line keeps the next one,
-# except that an explicit "-flag=value" on that next line is still masked by its own rule.
+# without ":" or "=". After a phrase that ends its line, the first token of the next non-blank line is
+# masked unless it is a message token (see mask_next_line_licensing); flags there keep their own rules.
 # Underscores count as separators, so UNITY_LICENSE_KEY is a phrase too.
 LICENSE_LABEL = (r"(?i:(?<![^\W_])(?:(?:access|activation)[ \t_-]*token|license[ \t_-]*(?:serial|key)|"
                  r"serial[ \t_-]*number)(?![^\W_]))")
+# One run of spaces on each side of an optional ":" or "=". Nested optional runs backtrack on long lines.
+LABEL_END = r"""["']?[ \t]*(?:[:=][ \t]*)?"""
+# A licensing status may also match a generic key ("access token: invalid"). Only exempt
+# that exact value position. CLI arguments and other secret fields always require masking.
+LICENSE_DIAGNOSTIC = re.compile(rf"""(?<!-){LICENSE_LABEL}["']?[ \t]*[:=][ \t]*(?={DIAG})""")
 # Without ":" or "=" an ordinary word (letters only, no ellipsis) is a message, not a value.
 WORD = r"""[(\[]?(?:[A-Z]?[a-z]{1,20}|[A-Z]{2,5})[.,;:!?)\]]?(?![^\s])"""
-LICENSE_VALUE = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
+LICENSE_VALUE = r"""(?:<redacted by unity-gate>|"[^"\r\n]*"|'[^'\r\n]*'|\S+)"""
+# A key with its own value ("-password bob", "password: x") is not the phrase's value: SECRET masks it.
 LICENSING = re.compile(
-    rf"""({LICENSE_LABEL}["']?(?:[ \t]*[:=][ \t]*(?!{DIAG})|[ \t]+(?!{WORD})))(?=\S){LICENSE_VALUE}""")
-LICENSE_EOL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?[ \t]*\r?\Z""")
-LICENSE_EOL_LINE = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?[ \t]*(?=\r?\n)""")
-LICENSE_TAIL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*[:=]?([^\r\n]*)""")
-TRUNCATED = re.compile(r"(.*?)(?:\.{2,}|…)")
+    rf"""({LICENSE_LABEL}["']?(?:[ \t]*[:=][ \t]*(?!{DIAG})|[ \t]+(?![:=]|{WORD})))"""
+    rf"""(?=\S)(?!{SECRET_KEY}\S){LICENSE_VALUE}""")
+# Group 1 is the ":" or "=" that announces a value on the next line.
+LICENSE_EOL = re.compile(LICENSE_LABEL + r"""["']?[ \t]*(?:([:=])[ \t]*)?\r?\Z""")
+LICENSE_EOL_LINE = re.compile(LICENSE_LABEL + LABEL_END + r"(?=\r?\n)")
+LICENSE_TAIL = re.compile(LICENSE_LABEL + LABEL_END + r"([^\r\n]*)")
 OPAQUE = re.compile(r"(?=[^\d]*\d)(?=.*[A-Za-z])[\w+/=-]{6,}")
 ISO_DATE = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])")
 HYPHEN_GROUPED = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
 PASCAL_WORD = re.compile(r"(?:[A-Z][a-z]{2,})+")
 NEXT_LINE_VALUE = re.compile(rf"""([ \t]*)({LICENSE_VALUE})([^\r\n]*)""")
 LINE_SPLIT = re.compile(r"[^\n]*\n|[^\n]+")
+# Words and dotted names (Unity.Licensing.Client, Re-trying). Every repetition starts with a fixed
+# separator or an upper-case letter, so a failed match does not backtrack.
+NAME = r"(?:[A-Z]?[a-z]+(?:[A-Z][a-z]+)*|[A-Z]{2,7})"
+NAMES = rf"{NAME}(?:(?:\.|::|-){NAME})*"
+# Tokens that never carry a value: masks, flags (their values follow their own rules), [Licensing::Client]
+# tags, "WARNING:" labels, dates and times. Only these may follow "<phrase>:" on the next line.
+STRUCTURAL = re.compile(rf"""(?x) \*\*\* | --?[A-Za-z][A-Za-z_-]* | \[{NAMES}\][:,]? | {NAMES}:
+  | \d{{4}}-\d\d-\d\d(?:T[\d:.]+Z?)? | \d\d?:\d\d(?::\d\d)?(?:\.\d+)?""")
+# Without ":" or "=" the phrase ends a sentence, so the next line may also start with a word or a number.
+MESSAGE_START = re.compile(rf"""(?x) [(\[]?{NAMES}[)\]]?[.,;:!?]* | \d{{1,5}}[.,;:)]?""")
+# A line that starts with its own phrase or key ("Serial number:", "Session Id:") keeps it, so its value
+# stays visible to the rules above and below.
+MESSAGE_PREFIX = re.compile(rf"""[ \t]*(?:{DIAG}|{LICENSE_LABEL}|(?i:{KEY})(?=["']?[ \t]*[:=]|[ \t]))""")
+STRIP = "\"'()[]{}<>,;:!?"
+
+
+def _cut_prefix(core: str) -> str | None:
+    """The text before a trailing ellipsis ("<prefix>..." or "<prefix>…"), or None."""
+    if core.endswith("…"):
+        return core[:-1]
+    prefix = core.rstrip(".")
+    return prefix if len(core) - len(prefix) >= 2 else None
 
 
 def _is_explicit_token(token: str) -> bool:
-    """True if a single unquoted token looks like a licensing value or truncated prefix."""
+    """True if a single token looks like a licensing value or truncated prefix."""
     if not token or token[0] in "[-<" or token.endswith(":"):
         return False
-    core = token.strip("\"'()[]{}<>,;:!?")
+    core = token.strip(STRIP)
     if not core or core == MASK:
         return False
     if MASK in core and core.rstrip(".") != MASK:
         return True
+    if (prefix := _cut_prefix(core)) is not None:
+        # A plain word before an ellipsis ("user...", "license...") is a message unless it is quoted.
+        quoted = token.lstrip("([{")[:1] in "\"'"
+        return bool(re.fullmatch(r"[\w+/=.-]{3,}", prefix) and (quoted or not re.fullmatch(WORD, prefix)))
     stripped = core.rstrip(".")
-    if truncated := TRUNCATED.fullmatch(core):
-        # A plain word before an ellipsis ("user...", "license...") is a message. Dotted or mixed ones are cut values.
-        return bool(re.fullmatch(r"[\w+/=.-]{3,}", truncated[1]) and not re.fullmatch(WORD, truncated[1]))
+    if "." in stripped:
+        # A compound value ("<part>.<part>") counts when any part does; "Unity.Licensing.Client" does not.
+        return any(_is_explicit_token(part) for part in stripped.split("."))
     if HYPHEN_GROUPED.fullmatch(stripped) and len(stripped) >= 6:
         if ISO_DATE.fullmatch(stripped):
             return False
@@ -98,67 +133,68 @@ def _is_explicit_token(token: str) -> bool:
     )
 
 
-def _is_next_line_value(token: str) -> bool:
-    """True if the first token on a continuation line is an explicit licensing value."""
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
-        inner = token[1:-1].strip()
-        # A quoted cut value ("<prefix>...") stays a value even when the prefix is letters only.
-        cut = TRUNCATED.fullmatch(inner)
-        if cut and re.fullmatch(r"[\w+/=.-]{3,}", cut[1]):
-            return True
-        return bool(inner and inner != MASK and any(_is_explicit_token(part) for part in inner.split()))
-    return _is_explicit_token(token)
+def _is_message_start(line: str, token: str, announced: bool) -> bool:
+    """True if the line after an empty licensing phrase starts as a message, not as its value."""
+    if MESSAGE_PREFIX.match(line):
+        return not _is_explicit_token(token)
+    # "-password=<value>" is a flag: SECRET masks its value later.
+    shape = ASSIGNED.fullmatch(token) or STRUCTURAL.fullmatch(token) or (
+        not announced and MESSAGE_START.fullmatch(token))
+    return bool(shape) and not _is_explicit_token(token)
+
+
+def _next_text_line(lines: list[str], i: int) -> int | None:
+    """Index of the first non-blank line after lines[i]."""
+    for j in range(i + 1, len(lines)):
+        if lines[j].strip():
+            return j
+    return None
 
 
 def mask_next_line_licensing(text: str) -> str:
-    """Mask an explicit licensing value on the line right after an empty-tail licensing phrase."""
+    """Mask the value that follows a licensing phrase at the end of a line, unless it is a message."""
     if not LICENSE_EOL_LINE.search(text):
         return text
     lines = LINE_SPLIT.findall(text)
     for i in range(len(lines) - 1):
-        if not LICENSE_EOL.search(lines[i].rstrip("\r\n")):
+        label = LICENSE_EOL.search(lines[i].rstrip("\r\n"))
+        if not label or (j := _next_text_line(lines, i)) is None:
             continue
-        ending = "\r\n" if lines[i + 1].endswith("\r\n") else "\n" if lines[i + 1].endswith("\n") else ""
-        body = lines[i + 1][:-len(ending)] if ending else lines[i + 1]
-        if match := NEXT_LINE_VALUE.fullmatch(body):
-            indent, token, rest = match[1], match[2], match[3]
-            if _is_next_line_value(token):
-                lines[i + 1] = f"{indent}{MASK}{rest}{ending}"
+        ending = "\r\n" if lines[j].endswith("\r\n") else "\n" if lines[j].endswith("\n") else ""
+        body = lines[j][:-len(ending)] if ending else lines[j]
+        # After "<phrase>:" any word may be the value. Without ":" or "=" a word starts the next message.
+        if (match := NEXT_LINE_VALUE.fullmatch(body)) and not _is_message_start(body, match[2], bool(label[1])):
+            lines[j] = f"{match[1]}{MASK}{match[3]}{ending}"
     return "".join(lines)
 
 
 def _has_residual_token(segment: str) -> bool:
-    tokens = segment.split()
-    # Near the label any value-like token counts; further along only a cut ("<prefix>...") value does.
-    return (any(_is_explicit_token(token) for token in tokens[:3])
-            or any(TRUNCATED.fullmatch(t.strip("\"'()[]{}<>,;:!?")) and _is_explicit_token(t) for t in tokens[3:]))
+    return any(_is_explicit_token(token) for token in segment.split())
 
 
 def mask_trailing_truncated(text: str) -> str:
     """Mask a cut value ("<prefix>...") later on the same line as a licensing phrase."""
+    def tok(m: re.Match) -> str:
+        t = m[0]
+        return MASK if _cut_prefix(t.strip(STRIP)) is not None and _is_explicit_token(t) else t
+
     def fix(line_match: re.Match) -> str:
         line = line_match[0]
-        label = LICENSE_TAIL.search(line)
-        if not label:
+        if not (label := LICENSE_TAIL.search(line)):
             return line
-        head, tail = line[:label.start(1)], line[label.start(1):]
-        def tok(m: re.Match) -> str:
-            t = m[0]
-            return MASK if TRUNCATED.fullmatch(t.strip("\"'()[]{}<>,;:!?")) and _is_explicit_token(t) else t
-        return head + re.sub(r"\S+", tok, tail)
+        return line[:label.start(1)] + re.sub(r"\S+", tok, line[label.start(1):])
     return re.sub(r"[^\n]+", fix, text)
 
 
 def licensing_residual(text: str) -> bool:
-    """A value-like token left near a licensing phrase: truncated prefix or explicit/opaque value."""
+    """A value-like token left after a licensing phrase, or on the next line after an empty one."""
     lines = LINE_SPLIT.findall(text)
     for i, line in enumerate(lines):
         for match in LICENSE_TAIL.finditer(line.rstrip("\r\n")):
-            tail = match[1]
-            if not tail.strip():
-                if i + 1 < len(lines) and _has_residual_token(lines[i + 1].rstrip("\r\n")):
+            if match[1].strip():
+                if _has_residual_token(match[1]):
                     return True
-            elif _has_residual_token(tail):
+            elif (j := _next_text_line(lines, i)) is not None and _has_residual_token(lines[j]):
                 return True
     return False
 
@@ -213,16 +249,27 @@ def identities(files: dict[str, str], extra: list[str]) -> re.Pattern:
                       + r")(?![^\W_])", re.I)
 
 
-def secret_mask(match: re.Match) -> str:
-    # "<licensing phrase>:" that ends its line has no value. Keep the next line intact.
-    # Flags ("-password\n<value>") keep the one-argument-per-line rule.
-    newline = match[1].find("\n")
-    if newline >= 0 and not match[1].startswith("-") and re.search("[:=]", match[1][:newline]):
-        line_start = match.string.rfind("\n", 0, match.start()) + 1
-        if LICENSE_EOL.search(match.string, line_start, match.start(1) + newline):
-            # Keep a plain next-line value as is, but an explicit "-flag=value" there still needs its own rule.
-            return match[1] + SECRET.sub(secret_mask, match[0][len(match[1]):])
-    return match[1] + MASK
+def mask_secrets(text: str) -> str:
+    """Mask the value after each key. An empty licensing phrase does not take the next line as its value:
+    mask_next_line_licensing has decided about it, and the scan resumes there, so "-password bob" is a flag."""
+    diagnostics = {m.end() for m in LICENSE_DIAGNOSTIC.finditer(text)}
+    out, pos = [], 0
+    while match := SECRET.search(text, pos):
+        if match.end(1) in diagnostics:
+            out.append(text[pos:match.end()])
+            pos = match.end()
+            continue
+        newline = match[1].find("\n")
+        if newline >= 0 and not match[1].startswith("-") and re.search("[:=]", match[1][:newline]):
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            if LICENSE_EOL.search(text, line_start, match.start() + newline):
+                out.append(text[pos:match.start() + newline + 1])
+                pos = match.start() + newline + 1
+                continue
+        out += (text[pos:match.start()], match[1], MASK)
+        pos = match.end()
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
@@ -233,7 +280,7 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
         value = mask_trailing_truncated(value)
         value = mask_next_line_licensing(value)
         value = LINE_SECRET.sub(lambda m: m[1] + MASK, value)
-        value = SECRET.sub(secret_mask, value)
+        value = mask_secrets(value)
         value = QUOTED_PATH.sub(MASK, value)
         value = PATH.sub(MASK, value)
         value = EMAIL.sub(MASK, value)
