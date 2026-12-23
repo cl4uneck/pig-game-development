@@ -47,7 +47,8 @@ class SetupTests(unittest.TestCase):
         self.sha = "a" * 40
         self.suites = json.loads((ROOT / "docs/flow/setup.example.json").read_bytes())["testSuites"]
         stack.enter_context(patch.object(setup, "checkout", side_effect=lambda: (
-            self.sha, self.rules, {"testSuites": self.suites.copy()})))
+            self.sha, self.rules, {"project": dict(allowedPaths=["tools/"], snapshotPaths=["tools/", "tests/"],
+                actions=["propose", "research_note"], testSuites=["parallel-tests"]), "testSuites": self.suites.copy()})))
         stack.enter_context(patch.object(flow, "runtime", return_value=self.cli))
         self.pins = dict(version=flow.VERSION, downloadPath="/v1/release",
                          archiveSha256=self.data["archiveSha256"], manifestSha256=self.data["manifestSha256"])
@@ -62,11 +63,11 @@ class SetupTests(unittest.TestCase):
             # A test account may live under an inherited ACL. Keep host policy outside these fixtures.
             stack.enter_context(patch.object(setup, "restricted", side_effect=lambda p: p))
 
-    def package(self, extra=None):
+    def package(self, extra=None, source_sha="3" * 40):
         files = {name: b"// test only" for name in flow.REQUIRED | {d + "/stub.ts" for d in flow.RUNTIME}}
         meta = dict(version=flow.VERSION, name="t3-multi-agent-workflow")
         files["flow.json"] = json.dumps(meta).encode()
-        manifest = dict(**meta, schemaVersion=1, sourceSha="3" * 40,
+        manifest = dict(**meta, schemaVersion=1, sourceSha=source_sha,
                         files={name: flow.digest(body) for name, body in files.items()})
         files["flow-manifest.json"] = json.dumps(manifest).encode()
         if extra:
@@ -90,14 +91,20 @@ class SetupTests(unittest.TestCase):
                 return dict(install=self.install)
             self.assertEqual("--replace" in args, (self.profile / "profile.json").exists())
             source = args[args.index("--answers") + 1]
-            submitted = setup.private_json(source)["testSuites"]
+            answers = setup.private_json(source)
+            submitted = answers["testSuites"]
+            project = answers["project"]
+            project["allowedActions"] = project.pop("actions")
+            project.setdefault("blockedPaths", [])
+            project.setdefault("limits", {"maxCalls": 4})
+            project["review"] = dict(independent=True, distinctModelFamily=True, minReviewers=1)
             self.assertEqual(submitted, {} if "--replace" in args else self.suites)
             state = self.profile / "state"
             directory = state / "config/team" / flow.PROJECT
             directory.mkdir(parents=True, exist_ok=True)
             setup.save(directory / (pin + ".json"), self.rules)
             setup.save(self.profile / "profile.json", dict(installationId="local-id", testSuites=self.suites, paths=dict(stateDir=str(state)),
-                       projects={flow.PROJECT: dict(mode="team", team=dict(rulesHash=pin),
+                       projects={flow.PROJECT: dict(project, mode="team", team=dict(rulesHash=pin),
                            executionModes=["deterministic", "agent"] if "--model" in args else ["deterministic"])}))
             return dict(install=self.install)
         if command == "coordinate":
@@ -428,17 +435,131 @@ class SetupTests(unittest.TestCase):
         review = self.upgrade(rc=1)
         self.assertEqual(self.upgrade("--accept-telemetry", review["telemetryDigest"], rc=1)["code"],
                          "TELEMETRY_PENDING")
-        self.assertEqual(self.upgrade(rc=1)["status"], "consent_required")
+        self.assertEqual(self.upgrade(rc=1)["code"], "TELEMETRY_PENDING")
         self.verified = True
         self.assertTrue(self.upgrade("--accept-telemetry", review["telemetryDigest"])["ready"])
         self.assertEqual(sum(c[:2] == ("telemetry", "enable") for c in self.calls), 1)
+
+    def test_status_failure_preserves_new_agreement_and_retries_probe(self):
+        self.installed()
+        self.data["receiver"] = "https://new.invalid"
+        setup.save(self.config, self.data)
+        review = self.upgrade(rc=1)
+        journal_seq = 17
+        agreement = {}
+
+        def cli(*args):
+            if args[:2] == ("telemetry", "enable"):
+                agreement.update(endpoint=args[args.index("--endpoint") + 1], afterSeq=journal_seq)
+            if args[:2] == ("telemetry", "status") and journal_seq == 17:
+                raise flow.Refused("STATUS_FAILED")
+            return self.cli(*args)
+
+        with patch.object(flow, "runtime", return_value=cli):
+            result = self.upgrade("--accept-telemetry", review["telemetryDigest"], rc=1)
+        self.assertEqual(agreement, dict(endpoint=self.data["receiver"], afterSeq=17))
+        self.assertEqual(result["code"], "STATUS_FAILED")
+        path = self.profile / "participant.json"
+        receipt = setup.private_json(path)
+        self.assertTrue(receipt["pendingProbe"])
+        self.assertEqual(receipt["telemetryDigest"], review["telemetryDigest"])
+        self.assertFalse(any(c[:2] == ("telemetry", "test") for c in self.calls))
+        journal_seq += 1
+        with patch.object(flow, "runtime", return_value=cli):
+            self.assertTrue(self.upgrade()["ready"])
+        self.assertEqual(agreement["afterSeq"], 17)
+        self.assertEqual(sum(c[:2] == ("telemetry", "enable") for c in self.calls), 1)
+        self.assertEqual(self.calls[-1][:2], ("telemetry", "test"))
+        self.assertNotIn("pendingProbe", setup.private_json(path))
+
+    def prepare_build_upgrade(self):
+        path = self.profile / "profile.json"
+        setup.save(path, dict(setup.private_json(path), flow=dict(version=flow.VERSION, sourceSha="3" * 40)))
+        self.package(source_sha="4" * 40)
+        self.pins.update({k: self.data[k] for k in ("archiveSha256", "manifestSha256")})
+
+        def source(home):
+            return setup.private_json(home / "flow-manifest.json")["sourceSha"]
+
+        def runtime(home):
+            def cli(*args):
+                data = setup.private_json(path)
+                if args[0] == "coordinate" and data["flow"]["sourceSha"] != source(home):
+                    raise flow.Refused("VERIFY_RELEASE")
+                if args[0] == "setup":
+                    data["flow"]["sourceSha"] = source(home)
+                    setup.save(path, data)
+                return self.cli(*args)
+            return cli
+
+        return path, source, runtime
+
+    def test_missing_activation_requires_trusted_restore_across_builds(self):
+        backup = self.installed()
+        self.active.unlink()
+        path, _, runtime = self.prepare_build_upgrade()
+        original = path.read_bytes()
+        with patch.object(flow, "runtime", side_effect=runtime):
+            for _ in range(2):
+                error = self.upgrade("--config", str(self.config), "--archive", str(self.archive), rc=1)
+                self.assertEqual(error["code"], "MISSING_PREVIOUS_ACTIVATION")
+                self.assertIn("trusted private backup", error["recovery"])
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse(self.active.exists())
+                self.assertFalse(any(c[0] == "setup" for c in self.calls))
+            setup.save_bytes(self.active, backup)
+            self.assertTrue(self.upgrade()["ready"])
+            self.assertEqual(setup.private_json(path)["flow"]["sourceSha"], "4" * 40)
+
+    def test_watch_failure_removes_new_activation(self):
+        self.installed()
+        self.active.unlink()
+        path = self.profile / "profile.json"
+        original = path.read_bytes()
+        self.watch.return_value = True
+
+        def fail_watch(*args):
+            self.assertTrue(self.active.exists())
+            raise flow.Refused("WATCH_INSTALL_FAILED")
+
+        self.service.side_effect = fail_watch
+
+        def cli(*args):
+            if args[0] == "setup":
+                setup.save(path, dict(setup.private_json(path), updated=True))
+            return self.cli(*args)
+
+        with patch.object(flow, "runtime", return_value=cli):
+            result = self.upgrade("--config", str(self.config), rc=1)
+        self.assertEqual(result["code"], "WATCH_INSTALL_FAILED")
+        self.assertFalse(self.active.exists())
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_watch_failure_restores_active_and_profile_across_builds(self):
+        before = self.installed()
+        _, source, runtime = self.prepare_build_upgrade()
+        self.watch.return_value = True
+        self.service.side_effect = [flow.Refused("WATCH_INSTALL_FAILED"), None]
+
+        with patch.object(flow, "runtime", side_effect=runtime):
+            result = self.upgrade("--archive", str(self.archive), rc=1)
+            self.assertEqual(result["code"], "WATCH_INSTALL_FAILED")
+            self.assertEqual(self.active.read_bytes(), before)
+            self.assertTrue(runtime(flow.verify_release())("coordinate", "--op", "list")["active"])
+            self.assertTrue(self.upgrade()["ready"])
+            self.assertEqual(source(flow.verify_release()), "4" * 40)
+            self.assertTrue(runtime(flow.verify_release())("coordinate", "--op", "list")["active"])
+        self.assertEqual(self.service.call_count, 2)
 
     def test_active_work_blocks_runtime_switch(self):
         before = self.installed()
         self.install.update(activeRuns=1)
         self.assertEqual(self.upgrade("--no-active-t3-runs", rc=1)["code"], "FINISH_ACTIVE_RUNS_AND_RETRY")
-        self.install.update(activeRuns=0, t3Runs="unknown")
-        self.assertEqual(self.upgrade(rc=1)["code"], "FINISH_ACTIVE_RUNS_AND_RETRY")
+        self.install.update(activeRuns=0, t3Runs="unknown", deferred=False)
+        offline = self.upgrade(rc=1)
+        self.assertEqual(offline["code"], "DEFERRED_T3_OFFLINE")
+        self.assertIn("Confirm personally", offline["recovery"])
+        self.assertIn("--no-active-t3-runs", offline["recovery"])
         self.assertEqual(self.active.read_bytes(), before)
         self.assertTrue(self.upgrade("--no-active-t3-runs")["ready"])
 
@@ -512,6 +633,34 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.calls[1], (*self.calls[0], "--no-active-t3-runs"))
         self.assertIn("Accept telemetry delivery?", self.messages)
         self.assertEqual(probe.call_count, 2)
+
+    def test_replace_preserves_local_policy(self):
+        self.prepare_rules_upgrade()
+        path = self.profile / "profile.json"
+        data = setup.private_json(path)
+        local = dict(allowedPaths=["tools/checks/"], blockedPaths=["tools/checks/private/"],
+                     snapshotPaths=["tests/"], allowedActions=["propose"], limits=dict(maxCalls=1, maxCostUsd=0))
+        data["projects"][flow.PROJECT].update(local)
+        setup.save(path, data)
+        review = self.upgrade(rc=1)
+        self.assertTrue(review["onlyFlowVersionChanged"])
+        self.upgrade("--accept-rules", review["rulesDigest"], rc=1)
+        updated = setup.private_json(path)["projects"][flow.PROJECT]
+        self.assertEqual({k: updated[k] for k in local}, local)
+
+    def test_unsupported_review_stops_before_confirmation(self):
+        self.prepare_rules_upgrade()
+        path = self.profile / "profile.json"
+        data = setup.private_json(path)
+        data["projects"][flow.PROJECT]["review"]["minReviewers"] = 2
+        setup.save(path, data)
+        report = self.upgrade("--interactive", answers="y", rc=1)
+        self.assertEqual(report["code"], "REVIEW_LOCAL_RESTRICTIONS")
+        self.assertFalse(report["onlyFlowVersionChanged"])
+        self.assertEqual(report["effectiveReview"]["previous"]["minReviewers"], 2)
+        self.assertEqual(report["effectiveReview"]["proposed"]["minReviewers"], 1)
+        self.assertNotIn("Accept Team rules?", self.messages)
+        self.assertFalse(self.calls)
 
     def test_version_change_and_separate_digests(self):
         self.rules["flowVersion"] = "=1.6.0"

@@ -450,7 +450,7 @@ def runtime_checkpoint(profile, paths):
     t3_home = outside(paths.get("t3Home", profile / "t3-home"))
     files = [profile / "profile.json", profile / "profile.json.bak", profile / "participant.json",
              profile / "coordinator.json", policy, policy.with_suffix(".json.bak"),
-             Path.home() / ".180-days-flow/setup-meta.json"]
+             Path.home() / ".180-days-flow/setup-meta.json", Path.home() / ".180-days-flow/active.json"]
     files.extend(workflows / name for name in ("triage.ts", "fix.ts", "lib/research.ts", "lib/snapshot.ts",
                                                "VERSION.json", "PENDING_UPDATE.json"))
     new_t3_home = not t3_home.exists()
@@ -462,13 +462,16 @@ def runtime_checkpoint(profile, paths):
         return regular(path).read_bytes() if path.exists() else None
 
     original = {path: read(path) for path in files}
+
+    def commit_receipt():
+        # Flow commits the delivery agreement independently of the runtime.
+        original.pop(profile / "participant.json")
+
     try:
-        yield
-    except BaseException as exc:
+        yield commit_receipt
+    except BaseException:
         failed = False
         for path, data in original.items():
-            if path == profile / "participant.json" and getattr(exc, "preserve_pending_probe", False):
-                continue
             try:
                 if read(path) != data:
                     if data is None:
@@ -505,7 +508,10 @@ def update_runtime(args, run, target, cfg, profile, pin):
     except Refused as exc:
         if str(exc) != "VERIFY_RELEASE":
             raise
-        active = private_json(Path.home() / ".180-days-flow/active.json")
+        record = outside(Path.home() / ".180-days-flow/active.json")
+        # sourceSha alone cannot authenticate a cached release.
+        require(record.exists(), "MISSING_PREVIOUS_ACTIVATION")
+        active = private_json(record)
         require(outside(active["T3_FLOW_PROFILE"]) == profile, "PROFILE_MISMATCH")
         previous_home = flow.verify_release(outside(active["FLOW_HOME"]), active["FLOW_MANIFEST_SHA256"],
                                             version=existing["flow"]["version"])
@@ -514,16 +520,18 @@ def update_runtime(args, run, target, cfg, profile, pin):
     # Flow 1.6.1 list omits version. Reject any explicit mismatch and verify the local doctor below.
     require(current.get("active") is True and not current.get("paused")
             and current.get("version", VERSION) == VERSION, "CHECK_COORDINATOR")
-    with runtime_checkpoint(profile, existing["paths"]):
+    with runtime_checkpoint(profile, existing["paths"]) as commit_receipt:
         previous_profile_version = existing.get("flow", {}).get("version")
         update = run_setup(args, run, profile, previous_profile_version, "--update", "--profile", profile,
                            "--expect-manifest", cfg["manifestSha256"])
         install = update["install"]
+        if install["activeRuns"] == 0 and install["t3Runs"] == "unknown" and not args.no_active_t3_runs:
+            raise Deferred("unknown")
         require(not install.get("deferred") and not update.get("policy", {}).get("deferred")
                 and install["activeRuns"] == 0 and (install["t3Runs"] == 0 or
                 (install["t3Runs"] == "unknown" and args.no_active_t3_runs)), "FINISH_ACTIVE_RUNS_AND_RETRY")
         verify_doctor(run, target, pin)
-        yield
+        yield commit_receipt
 
 
 def runtime_upgrade(args, run, target, cfg, profile, home, version, pin):
@@ -573,6 +581,31 @@ def model_options(existing, rules):
     return ["--model", ",".join(choices)]
 
 
+class ReviewConflict(Refused):
+    def __init__(self, previous, proposed):
+        super().__init__("REVIEW_LOCAL_RESTRICTIONS")
+        self.changes = dict(previous=previous, proposed=proposed)
+
+
+def preserve_project(answers, project, old_rules, rules):
+    # Flow 1.6.1 accepts actions under a different name and disallows review in answers.
+    target = answers["project"]
+    for key in ("allowedPaths", "blockedPaths", "snapshotPaths", "testSuites", "limits"):
+        target[key] = project[key]
+    target["actions"] = project["allowedActions"]
+    if "repository" in project:
+        target["repository"] = project["repository"]
+    defaults = dict(independent=True, distinctModelFamily=True, minReviewers=1)
+    local = project["review"]
+    if local != defaults:
+        def effective(team, review):
+            return dict(independent=team["independent"] or review["independent"],
+                        distinctModelFamily=team["distinctModelFamily"] or review["distinctModelFamily"],
+                        minReviewers=max(team["minReviewers"], review["minReviewers"]))
+
+        raise ReviewConflict(effective(old_rules["review"], local), effective(rules["review"], defaults))
+
+
 def configure(args):
     require(not args.interactive or sys.stdin.isatty(), "INTERACTIVE_TTY_REQUIRED")
     require(not args.interactive or args.upgrade, "UPGRADE_REQUIRED")
@@ -595,6 +628,9 @@ def configure(args):
     same = old_pin == pin and not suites_changed
     stale = (args.upgrade and saved.get("pendingTelemetry")
              and (saved.get("checkout") != sha or saved.get("rulesDigest") != review or not same))
+    if existing and (args.accept_rules or stale or not same):
+        preserve_project(answers, existing["projects"][PROJECT], old_rules, rules)
+    only_version = sections == ["flowVersion"] and not suites_changed
     target = ["--profile", profile, "--project", PROJECT]
     with release(cfg, base, args.upgrade or bool(args.accept_rules)) as home, contextlib.ExitStack() as updates:
         run = flow.runtime(home)
@@ -602,7 +638,7 @@ def configure(args):
             report = dict(ready=False, step="review-rules", gameSha=sha, actor=cfg["actor"],
                           coordinator=cfg["coordinator"], previousRulesHash=old_pin, rulesHash=pin,
                           changedSections=sections + (["testSuites"] if suites_changed and old_pin else []),
-                          onlyFlowVersionChanged=sections == ["flowVersion"], rules=rules, rulesDigest=review,
+                          onlyFlowVersionChanged=only_version, rules=rules, rulesDigest=review,
                           testSuites=answers["testSuites"], next="--accept-rules")
             if not args.interactive:
                 return preview(args, report)
@@ -664,13 +700,16 @@ def configure(args):
             valid = (saved.get("telemetryDigest") == consent if consent else
                      saved.get("installationId") == installation and
                      re.fullmatch("[a-f0-9]{64}", saved.get("telemetryDigest", "")))
-            if (valid and not saved.get("pendingTelemetry") and not saved.get("pendingProbe") and prior == contract
-                    and not differences["needsConsent"]):
-                return runtime_upgrade(args, run, target, cfg, profile, home, version, pin)
+            if valid and prior == contract and not differences["needsConsent"]:
+                if saved.get("pendingProbe") and consent:
+                    args.accept_telemetry = consent
+                    args.install_watch = watch_installed(profile)
+                elif not saved.get("pendingTelemetry") and not saved.get("pendingProbe"):
+                    return runtime_upgrade(args, run, target, cfg, profile, home, version, pin)
         require(args.config, "SETTINGS_REQUIRED")
         if not args.accept_telemetry:
             report = dict(ready=False, step="review-telemetry", previousContract=prior, contract=contract,
-                          changes=differences, onlyFlowVersionChanged=sections == ["flowVersion"],
+                          changes=differences, onlyFlowVersionChanged=only_version,
                           changedSections=changed(prior, contract), receiver=cfg["receiver"],
                           recipient=cfg["recipient"], telemetryDigest=consent, next="--accept-telemetry")
             if not args.interactive:
@@ -680,11 +719,12 @@ def configure(args):
             args.accept_telemetry = consent
             args.install_watch = confirm("Install/refresh login watch service?")
         require(args.accept_telemetry == consent, "REVIEW_TELEMETRY_AGAIN")
+        commit_receipt = None
         if args.upgrade and not args.accept_rules:
             if saved.get("pendingTelemetry"):
                 verify_doctor(run, target, pin)
             else:
-                updates.enter_context(update_runtime(args, run, target, cfg, profile, pin))
+                commit_receipt = updates.enter_context(update_runtime(args, run, target, cfg, profile, pin))
         coordinator = profile / "coordinator.json"
         previous_endpoint = private_json(coordinator) if coordinator.exists() else None
         save(coordinator, dict(endpoint=cfg["coordinator"], tokenFile=cfg["coordinatorTokenFile"]))
@@ -706,22 +746,20 @@ def configure(args):
         saved.update(contract=contract, telemetryDigest=consent, actor=cfg["actor"], installationId=installation)
         saved["pendingProbe"] = True
         save(receipt, saved)
+        if commit_receipt:
+            commit_receipt()
         if args.upgrade:
             require(current["active"] is True and current.get("version", VERSION) == VERSION, "CHECK_COORDINATOR")
             status = flow.delivery(run, profile)
             require(status["enabled"] and status["journalOk"], "CHECK_TELEMETRY_STATUS")
-        try:
-            result = run("telemetry", "test", *target)
-            require(result["status"] == "verified" and result["eventId"], "PROBE_NOT_VERIFIED")
-        except Exception as exc:
-            exc.preserve_pending_probe = True
-            raise
-        saved.pop("pendingTelemetry", None)
-        saved.pop("pendingProbe", None)
-        save(receipt, saved)
+        result = run("telemetry", "test", *target)
+        require(result["status"] == "verified" and result["eventId"], "PROBE_NOT_VERIFIED")
         activate(args, home, cfg, profile)
         if args.install_watch:
             install_watch(home, profile)
+        saved.pop("pendingTelemetry", None)
+        saved.pop("pendingProbe", None)
+        save(receipt, saved)
         return dict(ready=current["active"] is True, active=current["active"], actor=current["actor"],
                     watchInstalled=bool(args.install_watch),
                     eventId=result["eventId"], totalsMatch=result["comparison"]["matches"],
@@ -745,6 +783,11 @@ def main():
         result = configure(parser.parse_args())
         print(json.dumps(result, indent=2))
         return int(result.get("status") == "consent_required")
+    except ReviewConflict as exc:
+        print(json.dumps(dict(ready=False, code=str(exc), onlyFlowVersionChanged=False,
+                              effectiveReview=exc.changes, recovery="Review local settings before replacing the profile.")),
+              file=sys.stderr)
+        return 1
     except Deferred as exc:
         print(json.dumps(dict(ready=False, code=str(exc), deferred=True, t3Runs=exc.t3_runs,
                               recovery=exc.recovery)), file=sys.stderr)
@@ -754,8 +797,12 @@ def main():
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, tarfile.TarError,
             EOFError, subprocess.SubprocessError):
         code = "CHECK_PRIVATE_CONFIG_PACKAGE_AND_CHECKOUT"
-    print(json.dumps(dict(ready=False, code=code, recovery="Check docs/flow/README.md and retry the same step. "
-                          "If terms changed, start from preview.")), file=sys.stderr)
+    recovery = ("Check docs/flow/README.md and retry the same step. "
+                "If terms changed, start from preview.")
+    if code == "MISSING_PREVIOUS_ACTIVATION":
+        recovery = ("Restore active.json from a trusted private backup for this profile and retry --upgrade. "
+                    "Without a backup, ask the operator to verify the previous release and restore activation.")
+    print(json.dumps(dict(ready=False, code=code, recovery=recovery)), file=sys.stderr)
     return 1
 
 
