@@ -30,6 +30,7 @@ namespace Sim.Core
     /// flow is in Prologue applies <see cref="RunFlowInput.PrologueCompleted"/> exactly once, entering
     /// stage 1 day 1 Feeding. Repeated calls are idempotent and never advance the day clock.
     /// Feeding access stays owned by the cord before and after the transition.
+    /// Each instance is scoped to a single run; create a new instance for a new run.
     /// </summary>
     public sealed class PrologueFlowCommit
     {
