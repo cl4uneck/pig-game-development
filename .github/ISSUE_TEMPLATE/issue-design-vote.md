@@ -33,7 +33,7 @@ assignees: []
 | Изменение Р1–Р35, отклонение от operating_model, ADR | Единогласно |
 | Остальное | 2 из 3 |
 | Молчание 48 ч | Одно напоминание; ещё 24 ч — «воздержался» |
-| Ничья | Ничья: второй раунд; если снова ничья — развязка по протоколу совместных решений ([дизайн роя, §8 п. 4](https://github.com/cl4uneck/pig-game-base/blob/main/production/swarm/README.md#8-совместные-решения-агентов)): решает агент третьего (воздержавшегося) участника, при его недоступности 24 ч — правило развязки |
+| Tie | Hold a second round. If the tie persists, record both options and request a decision from the designated human owner. |
 
 - [ ] Тип решения: <единогласно | 2 из 3>.
 

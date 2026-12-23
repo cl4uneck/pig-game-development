@@ -100,7 +100,7 @@ def main(argv=None):
               "Он ставит allow_merge_commit=false (сломает слияние PR с меткой history-import: "
               "`gh pr merge --merge` сливает их merge-коммитом) и has_projects=true с проектом «180 DAYS» "
               "(доски Projects нет, решение команды 10.12.2026), а метки расходятся с "
-              "tools/swarm_labels.json. Используйте tools/swarm_github_setup.py. "
+              "действующими правилами проекта. "
               "Подробности: docs/migration/180-days-merge-map.md. "
               "Проверка плана: --dry-run.", file=sys.stderr)
         return 3

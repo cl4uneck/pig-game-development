@@ -3,8 +3,6 @@
   "enableAllProjectMcpServers": false,
   "permissions": {
     "allow": [
-      "Bash(python3 tools/swarm_*)",
-      "Bash(tools/swarm_*)",
       "Bash(tools/install-agent-guards*)"
     ],
     "ask": [

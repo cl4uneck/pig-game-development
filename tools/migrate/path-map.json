@@ -244,7 +244,7 @@
    "tools/dod/text-loc.json": "retired in this repo: DoD is YAML here (tools/dod/text-loc.yaml); the card text keeps the toolkit name",
    "tools/harness/review.schema.json": "retired in this repo: ADR-017 dropped the other-vendor review record; PR review is the swarm rule",
    "tools/merge.cmd": "retired in this repo: ADR-017: gh pr merge after one review replaces the merge tool",
-   "tools/merge_policy.json": "retired in this repo: ADR-017: merge rules live in AGENTS.md and tools/swarm_config.json",
+   "tools/merge_policy.json": "retired in this repo: ADR-017: merge rules live in AGENTS.md and tools/team_config.json",
    "tools/contracts.json": "retired in this repo: ADR-017: no contract-lock file; AGENTS.md and the swarm rules replace it",
    ".github/ISSUE_TEMPLATE/bug.yml": "retired in this repo: issue forms here are issue-bug.md, task.yml, needs-human.yml",
    ".github/ISSUE_TEMPLATE/probe.yml": "retired in this repo: issue forms here are task.yml and issue-agent-task.md",
