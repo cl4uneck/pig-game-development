@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Sim.Core
 {
@@ -57,12 +58,32 @@ namespace Sim.Core
     /// </summary>
     public static class SleepFlowCommit
     {
+        private sealed class TransitionCommitState
+        {
+            public readonly ConditionalWeakTable<SleepSession, object> ConsumedSessions =
+                new ConditionalWeakTable<SleepSession, object>();
+            public SleepSession? PendingSession;
+            public int PendingDay = -1;
+            public long PendingAttempt;
+            public SleepSession? LastSession;
+            public int LastDay = -1;
+        }
+
+        private static readonly ConditionalWeakTable<NightSaveTransition, TransitionCommitState> TransitionStates =
+            new ConditionalWeakTable<NightSaveTransition, TransitionCommitState>();
+
+        private static readonly object ConsumedMarker = new object();
+
         /// <summary>
-        /// Feeds SleepAccepted to RunFlow when the session has accepted sleep and RunFlow allows it,
+        /// Feeds SleepAccepted to RunFlow when the session has accepted sleep, days match and RunFlow allows it,
         /// and stages the night save with the session's elapsed day ticks.
         /// <paramref name="fatigue"/> is the current-day participant fatigue in stable slot order,
         /// before sleep recovery (the same values <see cref="NightSaveTransition.TrySleep"/> takes).
         /// In coop pass the passed sleep vote; solo ignores it.
+        /// When <see cref="NightSaveTransition.TrySleep"/> refuses after <see cref="RunFlow"/> allows the transition,
+        /// <see cref="SleepFlowCommitResult.Step"/> is null because no flow transition was committed.
+        /// A session confirmed by <see cref="CompleteWrite"/> with success cannot be accepted again on any day;
+        /// after a failed write the same session may be retried on the same day.
         /// </summary>
         public static SleepFlowCommitResult AcceptSleep(RunFlowSnapshot snapshot, NightSaveTransition night,
             SleepSession session, IReadOnlyList<double> fatigue, VoteSnapshot? vote = null)
@@ -75,6 +96,15 @@ namespace Sim.Core
             if (session.Status != SleepSessionStatus.Asleep)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
+            if (night.Day != snapshot.Day)
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
+
+            TransitionCommitState state = TransitionStates.GetOrCreateValue(night);
+            if (state.ConsumedSessions.TryGetValue(session, out _))
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
+            if (state.LastSession != null && ReferenceEquals(state.LastSession, session) && state.LastDay != snapshot.Day)
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
+
             var step = RunFlow.Apply(snapshot, RunFlowInput.SleepAccepted());
             if (!step.Accepted)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, step, null);
@@ -83,6 +113,12 @@ namespace Sim.Core
             if (!night.TrySleep(session.ElapsedDayTicks, fatigue, vote))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
+            state.PendingSession = session;
+            state.PendingDay = snapshot.Day;
+            state.PendingAttempt = night.Pending!.Attempt;
+            state.LastSession = session;
+            state.LastDay = snapshot.Day;
+
             return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, step.Snapshot, step, night.Pending);
         }
 
@@ -90,6 +126,7 @@ namespace Sim.Core
         /// Reports the host's write result for the pending attempt: success feeds SaveWritten
         /// (NightWrite -> StageDay, day + 1), failure feeds SaveFailed (same day, retry allowed).
         /// Late or unmatched attempt IDs leave the flow and the save untouched.
+        /// Pending day must equal <c>snapshot.Day + 1</c> and <c>night.Day</c> must match <c>snapshot.Day</c>.
         /// </summary>
         public static SleepFlowCommitResult CompleteWrite(RunFlowSnapshot snapshot, NightSaveTransition night,
             long attempt, bool success)
@@ -108,9 +145,24 @@ namespace Sim.Core
             if (pending == null || pending.Attempt != attempt)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
 
+            if (snapshot.Day == int.MaxValue || night.Day != snapshot.Day || pending.Day != snapshot.Day + 1)
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
+
             var step = RunFlow.Apply(snapshot, input);
             if (!step.Accepted || !night.CompleteWrite(attempt, success))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, step, null);
+
+            TransitionCommitState state = TransitionStates.GetOrCreateValue(night);
+            if (state.PendingAttempt == attempt && state.PendingDay == snapshot.Day)
+            {
+                if (success && state.PendingSession != null)
+                {
+                    state.ConsumedSessions.GetValue(state.PendingSession, _ => ConsumedMarker);
+                }
+                state.PendingSession = null;
+                state.PendingDay = -1;
+                state.PendingAttempt = 0;
+            }
 
             return success
                 ? new SleepFlowCommitResult(SleepFlowCommitStatus.SaveConfirmed, step.Snapshot, step, night.Confirmed)
