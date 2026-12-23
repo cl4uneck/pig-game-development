@@ -1,0 +1,800 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using Xunit;
+
+namespace Sim.Core.Tests;
+
+/// <summary>
+/// Sleep eligibility gate (killtest-spec R14, R15, R17; ZR-11; testing/m3-sleep-boundary-cases.md S-01..S-06, N-03).
+/// Numbers come from content/tunables/day_cycle, not from literals.
+/// </summary>
+public class SleepEligibilityGateTests
+{
+    private const int Hz = SimTick.Hz;
+    private static readonly string TunablesDir = Path.Combine(RepoPaths.Content, "tunables", "day_cycle");
+
+    private static double Tunable(string file)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(TunablesDir, file + ".json")));
+        return doc.RootElement.GetProperty("value").GetDouble();
+    }
+
+    private static long PhaseTicks(string phase) => (long)(Tunable("phases_seconds_" + phase) * Hz);
+
+    private static long FeedingTicks => PhaseTicks("feeding");
+    private static long InspectionTicks => PhaseTicks("inspection");
+    private static long FreedomTicks => PhaseTicks("freedom");
+    private static long CleaningTicks => PhaseTicks("cleaning");
+    private static long UnlockTicks => FeedingTicks + InspectionTicks + FreedomTicks + CleaningTicks;
+    private static long SilenceTicks => (long)(Tunable("vote_silence_seconds") * Hz);
+    private static long SlowTicks => (long)(Tunable("vote_slow_seconds") * Hz);
+    private static long UnanimousTicks => (long)(Tunable("vote_unanimous_seconds") * Hz);
+
+    private static SleepEligibilityGate Create(SleepSessionMode mode, long elapsedTicks, int minimumYes = -1)
+    {
+        if (minimumYes < 0) return SleepEligibilityGate.CreateDefault(mode, elapsedTicks);
+        return new SleepEligibilityGate(
+            mode, FeedingTicks, InspectionTicks, FreedomTicks, CleaningTicks,
+            SilenceTicks, SlowTicks, UnanimousTicks, minimumYes, elapsedTicks);
+    }
+
+    private static SleepEligibilityGate Solo(long elapsedTicks, int minimumYes = -1)
+    {
+        var gate = Create(SleepSessionMode.Solo, elapsedTicks, minimumYes);
+        gate.SetPlayer(0, isNpc: false);
+        return gate;
+    }
+
+    private static SleepEligibilityGate Online(int humans, long elapsedTicks, int minimumYes = -1)
+    {
+        var gate = Create(SleepSessionMode.Online, elapsedTicks, minimumYes);
+        for (int slot = 0; slot < humans; slot++) gate.SetPlayer(slot, isNpc: false);
+        return gate;
+    }
+
+    // ---- Defaults and validation ----
+
+    [Fact]
+    public void CreateDefault_MatchesDayCycleTunables_And510sBoundary()
+    {
+        Assert.Equal(15300, UnlockTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultMinimumYes, (int)Tunable("vote_minimum_yes"));
+
+        var gate = SleepEligibilityGate.CreateDefault(SleepSessionMode.Solo);
+        Assert.Equal(UnlockTicks, gate.SleepUnlockTicks);
+        Assert.Equal(UnlockTicks, SleepSession.CreateDefault(SleepSessionMode.Solo).SleepUnlockTicks);
+        Assert.Equal((long)(510 * Hz), UnlockTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultFeedingTicks, FeedingTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultInspectionTicks, InspectionTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultFreedomTicks, FreedomTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultCleaningTicks, CleaningTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultSilenceTicks, SilenceTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultSlowCountdownTicks, SlowTicks);
+        Assert.Equal(SleepEligibilityGate.DefaultUnanimousCountdownTicks, UnanimousTicks);
+        Assert.Equal((int)Tunable("vote_minimum_yes"), gate.MinimumYes);
+        Assert.Equal(0, gate.ElapsedDayTicks);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.CanLieDown);
+        Assert.Equal(DayPhase.Feeding, gate.DayPhaseState.Phase);
+    }
+
+    [Fact]
+    public void Constructor_RejectsInvalidArguments()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 0, 1, 1, 1, 1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, -1, 1, 1, 1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 0, 1, 1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, -5, 1, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, 1, 0, 1, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, 1, 1, 0, 1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, 1, 1, 1, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, 1, 1, 1, 1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, 1, 1, 1, 1, 1, 1, 1, 1, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SleepEligibilityGate.CreateDefault(SleepSessionMode.Solo, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new SleepEligibilityGate(SleepSessionMode.Solo, long.MaxValue, 1, 1, 1, 1, 1, 1, 1));
+    }
+
+    // ---- R14: phase boundary ----
+
+    [Fact]
+    public void CanLieDown_FalseInEveryTimedPhase_TrueOnlyFromCleaningEnd()
+    {
+        var gate = Solo(0);
+        long[] boundaries =
+        {
+            0,
+            FeedingTicks,
+            FeedingTicks + InspectionTicks,
+            FeedingTicks + InspectionTicks + FreedomTicks,
+            UnlockTicks,
+        };
+
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.False(gate.CanLieDown);
+            Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+            gate.AdvanceTo(boundaries[i + 1] - 1);
+            Assert.False(gate.CanLieDown);
+            Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+            gate.AdvanceTo(boundaries[i + 1]);
+        }
+
+        Assert.Equal(UnlockTicks, gate.ElapsedDayTicks);
+        Assert.True(gate.CanLieDown);
+        Assert.Equal(DayPhase.FreeTime, gate.DayPhaseState.Phase);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+    }
+
+    [Fact]
+    public void Solo_BeforeCleaningEnds_LieDownRejectedWithoutStateChange()
+    {
+        var gate = Solo(UnlockTicks - 1);
+        ulong before = gate.ComputeHash();
+
+        Assert.Equal(DayPhase.Cleaning, gate.DayPhaseState.Phase);
+        Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.Equal(UnlockTicks - 1, gate.ElapsedDayTicks);
+        Assert.Equal(before, gate.ComputeHash());
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    [InlineData(1800L)]
+    public void Solo_AtAndAfterCleaningEnds_SleepsImmediately(long offset)
+    {
+        var gate = Solo(UnlockTicks + offset);
+
+        Assert.True(gate.CanLieDown);
+        Assert.Equal(DayPhase.FreeTime, gate.DayPhaseState.Phase);
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        Assert.True(gate.IsAsleep(0));
+        Assert.Equal(UnlockTicks + offset, gate.ElapsedDayTicks);
+
+        // The clock freezes once asleep; further ticks and repeats change nothing.
+        ulong frozen = gate.ComputeHash();
+        Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(UnlockTicks + offset + 1000));
+        Assert.Equal(UnlockTicks + offset, gate.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(0));
+        Assert.Equal(frozen, gate.ComputeHash());
+    }
+
+    [Fact]
+    public void Solo_FarPastBoundary_SleepsImmediately()
+    {
+        var gate = Solo(long.MaxValue);
+        Assert.True(gate.CanLieDown);
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+    }
+
+    [Fact]
+    public void Solo_EarlyAttemptLeavesNoTrace()
+    {
+        var gate = Solo(UnlockTicks - 1);
+        Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + SlowTicks + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+    }
+
+    [Fact]
+    public void Solo_RefusalContinuesDayWithoutForcedEnd()
+    {
+        var gate = Solo(UnlockTicks);
+        long elapsed = gate.ElapsedDayTicks;
+
+        Assert.Equal(SleepActionResult.DayContinues, gate.Refuse(0));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.Equal(elapsed, gate.ElapsedDayTicks);
+        Assert.False(gate.IsAsleep(0));
+
+        gate.AdvanceTo(UnlockTicks + 600L * Hz);
+        Assert.Equal(UnlockTicks + 600L * Hz, gate.ElapsedDayTicks);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+    }
+
+    // ---- R15, R17: coop vote eligibility ----
+
+    [Fact]
+    public void Coop_BeforeCleaningEnds_LieDownTooEarly_NoVoteRecorded()
+    {
+        var gate = Online(2, UnlockTicks - 1);
+
+        Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.Equal(VoteChoice.None, gate.GetVote(0));
+        Assert.Equal(0, gate.YesCount);
+        Assert.False(gate.IsAbstained(0));
+
+        // Even after the boundary passes, the rejected attempt leaves no vote behind.
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+    }
+
+    [Fact]
+    public void Coop_OnlyActiveHumansVote_NpcsNeverVote()
+    {
+        var gate = Create(SleepSessionMode.Online, UnlockTicks);
+        gate.SetPlayer(0, isNpc: false, active: true);
+        gate.SetPlayer(1, isNpc: false, active: true);
+        gate.SetPlayer(2, isNpc: true, active: true);
+        gate.SetPlayer(3, isNpc: false, active: false);
+
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(2));
+        Assert.Equal(SleepActionResult.Rejected, gate.Refuse(2));
+        Assert.Equal(SleepActionResult.Rejected, gate.StandUp(2));
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(3));
+        Assert.Equal(SleepActionResult.Rejected, gate.Refuse(3));
+        Assert.Equal(SleepActionResult.Rejected, gate.StandUp(3));
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(99));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.Equal(2, gate.EligibleVoterCount);
+        Assert.Equal(1, gate.NpcCount);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.Equal(1, gate.YesCount);
+        Assert.Equal(2, gate.EligibleVoterCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteChoice.None, gate.GetVote(2));
+        Assert.Equal(VoteChoice.None, gate.GetVote(3));
+        Assert.False(gate.IsActiveVoter(2));
+        Assert.False(gate.IsActiveVoter(3));
+        Assert.True(gate.IsActiveVoter(0));
+        Assert.False(gate.HasPlayer(99));
+    }
+
+    [Fact]
+    public void Coop_YesWithSilentPartner_AbstainsThenSleepsAfterSilencePlusUnanimous()
+    {
+        var gate = Online(2, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks - 1);
+        Assert.False(gate.IsAbstained(1));
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(1, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + UnanimousTicks - 1);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.Equal(1, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        Assert.True(gate.IsAsleep(0));
+        Assert.True(gate.IsAsleep(1));
+    }
+
+    [Fact]
+    public void Coop_RefusalDoesNotCompleteSleep_AndDayHasNoForcedEnd()
+    {
+        var gate = Online(2, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.Refuse(1));
+
+        Assert.Equal(1, gate.YesCount);
+        Assert.Equal(1, gate.NoCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+        Assert.False(gate.IsAbstained(1));
+
+        long elapsed = gate.ElapsedDayTicks;
+        long extra = SilenceTicks + SlowTicks + 100;
+        gate.AdvanceTo(elapsed + extra);
+
+        Assert.Equal(elapsed + extra, gate.ElapsedDayTicks);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+        Assert.False(gate.IsAbstained(1)); // explicit "no" is not silence
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+    }
+
+    [Fact]
+    public void Coop_BelowMinimumYes_NoCountdownAndDayContinues()
+    {
+        var gate = Online(2, UnlockTicks, minimumYes: 2);
+        Assert.Equal(2, gate.MinimumYes);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+
+        // The silent partner abstains, so one yes is the whole pool (unanimity of one),
+        // yet minimum_yes = 2 is not reached: no countdown, nobody sleeps.
+        gate.AdvanceTo(UnlockTicks + SilenceTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(1, gate.VotingPoolCount);
+        Assert.Equal(1, gate.YesCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + UnanimousTicks + SlowTicks + 500);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+
+        // The abstainer returns with a yes: 2 yes meets minimum_yes and unanimity starts a full 3 s countdown.
+        long now = gate.ElapsedDayTicks;
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(2, gate.YesCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(now + UnanimousTicks - 1);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        gate.AdvanceTo(now + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        Assert.True(gate.IsAsleep(0));
+        Assert.True(gate.IsAsleep(1));
+    }
+
+    [Fact]
+    public void Coop_WithdrawnVote_ResetsAndRestartsCountdown()
+    {
+        var gate = Online(4, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(2));
+        Assert.Equal(VoteCountdownMode.Slow, gate.CountdownMode);
+        Assert.Equal(SlowTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + 100);
+        Assert.Equal(SlowTicks - 100, gate.RemainingCountdownTicks);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(2)); // 2 of 4: no strict majority
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+        Assert.Equal(2, gate.YesCount);
+        Assert.Equal(4, gate.VotingPoolCount);
+        Assert.Equal(VoteChoice.None, gate.GetVote(2));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+
+        gate.AdvanceTo(UnlockTicks + 150);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(2));
+        Assert.Equal(VoteCountdownMode.Slow, gate.CountdownMode);
+        Assert.Equal(SlowTicks, gate.RemainingCountdownTicks); // restarted in full
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+
+        gate.AdvanceTo(UnlockTicks + 150 + SlowTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+    }
+
+    [Fact]
+    public void Coop_AllYesWithdrawn_VoteClosesAndDayContinues()
+    {
+        var gate = Online(2, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(0));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(1));
+        Assert.Equal(0, gate.YesCount);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(VoteChoice.None, gate.GetVote(0));
+        Assert.Equal(VoteChoice.None, gate.GetVote(1));
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + SlowTicks + UnanimousTicks + 100);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+    }
+
+    [Fact]
+    public void Coop_ChangedVoteToNo_BlocksSleep_ThenWithdrawingResumesVote()
+    {
+        var gate = Online(2, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+
+        gate.AdvanceTo(UnlockTicks + 10);
+        Assert.Equal(UnanimousTicks - 10, gate.RemainingCountdownTicks);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.Refuse(1)); // explicit "no" blocks
+        Assert.Equal(VoteChoice.No, gate.GetVote(1));
+        Assert.Equal(1, gate.YesCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + SlowTicks + 100);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+        Assert.False(gate.IsAbstained(1));
+
+        // Withdrawing the "no" gives the player a fresh silence window; after it expires
+        // the single yes is unanimous again and the 3 s countdown sleeps everyone.
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(1));
+        Assert.Equal(VoteChoice.None, gate.GetVote(1));
+        long now = gate.ElapsedDayTicks;
+
+        gate.AdvanceTo(now + SilenceTicks - 1);
+        Assert.False(gate.IsAbstained(1));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+
+        gate.AdvanceTo(now + SilenceTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(now + SilenceTicks + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+    }
+
+    [Fact]
+    public void Coop_InactivePlayerVoteIsDropped_AndEmptyYesClosesVote()
+    {
+        var gate = Online(3, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(VoteCountdownMode.Slow, gate.CountdownMode); // 2 of 3
+
+        gate.SetPlayer(1, isNpc: false, active: false);
+        Assert.Equal(VoteChoice.None, gate.GetVote(1));
+        Assert.Equal(1, gate.YesCount);
+        Assert.Equal(2, gate.EligibleVoterCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(1));
+        Assert.Equal(SleepActionResult.Rejected, gate.StandUp(1));
+        Assert.Equal(SleepActionResult.Rejected, gate.Refuse(1));
+
+        gate.SetPlayer(0, isNpc: false, active: false);
+        Assert.Equal(0, gate.YesCount);
+        Assert.Equal(1, gate.EligibleVoterCount);
+        Assert.True(gate.IsActiveVoter(2));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+
+        gate.AdvanceTo(UnlockTicks + SilenceTicks + 100);
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+    }
+
+    [Fact]
+    public void Coop_HumanJoiningOpenVote_RecalculatesAndGetsFreshSilenceWindow()
+    {
+        var gate = Online(1, UnlockTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(UnlockTicks + UnanimousTicks - 5);
+        Assert.Equal(5, gate.RemainingCountdownTicks);
+
+        gate.SetPlayer(1, isNpc: false, active: true);
+        Assert.Equal(2, gate.EligibleVoterCount);
+        Assert.Equal(2, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode); // 1 of 2
+
+        long joined = gate.ElapsedDayTicks;
+        gate.AdvanceTo(joined + SilenceTicks - 1);
+        Assert.False(gate.IsAbstained(1));
+        Assert.Equal(SleepSessionStatus.Voting, gate.Status);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+
+        gate.AdvanceTo(joined + SilenceTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(1, gate.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+
+        gate.AdvanceTo(joined + SilenceTicks + UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        Assert.True(gate.IsAsleep(0));
+        Assert.True(gate.IsAsleep(1));
+    }
+
+    [Fact]
+    public void SetPlayer_TogglingNpcAndActiveChangesVotingPool()
+    {
+        var gate = Create(SleepSessionMode.Online, UnlockTicks);
+        gate.SetPlayer(0, isNpc: false);
+        gate.SetPlayer(1, isNpc: true);
+        Assert.Equal(1, gate.EligibleVoterCount);
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(1));
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+
+        gate.SetPlayer(1, isNpc: false, active: true); // NPC becomes an active human voter
+        Assert.Equal(2, gate.EligibleVoterCount);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+
+        gate.SetPlayer(1, isNpc: true, active: true); // and back to NPC: never votes
+        Assert.Equal(1, gate.EligibleVoterCount);
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+    }
+
+    [Fact]
+    public void SetPlayer_AfterSleep_Throws()
+    {
+        var gate = Solo(UnlockTicks);
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+
+        Assert.Throws<InvalidOperationException>(() => gate.SetPlayer(1, isNpc: false));
+        Assert.Throws<InvalidOperationException>(() => gate.SetPlayer(0, isNpc: false, active: false));
+    }
+
+    // ---- Idempotent repeats and stable hash ----
+
+    [Fact]
+    public void Idempotent_RepeatedAdvanceToSameTick_KeepsResultAndHash()
+    {
+        var gate = Online(4, UnlockTicks);
+        gate.LieDown(0);
+        gate.LieDown(1);
+        gate.LieDown(2);
+        gate.AdvanceTo(UnlockTicks + 100);
+        Assert.Equal(SlowTicks - 100, gate.RemainingCountdownTicks);
+
+        ulong hash = gate.ComputeHash();
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(UnlockTicks + 100));
+            Assert.Equal(SlowTicks - 100, gate.RemainingCountdownTicks);
+            Assert.Equal(hash, gate.ComputeHash());
+        }
+
+        // Stale/earlier tick input is also idempotent and keeps state and hash unchanged.
+        Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(UnlockTicks + 50));
+        Assert.Equal(UnlockTicks + 100, gate.ElapsedDayTicks);
+        Assert.Equal(SlowTicks - 100, gate.RemainingCountdownTicks);
+        Assert.Equal(hash, gate.ComputeHash());
+
+        gate.AdvanceTo(UnlockTicks + 101);
+        Assert.Equal(SlowTicks - 101, gate.RemainingCountdownTicks);
+        Assert.NotEqual(hash, gate.ComputeHash());
+    }
+
+    [Fact]
+    public void Idempotent_RepeatedCommandsAtSameTick_DoNotChangeStateOrHash()
+    {
+        var gate = Online(4, UnlockTicks);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        ulong hash = gate.ComputeHash();
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(hash, gate.ComputeHash());
+        Assert.Equal(0, gate.RemainingCountdownTicks);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(2));
+        Assert.Equal(VoteCountdownMode.Slow, gate.CountdownMode);
+        Assert.Equal(SlowTicks, gate.RemainingCountdownTicks);
+        hash = gate.ComputeHash();
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(2));
+        Assert.Equal(hash, gate.ComputeHash());
+        Assert.Equal(SlowTicks, gate.RemainingCountdownTicks);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.Refuse(3));
+        hash = gate.ComputeHash();
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.Refuse(3));
+        Assert.Equal(hash, gate.ComputeHash());
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(0));
+        hash = gate.ComputeHash();
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.StandUp(0)); // already withdrawn
+        Assert.Equal(hash, gate.ComputeHash());
+
+        gate.SetPlayer(0, isNpc: false, active: true);
+        gate.SetPlayer(1, isNpc: false, active: true);
+        gate.SetPlayer(3, isNpc: false, active: true);
+        Assert.Equal(hash, gate.ComputeHash());
+    }
+
+    [Fact]
+    public void SameInputsInDifferentTickGranularity_AndRepeats_ProduceSameResultAndHash()
+    {
+        SleepEligibilityGate Build()
+        {
+            var g = Online(4, 0);
+            g.AdvanceTo(UnlockTicks);
+            Assert.Equal(SleepActionResult.VoteRecorded, g.LieDown(0));
+            Assert.Equal(SleepActionResult.VoteRecorded, g.LieDown(1));
+            Assert.Equal(SleepActionResult.VoteRecorded, g.LieDown(2));
+            Assert.Equal(SleepActionResult.VoteRecorded, g.Refuse(3));
+            return g;
+        }
+
+        var jump = Build();
+        var step = Build();
+        long target = UnlockTicks + 250;
+        jump.AdvanceTo(target);
+        for (long tick = UnlockTicks + 1; tick <= target; tick++) step.AdvanceTo(tick);
+
+        Assert.Equal(jump.Status, step.Status);
+        Assert.Equal(jump.RemainingCountdownTicks, step.RemainingCountdownTicks);
+        Assert.Equal(jump.ComputeHash(), step.ComputeHash());
+
+        ulong hash = jump.ComputeHash();
+        for (int i = 0; i < 5; i++) Assert.Equal(jump.Status, jump.AdvanceTo(target));
+        Assert.Equal(hash, jump.ComputeHash());
+
+        var again = Build();
+        again.AdvanceTo(target);
+        Assert.Equal(hash, again.ComputeHash());
+
+        // Reaching the unlock tick from zero one tick at a time matches starting at that tick.
+        var fromZero = Online(4, 0);
+        for (long tick = 1; tick <= UnlockTicks; tick++) fromZero.AdvanceTo(tick);
+        var direct = Online(4, UnlockTicks);
+        Assert.Equal(direct.ComputeHash(), fromZero.ComputeHash());
+    }
+
+    [Fact]
+    public void ComputeHash_DiffersWhenVoteRosterOrTickDiffers()
+    {
+        var yes = Online(2, UnlockTicks);
+        yes.LieDown(0);
+        yes.LieDown(1);
+
+        var no = Online(2, UnlockTicks);
+        no.LieDown(0);
+        no.Refuse(1);
+
+        var day = Online(2, UnlockTicks);
+
+        Assert.NotEqual(yes.ComputeHash(), no.ComputeHash());
+        Assert.NotEqual(yes.ComputeHash(), day.ComputeHash());
+        Assert.NotEqual(no.ComputeHash(), day.ComputeHash());
+        Assert.Equal(day.ComputeHash(), day.ComputeHash());
+
+        var otherTick = Online(2, UnlockTicks + 1);
+        Assert.NotEqual(day.ComputeHash(), otherTick.ComputeHash());
+
+        var otherRoster = Create(SleepSessionMode.Online, UnlockTicks);
+        otherRoster.SetPlayer(0, isNpc: false);
+        otherRoster.SetPlayer(1, isNpc: true);
+        Assert.NotEqual(day.ComputeHash(), otherRoster.ComputeHash());
+
+        var solo = Solo(UnlockTicks);
+        Assert.NotEqual(day.ComputeHash(), solo.ComputeHash());
+    }
+
+    // ---- Consistency with SleepSession (thin copy of R26 rules with minimum_yes) ----
+
+    [Fact]
+    public void Gate_MatchesSleepSession_ForCoopScenarios()
+    {
+        var scenarios = new[]
+        {
+            (humans: 2, minimumYes: 1, yes: new[] { 0 }, no: Array.Empty<int>()),
+            (humans: 2, minimumYes: 1, yes: new[] { 0 }, no: new[] { 1 }),
+            (humans: 4, minimumYes: 1, yes: new[] { 0, 1, 2 }, no: new[] { 3 }),
+            (humans: 2, minimumYes: 2, yes: new[] { 0 }, no: Array.Empty<int>()),
+            (humans: 3, minimumYes: 2, yes: new[] { 0, 1 }, no: Array.Empty<int>()),
+        };
+
+        foreach (var scenario in scenarios)
+        {
+            var session = new SleepSession(
+                SleepSessionMode.Online, FeedingTicks, InspectionTicks, FreedomTicks, CleaningTicks,
+                SilenceTicks, SlowTicks, UnanimousTicks, scenario.minimumYes, SleepSession.DefaultSleepRecovery, UnlockTicks);
+            var gate = Create(SleepSessionMode.Online, UnlockTicks, scenario.minimumYes);
+            for (int slot = 0; slot < scenario.humans; slot++)
+            {
+                session.AddPig(slot, isNpc: false, fatigue: 50.0);
+                gate.SetPlayer(slot, isNpc: false, active: true);
+            }
+
+            foreach (int slot in scenario.yes) Assert.Equal(session.LieDown(slot), gate.LieDown(slot));
+            foreach (int slot in scenario.no) Assert.Equal(session.Refuse(slot), gate.Refuse(slot));
+            Assert.Equal(session.Status, gate.Status);
+
+            long limit = SilenceTicks + SlowTicks + UnanimousTicks + 50;
+            for (long i = 1; i <= limit; i++)
+            {
+                session.Step();
+                gate.AdvanceTo(UnlockTicks + i);
+
+                Assert.Equal(session.Status, gate.Status);
+                Assert.Equal(session.CountdownMode, gate.CountdownMode);
+                Assert.Equal(session.RemainingCountdownTicks, gate.RemainingCountdownTicks);
+                Assert.Equal(session.YesCount, gate.YesCount);
+                Assert.Equal(session.VotingPoolCount, gate.VotingPoolCount);
+                for (int slot = 0; slot < scenario.humans; slot++)
+                {
+                    Assert.Equal(session.IsAbstained(slot), gate.IsAbstained(slot));
+                    Assert.Equal(session.IsAsleep(slot), gate.IsAsleep(slot));
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Gate_MatchesSleepSession_ForSolo()
+    {
+        var session = SleepSession.CreateDefault(SleepSessionMode.Solo, UnlockTicks);
+        session.AddPig(0, isNpc: false, fatigue: 50.0);
+        var gate = Solo(UnlockTicks);
+
+        Assert.Equal(session.LieDown(0), gate.LieDown(0));
+        Assert.Equal(session.Status, gate.Status);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        Assert.Equal(session.IsAsleep(0), gate.IsAsleep(0));
+    }
+
+    [Fact]
+    public void AdvanceTo_ProcessesEventExactlyAtLongMaxValue()
+    {
+        const long silenceTicks = 10;
+        const long startTick = long.MaxValue - silenceTicks;
+        var gate = new SleepEligibilityGate(
+            SleepSessionMode.Online,
+            FeedingTicks,
+            InspectionTicks,
+            FreedomTicks,
+            CleaningTicks,
+            silenceTicks,
+            SlowTicks,
+            UnanimousTicks,
+            minimumYes: 1,
+            elapsedDayTicks: startTick);
+        gate.SetPlayer(0, isNpc: false, active: true);
+        gate.SetPlayer(1, isNpc: false, active: true);
+
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+
+        SleepSessionStatus status = gate.AdvanceTo(long.MaxValue);
+
+        Assert.Equal(SleepSessionStatus.Voting, status);
+        Assert.Equal(long.MaxValue, gate.ElapsedDayTicks);
+        Assert.True(gate.IsAbstained(1));
+        Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+    }
+
+    [Fact]
+    public void ComputeCountdownMode_MatchesExpectedBoundaries()
+    {
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 0, yesCount: 0, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 1, minimumYes: 2));
+        Assert.Equal(VoteCountdownMode.None, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 1, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.Slow, SleepEligibilityGate.ComputeCountdownMode(votingPool: 3, yesCount: 2, minimumYes: 1));
+        Assert.Equal(VoteCountdownMode.Unanimous, SleepEligibilityGate.ComputeCountdownMode(votingPool: 2, yesCount: 2, minimumYes: 1));
+    }
+}
