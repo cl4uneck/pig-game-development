@@ -145,7 +145,11 @@ public class PhaseEventCommitTests
                     string? oracleId = oracle.SelectAndStart(new StageEventContext(dayStart + dayTick, Stage,
                         phaseIds[b], 1, StageEventPlayMode.Solo))?.Id;
                     expected.Add(oracleId);
-                    if (oracleId != null) oracle.CompleteEvent(oracleId);
+                }
+                // Keep oracle events active until night to model sampling without replacement.
+                foreach (var definition in pool)
+                {
+                    oracle.CompleteEvent(definition.Id);
                 }
             }
 
@@ -249,6 +253,35 @@ public class PhaseEventCommitTests
         var rest = commit.Commit(DayPhaseEdges.Collect(clock, 19, 40), 40, 40, Stage, 1, StageEventPlayMode.Solo);
         Assert.Equal(new[] { "stage1.alarm", null, null }, rest.Select(Id));
         Assert.Equal(1, scheduler.GetDayCount("stage1.alarm"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedGuaranteedEvent_IsExcludedBeforeNextPhaseSelection_UntilNewDay(bool withAlternative)
+    {
+        var clock = ShortClock();
+        var alarm = Guaranteed("stage1.alarm", "inspection", "free_window");
+        Assert.Null(alarm.MaxPerDay);
+        var scheduler = Scheduler(9, alarm);
+        if (withAlternative) scheduler.Register(Weighted("stage1.radio", 2, "free_window"));
+        var commit = new PhaseEventCommit(scheduler);
+
+        for (int day = 1; day <= 2; day++)
+        {
+            long start = (day - 1) * 1000L;
+            commit.BeginDay(day, start, Stage, 1, StageEventPlayMode.Solo);
+            var inspection = Assert.Single(commit.Commit(DayPhaseEdges.Collect(clock, 0, 10), 10, start + 10,
+                Stage, 1, StageEventPlayMode.Solo));
+            Assert.Equal(alarm.Id, Id(inspection));
+            Assert.True(scheduler.CompleteEvent(alarm.Id));
+
+            var freedom = Assert.Single(commit.Commit(DayPhaseEdges.Collect(clock, 10, 20), 20, start + 20,
+                Stage, 1, StageEventPlayMode.Solo));
+            Assert.Equal(withAlternative ? "stage1.radio" : null, Id(freedom));
+            Assert.Equal(1, scheduler.GetDayCount(alarm.Id));
+            if (withAlternative) Assert.True(scheduler.CompleteEvent("stage1.radio"));
+        }
     }
 
     [Fact]

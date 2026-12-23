@@ -54,8 +54,8 @@ namespace Sim.Core
     /// Every boundary of the current day asks the scheduler exactly once, at the boundary tick, with the day,
     /// phase, stage and party size; the answer follows the scheduler's SelectionMode and weights.
     /// The start does not wait for player actions. A boundary that was already committed this day, whether it
-    /// started an event or found none, is never asked again on a later tick of the same day, so a missed or
-    /// already played event does not repeat that day. Only <see cref="BeginDay"/> opens a new day.
+    /// started an event or found none, is never asked again on a later tick of the same day, and later phases
+    /// exclude IDs already started today before selection. Only <see cref="BeginDay"/> opens a new day.
     /// </summary>
     public sealed class PhaseEventCommit
     {
@@ -224,7 +224,8 @@ namespace Sim.Core
 
             // The boundary is marked before asking, so a miss is final for this day as well.
             _committed[(int)phase] = true;
-            var result = new PhaseEventStart(day, phase, phaseId, dayTick, tick, _scheduler.SelectAndStart(context));
+            var result = new PhaseEventStart(day, phase, phaseId, dayTick, tick,
+                _scheduler.SelectAndStart(context, excludePlayedToday: true));
             _dayLog.Add(result);
             return result;
         }
