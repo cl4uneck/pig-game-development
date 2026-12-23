@@ -10,10 +10,9 @@ python3 -m pip install -r tools/backlog/requirements.txt
 python3 tools/backlog/validate_backlog.py --json
 python3 tools/backlog/test_backlog.py
 python3 tools/backlog/produce.py --dry-run --json > /tmp/pig-m2-seed.json
-python3 tools/backlog/sync.py --backlog backlog/M2.yaml --snapshot /tmp/pig-swarm-snapshot.json --wip-limit 10 --json
+python3 tools/backlog/sync.py --backlog backlog/M2.yaml --snapshot /tmp/issue-snapshot.json --wip-limit 10 --json
 python3 tools/backlog/sync.py graph --backlog backlog/M2.yaml --kb ~/work/project-pig/pig-game-base --format text
-python3 tools/backlog/sync.py wip --snapshot /tmp/pig-swarm-snapshot.json --wip-limit 6 --json
-python3 tools/backlog/sync.py wip --live --wip-limit 6 --json   # свежий снимок вместо файла
+python3 tools/backlog/sync.py wip --snapshot /tmp/issue-snapshot.json --wip-limit 6 --json
 ```
 
 В Windows shell используйте `py -3`:
@@ -23,24 +22,18 @@ py -3 -m pip install -r tools/backlog/requirements.txt
 py -3 tools/backlog/validate_backlog.py --json
 py -3 -B -m unittest discover -s tools/backlog -v
 py -3 tools/backlog/produce.py --dry-run --json > pig-m2-seed.json
-py -3 tools/backlog/sync.py --backlog backlog\M2.yaml --snapshot $env:TEMP\pig-swarm-snapshot.json --wip-limit 10 --json
+py -3 tools/backlog/sync.py --backlog backlog\M2.yaml --snapshot $env:TEMP\issue-snapshot.json --wip-limit 10 --json
 py -3 tools/backlog/sync.py graph --backlog backlog\M2.yaml --kb $HOME\work\project-pig\pig-game-base --format mermaid
-py -3 tools/backlog/sync.py wip --snapshot $env:TEMP\pig-swarm-snapshot.json --wip-limit 6 --json
+py -3 tools/backlog/sync.py wip --snapshot $env:TEMP\issue-snapshot.json --wip-limit 6 --json
 ```
 
 ## `sync.py` — сверка бэклога со снимком очереди, граф и WIP
 
-`sync.py` только читает: GitHub не мутирует ни один режим (по умолчанию dry-run).
-Снимок очереди — файл формата `tools/swarm_queue.py snapshot` (офлайн-режим для тестов и CI);
-флаг `--live` собирает свежий снимок через тот же `swarm_queue.py snapshot --out` (тоже чтение)
-в уникальный временный каталог, который убирается автоматически.
-Коды возврата: `0` — успех; `1` — превышен лимит WIP, цикл/висячая ссылка в графе или бэклог
-не прошёл валидацию; `2` — ошибка сети или файла снимка (в том числе отсутствующего) и неверные
-флаги CLI (сообщение — в stderr, stdout пуст).
-
-Флаг источника снимка: для `sync` и `wip` обязателен ровно один из `--snapshot` или `--live`;
-оба сразу или ни одного — код `2`, к GitHub инструмент не обращается. `graph` сеть не использует:
-`--snapshot` опционален, а `--live` — ошибка кода `2`.
+The importer reads previously exported issue snapshots offline. Supply a JSON object
+with an `issues` array via `--snapshot` for sync and wip. Graph accepts an optional
+snapshot. Missing input returns 2. Invalid cards, unresolved dependencies and WIP
+violations return 1. An archived claim describes only the exported point in time.
+Use Flow for current assignments.
 
 Команды:
 
@@ -59,11 +52,11 @@ py -3 tools/backlog/sync.py wip --snapshot $env:TEMP\pig-swarm-snapshot.json --w
 - `wip` — активный WIP по участникам и суммарно. Активна задача, если на ней метка
   `status:claimed`/`status:in-review` **или** в снимке есть её клейм любого состояния
   (`fresh`/`stale`/`expired`) — метки issue отстают от ref, поэтому клейм считается всегда,
-  как в `swarm_queue.Queue.active_zone_issues()`. Исполнитель берётся из клейма (`letter`,
+  в пределах данного снимка. Исполнитель берётся из клейма (`letter`,
   затем `holder`), иначе из `assignees` issue через таблицу `participants`
-  `tools/swarm_config.json` (`cl4uneck` → `C`, `Serafym-lab` → `S`, `o-e-lytvynskyi` → `O`),
+  `tools/team_config.json` (`cl4uneck` → `C`, `Serafym-lab` → `S`, `o-e-lytvynskyi` → `O`),
   иначе — `unassigned`. `--wip-limit N` задаёт лимит и на сумму, и на каждого
-  участника; без флага берётся `limits.wip_total` из `tools/swarm_config.json`, и, пока этого
+  участника; без флага берётся `limits.wip_total` из `tools/team_config.json`, и, пока этого
   ключа в конфиге нет, суммарный лимит не проверяется (`violators` пуст) — для гейта передавайте
   `--wip-limit` явно. Превышение —
   `ok: false`, код `1`, список нарушителей в `violators`.
@@ -87,8 +80,7 @@ py -3 tools/backlog/sync.py wip --snapshot $env:TEMP\pig-swarm-snapshot.json --w
 План локальный. В `tasks` идут карточки в порядке зависимостей.
 Отложенные и закрытые карточки отображаются в `excluded`. Поле `owner`
 указывает владельца приёмки, `for` задаёт адресата очереди или `null`.
-Состояние открытой issue определяет `swarm_seed.py` по очереди.
 
-`swarm_seed.py` читает полученный JSON через `--seed`. Для офлайн-проверки
-сохраните поле `external_dependencies` из плана отдельным JSON-массивом и
-передайте его в `swarm_seed.py validate --queue-snapshot`.
+The validator maps each imported `tools/dod/<id>.json` reference to the repository's
+`tools/dod/<id>.yaml` file. A missing definition fails the check. Production of a
+local plan neither publishes cards nor acquires a lease.
