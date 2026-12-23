@@ -80,6 +80,24 @@ public class FarmBoundaryCrossingTests
         Assert.Null(exit.Observe(first.Snapshot, pig, 5, line, Outside));
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(-2)]
+    public void TouchLineExtensionPastPostThenExitLeavesEscapeStreamUntouched(float extensionZ)
+    {
+        var streams = new RngStreams(4);
+        var before = streams.ExportState();
+        var exit = Exit(streams);
+        var day = StartDay();
+        var pig = Litter().Siblings[0];
+        var extensionPoint = Point(0, extensionZ);
+        var outsidePoint = Point(1, extensionZ);
+
+        Assert.Null(exit.Observe(day, pig, 1, Inside, extensionPoint));
+        Assert.Null(exit.Observe(day, pig, 2, extensionPoint, outsidePoint));
+        Assert.Equal(before, streams.ExportState());
+    }
+
     [Fact]
     public void NpcAndDeadSiblingDoNotRoll()
     {
