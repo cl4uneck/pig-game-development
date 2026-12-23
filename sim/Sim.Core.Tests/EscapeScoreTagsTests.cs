@@ -310,6 +310,93 @@ public class EscapeScoreTagsTests
     }
 
     [Fact]
+    public void RepeatDeathWithSibling_DoesNotCreateSecondTagOrScoreTwice()
+    {
+        JsonElement breed = BreedRecord("breed.large_white");
+        var journal = new PartyJournal();
+        EscapeScoreTags tags = NewTags(journal, BreedId(breed), BreedScoreMult(breed), out _);
+        var commit = new EscapeAttemptCommit(new RngStreams(12), new RunScoringCalculator());
+
+        var died = commit.Commit(StartDay(), attemptId: 1);
+        Assert.Equal(EscapeAttemptOutcome.Died, died.Attempt?.Outcome);
+        EscapeScoreTagUpdate first = tags.Process(died, freeSiblingCount: 1);
+        Assert.False(first.IsDuplicate);
+        Assert.False(first.Ignored);
+        Assert.Equal(EscapeScoreTagKind.AttemptDeath, first.Tag!.Kind);
+        Assert.Equal(63, first.Points);
+
+        EscapeScoreTagUpdate repeat = tags.Process(died, freeSiblingCount: 1);
+
+        Assert.True(repeat.IsDuplicate);
+        Assert.True(repeat.Ignored);
+        Assert.Null(repeat.Tag);
+        Assert.Equal(0, repeat.Points);
+        Assert.False(repeat.RunEnded);
+        Assert.False(repeat.JournalRecorded);
+        Assert.True(journal.IsEmpty);
+        Assert.Single(tags.Tags);
+        Assert.False(tags.RunEnded);
+    }
+
+    [Fact]
+    public void TwoPlayers_EmptySiblingPool_FirstDeathKeepsRunOpen_ThenSecondPlayerEscapes()
+    {
+        JsonElement breed = BreedRecord("breed.large_white");
+        string breedId = BreedId(breed);
+        double scoreMult = BreedScoreMult(breed);
+
+        var journal = new PartyJournal();
+        EscapeScoreTags tags = NewTags(journal, breedId, scoreMult, out _);
+        var commit = new EscapeAttemptCommit(new RngStreams(12), new RunScoringCalculator());
+
+        var died = commit.Commit(StartDay(), attemptId: 1);
+        Assert.Equal(EscapeAttemptOutcome.Died, died.Attempt?.Outcome);
+
+        EscapeScoreTagUpdate deathUpdate = tags.Process(
+            died,
+            freeSiblingCount: 0,
+            new[] { RunParticipant.Dead, RunParticipant.Alive });
+
+        Assert.False(deathUpdate.IsDuplicate);
+        Assert.False(deathUpdate.Ignored);
+        EscapeScoreTag deathTag = Assert.IsType<EscapeScoreTag>(deathUpdate.Tag);
+        Assert.Equal(EscapeScoreTagKind.AttemptDeath, deathTag.Kind);
+        Assert.False(deathTag.IsFinal);
+        Assert.Equal(63, deathUpdate.Points);
+        Assert.False(deathUpdate.RunEnded);
+        Assert.False(deathUpdate.JournalRecorded);
+        Assert.True(journal.IsEmpty);
+        Assert.False(tags.RunEnded);
+        Assert.Null(tags.FinalTag);
+        Assert.Single(tags.Tags);
+
+        RunFlowSnapshot resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+        var escaped = commit.Commit(resumed, attemptId: 2);
+        Assert.Equal(EscapeAttemptOutcome.Escaped, escaped.Attempt?.Outcome);
+
+        EscapeScoreTagUpdate escapeUpdate = tags.Process(
+            escaped,
+            freeSiblingCount: 0,
+            new[] { RunParticipant.Eliminated, RunParticipant.Alive });
+
+        Assert.False(escapeUpdate.IsDuplicate);
+        Assert.False(escapeUpdate.Ignored);
+        EscapeScoreTag finalTag = Assert.IsType<EscapeScoreTag>(escapeUpdate.Tag);
+        Assert.Equal(EscapeScoreTagKind.FinalEscape, finalTag.Kind);
+        Assert.True(finalTag.IsFinal);
+        Assert.Equal(ExpectedScore(140.0 * scoreMult), escapeUpdate.Points);
+        Assert.True(escapeUpdate.RunEnded);
+        Assert.True(escapeUpdate.JournalRecorded);
+
+        PartyJournalEntry entry = Assert.IsType<PartyJournalEntry>(escapeUpdate.JournalEntry);
+        Assert.Same(entry, Assert.Single(journal.Entries));
+        Assert.Equal(1, entry.RunNumber);
+        Assert.Equal(RunOutcome.Escape, entry.Outcome);
+        Assert.Equal(ExpectedScore(140.0 * scoreMult), entry.Score);
+        Assert.Equal(2, tags.Tags.Count);
+    }
+
+    [Fact]
     public void RepeatFinalEvent_DoesNotScoreOrRecordTwice()
     {
         JsonElement breed = BreedRecord("breed.pot_bellied");
@@ -410,6 +497,7 @@ public class EscapeScoreTagsTests
         var commit = new EscapeAttemptCommit(new RngStreams(2), new RunScoringCalculator());
         var escaped = commit.Commit(StartDay(), attemptId: 1);
         Assert.Throws<ArgumentOutOfRangeException>(() => tags.Process(escaped, -1));
+        Assert.Throws<ArgumentNullException>(() => tags.Process(escaped, 1, null!));
         Assert.True(journal.IsEmpty);
     }
 }

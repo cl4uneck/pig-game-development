@@ -96,6 +96,8 @@ namespace Sim.Core
         private readonly string _breedId;
         private readonly double _breedScoreMult;
         private readonly List<EscapeScoreTag> _tags = new List<EscapeScoreTag>();
+        private readonly HashSet<EscapeAttemptCommitResult> _processedResults =
+            new HashSet<EscapeAttemptCommitResult>();
         private EscapeScoreTag? _finalTag;
         private PartyJournalEntry? _entry;
 
@@ -127,15 +129,39 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Processes the actual result of <see cref="EscapeAttemptCommit.Commit"/>. A duplicate,
-        /// a rejected crossing or a Returned attempt creates no tag and no points. Died creates a
-        /// death tag: with a free sibling it only shows that tag; with no sibling it ends the run
-        /// and records the single Death entry. Escaped ends the run with the final Escape tag.
+        /// Processes the actual result of <see cref="EscapeAttemptCommit.Commit"/> for a single
+        /// player. A duplicate, a rejected crossing or a Returned attempt creates no tag and no
+        /// points. Died creates a death tag: with a free sibling it only shows that tag; with no
+        /// sibling it ends the run and records the single Death entry. Escaped ends the run with
+        /// the final Escape tag.
         /// </summary>
         public EscapeScoreTagUpdate Process(EscapeAttemptCommitResult commitResult, int freeSiblingCount)
         {
             if (commitResult == null) throw new ArgumentNullException(nameof(commitResult));
             if (freeSiblingCount < 0) throw new ArgumentOutOfRangeException(nameof(freeSiblingCount));
+
+            IReadOnlyList<RunParticipant> participants = commitResult.Attempt.HasValue
+                ? new[] { commitResult.Attempt.Value.Outcome == EscapeAttemptOutcome.Escaped
+                    ? RunParticipant.Alive
+                    : RunParticipant.Dead }
+                : Array.Empty<RunParticipant>();
+            return Process(commitResult, freeSiblingCount, participants);
+        }
+
+        /// <summary>
+        /// Processes the actual result of <see cref="EscapeAttemptCommit.Commit"/> using the
+        /// current party roster (<paramref name="participants"/>) so a death with an empty sibling
+        /// pool does not end the run while another player is still alive (R21, R24). Re-passing an
+        /// already processed attempt result while the run is open is treated as a duplicate.
+        /// </summary>
+        public EscapeScoreTagUpdate Process(
+            EscapeAttemptCommitResult commitResult,
+            int freeSiblingCount,
+            IReadOnlyList<RunParticipant> participants)
+        {
+            if (commitResult == null) throw new ArgumentNullException(nameof(commitResult));
+            if (freeSiblingCount < 0) throw new ArgumentOutOfRangeException(nameof(freeSiblingCount));
+            if (participants == null) throw new ArgumentNullException(nameof(participants));
 
             if (commitResult.IsDuplicate)
                 return Snapshot(isDuplicate: true, ignored: true, tag: null);
@@ -145,6 +171,9 @@ namespace Sim.Core
 
             if (!commitResult.Attempt.HasValue)
                 return Snapshot(isDuplicate: false, ignored: true, tag: null);
+
+            if (_processedResults.Contains(commitResult))
+                return Snapshot(isDuplicate: true, ignored: true, tag: null);
 
             EscapeAttemptResult attempt = commitResult.Attempt.Value;
             bool escaped;
@@ -163,13 +192,15 @@ namespace Sim.Core
             }
 
             RunEndResult end = RunEndEvaluator.Evaluate(
-                new[] { escaped ? RunParticipant.Alive : RunParticipant.Dead },
+                participants,
                 freeSiblingCount,
                 escaped: escaped);
 
+            _processedResults.Add(commitResult);
+
             if (!end.RunEnded)
             {
-                // Died with a free sibling: show the death tag for the lost life, keep the run open.
+                // Died with a free sibling or another living player: show the death tag, keep the run open.
                 EscapeScoreTag attemptTag = CreateTag(EscapeScoreTagKind.AttemptDeath, attempt.Stage);
                 return Snapshot(isDuplicate: false, ignored: false, tag: attemptTag);
             }
