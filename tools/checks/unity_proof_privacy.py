@@ -90,6 +90,7 @@ MESSAGE_START = re.compile(rf"""(?x) [(\[]?{NAMES}[)\]]?[.,;:!?]* | \d{{1,5}}[.,
 # A line that starts with its own phrase or key ("Serial number:", "Session Id:") keeps it, so its value
 # stays visible to the rules above and below.
 MESSAGE_PREFIX = re.compile(rf"""[ \t]*(?:{DIAG}|{LICENSE_LABEL}|(?i:{KEY})(?=["']?[ \t]*[:=]|[ \t]))""")
+CAMEL_CASE = re.compile(r"[A-Za-z]*[a-z][A-Z][A-Za-z]*")
 STRIP = "\"'()[]{}<>,;:!?"
 
 
@@ -133,14 +134,33 @@ def _is_explicit_token(token: str) -> bool:
     )
 
 
-def _is_message_start(line: str, token: str, announced: bool) -> bool:
+def _has_prose_tail(rest: str) -> bool:
+    """True when the remainder of the line has words or numbers outside parenthetical notes."""
+    depth = 0
+    for ch in rest:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]" and depth:
+            depth -= 1
+        elif depth == 0 and ch.isalnum():
+            return True
+    return False
+
+
+def _is_message_start(line: str, token: str, rest: str, announced: bool) -> bool:
     """True if the line after an empty licensing phrase starts as a message, not as its value."""
     if MESSAGE_PREFIX.match(line):
         return not _is_explicit_token(token)
     # "-password=<value>" is a flag: SECRET masks its value later.
-    shape = ASSIGNED.fullmatch(token) or STRUCTURAL.fullmatch(token) or (
-        not announced and MESSAGE_START.fullmatch(token))
-    return bool(shape) and not _is_explicit_token(token)
+    if ASSIGNED.fullmatch(token) or STRUCTURAL.fullmatch(token):
+        return not _is_explicit_token(token)
+    if not MESSAGE_START.fullmatch(token) or _is_explicit_token(token):
+        return False
+    if not announced:
+        return True
+    # After "<phrase>:" or "<phrase>=" a standalone word or CamelCase token with a note is a value;
+    # a plain-word sentence ("Checking license... done", "Error 401 ...") is a diagnostic message.
+    return not CAMEL_CASE.fullmatch(token) and _has_prose_tail(rest)
 
 
 def _next_text_line(lines: list[str], i: int) -> int | None:
@@ -162,8 +182,9 @@ def mask_next_line_licensing(text: str) -> str:
             continue
         ending = "\r\n" if lines[j].endswith("\r\n") else "\n" if lines[j].endswith("\n") else ""
         body = lines[j][:-len(ending)] if ending else lines[j]
-        # After "<phrase>:" any word may be the value. Without ":" or "=" a word starts the next message.
-        if (match := NEXT_LINE_VALUE.fullmatch(body)) and not _is_message_start(body, match[2], bool(label[1])):
+        if (match := NEXT_LINE_VALUE.fullmatch(body)) and not _is_message_start(
+            body, match[2], match[3], bool(label[1])
+        ):
             lines[j] = f"{match[1]}{MASK}{match[3]}{ending}"
     return "".join(lines)
 

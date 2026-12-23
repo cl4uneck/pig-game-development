@@ -312,7 +312,9 @@ class UnityProofPrivacyTests(unittest.TestCase):
                     b"-password missing.1234\n", b"-password invalid\r\n",
                     b'Successfully updated the access token for user with "fakekeyonly\xe2\x80\xa6"\r\n',
                     b"access token:\n-password bob\n", b"Access token:\r\nFaKe0Tok42.AbCd\r\n",
-                    b"Successfully updated the access token for user with FaKe0Tok42\n"):
+                    b"Successfully updated the access token for user with FaKe0Tok42\n",
+                    b"Access token:\n\nfakekeyonly\n",
+                    b"Serial number=\r\nFakeKeyOnly (synthetic)\r\n"):
             with self.subTest(raw=raw):
                 (self.source / "build.log").write_bytes(raw)
                 (self.dest / "build.log").write_bytes(raw)
@@ -400,6 +402,9 @@ class UnityProofPrivacyTests(unittest.TestCase):
                 "access token:{nl}[Licensing::Client] Connected{nl}",
                 "License serial:{nl}-batchmode{nl}",
                 "Serial number:{nl}{nl}Not available{nl}",
+                "License serial:{nl}Checking license... done{nl}",
+                "Serial number:{nl}Error 401 while validating{nl}",
+                "License serial:{nl}Re-trying connection in 5s...{nl}",
                 "Refreshing access token for user... ok{nl}",
                 "status fail exit 1{nl}")
         for container in self.CONTAINERS:
@@ -540,6 +545,12 @@ class UnityProofPrivacyTests(unittest.TestCase):
             b"Serial number:\n--strict\n"
             b"Serial number:\r\nNot available\r\n"
             b"License serial:\nWARNING: license not found\n"
+            b"License serial:\nChecking license... done\n"
+            b"Serial number:\r\nChecking license... done\r\n"
+            b"Serial number:\nError 401 while validating\n"
+            b"Serial number:\r\nError 401 while validating\r\n"
+            b"License serial:\nRe-trying connection in 5s...\n"
+            b"License serial:\r\nRe-trying connection in 5s...\r\n"
             b"Serial number:\r\n2026-12-16 12:00:00 [Licensing] ok\r\n"
             b"License serial:\n2026-12-16T22:10:12Z [Licensing] ok\n"
             b"License serial:\nNullReferenceException: missing\n"
@@ -557,22 +568,33 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.cli("check")
 
     def test_any_word_after_an_announced_value_is_masked(self):
-        # "<phrase>:" announces a value, and a word may be one (origin/main masked it, too). Without ":" the
-        # same words start a message and stay (see above). Structural tokens stay in both cases.
+        # "<phrase>:" / "<phrase>=" masks standalone values and CamelCase tokens with notes, while
+        # preserving recognizable multi-word diagnostic phrases (both LF and CRLF) and idempotency.
         log = (b"License serial:\nChecking license... done\n"
-               b"Serial number:\nError 401 while validating\n"
+               b"Serial number:\r\nError 401 while validating\r\n"
                b"License serial:\nRe-trying connection in 5s...\n"
                b"Access token:\n\nfakekeyonly\n"
-               b"Serial number=\r\nFakeKeyOnly (synthetic)\r\n")
+               b"Access token:\r\nfakekeyonly\r\n"
+               b"License serial:\n\"fakekeyonly\"\n"
+               b"Serial number:\r\n'fakekeyonly'\r\n"
+               b"Serial number=\r\nFakeKeyOnly (synthetic)\r\n"
+               b"Access token:\nFakeTokenValue\n")
+        expected = (b"License serial:\nChecking license... done\n"
+                    b"Serial number:\r\nError 401 while validating\r\n"
+                    b"License serial:\nRe-trying connection in 5s...\n"
+                    b"Access token:\n\n***\n"
+                    b"Access token:\r\n***\r\n"
+                    b"License serial:\n***\n"
+                    b"Serial number:\r\n***\r\n"
+                    b"Serial number=\r\n*** (synthetic)\r\n"
+                    b"Access token:\n***\n")
         (self.source / "build.log").write_bytes(log)
         self.cli("prepare")
-        self.assertEqual((self.dest / "build.log").read_bytes(),
-                         b"License serial:\n*** license... done\n"
-                         b"Serial number:\n*** 401 while validating\n"
-                         b"License serial:\n*** connection in 5s...\n"
-                         b"Access token:\n\n***\n"
-                         b"Serial number=\r\n*** (synthetic)\r\n")
+        self.assertEqual((self.dest / "build.log").read_bytes(), expected)
         self.cli("check")
+        cleaned = (self.dest / "build.log").read_text(encoding="utf-8")
+        identity = privacy.identities({}, [])
+        self.assertEqual(privacy.clean_file("build.log", cleaned, identity), cleaned)
 
     def test_ordinary_licensing_diagnostics_are_unchanged(self):
         log = (b"[Licensing::Client] Successfully resolved entitlement details\n"
