@@ -164,3 +164,7 @@ If setup reports an invalid suite, compare the entry point, arguments and requir
 ## Dashboard access
 
 Open the HTTPS dashboard address received privately from the operator. Use your own authorized Google account. A viewer can see only granted projects. Ask the operator to verify your viewer grant if sign-in fails. A receiver token grants no browser access. Compare the latest installation's delivered totals and receipt times with `python3 tools/flow.py status` and `python3 tools/flow.py telemetry-test`. Offline events are visible locally until acknowledged. The dashboard cannot assign tasks or approve changes.
+
+## Dashboard widgets
+
+The manifest at [dashboard-widgets.json](dashboard-widgets.json) declares `roadmap-progress` for progress and bottlenecks and `milestones` for gates, task counts, failed runs, technical debt and executors. The dashboard reads GitHub data read-only; the project does not push data to it with scripts. When adding or renaming a milestone, update `STAGES` in `tools/stats_roadmap.py`, `logs/milestone-gates.json`, and this manifest together.
