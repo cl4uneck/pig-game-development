@@ -41,7 +41,7 @@ EVENT_TYPES = (
 
 
 def atomic_write_json(path: Path, data: dict) -> None:
-    """Atomic write (tmp + rename): swarm_lib.emit_event writes to the same file."""
+    """Atomic write (tmp + rename): session_events.emit_event writes to the same file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
@@ -695,7 +695,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(f"{name} must be within 0..100")
             data["schema_version"] = max(SCHEMA_VERSION, int(data.get("schema_version", 1)))
             swarm = data.get("swarm") if isinstance(data.get("swarm"), dict) else {}
-            swarm["skill"] = swarm.get("skill") or "continue-work"
+            swarm["skill"] = swarm.get("skill") or "flow"
             swarm["stop_reason"] = args.stop_reason
             swarm["limits"] = {"start_left_pct": args.limit_start_pct, "end_left_pct": args.limit_end_pct}
             data["swarm"] = swarm
