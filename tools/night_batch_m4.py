@@ -240,21 +240,32 @@ def runner_files(dll: Path) -> dict[str, str]:
     return {name: sha256_file(dll.with_name(name)) for name in RUNNER_STAMPED_DLLS if dll.with_name(name).is_file()}
 
 
-def write_runner_stamp(dll: Path, dev_repo: Path) -> dict[str, Any]:
-    """Штамп сборки рядом с DLL: из какого дерева sim/ и с какими хэшами собран раннер (пишет только драйвер после build)."""
-    stamp = {"devCommitSha": _git(dev_repo, "rev-parse", "HEAD").lower(), "simTree": sim_tree(dev_repo),
-             "files": runner_files(dll)}
+def write_runner_stamp(dll: Path, dev_repo: Path, out_dir: Path | None = None,
+                       tree_dirty: bool | None = None) -> dict[str, Any]:
+    """Штамп сборки рядом с DLL: дерево sim/, чистота дерева и хэши раннера после build."""
+    post_dirty = repo_state(dev_repo, "pig-game-development", out_dir)["treeDirty"]
+    dirty = bool(tree_dirty) or post_dirty
+    stamp = {
+        "devCommitSha": _git(dev_repo, "rev-parse", "HEAD").lower(),
+        "simTree": sim_tree(dev_repo),
+        "treeDirty": dirty,
+        "files": runner_files(dll),
+    }
     write_json(dll.with_name(RUNNER_STAMP_NAME), stamp)
     return stamp
 
 
 def verify_runner_stamp(dll: Path, dev_repo: Path) -> dict[str, Any]:
-    """Бинарник можно запускать, только если он собран из sim/ текущего HEAD и не изменён после сборки."""
+    """Бинарник можно запускать, только если он собран из чистого дерева текущего sim/ и не изменён после сборки."""
     hint = "соберите раннер без --no-build"
     try:
         stamp = json.loads(dll.with_name(RUNNER_STAMP_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise DriverError(f"у {RUNNER_DLL_REL.as_posix()} нет штампа сборки: происхождение неизвестно, {hint}") from None
+    if not isinstance(stamp, dict):
+        raise DriverError(f"штамп сборки {RUNNER_DLL_REL.as_posix()} повреждён: {hint}")
+    if stamp.get("treeDirty") is not False:
+        raise DriverError(f"раннер собран при грязном дереве (или без отметки чистоты): для --no-build не годится, {hint}")
     if stamp.get("simTree") != sim_tree(dev_repo):
         raise DriverError(f"раннер собран из другого sim/ (устарел относительно HEAD): {hint}")
     files = runner_files(dll)
@@ -263,7 +274,8 @@ def verify_runner_stamp(dll: Path, dev_repo: Path) -> dict[str, Any]:
     return stamp
 
 
-def runner_command(args: argparse.Namespace, dev_repo: Path) -> tuple[list[str], dict[str, Any]]:
+def runner_command(args: argparse.Namespace, dev_repo: Path,
+                   dev_dirty: bool | None = None) -> tuple[list[str], dict[str, Any]]:
     """Команда раннера и сведения о его происхождении.
 
     `--runner-cmd`: нужен `--runner-commit` (полный SHA dev HEAD, из которого собран раннер); хэши исполняемых
@@ -289,6 +301,7 @@ def runner_command(args: argparse.Namespace, dev_repo: Path) -> tuple[list[str],
     dll = dev_repo / RUNNER_DLL_REL
     built = False
     if not args.no_build:
+        dll.with_name(RUNNER_STAMP_NAME).unlink(missing_ok=True)
         proc = subprocess.run(
             [dotnet, "build", str(dev_repo / RUNNER_CSPROJ_REL), "-c", "Release", "--nologo", "-v", "q"],
             cwd=str(dev_repo), capture_output=True, text=True, timeout=600)
@@ -297,7 +310,8 @@ def runner_command(args: argparse.Namespace, dev_repo: Path) -> tuple[list[str],
         built = True
     if not dll.is_file():
         raise DriverError(f"не найден {RUNNER_DLL_REL.as_posix()}: соберите раннер или уберите --no-build")
-    stamp = write_runner_stamp(dll, dev_repo) if built else verify_runner_stamp(dll, dev_repo)
+    stamp = (write_runner_stamp(dll, dev_repo, out_dir=_resolve(args.out_dir), tree_dirty=dev_dirty)
+             if built else verify_runner_stamp(dll, dev_repo))
     return [dotnet, str(dll)], {"mode": "dotnet-build" if built else "dotnet-no-build",
                                 "simTree": stamp["simTree"], "files": stamp["files"]}
 
@@ -679,7 +693,7 @@ def drive(args: argparse.Namespace) -> int:
     if (base_state["treeDirty"] or dev_state["treeDirty"]) and not args.allow_dirty:
         raise DriverError("грязное дерево: доказательство с него не принимается; закоммитьте или укажите --allow-dirty")
 
-    runner, runner_info = runner_command(args, dev_repo)
+    runner, runner_info = runner_command(args, dev_repo, dev_dirty=dev_state["treeDirty"])
     identity = build_identity(base_state, dev_state, runner_info)
     identity_path = out_dir / "build-identity.json"
     check_identity(identity_path, identity, out_dir)

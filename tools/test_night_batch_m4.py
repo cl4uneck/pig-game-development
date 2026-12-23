@@ -21,6 +21,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -436,16 +437,49 @@ class NightBatchTests(unittest.TestCase):
     def dll_args(self, *extra: str) -> "argparse.Namespace":
         return nb.parse_args(["--out-dir", str(self.root / "o"), "--dev-repo", str(self.dev), "--no-build", *extra])
 
+    @contextlib.contextmanager
+    def patch_dotnet(self, dll: Path, build_rc: int = 0):
+        real_run = subprocess.run
+        dll_resolved = dll.resolve()
+
+        def fake_run(cmd, *args, **kwargs):
+            if isinstance(cmd, (list, tuple)) and len(cmd) >= 2 and cmd[1] == "build":
+                if build_rc == 0:
+                    src = (self.dev / "sim" / "Sim.Runner" / "Program.cs").read_bytes()
+                    dll.parent.mkdir(parents=True, exist_ok=True)
+                    dll.write_bytes(b"built:" + src)
+                    dll.with_name("Sim.Core.dll").write_bytes(b"core-v1")
+                return subprocess.CompletedProcess(cmd, build_rc, "", "build failed" if build_rc else "")
+            if isinstance(cmd, (list, tuple)) and len(cmd) >= 2 and Path(cmd[1]).resolve() == dll_resolved:
+                cmd = [sys.executable, "-B", str(self.fake), *cmd[2:]]
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(nb.subprocess, "run", side_effect=fake_run):
+            yield
+
+    def dll_drive_args(self, out: Path, *extra: str) -> list[str]:
+        return ["--out-dir", str(out), "--seeds", "20", "--shard-size", "10", "--workers", "2", "--jobs", "1",
+                "--dev-repo", str(self.dev), "--base-repo", str(self.base), *extra]
+
     def test_no_build_requires_stamp_matching_head_and_files(self) -> None:
         dll = self.make_dll_repo()
         args = self.dll_args()
         with self.assertRaisesRegex(nb.DriverError, "штамп"):  # бинарник неизвестного происхождения
             nb.runner_command(args, self.dev)
-        nb.write_runner_stamp(dll, self.dev)
+        stamp = nb.write_runner_stamp(dll, self.dev)
+        self.assertFalse(stamp["treeDirty"])
         cmd, info = nb.runner_command(args, self.dev)
         self.assertEqual(cmd[-1], str(dll))
         self.assertEqual(info["simTree"], self.git(self.dev, "rev-parse", "HEAD:sim"))
         self.assertEqual(set(info["files"]), {"Sim.Runner.dll", "Sim.Core.dll"})
+        # Штамп без явного treeDirty=false отклоняется.
+        stamp_path = dll.with_name(nb.RUNNER_STAMP_NAME)
+        legacy = json.loads(stamp_path.read_text(encoding="utf-8"))
+        legacy.pop("treeDirty")
+        nb.write_json(stamp_path, legacy)
+        with self.assertRaisesRegex(nb.DriverError, "грязном дереве"):
+            nb.runner_command(args, self.dev)
+        nb.write_runner_stamp(dll, self.dev)
         # DLL подменён после сборки.
         dll.write_bytes(b"tampered")
         with self.assertRaisesRegex(nb.DriverError, "изменены после сборки"):
@@ -463,6 +497,62 @@ class NightBatchTests(unittest.TestCase):
         self.git(self.dev, "add", "README.md")
         self.git(self.dev, "commit", "-q", "-m", "docs")
         nb.runner_command(args, self.dev)
+
+    def test_dirty_build_then_revert_to_head_rejects_clean_no_build(self) -> None:
+        dll = self.make_dll_repo()
+        stamp_path = dll.with_name(nb.RUNNER_STAMP_NAME)
+        sim_src = self.dev / "sim" / "Sim.Runner" / "Program.cs"
+        with self.patch_dotnet(dll):
+            # 1. Предшествующая чистая сборка оставляет валидный чистый штамп.
+            self.assertEqual(self.drive(*self.dll_drive_args(self.root / "preclean"))[0], 0)
+            self.assertFalse(json.loads(stamp_path.read_text(encoding="utf-8"))["treeDirty"])
+
+            # 2. Незакоммиченная правка sim/ + сборка с --allow-dirty обязаны перезаписать старый чистый штамп.
+            sim_src.write_text("// dirty uncommitted\n", encoding="utf-8")
+            code, out, err = self.drive(*self.dll_drive_args(self.root / "dirty", "--allow-dirty"))
+            self.assertEqual(code, 0, out + err)
+            dirty_stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+            self.assertTrue(dirty_stamp["treeDirty"])
+            dirty_report = json.loads((self.root / "dirty" / "report.json").read_text(encoding="utf-8"))
+            self.assertTrue(dirty_report["reproducibility"]["repoDevelopment"]["treeDirty"])
+
+            # 3. Откат исходников до HEAD при сохранённых грязных DLL -> --no-build в новом --out-dir обязан падать.
+            self.git(self.dev, "checkout", "--", "sim/Sim.Runner/Program.cs")
+            self.assertEqual(self.git(self.dev, "status", "--porcelain"), "")
+            before = len(self.invocations())
+            for extra in ((), ("--allow-dirty",)):
+                out_dir = self.root / f"nobuild-{len(extra)}"
+                code, _, err = self.drive(*self.dll_drive_args(out_dir, "--no-build", *extra))
+                self.assertEqual(code, nb.EXIT_ENV)
+                self.assertIn("грязном дереве", err)
+                self.assertEqual(len(self.invocations()), before)
+
+            # 4. Полноценная пересборка на чистом дереве восстанавливает валидный чистый штамп для --no-build.
+            self.assertEqual(self.drive(*self.dll_drive_args(self.root / "rebuilt"))[0], 0)
+            self.assertFalse(json.loads(stamp_path.read_text(encoding="utf-8"))["treeDirty"])
+            self.assertEqual(self.drive(*self.dll_drive_args(self.root / "clean_nobuild", "--no-build"))[0], 0)
+
+    def test_no_build_stamp_edge_cases(self) -> None:
+        dll = self.make_dll_repo()
+        stamp_path = dll.with_name(nb.RUNNER_STAMP_NAME)
+        with self.patch_dotnet(dll):
+            # --allow-dirty на фактически чистом дереве не портит штамп.
+            self.assertEqual(self.drive(*self.dll_drive_args(self.root / "clean_flag", "--allow-dirty"))[0], 0)
+            self.assertFalse(json.loads(stamp_path.read_text(encoding="utf-8"))["treeDirty"])
+            self.assertEqual(self.drive(*self.dll_drive_args(self.root / "nb_after_flag", "--no-build"))[0], 0)
+
+            # --out-dir внутри dev_repo исключается из проверки чистоты штампа.
+            in_repo_out = self.dev / "night-out"
+            self.assertEqual(self.drive(*self.dll_drive_args(in_repo_out))[0], 0)
+            self.assertFalse(json.loads(stamp_path.read_text(encoding="utf-8"))["treeDirty"])
+            shutil.rmtree(in_repo_out)
+
+        # Упавший dotnet build не оставляет старый чистый штамп рядом с возможно затронутыми DLL.
+        with self.patch_dotnet(dll, build_rc=1):
+            code, _, err = self.drive(*self.dll_drive_args(self.root / "fail_build"))
+            self.assertEqual(code, nb.EXIT_ENV)
+            self.assertIn("dotnet build", err)
+            self.assertFalse(stamp_path.exists())
 
     def test_no_build_without_dll_is_rejected_before_any_shard(self) -> None:
         argv = ["--out-dir", str(self.root / "run"), "--seeds", "20", "--shard-size", "10", "--no-build",
