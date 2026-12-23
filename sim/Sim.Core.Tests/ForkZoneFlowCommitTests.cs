@@ -326,6 +326,113 @@ public class ForkZoneFlowCommitTests
     }
 
     [Fact]
+    public void Coop_ThreePlayersMajorityOpposesFirstProposal_DoesNotCommitFirstProposal()
+    {
+        var commit = CoopCommit(3, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Yard));
+        Assert.True(commit.ChooseBranch(2, Yard));
+
+        VoteSnapshot snap = commit.VoteSession.GetSnapshot();
+        Assert.Equal(VoteStatus.Active, snap.Status);
+        Assert.Equal(FeedYard + ":service", snap.Proposal.TargetId);
+        Assert.Equal(1, snap.YesCount);
+        Assert.Equal(2, snap.NoCount);
+        Assert.Equal(VoteCountdownMode.None, snap.CountdownMode);
+        Assert.Equal(0, snap.RemainingCountdownTicks);
+
+        var afterSlow = commit.Step(CoopVoteSession.SlowCountdownTicks);
+        Assert.True(afterSlow.IsNoOp);
+        Assert.False(afterSlow.Committed);
+        Assert.False(commit.IsLocked);
+        Assert.Equal(RunFlowState.ForkVote, commit.Flow.State);
+        Assert.False(commit.IsBranchOpen(Service));
+        Assert.False(commit.IsBranchOpen(Yard));
+    }
+
+    [Fact]
+    public void Coop_PlayerLeavesZoneBeforeFirstChooseBranch_RefusesVoteAndReturnsToStageDay()
+    {
+        var commit = CoopCommit(2, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.Equal(RunFlowState.ForkVote, commit.Flow.State);
+
+        commit.SetInSafeZone(1, false);
+        Assert.False(commit.AllActivePlayersInSafeZone);
+        Assert.False(commit.ChooseBranch(0, Service));
+        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+
+        var lost = commit.Step(1);
+        Assert.False(lost.Committed);
+        Assert.NotNull(lost.ResolveStep);
+        Assert.Equal(RunFlowState.StageDay, lost.ResolveStep!.Value.Snapshot.State);
+        Assert.Equal(new[] { RunFlowOutput.ForkVoteCancelled }, lost.ResolveStep.Value.Outputs);
+        Assert.False(commit.IsLocked);
+
+        commit.SetInSafeZone(1, true);
+        var reopened = commit.Step(2);
+        Assert.True(reopened.Opened);
+        Assert.Equal(RunFlowState.ForkVote, commit.Flow.State);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.True(commit.ChooseBranch(1, Yard));
+        var committed = commit.Step(2 + CoopVoteSession.UnanimousCountdownTicks);
+        Assert.True(committed.Committed);
+        Assert.Equal(Yard, commit.LockedBranchId);
+    }
+
+    [Fact]
+    public void Coop_PlayerLeavesZoneDuringActiveVote_CancelsVoteBeforeCommit()
+    {
+        var commit = CoopCommit(2, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Service));
+        Assert.Equal(VoteStatus.Active, commit.VoteSession.Status);
+
+        commit.SetInSafeZone(1, false);
+        var cancelled = commit.Step(CoopVoteSession.UnanimousCountdownTicks);
+        Assert.False(cancelled.Committed);
+        Assert.NotNull(cancelled.ResolveStep);
+        Assert.Equal(RunFlowState.StageDay, commit.Flow.State);
+        Assert.Equal(VoteStatus.Cancelled, commit.VoteSession.Status);
+        Assert.False(commit.IsLocked);
+    }
+
+    [Fact]
+    public void ComputeHash_DistinguishesPerSlotVoteChoicesAndAbstentions()
+    {
+        var yesNo = CoopCommit(2, out _);
+        Assert.True(yesNo.Step(0).Opened);
+        Assert.True(yesNo.ChooseBranch(0, Service));
+        Assert.True(yesNo.ChooseBranch(1, Yard));
+
+        var noYes = CoopCommit(2, out _);
+        Assert.True(noYes.Step(0).Opened);
+        Assert.True(noYes.VoteSession.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, FeedYard + ":service")));
+        Assert.True(noYes.VoteSession.CastVote(0, VoteChoice.No));
+        Assert.True(noYes.VoteSession.CastVote(1, VoteChoice.Yes));
+
+        Assert.Equal(yesNo.VoteSession.GetSnapshot().YesCount, noYes.VoteSession.GetSnapshot().YesCount);
+        Assert.Equal(yesNo.VoteSession.GetSnapshot().NoCount, noYes.VoteSession.GetSnapshot().NoCount);
+        Assert.NotEqual(yesNo.ComputeHash(), noYes.ComputeHash());
+
+        var abstainA = CoopCommit(2, out _);
+        Assert.True(abstainA.Step(0).Opened);
+        Assert.True(abstainA.ChooseBranch(1, Service));
+        Assert.Equal(VoteStatus.Active, abstainA.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.Status);
+        Assert.True(abstainA.VoteSession.IsAbstained(0));
+
+        var abstainB = CoopCommit(2, out _);
+        Assert.True(abstainB.Step(0).Opened);
+        Assert.True(abstainB.ChooseBranch(0, Service));
+        Assert.Equal(VoteStatus.Active, abstainB.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.Status);
+        Assert.True(abstainB.VoteSession.IsAbstained(1));
+
+        Assert.NotEqual(abstainA.ComputeHash(), abstainB.ComputeHash());
+    }
+
+    [Fact]
     public void InvalidBranchUnknownPlayerAndNpcCannotStartTheVote()
     {
         var commit = new ForkZoneFlowCommit(StageDay());

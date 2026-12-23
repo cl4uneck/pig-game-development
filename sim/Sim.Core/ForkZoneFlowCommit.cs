@@ -121,6 +121,7 @@ namespace Sim.Core
         {
             if (!_fork.IsOpened || _fork.IsLocked) return false;
             if (Flow.State != RunFlowState.ForkVote) return false;
+            if (!AllActivePlayersInSafeZone) return false;
             string? target = BranchTarget(branchId);
             if (target == null) return false;
             if (!_vote.IsEligibleVoter(playerSlot)) return false;
@@ -178,6 +179,15 @@ namespace Sim.Core
             RunFlowStep? zoneStep = gathered.ZoneStep;
             bool opened = gathered.Opened;
 
+            bool zoneLostBeforeCommit = !_fork.IsLocked && Flow.State == RunFlowState.ForkVote && !AllActivePlayersInSafeZone;
+            if (zoneLostBeforeCommit)
+            {
+                _gathered = false;
+                if (_vote.Status == VoteStatus.Active)
+                    _vote.CancelVote();
+                _resolvedVote = _vote.GetSnapshot();
+            }
+
             if (tick > _tick)
             {
                 _vote.Step(tick);
@@ -187,7 +197,16 @@ namespace Sim.Core
             RunFlowStep? resolveStep = null;
             bool committed = false;
 
-            if (!_fork.IsLocked && Flow.State == RunFlowState.ForkVote)
+            if (zoneLostBeforeCommit)
+            {
+                RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(false));
+                if (resolved.Accepted)
+                {
+                    Flow = resolved.Snapshot;
+                    resolveStep = resolved;
+                }
+            }
+            else if (!_fork.IsLocked && Flow.State == RunFlowState.ForkVote)
             {
                 VoteSnapshot snapshot = _vote.GetSnapshot();
                 bool alreadyResolved = _resolvedVote.HasValue && SameVote(_resolvedVote.Value, snapshot);
@@ -268,7 +287,11 @@ namespace Sim.Core
             {
                 BinaryPrimitives.WriteInt32LittleEndian(buf, slot);
                 BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), _inSafeZone.Contains(slot) ? 1 : 0);
-                hash = StableHash.Fnv1a64(buf.Slice(0, 8), hash);
+                buf[8] = (byte)_vote.GetVote(slot);
+                buf[9] = _vote.IsAbstained(slot) ? (byte)1 : (byte)0;
+                buf[10] = 0;
+                buf[11] = 0;
+                hash = StableHash.Fnv1a64(buf.Slice(0, 12), hash);
             }
 
             BinaryPrimitives.WriteInt64LittleEndian(buf, _tick);
