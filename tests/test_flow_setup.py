@@ -21,6 +21,31 @@ with patch.object(sys, "path", sys.path.copy()):
 flow = setup.flow
 
 
+class CheckoutVersionTests(unittest.TestCase):
+    def test_review_requires_supported_version_policy(self):
+        rules = json.loads((ROOT / ".orchestration/team.json").read_bytes())
+        answers = {"project": {"id": flow.PROJECT, "mode": "team"}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            team = root / ".orchestration/team.json"
+            team.parent.mkdir()
+
+            with patch.object(setup, "ROOT", root), patch.object(setup, "VERSION", "1.6.3"):
+                for spec, accepted in (("=1.6.3", True), ("~1.6.1", True), ("^1.6.1", True),
+                                       ("=1.6.1", False), ("~1.6.4", False), ("~1.5.1", False),
+                                       (">=1.6.1 <1.7.0", False)):
+                    with self.subTest(spec=spec):
+                        rules["flowVersion"] = spec
+                        team.write_text(json.dumps(rules), encoding="utf-8")
+                        responses = [b"a" * 40, team.read_bytes(), json.dumps(answers).encode()]
+                        with patch.object(setup, "git", side_effect=responses):
+                            if accepted:
+                                setup.checkout()
+                            else:
+                                with self.assertRaisesRegex(flow.Refused, "REVIEW_TEAM_RULES"):
+                                    setup.checkout()
+
+
 class SetupTests(unittest.TestCase):
     def setUp(self):
         stack = contextlib.ExitStack()
@@ -163,7 +188,8 @@ class SetupTests(unittest.TestCase):
 
     def test_release_pins(self):
         pins = setup.validate_pins(json.loads((ROOT / ".orchestration/flow-release.json").read_bytes()))
-        self.assertEqual("=" + pins["version"], self.rules["flowVersion"])
+        self.assertEqual(self.rules["flowVersion"], "~1.6.1")
+        self.assertTrue(setup.supported_version(self.rules["flowVersion"]))
         self.assertEqual(pins["version"], flow.VERSION)
         self.assertEqual(pins["downloadPath"], "/v1/release")
         for key, values in {"version": ["1.6.0"], "manifestSha256": ["A" * 64, "g" * 64],
