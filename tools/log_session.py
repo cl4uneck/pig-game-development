@@ -41,7 +41,7 @@ EVENT_TYPES = (
 
 
 def atomic_write_json(path: Path, data: dict) -> None:
-    """Atomic write (tmp + rename): swarm_lib.emit_event writes to the same file."""
+    """Atomic write (tmp + rename): session_events.emit_event writes to the same file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
@@ -381,6 +381,8 @@ def publish(root: Path, source: Path) -> dict:
     with source.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
     validate_log(path, raw)
+    from session_usage import validate_snapshot
+    validate_snapshot(json.loads(raw))
 
     url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
     check_origin(root, url)
@@ -570,6 +572,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.vendor:
                 payload["vendor"] = args.vendor
             payload = validate_and_enrich_session(payload, root)
+            from session_usage import record
+            usage_status = record(root, payload)
             atomic_write_json(path, payload)
             try:
                 from dev_analytics.hooks import save_active_session_pointer
@@ -577,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
                 analytics("session_start", payload, {"branch": args.branch}, unique_key=f"{sid}:start", occurred_at=payload["started_at"])
             except Exception:
                 pass
-            print(json.dumps({"status": "created", "session_id": sid, "path": str(path)}, ensure_ascii=False))
+            print(json.dumps({"status": "created", "session_id": sid, "path": str(path),
+                              "t3": usage_status}, ensure_ascii=False))
             return 0
 
         if args.cmd == "add-task":
@@ -690,12 +695,14 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError(f"{name} must be within 0..100")
             data["schema_version"] = max(SCHEMA_VERSION, int(data.get("schema_version", 1)))
             swarm = data.get("swarm") if isinstance(data.get("swarm"), dict) else {}
-            swarm["skill"] = swarm.get("skill") or "continue-work"
+            swarm["skill"] = swarm.get("skill") or "flow"
             swarm["stop_reason"] = args.stop_reason
             swarm["limits"] = {"start_left_pct": args.limit_start_pct, "end_left_pct": args.limit_end_pct}
             data["swarm"] = swarm
             data["finished_at"] = datetime.now(timezone.utc).isoformat()
             data = validate_and_enrich_session(data, root)
+            from session_usage import record
+            usage_status = record(root, data, finish=True)
             atomic_write_json(path, data)
             analytics("session_finish", data, {"status": args.stop_reason},
                       unique_key=f"{data.get('session_id') or path.stem}:finish", occurred_at=data["finished_at"])
@@ -706,7 +713,8 @@ def main(argv: list[str] | None = None) -> int:
                     clear_active_session_pointer(root)
             except Exception:
                 pass
-            print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path)}, ensure_ascii=False))
+            print(json.dumps({"status": "finished", "stop_reason": args.stop_reason, "path": str(path),
+                              "t3": usage_status}, ensure_ascii=False))
             return 0
 
         if args.cmd == "from-json":

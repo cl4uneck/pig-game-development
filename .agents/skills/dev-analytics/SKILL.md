@@ -1,6 +1,6 @@
 ---
 name: dev-analytics
-description: Сбор, проверка полноты и разбор проектной аналитики разработки 180 DAYS (dev analytics, analytics collect, coverage gaps, incidents, frictions, costs, dashboard, report, build manifest). Запускай, когда нужны метрики разработки, проверка покрытия и пробелов сбора, разбор инцидентов CI и трений, пересборка дашборда или отчёта, экспорт манифеста сборки. Не заменяет continue-work (цикл роя) и library-maintenance (синхронизация README и логов).
+description: Collect, verify and report development analytics, coverage gaps, incidents and costs. Use Flow for task coordination.
 ---
 
 # Skill: `dev-analytics`
@@ -11,7 +11,7 @@ description: Сбор, проверка полноты и разбор прое�
 
 ## Границы
 
-- **Не** делает цикл роя, клеймы, ревью и слияния — это `continue-work`.
+- Follow the [Flow skill](../flow/SKILL.md) for task coordination. Project analytics do not authorize delivery of a Flow journal.
 - **Не** обновляет `README.md`, профили участников и таблицы библиотеки — это `library-maintenance`.
 - Не правит первичные источники и не пишет руками в `logs/analytics/events/**` (шард формирует `sync`).
 - Не подставляет `0` вместо отсутствующих данных: `unavailable` — правильное значение.

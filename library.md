@@ -11,15 +11,15 @@
 
 | Шаблон | Назначение | Кто использует | Путь |
 | :--- | :--- | :--- | :--- |
-| **Бриф задачи субагенту** | Постановка задачи, `worktree`, commit SHA, owned files, критерии приёмки, блок телеметрии; для задач роя — issue и ID роадмапы | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
-| **Лог сессии (JSON)** | По-сессионная фиксация задач, моделей, `effort`, активного времени, токенов, скиллов/ролей/тулзов; схема v2 с событиями роя (`swarm_events`) и блоком `swarm` | `orchestrator` / `tools/log_session.py` | [templates/session-log.json](templates/session-log.json) |
-| **Чекпоинт сессии** | Сохранение состояния при паузе, передаче работы или достижении лимита квоты; в рое публикуется комментарием в issue задачи | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
+| **Worker brief** | Flow task, current fence, worktree, base SHA, allowed files and acceptance criteria | `orchestrator` | [templates/task-brief.md](templates/task-brief.md) |
+| **Session log** | v2 schema, work and roles, including compatibility with historical records | `orchestrator` | [templates/session-log.json](templates/session-log.json) |
+| **Checkpoint** | Progress, evidence, assignment and next action | `orchestrator` | [templates/checkpoint.md](templates/checkpoint.md) |
 | **Отчёт внутреннего ревью** *(по желанию)* | Формат замечаний (`P0`/`P1`/`P2`) и вердикта, если автор сам запросил ревью до PR | `code-reviewer` | [templates/review-report.md](templates/review-report.md) |
 | **Отчёт ревью PR** | Короткое ревью PR другого участника: критерии приёмки, реальные риски, вердикт `APPROVE` / `REQUEST_CHANGES` (`AGENTS.md` §8 п. 4) | ревьюер другого участника | [templates/pr-review.md](templates/pr-review.md) |
-| **Предложение решения** *(по желанию)* | Оформление спорного решения для PR в базу: вопрос, варианты, рекомендация, цена отката. Протокол `proposal` отменён 12.12.2026 | любой агент роя | [templates/decision-proposal.md](templates/decision-proposal.md) |
+| **Decision proposal** | Alternatives, recommendation, impact and rollback | Assigned author | [templates/decision-proposal.md](templates/decision-proposal.md) |
 | **Спецификация механики** | Игровая механика одним документом: правила, состояния, `tunables`, критерии бота (ADR-008), приёмка, открытые вопросы с классом; образец — [templates/examples/mechanic-spec-example.md](templates/examples/mechanic-spec-example.md) | `game-designer` | [templates/mechanic-spec.md](templates/mechanic-spec.md) |
-| **Рамки самостоятельности агентов** | Справочная таблица: что агент решает сам, что через PR в базу, что человеку. Не источник правил, правила — `AGENTS.md` §8–§9 | любой агент роя | [templates/autonomy-frames.md](templates/autonomy-frames.md) |
-| **Шаблоны issues и PR (GitHub)** | Форма задачи (`task.yml`), отзыв плейтеста (`playtest-feedback.yml`), задача для человека (`needs-human.yml`), описание PR | агенты роя и люди | `.github/ISSUE_TEMPLATE/`, [.github/pull_request_template.md](.github/pull_request_template.md) |
+| **Decision authority** | Summary of AGENTS §§8–9 | All roles | [templates/autonomy-frames.md](templates/autonomy-frames.md) |
+| **Issue and PR templates** | Public task descriptions, human decisions and publication | Contributors | [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/) and [PR template](.github/pull_request_template.md) |
 | **Рекомендации майлстоуна** | Итоговые предложения по скиллам, субагентам и тулзам (файл — только запись; по каждой рекомендации задача или PR со ссылкой рядом) | `orchestrator` / `library-supervisor` | `../pig-game-base/log/milestones/M0-recommendations.template.md` |
 
 ---
@@ -38,10 +38,10 @@
 | Analytics events | `logs/analytics/` | Metric registry and team events |
 | По-сессионные логи (без merge-конфликтов) | `logs/sessions/` | Один обязательный JSON v2 на сессию. После `finish` выполни `tools/log_session.py publish --session <LOG>` без PR. Таймер, токены и стоимость по желанию |
 | Профили всех контрибьюторов | `logs/contributors/` | 1 файл JSON на контрибьютора (агрегируется супервизором) |
-| Чекпоинты сессий | `logs/checkpoints/` | Локальные чекпоинты вне роя; в рое чекпоинт задачи живёт в issue |
-| Очередь задач роя | issues `cl4uneck/pig-game-development` | Метки — `tools/swarm_labels.json`, тулзы — `tools/swarm_queue.py`, `tools/swarm_claim.py` |
-| Журнал калибровок роя | [docs/swarm/calibration.md](docs/swarm/calibration.md) | Каждая смена числа из `tools/swarm_config.json` — строка здесь (`AGENTS.md`, раздел 9, п. 8); трения — `tools/swarm_stats.py frictions` |
-| Шаблоны и настройка GitHub | `.github/` | Формы issues, шаблон PR; настраивается `tools/swarm_github_setup.py` |
+| Checkpoints | [Handoff skill](.agents/skills/checkpoint-handoff/SKILL.md) | Verify the current holder and revision before resuming |
+| Task coordination | [Flow guide](docs/flow/README.md) | `tools/flow.py` and [Team policy](.orchestration/team.json) |
+| Operational decisions | [Proposal](docs/flow/decision.md) | [Freeze and rollback](docs/flow/cutover.md) |
+| GitHub templates | `.github/` | Task descriptions, human approvals and PR evidence |
 | Проектные скиллы (общие для Claude и Codex) | `.agents/skills/` | Каталог — [skills.md](skills.md) |
 | Данные команды | `docs/team/` | Опись машин `machines.yaml` |
 | Код и ассеты игры Unity *(после M0)* | `unity/` *(или `src/`)* | Уточняется по итогам инициализации M0 |
@@ -60,7 +60,7 @@
 | Принятые решения (ADR, Р1–Р35) | `decisions/README.md` | **Обязательно сверять перед реализацией** |
 | Тексты ADR | `decisions/adr/` | ADR-001…, переехали из репозитория исследований |
 | Роадмапа, план параллельной работы, ЗР | `production/roadmap/` | Роадмапа, `parallel-plan.md`, карточки решений ЗР |
-| Дизайн роя агентов и опись шагов человека | `production/swarm/` | Протоколы клейма, ревью, слияния, совместных решений |
+| Historical design | `production/swarm/` | Background to ADR-016 and ADR-017. See the [Flow proposal](docs/flow/decision.md) for the replacement. |
 | Среда разработчика | `production/setup/` | Инструкции настройки ОС и машин |
 | Рабочее пространство | `production/workspace/` | Раскладка репозиториев, таблица «откуда → куда» |
 | Unity toolchain | `architecture/unity/` | Версии, пакеты, сборка |
@@ -68,7 +68,7 @@
 | Арт, стиль, звук, пайплайн ассетов | `art-audio/README.md` | Референсы, правила ассетов, лицензии |
 | Тестирование, пробы, плейтесты | `testing/README.md` | Методики QA и протоколы плейтестов |
 | Первичные исследования и архивы | `research/README.md` (`research/architecture/`, `research/archive/`) | Открывать только когда нужны первичные данные |
-| **Логи рекомендаций после майлстоунов** | `log/README.md` | Рекомендации по скиллам/субагентам/тулзам (файл — только запись; по каждой — задача `swarm-improve`, калибровка или `proposal`) |
+| Milestone recommendations | `log/README.md` | Keep the retrospective and link each actionable recommendation to a reviewed task or decision. |
 
 ---
 
