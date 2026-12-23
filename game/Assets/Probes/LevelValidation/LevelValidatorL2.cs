@@ -310,8 +310,16 @@ namespace Pig.LevelValidation
                     });
                 }
 
-                var directedPairs = new HashSet<(string, string)>();
-                foreach (var e in p.Variation.Edges) directedPairs.Add((e.From, e.To));
+                var edgesByEndpoints = new Dictionary<(string, string), EdgeDef>();
+                foreach (var e in p.Variation.Edges) edgesByEndpoints[(e.From, e.To)] = e;
+
+                bool IsEdgeClosedOrBlocked(EdgeDef edge)
+                {
+                    string key = p.Slot.SlotId + "/" + edge.Id;
+                    return closed.Contains(key) ||
+                           (overrides != null && overrides.BlockedEdges.Contains(key)) ||
+                           edge.Requirements.Any(r => blocked.Contains(r.TagId));
+                }
 
                 var emittedUndirected = new HashSet<(string, string)>();
 
@@ -319,16 +327,14 @@ namespace Pig.LevelValidation
                 {
                     string aId = string.CompareOrdinal(e.From, e.To) <= 0 ? e.From : e.To;
                     string bId = string.CompareOrdinal(e.From, e.To) <= 0 ? e.To : e.From;
-                    bool hasReverse = directedPairs.Contains((e.To, e.From));
+                    bool hasReverseEdge = edgesByEndpoints.TryGetValue((e.To, e.From), out var reverseEdge);
 
                     Vector3 fromPos = p.NodeWorld[e.From];
                     Vector3 toPos = p.NodeWorld[e.To];
-                    string edgeKey = p.Slot.SlotId + "/" + e.Id;
                     int widthMm = ResolveEdgeWidthMm(p.Slot.SlotId, e, overrides);
                     float widthM = widthMm * 0.001f;
-                    bool isClosedOrBlocked = closed.Contains(edgeKey) ||
-                                             (overrides != null && overrides.BlockedEdges.Contains(edgeKey)) ||
-                                             e.Requirements.Any(r => blocked.Contains(r.TagId));
+                    bool isClosedOrBlocked = IsEdgeClosedOrBlocked(e);
+                    bool reverseOpen = hasReverseEdge && !IsEdgeClosedOrBlocked(reverseEdge);
 
                     bool secondary = hasDirectBypass && IsSecondaryBranchEdge(e);
                     bool sloped = Mathf.Abs(fromPos.y - toPos.y) > 0.25f;
@@ -337,11 +343,15 @@ namespace Pig.LevelValidation
                     p.EdgeEndpointsWorld[e.Id] = (fromPos, toPos);
                     Expand(midPos);
 
-                    if (hasReverse && !emittedUndirected.Add((aId, bId)))
-                        continue;
-
                     if (isClosedOrBlocked)
                     {
+                        // Do not block the entire corridor when the reverse direction remains open;
+                        // the open reverse edge will emit a directed one-way link instead.
+                        if (reverseOpen)
+                            continue;
+                        if (hasReverseEdge && !emittedUndirected.Add((aId, bId)))
+                            continue;
+
                         var blockBox = new GameObject($"Block_{p.Slot.SlotId}_{e.Id}")
                         {
                             hideFlags = HideFlags.HideAndDontSave
@@ -363,26 +373,42 @@ namespace Pig.LevelValidation
 
                     int[] areaSegments = ResolveEdgeAreas(e, conditional, verifiedMandatory);
                     var targetList = secondary ? secondarySources : primarySources;
-                    Vector3 geomFrom = hasReverse ? p.NodeWorld[aId] : fromPos;
-                    Vector3 geomTo = hasReverse ? p.NodeWorld[bId] : toPos;
-                    if (!hasReverse)
+
+                    // Merge opposite edges into a single undirected corridor only when both directions
+                    // are open and share identical branch, width, and area requirements.
+                    bool reverseSecondary = reverseOpen && hasDirectBypass && IsSecondaryBranchEdge(reverseEdge);
+                    bool canMergeBidirectional = reverseOpen
+                        && reverseSecondary == secondary
+                        && ResolveEdgeWidthMm(p.Slot.SlotId, reverseEdge, overrides) == widthMm
+                        && ResolveEdgeAreas(reverseEdge, conditional, verifiedMandatory).SequenceEqual(areaSegments);
+
+                    if (canMergeBidirectional)
                     {
-                        bool toIsExit = p.Variation.KeyPoints.Any(k => k.NodeId == e.To && k.Type == Exit);
-                        if (toIsExit)
-                        {
-                            AddCorridorGeometry(targetList, geomFrom, geomTo, secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
-                        }
-                        else
-                        {
-                            Vector3 dir = (geomTo - geomFrom).normalized;
-                            Vector3 approachEnd = geomFrom + dir * Mathf.Min(0.6f, Vector3.Distance(geomFrom, geomTo) * 0.35f);
-                            AddCorridorGeometry(targetList, geomFrom, approachEnd, secondary, false, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
-                            pendingLinks.Add((approachEnd, geomTo, widthM, areaSegments[0]));
-                        }
+                        if (!emittedUndirected.Add((aId, bId)))
+                            continue;
+                        AddCorridorGeometry(targetList, p.NodeWorld[aId], p.NodeWorld[bId], secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
                     }
                     else
                     {
-                        AddCorridorGeometry(targetList, geomFrom, geomTo, secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
+                        bool toIsExit = p.Variation.KeyPoints.Any(k => k.NodeId == e.To && k.Type == Exit);
+                        if (toIsExit && !hasReverseEdge)
+                        {
+                            AddCorridorGeometry(targetList, fromPos, toPos, secondary, sloped, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
+                        }
+                        else
+                        {
+                            Vector3 dir = (toPos - fromPos).normalized;
+                            float edgeLen = Vector3.Distance(fromPos, toPos);
+                            // Extend the approach corridor past linkStart by more than agentRadius so Recast
+                            // erosion leaves valid NavMesh right under the one-way link's start point.
+                            float corridorLen = Mathf.Min(1.05f, edgeLen * 0.40f);
+                            float linkOffset = Mathf.Min(0.50f, edgeLen * 0.20f);
+                            Vector3 corridorEnd = fromPos + dir * corridorLen;
+                            Vector3 linkStart = fromPos + dir * linkOffset;
+                            AddCorridorGeometry(targetList, fromPos, corridorEnd, secondary, false, slotSecondaryShift, p.Slot.Rotation, widthM, areaSegments);
+                            p.EdgeMidWorld[e.Id] = linkStart;
+                            pendingLinks.Add((linkStart, toPos, widthM, areaSegments[0]));
+                        }
                     }
                 }
 
@@ -1009,6 +1035,44 @@ namespace Pig.LevelValidation
                 }
             }
             return sb.ToString();
+        }
+
+        internal bool CanTraverse(LayoutDescriptor layout, ValidationContext context,
+            string slotId, string fromNodeId, string toNodeId, string profileId,
+            L2GeometryOverrides overrides = null)
+        {
+            return CanTraverse(layout, context, slotId, fromNodeId, toNodeId, profileId, out _, overrides);
+        }
+
+        internal bool CanTraverse(LayoutDescriptor layout, ValidationContext context,
+            string slotId, string fromNodeId, string toNodeId, string profileId,
+            out string detail, L2GeometryOverrides overrides = null)
+        {
+            detail = "";
+            var issues = new List<ValidationIssue>();
+            var placed = ResolveSlots(layout, issues);
+            if (issues.Count > 0) { detail = "resolve_issues=" + issues.Count; return false; }
+            var slot = placed.FirstOrDefault(p => p.Slot.SlotId == slotId);
+            var profile = context.Profiles.FirstOrDefault(p => p.Id == profileId);
+            if (slot == null || profile == null) { detail = "missing_slot_or_profile"; return false; }
+
+            var group = context.Profiles.Where(p => p.SizeClass == profile.SizeClass).ToArray();
+            float agentRadius = group.Max(p => p.WidthMm) * 0.0005f;
+            using var world = BuildWorldForSizeClass(placed, context, profile.SizeClass, agentRadius, overrides);
+            var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
+            var conditional = new HashSet<string>(_rules.ConditionalTags, StringComparer.Ordinal);
+            var verifiedMandatory = new HashSet<string>(_rules.VerifiedMandatoryTags, StringComparer.Ordinal);
+            int mask = BuildAreaMask(profile, blocked, conditional, verifiedMandatory, includeUnverifiedConditional: false);
+            var origin = world.Origins[profile.SizeClass];
+            var fromPos = slot.NodeWorld[fromNodeId];
+            var toPos = slot.NodeWorld[toNodeId];
+            bool sa = NavMesh.SamplePosition(origin + fromPos, out var ha, 0.35f, mask);
+            bool sb = NavMesh.SamplePosition(origin + toPos, out var hb, 0.35f, mask);
+            var path = new NavMeshPath();
+            bool calc = sa && sb && NavMesh.CalculatePath(ha.position, hb.position, mask, path);
+            bool ok = sa && sb && (Vector3.Distance(ha.position, hb.position) <= 0.05f || (calc && path.status == NavMeshPathStatus.PathComplete));
+            detail = $"size={profile.SizeClass} r={agentRadius} links={world.Links.Count} from={fromPos}->{ha.position}({sa}) to={toPos}->{hb.position}({sb}) calc={calc} status={path.status}";
+            return ok;
         }
 
         private static ProfileRoutes CreateProfileRoutes(string id, bool reachesExit,

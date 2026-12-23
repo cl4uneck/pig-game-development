@@ -98,9 +98,20 @@ namespace Sim.Core.Validator
         {
             if (input == null) throw new ArgumentNullException(nameof(input));
             if (report == null) throw new ArgumentNullException(nameof(report));
+            // Always stamp the side result with the report's actual identity fields so ComparePair
+            // rejects a foreign report (mismatched RunSeed, LayoutHash, or StageId) as not_comparable/input_mismatch.
+            var actualInput = new ValidationPairInput(
+                report.RunSeed,
+                report.LayoutHash,
+                input.SizeClass,
+                input.SchemaVersion,
+                input.GeneratorVersion,
+                input.ContentVersion,
+                input.GenerationContextHash,
+                report.StageId);
             var verdict = report.Passed ? ValidatorVerdict.Pass : ValidatorVerdict.Fail;
             var reasons = report.Issues.Select(i => i.Code + ":" + i.Subject).ToArray();
-            return new SideExecutionResult(input, ValidatorExecutionStatus.Completed, 0, verdict, reasons, reportRef);
+            return new SideExecutionResult(actualInput, ValidatorExecutionStatus.Completed, 0, verdict, reasons, reportRef);
         }
     }
 

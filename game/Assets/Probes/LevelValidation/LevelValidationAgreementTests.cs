@@ -98,6 +98,69 @@ namespace Pig.LevelValidation
         }
 
         [Test]
+        public void SingleEdgeClosure_PreservesReverseDirectionAndBlocksClosedDirection()
+        {
+            var fixture = LevelContentLoader.LoadStageOne();
+            var layout = fixture.Generator.Generate(0, fixture.GenerationContextHash, fixture.T0Validator.Validate).Layout;
+            var l2 = new LevelValidatorL2(fixture.Skeleton, fixture.Modules, fixture.Rules);
+            var l1Pass = fixture.L1.Validate(layout, fixture.Context);
+
+            // 1. Close ONLY lane_a/west_to_east (east_to_west remains open).
+            var closeForwardCtx = new ValidationContext(fixture.Context.Profiles, closedEdges: new[] { "lane_a/west_to_east" });
+            var l1CloseForward = fixture.L1.Validate(layout, closeForwardCtx);
+            var l2CloseForward = l2.Validate(layout, closeForwardCtx);
+            Assert.IsFalse(l1CloseForward.Passed, "close west_to_east L1 must fail (no exit from start)");
+            Assert.IsFalse(l2CloseForward.Passed, "close west_to_east L2 must fail (no exit from start)");
+            var pairCloseForward = CompareSidePair("close-lane-a-west-to-east", layout, "large", l1CloseForward, l2CloseForward);
+            Assert.AreEqual(AgreementComparison.Agree, pairCloseForward.Comparison);
+            Assert.AreEqual("fail/fail", pairCloseForward.Reason);
+
+            foreach (var profile in fixture.Context.Profiles)
+            {
+                Assert.IsFalse(l2.CanTraverse(layout, closeForwardCtx, "lane_a", "west", "east", profile.Id, out string dFwd),
+                    $"west->east must be closed for {profile.Id} ({dFwd})");
+                Assert.IsTrue(l2.CanTraverse(layout, closeForwardCtx, "lane_a", "east", "west", profile.Id, out string dRev),
+                    $"east->west must remain open for {profile.Id} ({dRev})");
+            }
+
+            // 2. Close ONLY lane_a/east_to_west (west_to_east remains open).
+            var closeReverseCtx = new ValidationContext(fixture.Context.Profiles, closedEdges: new[] { "lane_a/east_to_west" });
+            var l1CloseReverse = fixture.L1.Validate(layout, closeReverseCtx);
+            var l2CloseReverse = l2.Validate(layout, closeReverseCtx);
+            Assert.IsTrue(l1CloseReverse.Passed, "close east_to_west L1 must still pass");
+            Assert.IsTrue(l2CloseReverse.Passed, "close east_to_west L2 must still pass: " + Encoding.UTF8.GetString(l2CloseReverse.CanonicalBytes()));
+            var pairCloseReverse = CompareSidePair("close-lane-a-east-to-west", layout, "large", l1CloseReverse, l2CloseReverse);
+            Assert.AreEqual(AgreementComparison.Agree, pairCloseReverse.Comparison);
+            Assert.AreEqual("pass/pass", pairCloseReverse.Reason);
+
+            foreach (var profile in fixture.Context.Profiles)
+            {
+                Assert.IsTrue(l2.CanTraverse(layout, closeReverseCtx, "lane_a", "west", "east", profile.Id),
+                    $"west->east must remain open for {profile.Id}");
+                Assert.IsFalse(l2.CanTraverse(layout, closeReverseCtx, "lane_a", "east", "west", profile.Id),
+                    $"east->west must be closed for {profile.Id}");
+            }
+
+            // 3. Same single-edge closures via L2GeometryOverrides.BlockedEdges only (L1 graph unchanged).
+            var blockForward = new L2GeometryOverrides();
+            blockForward.BlockedEdges.Add("lane_a/west_to_east");
+            var l2OverrideForward = l2.Validate(layout, fixture.Context, blockForward);
+            Assert.IsFalse(l2OverrideForward.Passed, "L2 override west_to_east must fail");
+            var gpefForward = CompareSidePair("override-close-west-to-east", layout, "large", l1Pass, l2OverrideForward);
+            Assert.AreEqual(AgreementComparison.Disagree, gpefForward.Comparison);
+            Assert.AreEqual("pass/fail", gpefForward.Reason);
+            Assert.IsFalse(l2.CanTraverse(layout, fixture.Context, "lane_a", "west", "east", "breed.large_white", blockForward));
+            Assert.IsTrue(l2.CanTraverse(layout, fixture.Context, "lane_a", "east", "west", "breed.large_white", blockForward));
+
+            var blockReverse = new L2GeometryOverrides();
+            blockReverse.BlockedEdges.Add("lane_a/east_to_west");
+            var l2OverrideReverse = l2.Validate(layout, fixture.Context, blockReverse);
+            Assert.IsTrue(l2OverrideReverse.Passed, "L2 override east_to_west must still pass");
+            Assert.IsTrue(l2.CanTraverse(layout, fixture.Context, "lane_a", "west", "east", "breed.large_white", blockReverse));
+            Assert.IsFalse(l2.CanTraverse(layout, fixture.Context, "lane_a", "east", "west", "breed.large_white", blockReverse));
+        }
+
+        [Test]
         public void TwoHundredSeeds_L1AndL2ConvergeAtLeast99Percent()
         {
             var sw = Stopwatch.StartNew();
@@ -201,7 +264,16 @@ namespace Pig.LevelValidation
 
             var verdict = hasFailure ? ValidatorVerdict.Fail : ValidatorVerdict.Pass;
             var reasons = report.Issues.Select(i => i.Code + ":" + i.Subject).ToArray();
-            return new SideExecutionResult(input, ValidatorExecutionStatus.Completed, 0, verdict, reasons);
+            var actualInput = new ValidationPairInput(
+                report.RunSeed,
+                report.LayoutHash,
+                input.SizeClass,
+                input.SchemaVersion,
+                input.GeneratorVersion,
+                input.ContentVersion,
+                input.GenerationContextHash,
+                report.StageId);
+            return new SideExecutionResult(actualInput, ValidatorExecutionStatus.Completed, 0, verdict, reasons);
         }
 
         private static ModuleDef[] CloneWithMutation(ModuleDef[] modules, string targetModuleId,

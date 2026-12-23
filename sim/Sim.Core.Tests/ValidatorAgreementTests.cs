@@ -98,6 +98,45 @@ public class ValidatorAgreementTests
         Assert.Equal("input_mismatch", record.Reason);
     }
 
+    [Theory]
+    [InlineData("seed")]
+    [InlineData("hash")]
+    [InlineData("stage")]
+    public void FromReportRejectsMismatchedReportIdentityAsNotComparable(string mismatchField)
+    {
+        var baseSlots = new[] { new Sim.Core.LevelGen.SlotPlacement("lane_a", "module.lane", "greybox", 0) };
+        var altSlots = new[] { new Sim.Core.LevelGen.SlotPlacement("lane_a", "module.lane", "alt", 0) };
+        var expectedLayout = Sim.Core.LevelGen.LayoutDescriptor.FromPlacements(
+            5, "stage.farm_1", HashA, HashB, baseSlots, null);
+        var reportLayout = mismatchField switch
+        {
+            "seed" => Sim.Core.LevelGen.LayoutDescriptor.FromPlacements(6, "stage.farm_1", HashA, HashB, baseSlots, null),
+            "stage" => Sim.Core.LevelGen.LayoutDescriptor.FromPlacements(5, "stage.farm_2", HashA, HashB, baseSlots, null),
+            _ => Sim.Core.LevelGen.LayoutDescriptor.FromPlacements(5, "stage.farm_1", HashA, HashB, altSlots, null)
+        };
+
+        var expectedReport = new ValidationReport(expectedLayout, Array.Empty<ValidationIssue>(), Array.Empty<ProfileRoutes>());
+        var foreignReport = new ValidationReport(reportLayout, Array.Empty<ValidationIssue>(), Array.Empty<ProfileRoutes>());
+
+        var expectedInput = new ValidationPairInput(
+            expectedLayout.RunSeed,
+            expectedReport.LayoutHash,
+            "large",
+            1,
+            Sim.Core.LevelGen.LayoutDescriptor.GeneratorVersion,
+            expectedLayout.ContentVersion,
+            expectedLayout.GenerationContextHash,
+            expectedLayout.StageId);
+
+        // Even when both reports have the same Pass verdict, a foreign report must not be recorded as Agree.
+        var l1Side = SideExecutionResult.FromReport(expectedInput, expectedReport);
+        var l2Side = SideExecutionResult.FromReport(expectedInput, foreignReport);
+        var pair = ValidatorAgreementEvaluator.ComparePair("foreign-report-" + mismatchField, expectedInput, l1Side, l2Side);
+
+        Assert.Equal(AgreementComparison.NotComparable, pair.Comparison);
+        Assert.Equal("input_mismatch", pair.Reason);
+    }
+
     [Fact]
     public void MissingSeedDuplicateSeedOrMissingSizeClassMakesBatchIncomplete()
     {
