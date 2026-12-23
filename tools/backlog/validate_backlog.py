@@ -16,7 +16,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 
-import swarm_seed
+import card_validation
 
 DEFAULT_BACKLOG = ROOT / "backlog/M2.yaml"
 SCHEMA = ROOT / "backlog/schema.json"
@@ -150,7 +150,7 @@ def validate(path: Path, kb: Path | None) -> tuple[dict, dict | None]:
             errors.append(f"roadmap: неизвестные строки {', '.join(sorted(unknown))}")
 
         external = set(data["external_dependencies"])
-        snapshot, _ = swarm_seed.load_seed(kb / QUEUE_SNAPSHOT)
+        snapshot, _ = card_validation.load_seed(kb / QUEUE_SNAPSHOT)
         snapshot_by_id = {task["id"]: task for task in snapshot}
         if unknown := external - snapshot_by_id.keys():
             errors.append(f"нет в снимке очереди: {', '.join(sorted(unknown))}")
@@ -160,10 +160,12 @@ def validate(path: Path, kb: Path | None) -> tuple[dict, dict | None]:
             task_id = task["id"]
             if task["milestone"] != milestone:
                 errors.append(f"{task_id}: milestone отличается от {milestone}")
-            if not (ROOT / task["dod"]).is_file():
+            # The imported card schema names JSON. This repository stores the same
+            # DoD identifiers as YAML (see tools/migrate/path-map.json).
+            if not (ROOT / task["dod"]).with_suffix(".yaml").is_file():
                 errors.append(f"{task_id}: отсутствует DoD {task['dod']}")
         deferred = {task["id"] for task in tasks if task["status"] == "deferred"}
-        seed = swarm_seed.validate_seed(tasks, known_ids=external & snapshot_by_id.keys())
+        seed = card_validation.validate_seed(tasks, known_ids=external & snapshot_by_id.keys())
         errors.extend(seed["errors"])
         for task in tasks:
             if task["status"] in ("ready", "blocked") and (waiting := deferred.intersection(task["depends_on"])):
@@ -174,7 +176,7 @@ def validate(path: Path, kb: Path | None) -> tuple[dict, dict | None]:
         return report, data if report["ok"] else None
     except ImportError as exc:
         errors.append(f"{exc}. Установите зависимости из tools/backlog/requirements.txt.")
-    except (OSError, ValueError, swarm_seed.SeedError) as exc:
+    except (OSError, ValueError, card_validation.SeedError) as exc:
         errors.append(str(exc))
     return report, None
 
