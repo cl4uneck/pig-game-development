@@ -10,6 +10,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -34,11 +35,14 @@ class FakeGh:
 class FakeFlow:
     def __init__(self):
         self.statuses = {}    # N -> "done" | "rework" | ...
+        self.raw_tasks = None
         self.broken = False
 
     def tasks(self):
         if self.broken:
             return None
+        if self.raw_tasks is not None:
+            return list(self.raw_tasks)
         return [{"number": n, "status": st, "branch": f"task/{n}-x"} for n, st in self.statuses.items()]
 
 
@@ -75,7 +79,7 @@ class Base(unittest.TestCase):
         return wc.Cleaner(self.gh, library_only=library_only, snapshot=lambda: list(self.procs),
                           slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
 
-    def make(self, name="wt-1401", n=1401, merged=True, library=True, closed=True, pr="merge"):
+    def make(self, name="wt-1401", n=1401, merged=True, library=True, closed=True, pr="merge", flow_status="done"):
         """Worktree задачи n. merged: слить в origin/main; pr: merge | squash | open | none."""
         branch = f"task/{n}-x"
         path = self.base / name
@@ -104,6 +108,8 @@ class Base(unittest.TestCase):
                  "open": [{"state": "OPEN", "headRefOid": head}], "none": []}[pr]
         self.gh.prs[branch] = pulls
         self.gh.issues[n] = "CLOSED" if closed else "OPEN"
+        if flow_status is not None:
+            self.flow.statuses[n] = flow_status
         return path
 
     def reasons(self, v):
@@ -145,6 +151,43 @@ class TestProtections(Base):
             self.flow.statuses[1401] = status
             self.assertIn("не завершена в Flow", self.reasons(self.cleaner().evaluate(path)))
         self.flow.statuses[1401] = "done"
+        self.assertTrue(self.cleaner().evaluate(path).ok)
+
+    def test_flow_missing_or_empty_tasks_blocks_both_modes(self):
+        path = self.make(flow_status=None)
+        for payload in ([], [{"number": 9999, "status": "done", "branch": "task/9999-other"}]):
+            self.flow.raw_tasks = payload
+            for lib_only in (False, True):
+                res = self.cleaner(library_only=lib_only).run([path], apply=True)
+                self.assertEqual(res[0].result, "skipped", (payload, lib_only))
+                self.assertIn("не найдена в Flow", self.reasons(res[0]))
+                self.assertTrue(path.exists())
+                self.assertTrue((path / "game" / "Library").exists())
+
+    def test_flow_ambiguous_match_blocks_both_modes(self):
+        path = self.make(flow_status=None)
+        ambiguous_cases = (
+            [
+                {"number": 1401, "status": "done", "branch": "task/1401-x"},
+                {"number": 1401, "status": "done", "branch": "task/1401-other"},
+            ],
+            [
+                {"number": 1401, "status": "done", "branch": "task/1401-other"},
+                {"number": 9999, "status": "done", "branch": "task/1401-x"},
+            ],
+            [{"number": 9999, "status": "done", "branch": "task/1401-x"}],
+            [{"number": 1401, "status": "done", "branch": "task/9999-other"}],
+        )
+        for payload in ambiguous_cases:
+            self.flow.raw_tasks = payload
+            for lib_only in (False, True):
+                res = self.cleaner(library_only=lib_only).run([path], apply=True)
+                self.assertEqual(res[0].result, "skipped", (payload, lib_only))
+                self.assertIn("неоднозначное сопоставление", self.reasons(res[0]))
+                self.assertTrue(path.exists())
+                self.assertTrue((path / "game" / "Library").exists())
+        # Однозначная запись done без поля branch (реальный формат Flow) разрешает очистку.
+        self.flow.raw_tasks = [{"number": 1401, "status": "done"}]
         self.assertTrue(self.cleaner().evaluate(path).ok)
 
     def test_unavailable_checks_skip(self):
@@ -208,6 +251,30 @@ class TestProtections(Base):
         path = self.make()
         c = wc.Cleaner(self.gh, snapshot=lambda: None, slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
         self.assertIn("проверить процессы", self.reasons(c.evaluate(path)))
+
+    def test_windows_unavailable_process_cwd_blocks_both_modes(self):
+        path = self.make()
+        with mock.patch.object(wc.os, "name", "nt"):
+            self.assertIsNone(wc.process_snapshot())
+        with mock.patch.object(wc, "_is_windows", return_value=True):
+            self.assertIsNone(wc.process_snapshot())
+            self.assertIsNone(wc.processes_using(path))
+            for lib_only in (False, True):
+                c = wc.Cleaner(self.gh, library_only=lib_only, slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
+                res = c.run([path], apply=True)
+                self.assertEqual(res[0].result, "skipped", lib_only)
+                self.assertIn("проверить процессы", self.reasons(res[0]))
+                self.assertTrue(path.exists())
+                self.assertTrue((path / "game" / "Library").exists())
+        # Снимок процессов, где ни у одного процесса не определён cwd, тоже даёт безопасный отказ.
+        self.procs = [{"pid": 100, "cmd": "pwsh.exe", "cwd": None}]
+        self.assertIsNone(wc.processes_using(path, self.procs, case_insensitive=True))
+        for lib_only in (False, True):
+            res = self.cleaner(library_only=lib_only).run([path], apply=True)
+            self.assertEqual(res[0].result, "skipped", lib_only)
+            self.assertIn("проверить процессы", self.reasons(res[0]))
+            self.assertTrue(path.exists())
+            self.assertTrue((path / "game" / "Library").exists())
 
     @unittest.skipIf(os.name == "nt", "cwd процессов недоступен на Windows")
     def test_real_process_probe_sees_cwd(self):

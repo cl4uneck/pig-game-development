@@ -121,24 +121,17 @@ class FlowClient:
 
 # ---------------------------------------------------------------- процессы
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def process_snapshot() -> list[dict] | None:
     """Список процессов `{pid, cmd, cwd|None}`; `None`, если надёжно перечислить нельзя."""
     procs: list[dict] = []
-    if os.name == "nt":
-        cmd = ["powershell", "-NoProfile", "-Command",
-               "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"]
-        rc, out, _ = run(cmd, timeout=60)
-        if rc != 0:
-            return None
-        try:
-            data = json.loads(out or "[]")
-        except ValueError:
-            return None
-        if isinstance(data, dict):
-            data = [data]
-        for item in data:
-            procs.append({"pid": int(item.get("ProcessId") or 0), "cmd": item.get("CommandLine") or "", "cwd": None})
-        return procs
+    if _is_windows():
+        # Win32_Process не предоставляет рабочий каталог (cwd) процессов; без проверки cwd
+        # возможен пропуск терминалов и утилит внутри worktree — безопасный отказ (fail-closed).
+        return None
     rc, out, _ = run(["ps", "-axo", "pid=,command="], timeout=60)
     if rc != 0:
         return None
@@ -225,6 +218,8 @@ def processes_using(path: Path, snapshot: list[dict] | None = None, *,
         if in_cwd or any(pt.search(p["cmd"]) for pt in patterns):
             # Аргументы процесса не выводим: в них могут быть токены. Только PID и тип совпадения.
             found.append(f"pid {p['pid']} ({'cwd' if in_cwd else 'командная строка'})")
+    if not found and procs and not any(p.get("cwd") is not None for p in procs):
+        return None
     return found
 
 
@@ -470,7 +465,7 @@ class Cleaner:
             v.block("не удалось проверить процессы, использующие путь")
         elif users:
             v.block(f"путь используют процессы: {'; '.join(users[:3])}")
-        if os.name == "nt" and (path / LOCKFILE_REL).exists():
+        if _is_windows() and (path / LOCKFILE_REL).exists():
             v.block("есть game/Temp/UnityLockfile (на Windows рабочие каталоги процессов недоступны)")
         return common
 
@@ -523,11 +518,27 @@ class Cleaner:
         if tasks is None:
             v.block(f"не удалось проверить статус задачи #{issue} в Flow")
         else:
-            active = [t for t in tasks if (t.get("number") == issue or (branch and t.get("branch") == branch))
-                      and t.get("status") != "done"]
-            if active:
-                st = active[0].get("status") or "unknown"
-                v.block(f"задача #{issue} не завершена в Flow ({st})")
+            matches = [
+                t for t in tasks
+                if isinstance(t, dict) and (
+                    (t.get("number") == issue and not isinstance(t.get("number"), bool))
+                    or (branch and t.get("branch") == branch)
+                )
+            ]
+            if not matches:
+                v.block(f"задача #{issue} не найдена в Flow")
+            elif len(matches) > 1:
+                v.block(f"неоднозначное сопоставление задачи #{issue} в Flow (найдено {len(matches)})")
+            else:
+                task = matches[0]
+                t_num = task.get("number")
+                t_branch = task.get("branch")
+                if (t_num is not None and (isinstance(t_num, bool) or t_num != issue)) or (
+                        t_branch and branch and t_branch != branch):
+                    v.block(f"неоднозначное сопоставление задачи #{issue} в Flow")
+                elif task.get("status") != "done":
+                    st = task.get("status") or "unknown"
+                    v.block(f"задача #{issue} не завершена в Flow ({st})")
 
     def _redirect_checks(self, v: Verdict, path: Path) -> None:
         """Перенаправленные пути (символические ссылки) не удаляются."""
