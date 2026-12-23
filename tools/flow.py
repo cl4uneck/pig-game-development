@@ -32,6 +32,15 @@ REQUIRED = {"cli/main.ts", "cli/coordinate.ts", "cli/ingest.ts", "collab/dispatc
 class Refused(Exception):
     """A fixed diagnostic suitable for display without paths, payloads or tokens."""
 
+    def __init__(self, code, failed=None):
+        super().__init__(code)
+        # Never discard an unknown failure and accidentally leave a version-only diagnosis.
+        known = {"project.policy.FLOW_VERSION_MISMATCH", "journal.local", "journal.executor",
+                 "flow.integrity", "flow.install", "policy.server", "project.team-rules",
+                 "project.policy.ROLE_UNASSIGNED", "project.models", "state.dir", "profile"}
+        self.failed = tuple(item if isinstance(item, str) and item in known else "unknown"
+                            for item in failed) if isinstance(failed, list) else ()
+
 
 def require(condition, code="INVALID_RESPONSE"):
     if not condition:
@@ -90,7 +99,7 @@ def configured(name, *, external=False):
     return path
 
 
-def verify_release(home=None, expected=None):
+def verify_release(home=None, expected=None, *, version=VERSION):
     if home is None:
         home = configured("FLOW_HOME")
         expected = settings().get("FLOW_MANIFEST_SHA256", "")
@@ -99,7 +108,7 @@ def verify_release(home=None, expected=None):
     require(digest(raw) == expected, "MANIFEST_MISMATCH")
     manifest = parse_json(raw)
     require(manifest["schemaVersion"] == 1 and manifest["name"] == "t3-multi-agent-workflow"
-            and manifest["version"] == VERSION
+            and manifest["version"] == version
             and re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", manifest["sourceSha"]), "UNSUPPORTED_RELEASE")
     files = manifest["files"]
     require(isinstance(files, dict) and REQUIRED <= files.keys(), "INCOMPLETE_RELEASE")
@@ -149,8 +158,10 @@ def runtime(home):
         require(isinstance(result, dict) and result.get("command") == command, "INVALID_RESPONSE")
         if proc.returncode or result.get("ok") is not True:
             code = result.get("code")
+            check = result.get("selfCheck")
+            failed = check.get("failed") if isinstance(check, dict) and check.get("ok") is False else None
             raise Refused(code if isinstance(code, str) and re.fullmatch("[A-Z][A-Z_0-9]{1,62}", code)
-                          else "FLOW_FAILED")
+                          else "FLOW_FAILED", failed)
         return result
     return run
 
@@ -303,7 +314,10 @@ def main():
     recovery = ("Review tools/flow_setup.py --help. Check Flow " + VERSION + ", FLOW_HOME, FLOW_MANIFEST_SHA256 "
                 "and Node.js 24+. For Team, check T3_FLOW_PROFILE and the coordinator, then run "
                 "python3 tools/flow.py doctor and list before retrying a write.")
-    print(json.dumps({"ok": False, "code": code, "recovery": recovery}), file=sys.stderr)
+    error = dict(ok=False, code=code, recovery=recovery)
+    if code == "UNSUPPORTED_RELEASE":
+        error["hint"] = "Run: python3 tools/flow_setup.py --upgrade"
+    print(json.dumps(error), file=sys.stderr)
     return 1
 
 
