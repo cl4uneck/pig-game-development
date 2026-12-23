@@ -1,0 +1,23 @@
+{
+  "method": "manual",
+  "project": {
+    "id": "pig-game-development",
+    "mode": "team",
+    "repo": "<ABSOLUTE_REPOSITORY_PATH>",
+    "sha": "<REVIEWED_COMMIT_SHA>",
+    "allowedPaths": ["tools/"],
+    "snapshotPaths": ["tools/", "tests/"],
+    "actions": ["propose", "research_note"],
+    "testSuites": ["parallel-tests"]
+  },
+  "testSuites": {
+    "parallel-tests": {
+      "command": "node",
+      "args": ["--test", "--test-reporter=tap", "tools/flow_parallel.test.mjs"],
+      "entrypoint": "tools/flow_parallel.test.mjs",
+      "timeoutMs": 1800000,
+      "maxOutputBytes": 1000000,
+      "requiredTests": ["parallel-tests"]
+    }
+  }
+}
