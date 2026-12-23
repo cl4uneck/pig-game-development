@@ -483,7 +483,17 @@ namespace Sim.Core
         /// Applies off-screen weight accumulation (0.7x by default) to all alive NPC siblings (R23),
         /// granting deterministic PCG32 skills from the breed pool when weight thresholds are crossed.
         /// </summary>
-        public void ApplyOffscreenGrowthFromPlayerGain(float activePlayerGainKg)
+        public void ApplyOffscreenGrowthFromPlayerGain(float activePlayerGainKg) =>
+            ApplyOffscreenGrowthFromPlayerGain(activePlayerGainKg, isSiblingEligible: null);
+
+        /// <summary>
+        /// Applies off-screen weight accumulation (0.7x by default) to alive NPC siblings (R23)
+        /// matching <paramref name="isSiblingEligible"/> (or all alive NPC siblings when null),
+        /// granting deterministic PCG32 skills from the breed pool when weight thresholds are crossed.
+        /// </summary>
+        public void ApplyOffscreenGrowthFromPlayerGain(
+            float activePlayerGainKg,
+            Func<int, bool>? isSiblingEligible)
         {
             if (float.IsNaN(activePlayerGainKg) || float.IsInfinity(activePlayerGainKg) || activePlayerGainKg < 0f)
             {
@@ -496,6 +506,7 @@ namespace Sim.Core
             {
                 SiblingState sibling = _siblings[i];
                 if (!sibling.IsAlive || sibling.ControllerPeerId != 0) continue;
+                if (isSiblingEligible != null && !isSiblingEligible(sibling.Id)) continue;
 
                 sibling.WeightKg += offscreenGain;
                 GrantThresholdSkills(sibling);

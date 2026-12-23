@@ -19,7 +19,7 @@ description: Провести доказательный аудит оркест
 
 ### Пример проверки ревью при смене головы PR
 
-Сверь SHA текущей головы, авторов и время опубликованных ревью, их `state` и `commit_id`. Примени §8 [AGENTS.md](../../../AGENTS.md) и проверь вывод на [правилах очереди](../../../tools/swarm_rules.py). Если первый ревьюер одобрил SHA A, а после пуша опубликован `CHANGES_REQUESTED` на SHA B, зафиксируй действующий возврат на B. Если два ревьюера одновременно опубликовали `APPROVED` и `CHANGES_REQUESTED` на B, условие слияния об отсутствии возврата не выполнено. Черновик `REVIEW_BODY` показывает предложение ревьюера. Запись GitHub показывает опубликованный вердикт. Укажи автора действующего возврата, сценарий отказа и SHA, на котором он подтверждён.
+Compare the submitted SHA with each published review and check. Verify reviewer independence, assignment generation and the evidence required by [AGENTS.md §8](../../../AGENTS.md). Changes after approval require fresh evidence and review of the new head.
 
 ## Передать выводы
 

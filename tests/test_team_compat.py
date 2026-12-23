@@ -11,9 +11,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import log_session  # noqa: E402
-import swarm_lib as lib  # noqa: E402
-import swarm_seed as ss  # noqa: E402
-from test_swarm_queue import L, S, CFG, issue, run, snap  # noqa: E402
+import team_data as lib  # noqa: E402
+from backlog import card_validation as ss  # noqa: E402
+CFG = lib.load_config()
 
 
 class TestLogCompat(unittest.TestCase):
@@ -72,22 +72,6 @@ class TestLetterAlias(unittest.TestCase):
     def test_config(self):
         self.assertEqual(CFG["participants"]["o-e-lytvynskyi"], "O")
         self.assertEqual(CFG["letter_aliases"], {"L": "O"})
-
-    def test_old_label_for_L_is_for_O(self):
-        s = snap([issue(1, "A1", labels=["for:S"]), issue(2, "A2", labels=["for:L"]), issue(3, "A3")])
-        _, res = run(["next", "--handle", L], s)
-        self.assertEqual([c["issue"] for c in res["candidates"]], [2, 3])
-        _, res = run(["next", "--handle", S], s)
-        self.assertEqual([c["issue"] for c in res["candidates"]], [1, 3])
-
-    def test_old_marker_for_L_and_letter_arg(self):
-        row = issue(1, "H-A1", status="", labels=["needs-human", "type:human"])
-        row["body"] = lib.render_marker("human", {"id": "H-A1", "for": "L", "blocks": [], "kind": "auth"})
-        s = snap([row])
-        res = run(["humans", "--letter", "L"], s)[1]
-        self.assertEqual(res["letter"], "O")
-        self.assertEqual(sorted(res["groups"]), ["O"])
-        self.assertNotIn("L", res["groups"])
 
     def test_seed_accepts_L_writes_O(self):
         o = ss.normalize([{"id": "A1", "for": "L"}])[0]

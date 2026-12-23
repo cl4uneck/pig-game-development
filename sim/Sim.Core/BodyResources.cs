@@ -153,23 +153,58 @@ namespace Sim.Core
         /// </summary>
         public BodyActionResult TryUseAbility(double costMultiplier, int actionTicks)
         {
+            ValidateCostMultiplier(costMultiplier);
+            if (actionTicks < 0) throw new ArgumentOutOfRangeException(nameof(actionTicks));
+
+            double staminaCost = AbilityStaminaCost * costMultiplier;
+            return TryApplyAbilityCost(AbilityWeightCostKg, staminaCost, AbilityCooldownTicks, actionTicks);
+        }
+
+        internal void ValidateCostMultiplier(double costMultiplier)
+        {
             if (StrictPaidAbility)
                 RequirePositive(costMultiplier, nameof(costMultiplier));
             else
                 RequireNonNegative(costMultiplier, nameof(costMultiplier));
+        }
+
+        internal BodyActionResult TryApplyAbilityCost(
+            double weightCostKg,
+            double staminaCost,
+            int cooldownTicks,
+            int actionTicks = 0)
+        {
+            if (StrictPaidAbility)
+            {
+                RequirePositive(weightCostKg, nameof(weightCostKg));
+                RequirePositive(staminaCost, nameof(staminaCost));
+            }
+            else
+            {
+                RequireNonNegative(weightCostKg, nameof(weightCostKg));
+                RequireNonNegative(staminaCost, nameof(staminaCost));
+            }
+            if (cooldownTicks < 0) throw new ArgumentOutOfRangeException(nameof(cooldownTicks));
             if (actionTicks < 0) throw new ArgumentOutOfRangeException(nameof(actionTicks));
 
             if (IsActing) return BodyActionResult.Busy;
             if (CooldownTicksRemaining > 0) return BodyActionResult.OnCooldown;
-            double staminaCost = AbilityStaminaCost * costMultiplier;
-            if (Weight < AbilityWeightCostKg) return BodyActionResult.NotEnoughWeight;
+            if (Weight < weightCostKg) return BodyActionResult.NotEnoughWeight;
             if (Stamina < staminaCost) return BodyActionResult.NotEnoughStamina;
 
-            Weight = Math.Max(0.0, Weight - AbilityWeightCostKg);
+            Weight = Math.Max(0.0, Weight - weightCostKg);
             Stamina = Math.Max(0.0, Stamina - staminaCost);
-            CooldownTicksRemaining = AbilityCooldownTicks;
+            CooldownTicksRemaining = cooldownTicks;
             ActionTicksRemaining = actionTicks;
             return BodyActionResult.Started;
+        }
+
+        internal void AdvanceCooldownTicks(int ticks)
+        {
+            if (ticks < 0)
+                throw new ArgumentOutOfRangeException(nameof(ticks), ticks, "Ticks must be non-negative.");
+
+            CooldownTicksRemaining = Math.Max(0, CooldownTicksRemaining - ticks);
         }
 
         /// <summary>Starts an ordinary action: spends stamina only, never weight.</summary>
