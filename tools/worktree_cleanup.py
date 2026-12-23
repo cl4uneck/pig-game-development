@@ -17,8 +17,8 @@
    восстанавливаемые кеши (`game/Library`, `game/Temp`, `game/obj`, `__pycache__`, ...),
    любые другие игнорируемые файлы (результаты тестов, отчёты) блокируют удаление.
 3. Нет процессов, у которых путь worktree в командной строке или рабочем каталоге.
-4. Обновлён `origin/main`; HEAD слит (предок `origin/main` либо равен голове слитого PR),
-   нет открытого PR, issue `N` закрыта, ветки-замка `claim/N` в очереди нет.
+4. Обновлён `origin/main` (при `--apply`); HEAD слит (предок `origin/main` либо равен голове слитого PR),
+   нет открытого PR, issue `N` закрыта, задача `N` завершена в Flow (`status == "done"`).
 
 Проверки 1-3 повторяются перед самим удалением вместе с обновлением `origin/main`.
 Каталоги `*-evidence`, `dev-logs-*` и любые не-worktree каталоги никогда не удаляются.
@@ -30,6 +30,7 @@ import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -38,6 +39,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 WORKTREES_ENV = "PIG_WORKTREES_DIR"  # как в tools/log_session.py
 DEFAULT_QUEUE_REPO = "cl4uneck/pig-game-development"
@@ -97,12 +99,24 @@ class GhClient:
             return None
         return [p for p in data if p.get("headRefName") == branch]
 
-    def claim_refs(self, number: int) -> list[str] | None:
-        data = self._json(["api", f"repos/{self.queue_repo}/git/matching-refs/heads/claim/{number}"])
-        if not isinstance(data, list):
+
+class FlowClient:
+    """Обёртка над `tools/flow.py list`; `None` в ответе = «проверка недоступна»."""
+
+    def __init__(self, flow_script: Path | None = None):
+        self.flow_script = flow_script or Path(__file__).resolve().with_name("flow.py")
+
+    def tasks(self) -> list[dict] | None:
+        rc, out, _ = run([sys.executable, str(self.flow_script), "list"], timeout=60)
+        if rc != 0:
             return None
-        want = f"refs/heads/claim/{number}"
-        return [r["ref"] for r in data if r.get("ref") == want]
+        try:
+            data = json.loads(out)
+        except ValueError:
+            return None
+        if not isinstance(data, dict) or data.get("ok") is not True or not isinstance(data.get("tasks"), list):
+            return None
+        return data["tasks"]
 
 
 # ---------------------------------------------------------------- процессы
@@ -162,19 +176,52 @@ def lsof_cwds() -> dict[int, str] | None:
     return cwds
 
 
-def processes_using(path: Path, snapshot: list[dict] | None = None) -> list[str] | None:
+def _norm_path_key(path: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> str:
+    """Нормализует путь для сравнений: единые `/`, без хвостового `/`, на Windows без учёта регистра."""
+    raw = str(path).replace("\\", "/")
+    if len(raw) > 1:
+        # Сохраняем `/` и `C:/` для корней дисков.
+        if not (len(raw) == 3 and raw[1:3] == ":/"):
+            raw = raw.rstrip("/")
+    return raw.lower() if case_insensitive else raw
+
+
+def _same_path(a: str | os.PathLike, b: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> bool:
+    return _norm_path_key(a, case_insensitive=case_insensitive) == _norm_path_key(b, case_insensitive=case_insensitive)
+
+
+def _is_same_or_parent(parent: str | os.PathLike, child: str | os.PathLike, *,
+                       case_insensitive: bool = (os.name == "nt")) -> bool:
+    np = _norm_path_key(parent, case_insensitive=case_insensitive)
+    nc = _norm_path_key(child, case_insensitive=case_insensitive)
+    if nc == np:
+        return True
+    prefix = np if np.endswith("/") else np + "/"
+    return nc.startswith(prefix)
+
+
+def _cmdline_pattern(variant: str, *, case_insensitive: bool = (os.name == "nt")) -> re.Pattern[str]:
+    v_norm = variant.replace("\\", "/").rstrip("/")
+    parts = [re.escape(p) for p in v_norm.split("/")]
+    expr = r"[/\\]".join(parts) + r"(?![\w.\-])"
+    flags = re.IGNORECASE if case_insensitive else 0
+    return re.compile(expr, flags)
+
+
+def processes_using(path: Path, snapshot: list[dict] | None = None, *,
+                    case_insensitive: bool = (os.name == "nt")) -> list[str] | None:
     """Процессы, использующие путь; `None` — проверка невозможна."""
     procs = snapshot if snapshot is not None else process_snapshot()
     if procs is None:
         return None
     variants = {str(path), str(path.resolve())}
-    patterns = [re.compile(re.escape(v) + r"(?![\w.\-])") for v in variants]
+    patterns = [_cmdline_pattern(v, case_insensitive=case_insensitive) for v in variants]
     found = []
     for p in procs:
         if p["pid"] == os.getpid():
             continue
         cwd = p.get("cwd")
-        in_cwd = bool(cwd) and any(cwd == v or cwd.startswith(v + os.sep) for v in variants)
+        in_cwd = bool(cwd) and any(_is_same_or_parent(v, cwd, case_insensitive=case_insensitive) for v in variants)
         if in_cwd or any(pt.search(p["cmd"]) for pt in patterns):
             # Аргументы процесса не выводим: в них могут быть токены. Только PID и тип совпадения.
             found.append(f"pid {p['pid']} ({'cwd' if in_cwd else 'командная строка'})")
@@ -204,8 +251,32 @@ def human(n: int) -> str:
 
 
 def slug_from_url(url: str) -> str | None:
-    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url.strip())
-    return m.group(1) if m else None
+    raw = url.strip()
+    if not raw:
+        return None
+    host = ""
+    path = ""
+    if "://" in raw:
+        parsed = urlsplit(raw)
+        host = (parsed.hostname or "").lower()
+        path = parsed.path
+    else:
+        # SCP-подобный SSH-формат: [user@]github.com:owner/repo.git
+        m = re.match(r"^(?:[^/@\s]+@)?([^:/\s]+):(.+)$", raw)
+        if not m:
+            return None
+        host = m.group(1).lower()
+        path = m.group(2)
+    if host != "github.com":
+        return None
+    clean = path.strip("/")
+    if clean.endswith(".git"):
+        clean = clean[:-4]
+    clean = clean.strip("/")
+    parts = [p for p in clean.split("/") if p]
+    if len(parts) != 2:
+        return None
+    return f"{parts[0]}/{parts[1]}"
 
 
 def _rmtree_onerror(func: Callable, path: str, _exc: Any) -> None:
@@ -224,37 +295,37 @@ def _protected_part(parts: tuple[str, ...]) -> bool:
 def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
     """Игнорируемые записи, которые нельзя терять. Неизвестное блокирует удаление."""
     blockers: list[str] = []
+
+    def _check_file(fparts: tuple[str, ...]) -> None:
+        rel = "/".join(fparts)
+        if _protected_part(fparts):
+            blockers.append(rel)
+        elif any(fparts[:len(c)] == c for c in CACHE_ROOTS):
+            return
+        elif fparts[-2:-1] == ("__pycache__",) and fparts[-1].endswith(".pyc"):
+            return
+        else:
+            blockers.append(rel)
+
     for entry in entries:
         parts = _parts(entry)
         if not parts:
             continue
-        if parts[:2] == ("game", "Library"):
-            continue  # крупный восстанавливаемый кеш: целиком, без обхода
-        files: list[tuple[str, ...]] = []
-        if entry.endswith("/"):
+        target = root / Path(*parts)
+        is_dir = entry.endswith("/") or (target.is_dir() and not target.is_symlink())
+        if is_dir:
+            in_cache = any(parts[:len(c)] == c for c in CACHE_ROOTS)
             n = 0
-            for dp, _dirs, names in os.walk(root / Path(*parts), followlinks=False):
+            for dp, _dirs, names in os.walk(target, followlinks=False):
                 rel_dir = _parts(os.path.relpath(dp, root))
                 for name in names:
-                    files.append(rel_dir + (name,))
+                    _check_file(rel_dir + (name,))
                     n += 1
-                if n > IGNORED_WALK_LIMIT:
+                if not in_cache and n > IGNORED_WALK_LIMIT:
                     blockers.append(entry + " (слишком много файлов для проверки)")
                     break
-            if not files:
-                continue  # пустой игнорируемый каталог ничего не теряет
         else:
-            files = [parts]
-        for fparts in files:
-            rel = "/".join(fparts)
-            if _protected_part(fparts):
-                blockers.append(rel)
-            elif any(fparts[:len(c)] == c for c in CACHE_ROOTS):
-                continue
-            elif fparts[-2:-1] == ("__pycache__",) and fparts[-1].endswith(".pyc"):
-                continue
-            else:
-                blockers.append(rel)
+            _check_file(parts)
     return blockers
 
 
@@ -291,8 +362,9 @@ class Cleaner:
     def __init__(self, gh: GhClient | None = None, library_only: bool = False,
                  snapshot: Callable[[], list[dict] | None] = process_snapshot,
                  slug_of: Callable[[str], str | None] | None = None, cwd: Path | None = None,
-                 base: Path | None = None):
+                 base: Path | None = None, flow: FlowClient | None = None):
         self.gh = gh or GhClient()
+        self.flow = flow or FlowClient()
         self.queue_repo = getattr(self.gh, "queue_repo", DEFAULT_QUEUE_REPO)
         self.base = Path(base).resolve() if base else None
         self.library_only = library_only
@@ -301,6 +373,8 @@ class Cleaner:
         self.cwd = (cwd or Path.cwd()).resolve()
         self._fetched: dict[str, str | None] = {}  # common_dir -> ошибка | None
         self._slugs: dict[str, str | None] = {}
+        self._flow_tasks: list[dict] | None = None
+        self._flow_loaded: bool = False
 
     # --- git-факты
     @staticmethod
@@ -309,10 +383,17 @@ class Cleaner:
         return slug_from_url(out) if rc == 0 else None
 
     def _fetch_main(self, common_dir: str, fresh: bool) -> str | None:
-        if fresh or common_dir not in self._fetched:
-            rc, _, err = git(common_dir, "fetch", "--quiet", "origin", "main", timeout=300)
-            self._fetched[common_dir] = None if rc == 0 else f"не удалось обновить origin/main: {err.strip()[:120]}"
+        if not fresh:
+            return None  # в dry-run fetch не выполняется
+        rc, _, err = git(common_dir, "fetch", "--quiet", "origin", "main", timeout=300)
+        self._fetched[common_dir] = None if rc == 0 else f"не удалось обновить origin/main: {err.strip()[:120]}"
         return self._fetched[common_dir]
+
+    def _get_flow_tasks(self, fresh: bool) -> list[dict] | None:
+        if fresh or not self._flow_loaded:
+            self._flow_tasks = self.flow.tasks()
+            self._flow_loaded = True
+        return self._flow_tasks
 
     @staticmethod
     def _registered(common_dir: str, path: Path) -> dict | None:
@@ -324,7 +405,7 @@ class Cleaner:
             lines = b.splitlines()
             if not lines or not lines[0].startswith("worktree "):
                 continue
-            if Path(lines[0][9:]).resolve() == path.resolve():
+            if _same_path(Path(lines[0][9:]).resolve(), path.resolve()):
                 return {"locked": any(l.startswith("locked") for l in lines),
                         "prunable": any(l.startswith("prunable") for l in lines)}
         return {}
@@ -351,7 +432,7 @@ class Cleaner:
         elif info["prunable"]:
             v.block("запись worktree помечена prunable: сначала разобраться вручную")
         resolved = path.resolve()
-        if self.cwd == resolved or resolved in self.cwd.parents:
+        if _is_same_or_parent(resolved, self.cwd):
             v.block("это текущий каталог запуска")
         if v.branch is None:
             v.block("detached HEAD: связь с задачей неоднозначна")
@@ -400,7 +481,7 @@ class Cleaner:
             v.block("не удалось определить GitHub-репозиторий из origin")
             return
         if slug.lower() != self.queue_repo.lower():
-            v.block(f"origin {slug} не репозиторий очереди {self.queue_repo}: issue и claim по номеру ветки неоднозначны")
+            v.block(f"origin {slug} не репозиторий очереди {self.queue_repo}: issue и статус задачи по номеру ветки неоднозначны")
             return
         err = self._fetch_main(common, fresh)
         if err:
@@ -438,11 +519,15 @@ class Cleaner:
             v.block(f"не удалось прочитать issue #{issue}")
         elif state != "CLOSED":
             v.block(f"issue #{issue} не закрыта ({state})")
-        claims = self.gh.claim_refs(issue)
-        if claims is None:
-            v.block(f"не удалось проверить claim/{issue}")
-        elif claims:
-            v.block(f"активный claim/{issue} в очереди")
+        tasks = self._get_flow_tasks(fresh)
+        if tasks is None:
+            v.block(f"не удалось проверить статус задачи #{issue} в Flow")
+        else:
+            active = [t for t in tasks if (t.get("number") == issue or (branch and t.get("branch") == branch))
+                      and t.get("status") != "done"]
+            if active:
+                st = active[0].get("status") or "unknown"
+                v.block(f"задача #{issue} не завершена в Flow ({st})")
 
     def _redirect_checks(self, v: Verdict, path: Path) -> None:
         """Перенаправленные пути (символические ссылки) не удаляются."""
@@ -452,13 +537,13 @@ class Cleaner:
         real = path.resolve()
         if real.name != path.name and PROTECTED_NAME_RE.search(real.name):
             v.block("путь ведёт в защищённый каталог (`*-evidence`/`dev-logs-*`)")
-        if self.base is not None and real.parent != self.base:
+        if self.base is not None and not _same_path(real.parent, self.base):
             v.block("путь вне каталога worktree после раскрытия ссылок")
         if self.library_only:
             game, lib = path / "game", path / LIBRARY_REL
             if game.is_symlink() or lib.is_symlink():
                 v.block("game или game/Library — символическая ссылка: не удаляется")
-            elif lib.exists() and lib.resolve() != real / LIBRARY_REL:
+            elif lib.exists() and not _same_path(lib.resolve(), real / LIBRARY_REL):
                 v.block("game/Library раскрывается вне worktree")
 
     def evaluate(self, path: Path, fresh: bool = False, with_size: bool = True) -> Verdict:
@@ -589,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--worktrees-dir", help=f"Каталог worktree (иначе ${WORKTREES_ENV} или ~/work/project-pig/worktrees).")
     ap.add_argument("--library-only", action="store_true", help="Удалять только game/Library, сохранив worktree.")
     ap.add_argument("--apply", action="store_true", help="Выполнить удаление (по умолчанию dry-run).")
-    ap.add_argument("--queue-repo", default=DEFAULT_QUEUE_REPO, help="Репозиторий очереди (issues и claim/*).")
+    ap.add_argument("--queue-repo", default=DEFAULT_QUEUE_REPO, help="Репозиторий очереди (issues и PR).")
     ap.add_argument("--no-size", action="store_true", help="Не считать размеры (быстрее).")
     ap.add_argument("--json", action="store_true", help="Вывод в JSON.")
     args = ap.parse_args(argv)

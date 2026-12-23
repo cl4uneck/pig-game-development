@@ -21,8 +21,7 @@ class FakeGh:
     def __init__(self):
         self.issues = {}      # N -> "CLOSED"/"OPEN"
         self.prs = {}         # branch -> list[dict]
-        self.claims = {}      # N -> bool
-        self.broken = set()   # {"issue", "pulls", "claims"}
+        self.broken = set()   # {"issue", "pulls"}
         self.queue_repo = "o/r"
 
     def issue_state(self, n):
@@ -31,10 +30,16 @@ class FakeGh:
     def pulls(self, slug, branch):
         return None if "pulls" in self.broken else self.prs.get(branch, [])
 
-    def claim_refs(self, n):
-        if "claims" in self.broken:
+
+class FakeFlow:
+    def __init__(self):
+        self.statuses = {}    # N -> "done" | "rework" | ...
+        self.broken = False
+
+    def tasks(self):
+        if self.broken:
             return None
-        return [f"refs/heads/claim/{n}"] if self.claims.get(n) else []
+        return [{"number": n, "status": st, "branch": f"task/{n}-x"} for n, st in self.statuses.items()]
 
 
 def g(cwd, *args):
@@ -59,6 +64,7 @@ class Base(unittest.TestCase):
         g(self.repo, "commit", "-m", "init")
         g(self.repo, "push", "-u", "origin", "main")
         self.gh = FakeGh()
+        self.flow = FakeFlow()
         self.procs = []
         self.cwd = self.tmp
 
@@ -67,7 +73,7 @@ class Base(unittest.TestCase):
 
     def cleaner(self, library_only=False):
         return wc.Cleaner(self.gh, library_only=library_only, snapshot=lambda: list(self.procs),
-                          slug_of=lambda _c: "o/r", cwd=self.cwd)
+                          slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
 
     def make(self, name="wt-1401", n=1401, merged=True, library=True, closed=True, pr="merge"):
         """Worktree задачи n. merged: слить в origin/main; pr: merge | squash | open | none."""
@@ -133,25 +139,41 @@ class TestProtections(Base):
     def test_open_issue_blocks(self):
         self.assertIn("не закрыта", self.reasons(self.cleaner().evaluate(self.make(closed=False))))
 
-    def test_active_claim_blocks(self):
+    def test_active_flow_task_blocks(self):
         path = self.make()
-        self.gh.claims[1401] = True
-        self.assertIn("активный claim/1401", self.reasons(self.cleaner().evaluate(path)))
+        for status in ("rework", "review", "ready"):
+            self.flow.statuses[1401] = status
+            self.assertIn("не завершена в Flow", self.reasons(self.cleaner().evaluate(path)))
+        self.flow.statuses[1401] = "done"
+        self.assertTrue(self.cleaner().evaluate(path).ok)
 
     def test_unavailable_checks_skip(self):
         path = self.make()
-        for key, text in (("issue", "issue #1401"), ("pulls", "PR ветки"), ("claims", "claim/1401")):
+        for key, text in (("issue", "issue #1401"), ("pulls", "PR ветки")):
             self.gh.broken = {key}
             self.assertIn(text, self.reasons(self.cleaner().evaluate(path)))
+        self.gh.broken = set()
+        self.flow.broken = True
+        self.assertIn("Flow", self.reasons(self.cleaner().evaluate(path)))
 
     def test_fetch_failure_skips(self):
         path = self.make()
         g(self.repo, "remote", "set-url", "origin", str(self.tmp / "missing.git"))
-        self.assertIn("origin/main", self.reasons(self.cleaner().evaluate(path)))
+        self.assertIn("origin/main", self.reasons(self.cleaner().evaluate(path, fresh=True)))
+        res = self.cleaner().run([path], apply=True)
+        self.assertEqual(res[0].result, "skipped")
+        self.assertIn("origin/main", self.reasons(res[0]))
+
+    def test_dry_run_does_not_fetch(self):
+        path = self.make()
+        g(self.repo, "remote", "set-url", "origin", str(self.tmp / "missing.git"))
+        res = self.cleaner().run([path], apply=False)
+        self.assertEqual(res[0].result, "dry-run")
+        self.assertTrue(path.exists())
 
     def test_missing_slug_skips(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: None, cwd=self.cwd)
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: None, cwd=self.cwd, flow=self.flow)
         self.assertIn("GitHub-репозиторий", self.reasons(c.evaluate(path)))
 
     def test_dirty_tracked_and_untracked_block(self):
@@ -184,7 +206,7 @@ class TestProtections(Base):
 
     def test_unknown_processes_skip(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: None, slug_of=lambda _c: "o/r", cwd=self.cwd)
+        c = wc.Cleaner(self.gh, snapshot=lambda: None, slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
         self.assertIn("проверить процессы", self.reasons(c.evaluate(path)))
 
     @unittest.skipIf(os.name == "nt", "cwd процессов недоступен на Windows")
@@ -258,8 +280,8 @@ class TestProtections(Base):
 
     def test_foreign_origin_repository_skips_before_fetch(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "someone/else", cwd=self.cwd)
-        v = c.evaluate(path)
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "someone/else", cwd=self.cwd, flow=self.flow)
+        v = c.evaluate(path, fresh=True)
         self.assertIn("не репозиторий очереди", self.reasons(v))
         self.assertEqual(c._fetched, {})  # fetch не выполнялся
 
@@ -288,6 +310,50 @@ class TestProtections(Base):
         (path / "game" / "Temp" / "Reports").mkdir()
         (path / "game" / "Temp" / "Reports" / "r.xml").write_text("keep", encoding="utf-8")
         self.assertFalse(self.cleaner().evaluate(path).ok)
+
+    def test_ignored_reports_inside_game_library_block_both_modes(self):
+        path = self.make()
+        rep = path / "game" / "Library" / "Reports" / "EditMode-results.xml"
+        rep.parent.mkdir(parents=True, exist_ok=True)
+        rep.write_text("<r/>", encoding="utf-8")
+        for lib_only in (False, True):
+            res = self.cleaner(library_only=lib_only).run([path], apply=True)
+            self.assertEqual(res[0].result, "skipped")
+            self.assertIn("игнорируемые файлы", self.reasons(res[0]))
+            self.assertTrue(rep.exists())
+        shutil.rmtree(rep.parent)
+        res = self.cleaner(library_only=True).run([path], apply=True)
+        self.assertEqual(res[0].result, "removed", res[0].detail)
+        self.assertFalse((path / "game" / "Library").exists())
+
+    def test_windows_path_normalization(self):
+        self.assertTrue(wc._same_path(r"D:\Worktrees\Task", "d:/worktrees/task/", case_insensitive=True))
+        self.assertTrue(wc._is_same_or_parent(r"D:\Worktrees\Task", "d:/worktrees/task/game", case_insensitive=True))
+        self.assertFalse(wc._is_same_or_parent(r"D:\Worktrees\Task", r"d:\worktrees\task0\game", case_insensitive=True))
+        win_path = Path(r"D:\Worktrees\Task")
+        procs = [
+            {"pid": 101, "cmd": "Unity.exe -projectPath d:/worktrees/task/game", "cwd": None},
+            {"pid": 102, "cmd": "cmd.exe", "cwd": r"d:\worktrees\task\game"},
+            {"pid": 103, "cmd": r"Unity.exe -projectPath d:\worktrees\task0\game", "cwd": r"d:\worktrees\task0"},
+        ]
+        found = wc.processes_using(win_path, procs, case_insensitive=True)
+        self.assertEqual(len(found), 2)
+        self.assertTrue(any("101" in f for f in found))
+        self.assertTrue(any("102" in f for f in found))
+
+    def test_slug_from_url_hostname_parsing(self):
+        self.assertEqual(wc.slug_from_url("https://github.com/cl4uneck/pig-game-development.git"), "cl4uneck/pig-game-development")
+        self.assertEqual(wc.slug_from_url("https://github.com/cl4uneck/pig-game-development/"), "cl4uneck/pig-game-development")
+        self.assertEqual(wc.slug_from_url("git@github.com:cl4uneck/pig-game-development.git"), "cl4uneck/pig-game-development")
+        self.assertEqual(wc.slug_from_url("ssh://git@github.com:22/cl4uneck/pig-game-development.git"), "cl4uneck/pig-game-development")
+        for bad in (
+            "https://mirror.example/github.com/cl4uneck/pig-game-development.git",
+            "https://github.com.evil.com/cl4uneck/pig-game-development.git",
+            "git@mirror.example:github.com/cl4uneck/pig-game-development.git",
+            "/local/path/github.com/cl4uneck/pig-game-development.git",
+            "https://github.com/cl4uneck/pig-game-development/extra",
+        ):
+            self.assertIsNone(wc.slug_from_url(bad), bad)
 
     def test_blocked_keeps_data_in_both_modes_for_ignored_reports(self):
         path = self.make()
@@ -348,7 +414,7 @@ class TestProtections(Base):
 
     def test_path_outside_base_is_blocked(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.cwd, base=self.tmp / "elsewhere")
+        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.cwd, base=self.tmp / "elsewhere", flow=self.flow)
         self.assertIn("вне каталога worktree", self.reasons(c.evaluate(path)))
 
     def test_process_started_after_network_checks_blocks_removal(self):
@@ -451,7 +517,7 @@ class TestApply(Base):
         res = self.cleaner(library_only=True).run([path], apply=False)
         self.assertEqual(res[0].result, "dry-run")
         self.assertTrue((path / "game" / "Library").exists())
-        self.gh.claims[1401] = True
+        self.flow.statuses[1401] = "rework"
         res = self.cleaner(library_only=True).run([path], apply=True)
         self.assertEqual(res[0].result, "skipped")
         self.assertTrue((path / "game" / "Library").exists())
@@ -476,7 +542,7 @@ class TestCli(Base):
         real_init = wc.Cleaner.__init__
 
         def init(s, gh=None, library_only=False, base=None, **_kw):
-            real_init(s, gh, library_only, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.tmp, base=base)
+            real_init(s, gh, library_only, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.tmp, base=base, flow=self.flow)
 
         wc.Cleaner.__init__ = init
         try:
@@ -513,7 +579,7 @@ class TestCli(Base):
 
         def init(s, gh=None, library_only=False, base=None, **_kw):
             real_init(s, gh, library_only, snapshot=lambda: [{"pid": 77, "cmd": f"demo --token FAKE_VALUE {path}/game", "cwd": None}],
-                      slug_of=lambda _c: "o/r", cwd=self.tmp, base=base)
+                      slug_of=lambda _c: "o/r", cwd=self.tmp, base=base, flow=self.flow)
 
         wc.Cleaner.__init__ = init
         try:
