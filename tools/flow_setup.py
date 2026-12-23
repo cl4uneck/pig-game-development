@@ -35,6 +35,8 @@ def restricted(path):
     """Only trust private files and directories owned by this participant."""
     if os.name == "nt":
         # Windows mode bits do not reflect DACLs. Pass the path as data, never as script text.
+        # S-1-3-4 (OWNER RIGHTS) stands for the owner, who is checked first. Python 3.12+ grants it on
+        # the directories of tempfile and mkdir(mode=0o700).
         check = """
 $ErrorActionPreference='Stop'
 $acl=Get-Acl -LiteralPath $env:FLOW_ACL_PATH
@@ -42,12 +44,14 @@ $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $sid=[Security.Principal.SecurityIdentifier]
 if ($acl.GetOwner($sid).Value -ne $me) {exit 1}
 foreach ($r in $acl.GetAccessRules($true,$true,$sid)) {
-  if ($r.AccessControlType -eq 'Allow' -and $r.IdentityReference.Value -notin @($me,'S-1-5-18','S-1-5-32-544','S-1-3-0')) {exit 1}
+  if ($r.AccessControlType -eq 'Allow' -and $r.IdentityReference.Value -notin @($me,'S-1-5-18','S-1-5-32-544','S-1-3-0','S-1-3-4')) {exit 1}
 }
 """
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        # Windows PowerShell cannot load Get-Acl with the module path of PowerShell 7. Let it use its own.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
         result = subprocess.run([powershell, "-NoProfile", "-NonInteractive", "-Command", check],
-                                env={**os.environ, "FLOW_ACL_PATH": str(path)}, capture_output=True, timeout=15)
+                                env={**env, "FLOW_ACL_PATH": str(path)}, capture_output=True, timeout=15)
         require(result.returncode == 0, "PRIVATE_ACL_REQUIRED")
     else:
         st = path.stat()

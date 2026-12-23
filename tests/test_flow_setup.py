@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -203,6 +204,29 @@ class SetupTests(unittest.TestCase):
             Path(self.data["receiverTokenFile"]).chmod(0o644)
             self.invoke("--allow-loopback", error="PRIVATE_FILE_REQUIRED")
         self.assertFalse(self.calls)
+
+
+@unittest.skipUnless(os.name == "nt", "Windows access control lists")
+class WindowsAclTests(unittest.TestCase):
+    def icacls(self, path, *args):
+        subprocess.run(["icacls", str(path), *args], check=True, capture_output=True)
+
+    def test_python_private_directories_pass_and_shared_ones_do_not(self):
+        user = subprocess.run(["whoami"], check=True, capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as base:
+            private = Path(base) / "private"
+            private.mkdir(mode=0o700)
+            token = private / "token"
+            token.write_text("x")
+            for path in (private, token):
+                # An elevated shell creates files owned by the Administrators group, and a new owner
+                # switches the owner-rights entry off. Set both as an ordinary shell leaves them.
+                self.icacls(path, "/setowner", user)
+                self.icacls(path, "/grant", "*S-1-3-4:F")
+                self.assertEqual(setup.restricted(path), path)
+                self.icacls(path, "/grant", "*S-1-1-0:R")  # Everyone
+                with self.assertRaisesRegex(flow.Refused, "PRIVATE_ACL_REQUIRED"):
+                    setup.restricted(path)
 
 
 if __name__ == "__main__":
