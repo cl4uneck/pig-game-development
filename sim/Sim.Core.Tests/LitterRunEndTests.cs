@@ -135,6 +135,35 @@ public class LitterRunEndTests
     }
 
     [Fact]
+    public void LateRegisteredGuest_ControllingLastFreeSibling_PreventsAllDeadAfterFirstDeath()
+    {
+        var f = new Fixture(2);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        var runner = f.Runner();
+
+        // Bob connects and registers after LitterRunEnd was created, taking the last free sibling.
+        f.Register(Bob, 1);
+        f.JoinAndChoose(Bob, 2, 2);
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.Equal(new[] { RunParticipant.Dead, RunParticipant.Alive }, runner.BuildParticipants());
+
+        var whileBobAlive = runner.Step(f.Flow);
+        Assert.False(whileBobAlive.EndResult.RunEnded);
+        Assert.Null(whileBobAlive.EndResult.Reason);
+        Assert.Empty(whileBobAlive.FlowSteps);
+        Assert.Equal(RunFlowState.StageDay, whileBobAlive.Flow.State);
+
+        Assert.True(f.Lifecycle.ReportDeath(Bob, DeathCause.Crush, 12));
+        var afterBobDies = runner.Step(whileBobAlive.Flow);
+        Assert.True(afterBobDies.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, afterBobDies.EndResult.Reason);
+        Assert.Equal(RunFlowState.RunEnded, afterBobDies.Flow.State);
+    }
+
+    [Fact]
     public void AfterEndedRun_ChoosingPlayersCannotSelectSibling()
     {
         var f = new Fixture(3);

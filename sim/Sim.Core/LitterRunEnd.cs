@@ -38,7 +38,6 @@ namespace Sim.Core
         private static readonly IReadOnlyList<RunFlowStep> NoSteps = Array.Empty<RunFlowStep>();
         private readonly PlayerLifecycle _lifecycle;
         private readonly LitterRelayState _litter;
-        private readonly PlayerLifecycle.Player[] _players;
         private RunEndReason? _previousReason;
         private RunFlowSnapshot? _endedFlow;
 
@@ -49,15 +48,11 @@ namespace Sim.Core
             _litter = litter ?? throw new ArgumentNullException(nameof(litter));
             if (players == null) throw new ArgumentNullException(nameof(players));
 
-            var ordered = new List<PlayerLifecycle.Player>();
             foreach (PlayerLifecycle.Player player in players)
             {
                 if (player == null)
                     throw new ArgumentException("Players cannot contain null.", nameof(players));
-                ordered.Add(player);
             }
-            ordered.Sort((a, b) => a.PlayerSlot.CompareTo(b.PlayerSlot));
-            _players = ordered.ToArray();
         }
 
         /// <summary>
@@ -87,10 +82,12 @@ namespace Sim.Core
         /// <summary>Current RunEndEvaluator input built from the registered players, ordered by slot.</summary>
         public RunParticipant[] BuildParticipants()
         {
-            var participants = new RunParticipant[_players.Length];
-            for (int i = 0; i < _players.Length; i++)
+            IReadOnlyCollection<PlayerLifecycle.Player> players = _lifecycle.Players;
+            var participants = new RunParticipant[players.Count];
+            int i = 0;
+            foreach (PlayerLifecycle.Player player in players)
             {
-                participants[i] = ToParticipant(_players[i].State);
+                participants[i++] = ToParticipant(player.State);
             }
             return participants;
         }
