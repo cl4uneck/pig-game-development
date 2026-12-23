@@ -129,12 +129,30 @@ public class RunVoteActionsTests
         Assert.True(session.CancelVote());
         Reject(cancelled, day);
         Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var old));
-        session.Step(1);
         Assert.True(session.TryRevote(Abandon));
         session.CastVote(0, VoteChoice.Yes);
-        session.Step(Timeout + 1);
+        session.Step(Timeout);
         Reject(old, day);
         Reject(cancelled, day);
+    }
+
+    [Fact]
+    public void SameTickCancelAndReopen_OnlyNewActionCommits()
+    {
+        var day = Day();
+        var session = Voters();
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var oldAction));
+        Assert.True(session.CancelVote());
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var newAction));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+        Reject(oldAction, day);
+        var step = newAction.Apply(day);
+        Assert.True(step.Accepted);
+        Assert.Equal(RunFlowState.RunEnded, step.Snapshot.State);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+        Reject(oldAction, day);
+        Reject(newAction, day);
     }
 
     [Fact]

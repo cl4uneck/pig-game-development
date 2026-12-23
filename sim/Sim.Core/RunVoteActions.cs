@@ -13,6 +13,7 @@ namespace Sim.Core
         private readonly CoopVoteSession _session;
         private readonly VoteProposal _proposal;
         private readonly long _openedAtTick;
+        private readonly long _openedRevision;
         private readonly RunFlowInput _input;
         private bool _closed;
 
@@ -22,6 +23,7 @@ namespace Sim.Core
             _session = session;
             _proposal = session.CurrentProposal;
             _openedAtTick = session.OpenedAtTick;
+            _openedRevision = session.OpenedRevision;
             _input = input;
         }
 
@@ -53,7 +55,9 @@ namespace Sim.Core
         {
             if (current == null) throw new ArgumentNullException(nameof(current));
             if (!_closed && ReferenceEquals(current, _origin)
-                && _session.OpenedAtTick == _openedAtTick && _session.CurrentProposal.Equals(_proposal))
+                && _session.OpenedRevision == _openedRevision
+                && _session.OpenedAtTick == _openedAtTick
+                && _session.CurrentProposal.Equals(_proposal))
             {
                 if (_session.Status == VoteStatus.Passed)
                 {
