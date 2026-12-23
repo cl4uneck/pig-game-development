@@ -363,11 +363,24 @@ namespace Sim.Core
                     $"Expected {pending.Fatigue.Count} fatigue entries, got {fatigueList.Count}.",
                     nameof(fatigueList));
             }
-            if (pigs != null && pigs.Count != pending.Fatigue.Count)
+            if (pigs != null)
             {
-                throw new ArgumentException(
-                    $"Expected {pending.Fatigue.Count} participants, got {pigs.Count}.",
-                    nameof(pigs));
+                if (pigs.Count != pending.Fatigue.Count)
+                {
+                    throw new ArgumentException(
+                        $"Expected {pending.Fatigue.Count} participants, got {pigs.Count}.",
+                        nameof(pigs));
+                }
+
+                for (int i = 0; i < pigs.Count; i++)
+                {
+                    if (pigs[i].Fatigue < pending.Fatigue[i])
+                    {
+                        throw new ArgumentException(
+                            $"Participant {i} has fatigue {pigs[i].Fatigue}, which is below pending target {pending.Fatigue[i]}.",
+                            nameof(pigs));
+                    }
+                }
             }
 
             NightSaveStateSnapshot nextNightState = NightSaveStateSnapshot.FromNightSave(pending);
@@ -382,9 +395,27 @@ namespace Sim.Core
                 context.CreatedUtc);
 
             SaveOperationResult<SaveEnvelope> existing = Slots.Read(context.FarmId, context.RunOrdinal);
-            SaveOperationResult<SaveEnvelope> writeResult = existing.ErrorCode == SaveErrorCode.FileNotFound
-                ? Slots.Create(context.FarmId, context.RunOrdinal, envelope, context.IsHost)
-                : Slots.Overwrite(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
+            SaveOperationResult<SaveEnvelope> writeResult;
+            if (existing.ErrorCode == SaveErrorCode.FileNotFound)
+            {
+                writeResult = Slots.Create(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
+            }
+            else if (!existing.IsSuccess)
+            {
+                writeResult = existing;
+            }
+            else if (existing.Value == null ||
+                     existing.Value.Kind != SaveKind.RunSave ||
+                     existing.Value.SchemaVersion != RunSaveSnapshot.SchemaVersion)
+            {
+                writeResult = SaveOperationResult<SaveEnvelope>.Failure(
+                    existing.Value?.Kind == SaveKind.RunSave ? SaveErrorCode.InvalidVersion : SaveErrorCode.InvalidFormat,
+                    "Existing save slot is not a compatible RunSave.");
+            }
+            else
+            {
+                writeResult = Slots.Overwrite(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
+            }
 
             _processedAttempts.Add(attempt);
 
@@ -420,7 +451,7 @@ namespace Sim.Core
                     PigExertion pig = pigs[i];
                     double target = pending.Fatigue[i];
                     double expectedWithDefault = Math.Max(PigFatigueModel.MinFatigue, pig.Fatigue - SleepRecovery);
-                    double recoveryToApply = expectedWithDefault == target || pig.Fatigue < target
+                    double recoveryToApply = expectedWithDefault == target
                         ? SleepRecovery
                         : pig.Fatigue - target;
                     pig.ApplySleep(recoveryToApply);
