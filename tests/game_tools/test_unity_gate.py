@@ -199,6 +199,12 @@ class ClassifyTest(unittest.TestCase):
     def test_exit_zero_with_success_false_is_a_failure(self):
         self.assertEqual(unity_gate.classify(self.result(0, "X", success=False)), "fail")
 
+    def test_error_code_ignores_non_dict_errors(self):
+        result = CliResult(["unity"], 6, {"success": False, "errors": ["plain text"]})
+        self.assertIsNone(result.error_code)
+        self.assertEqual(result.error_messages, ["plain text"])
+        self.assertEqual(unity_gate.classify(result), "fail")
+
     def test_recompile_retries_network_code(self):
         self.assertEqual(unity_gate.classify(self.result(7), retry_codes=frozenset({7, 12, 17})), "retry")
 
