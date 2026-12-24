@@ -23,7 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from model_check import check_model
-from session_log_validator import MAX_BYTES, STOP_REASONS, check_origin, git_bytes, validate_commit, validate_log
+from session_log_validator import (MAX_BYTES, STOP_REASONS, check_origin, git_bytes, session_bytes,
+                                   validate_commit, validate_log, validate_publication)
 
 DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
 FIRST_FULL_DAY_WITHOUT_ULTRA_REVIEW = "2026-12-13"
@@ -40,14 +41,13 @@ EVENT_TYPES = (
 
 
 
-def atomic_write_json(path: Path, data: dict) -> None:
+def atomic_write_json(path: Path, data: dict, *, compact=False) -> None:
     """Atomic write (tmp + rename): session_events.emit_event writes to the same file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(session_bytes(data, compact=compact))
         os.replace(tmp_name, path)
     except BaseException:
         try:
@@ -374,16 +374,35 @@ def resolve_log_root(root: Path, session_id: str, worktrees_dir: str | None = No
     return wt
 
 
-def publish(root: Path, source: Path) -> dict:
+def collection_failure(status, reason, compact):
+    enroll = "python3 tools/session_usage.py enroll --contributor <handle> --data-dir <path>"
+    retry = f"python3 tools/log_session.py finish --session <LOG> --stop-reason {reason}"
+    if compact or status == "oversize":
+        retry += " --compact"
+    steps = {
+        "unavailable": f"Check the contributor profile, origin and directory containing statev2.sqlite. Run {enroll}.",
+        "different_owner": "Use your own OS account or separate workspace and your own T3 data. "
+                           f"Do not overwrite another owner's binding. Run {enroll}.",
+        "error": "Check local database access, locks and the binding file. Restore network access if storage is remote.",
+        "oversize": ("Back up the unpublished log and shorten optional task summaries. "
+                     "If the snapshot alone exceeds 192 KiB, retain it and report the limit (docs/stats.md)."
+                     if compact else "Retry with compact rows or cumulative provider/model totals (docs/stats.md)."),
+    }
+    return f"T3 {status}. Session retained. {steps.get(status, steps['error'])} Retry with {retry}"
+
+
+def checked_log(source: Path) -> tuple[str, bytes]:
     if ".." in source.parts or source.is_symlink() or not source.is_file():
         raise ValueError("expected a regular session log")
     path = "/".join(source.parts[-3:])
     with source.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
-    validate_log(path, raw)
-    from session_usage import validate_snapshot
-    validate_snapshot(json.loads(raw))
+    validate_publication(path, raw)
+    return path, raw
 
+
+def publish(root: Path, source: Path) -> dict:
+    path, raw = checked_log(source)
     url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
     check_origin(root, url)
     env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
@@ -480,7 +499,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ev.add_argument("--at", default=None, help="ISO timestamp (default: now, UTC).")
 
     p_fin = sub.add_parser("finish", help="Write the swarm block (stop reason, limits) into a session file.")
-    sub.add_parser("publish", help="Publish one finished v2 log").add_argument("--session", required=True)
+    p_pub = sub.add_parser("publish", help="Publish one finished v2 log")
+    p_pub.add_argument("--session", required=True)
+    p_pub.add_argument("--check", action="store_true", help="Validate locally without contacting GitHub.")
+    p_fin.add_argument("--compact", action="store_true", help="Compact JSON and T3 rows, using period totals for long histories.")
     p_fin.add_argument("--session", required=True)
     p_fin.add_argument("--stop-reason", required=True, choices=STOP_REASONS)
     p_fin.add_argument("--limit-start-pct", type=float, default=None)
@@ -532,7 +554,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("No active session; specify --session")
             args.session = pointer["session_path"]
         if args.cmd == "publish":
-            published = publish(root, Path(args.session).expanduser())
+            source = Path(args.session).expanduser()
+            if args.check:
+                _, raw = checked_log(source)
+                print(json.dumps({"status": "valid", "bytes": len(raw)}))
+                return 0
+            published = publish(root, source)
             try:
                 data = json.loads(Path(args.session).expanduser().read_text(encoding="utf-8"))
                 analytics("session_publish", data, {"status": "published"})
@@ -702,8 +729,10 @@ def main(argv: list[str] | None = None) -> int:
             data["finished_at"] = datetime.now(timezone.utc).isoformat()
             data = validate_and_enrich_session(data, root)
             from session_usage import record
-            usage_status = record(root, data, finish=True)
-            atomic_write_json(path, data)
+            usage_status = record(root, data, finish=True, compact=args.compact)
+            atomic_write_json(path, data, compact=args.compact)
+            if usage_status not in ("collected", "not_installed"):
+                raise ValueError(collection_failure(usage_status, args.stop_reason, args.compact))
             analytics("session_finish", data, {"status": args.stop_reason},
                       unique_key=f"{data.get('session_id') or path.stem}:finish", occurred_at=data["finished_at"])
             try:

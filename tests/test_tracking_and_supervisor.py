@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import contributor  # noqa: E402
 import log_session  # noqa: E402
+import session_usage  # noqa: E402
 import supervisor_sync  # noqa: E402
 import stats_roadmap  # noqa: E402
 import t3_usage  # noqa: E402
@@ -319,8 +321,23 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
 
     def test_v2_init_events_finish(self) -> None:
+        fake_repo = self.tmp / "fake-repo"
+        (fake_repo / ".git").mkdir(parents=True)
+        (fake_repo / "logs/contributors").mkdir(parents=True)
+        (fake_repo / "logs/contributors/l.json").write_text("{}")
+        def fake_git(root, *args):
+            if args == ("remote", "get-url", "origin"):
+                return b"https://github.com/cl4uneck/pig-game-development.git"
+            return str(fake_repo / ".git").encode()
+        real_bind = session_usage.bind
+        self.enterContext(patch.object(session_usage, "bind", side_effect=lambda root, handle: real_bind(fake_repo, handle)))
+        self.enterContext(patch.object(session_usage, "git_bytes", side_effect=fake_git))
+        self.enterContext(patch.object(Path, "home", return_value=self.tmp))
+        self.enterContext(patch.object(session_usage.usage, "find_data_dir", return_value=self.tmp / "no-t3"))
+        self.enterContext(patch.dict(os.environ, {k: "" for k in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME")}))
         sfile = self._init("sw1", "--machine", "o-mac", "--vendor", "anthropic")
         data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual(data["t3"], {"status": "not_installed"})
         self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "o-mac", "anthropic"))
 
         def add(*args):

@@ -19,6 +19,15 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+class TestCompactLog(unittest.TestCase):
+    def test_compact_write_preserves_daily_objects(self):
+        data = {"t3": {"snapshot": {"daily": [{"day": "2026-01-01", "through": "2026-01-31", "turns": 3}]}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.json"
+            log_session.atomic_write_json(path, data, compact=True)
+            self.assertEqual(path.read_bytes(), (json.dumps(data, separators=(",", ":")) + "\n").encode())
+
+
 class TestInitWorktree(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_logwt_")).resolve()
@@ -41,7 +50,10 @@ class TestInitWorktree(unittest.TestCase):
         log = self.tmp / "logs/sessions" / (sid + ".json")
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_bytes(json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
-                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"})).encode())
+                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"},
+                                        started_at="2026-12-13T00:00:00+00:00",
+                                        finished_at="2026-12-13T01:00:00+00:00",
+                                        t3={"status": "not_installed"})).encode())
         return log
 
     @patch.object(log_session, "check_origin")  # local bare fixture, URLs tested in test_guard_main
