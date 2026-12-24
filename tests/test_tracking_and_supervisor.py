@@ -40,6 +40,16 @@ class TestTrackingAndSupervisor(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_aggregate_and_usage_share_a_single_snapshot(self):
+        store = supervisor_sync.session_store
+        records = store.Snapshot()
+        records.add(store.Record("old.json", b'{"session_id":"old","date":"2026-12-10","contributor":"user"}', "main"))
+        with patch.object(store, "snapshot", return_value=records) as lookup:
+            summary, _ = supervisor_sync.aggregate(self.tmp, include_local=False)
+        self.assertEqual(summary["total_sessions"], 1)
+        lookup.assert_called_once_with(self.tmp, include_local=False, strict=True)
+        self.assertNotIn("_file", next(iter(records)).decode())
+
     def test_invalid_event_target_reports_loss_without_overwriting(self):
         import session_events
         log = self.tmp / "session.json"

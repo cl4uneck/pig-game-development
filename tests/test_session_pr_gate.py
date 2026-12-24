@@ -14,6 +14,8 @@ class Fake:
 
     def api(self, method, path, fields=None, paginate=True):
         self.calls.append((path, fields))
+        if path.endswith("/git/ref/heads/session-logs"):
+            return 404, {}, {}
         if path.endswith("/git/ref/heads/main"):
             return 200, {"object": {"sha": "a" * 40}}, {}
         if path.endswith("/commits"):
@@ -85,6 +87,33 @@ class GateTests(unittest.TestCase):
             self.log["finished_at"] = "2026-01-03T01:00:00Z"
             self.log["contributor"] = "someone-else"
             self.assertEqual(self.check(), "author_mismatch")
+
+    def test_second_branch_and_cross_branch_conflicts(self):
+        original = self.gh.api
+        for code, historical, current, expected in [
+                (200, None, b"log", "accepted"), (200, b"log", b"log", "accepted"),
+                (200, b"log", b"new", "invalid_publication"), (200, None, None, "missing_publication"),
+                (403, b"log", None, "publication_unavailable"), (500, b"log", None, "publication_unavailable"),
+                (200, b"log", b"truncated", "publication_unavailable")]:
+            def api(method, path, fields=None, paginate=True):
+                if path.endswith("/git/ref/heads/session-logs"):
+                    return code, {"object": {"sha": "d" * 40}}, {}
+                status, doc, headers = original(method, path, fields, paginate)
+                source = current if path.endswith("d" * 40) else historical
+                if "/git/commits/" in path:
+                    doc["tree"]["sha"] = path[-40:]
+                if "/git/trees/" in path:
+                    doc["truncated"] = source == b"truncated"
+                    for entry in doc["tree"]:
+                        entry["sha"] = path[-40:]
+                    if source is None:
+                        doc["tree"] = []
+                if "/git/blobs/" in path:
+                    doc["content"] = base64.b64encode(source).decode()
+                return status, doc, headers
+            self.gh.api = api
+            with self.subTest(expected=expected), patch.object(gate.validator, "validate_publication", return_value=self.log):
+                self.assertEqual(self.check(), expected)
 
     def test_existing_and_bots(self):
         self.pr["created_at"] = "2026-01-01T00:00:00Z"

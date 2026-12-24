@@ -32,7 +32,8 @@ import subprocess
 import sys
 from urllib.parse import unquote
 
-MAIN_REFS = {"main", "refs/heads/main", "heads/main"}
+SESSION_REFS = {"session-logs", "refs/heads/session-logs", "heads/session-logs"}
+PROTECTED_REFS = {"main", "refs/heads/main", "heads/main", "master", "refs/heads/master", "heads/master"} | SESSION_REFS
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 INTERPRETERS = {"python", "python3", "py", "perl", "ruby", "node", "deno", "bun",
                 "osascript", "pwsh", "powershell", "php"}
@@ -113,7 +114,7 @@ INLINE_DANGER = re.compile(
 # Text that cannot be parsed (stdin shells, unbalanced quotes): fail closed.
 OPAQUE = re.compile(
     r"\bgit\b[\s\S]*\bpush\b|\bgh\b[\s\S]*\b(api|alias)\b|hookspath|--no-v|"
-    r"refs/heads/main|\bupdate-ref\b", re.IGNORECASE)
+    r"refs/heads/(main|session-logs)|\bupdate-ref\b", re.IGNORECASE)
 ENV_BYPASS = re.compile(r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE", re.IGNORECASE)
 BYPASS_NAMES = {"PIG_ALLOW_MAIN_PUSH", "PIG_GUARD_MAINTENANCE"}
 ENV_SETTERS = {"export", "declare", "typeset", "readonly", "local", "setenv"}
@@ -145,7 +146,7 @@ PROTECTED_SAMPLES = (
 SCRIPT_DANGER = re.compile(
     r"pulls/[^\s\"']*/merge|/merges\b|mergePullRequest|"
     r"enablePullRequestAutoMerge|dismissals|dismissPullRequestReview|"
-    r"git\W+(\w+\W+){0,3}?push\W+[^\n]*\b(main|HEAD)\b|refs/heads/main|update-ref|"
+    r"git\W+(\w+\W+){0,3}?push\W+[^\n]*\b(main|HEAD|session-logs)\b|refs/heads/(main|session-logs)|update-ref|"
     r"PIG_ALLOW_MAIN_PUSH|PIG_GUARD_MAINTENANCE|hookspath|--no-verify", re.IGNORECASE)
 PIG_REPO = re.compile(r"(^|[:/])cl4uneck/pig-game-(development|base)(\.git)?/?$", re.IGNORECASE)
 PIG_TEXT = re.compile(r"pig-game-(development|base)|project-pig|cl4uneck", re.IGNORECASE)
@@ -470,6 +471,9 @@ def check_git(args, cwd, assigns, depth, opaque=False, raw=""):
         return reasons + [f"git {sub} с аргументами из xargs/find не проверить: запрещено"]
     if sub == "push":
         reasons += check_push(rest, cwd)
+    elif sub == "branch" and any(t in SESSION_REFS for t in rest) and any(
+            t in {"--delete", "-d", "-D", "--move", "-m", "-M", "--force", "-f"} for t in rest):
+        reasons.append("session-logs reserved for log_session.py publish")
     elif sub == "config":
         reasons += check_config(rest)
     elif sub == "update-ref":
@@ -617,17 +621,19 @@ def check_push(args, cwd):
         if dst in ("HEAD", "@"):
             branch = branch or current_branch(cwd)
             dst = branch or ""
-        if dst in MAIN_REFS:
+        if dst in SESSION_REFS:
+            reasons.append("session-logs reserved for log_session.py publish")
+        elif dst in PROTECTED_REFS:
             reasons.append("push в main запрещён" + (" (удаление)" if delete or not src else ""))
         if dst.startswith(("claim/", "refs/heads/claim/", "heads/claim/")):
             reasons.append("Historical claim refs are read-only")
     if not refspecs and not delete:
-        if current_branch(cwd) == "main":
-            reasons.append("git push без refspec из ветки main запишет в main")
+        if current_branch(cwd) in PROTECTED_REFS:
+            reasons.append("git push без refspec из защищённой ветки запрещён")
         remote = positional[0] if positional and not repo_flag else "origin"
         for spec in (run_git(cwd, "config", "--get-all", f"remote.{remote}.push") or "").split():
-            if spec.lstrip("+").partition(":")[2] in MAIN_REFS or "*" in spec:
-                reasons.append(f"remote.{remote}.push ({spec}) направляет push в main")
+            if spec.lstrip("+").split(":")[-1] in PROTECTED_REFS or "*" in spec:
+                reasons.append(f"remote.{remote}.push ({spec}) направляет push в защищённую ветку")
     return reasons
 
 
@@ -657,6 +663,9 @@ def check_config(args):
 
 def check_update_ref(args, cwd):
     positional = [a for a in args if not a.startswith("-")]
+    if (SESSION_REFS.intersection(positional) or "refs/remotes/origin/session-logs" in positional
+            or ("HEAD" in positional and current_branch(cwd) in SESSION_REFS)):
+        return ["session-logs reserved for log_session.py publish"]
     targets_main = "refs/heads/main" in positional or any("$" in a for a in positional)
     if not targets_main and positional and positional[0] == "HEAD":
         targets_main = current_branch(cwd) == "main"
@@ -854,16 +863,16 @@ def check_gh(args, cwd, depth, opaque=False, raw=""):
     if re.search(r"(^|/)pulls/[^/]+/merge$", norm) or re.search(r"(^|/)merges$", norm):
         return ["слияние PR через gh api запрещено: сливаем командой gh pr merge"]
     refs = gh_api_ref_values(norm, fields)
-    if re.search(r"git/refs?/heads/main$", norm) or any(
-            value == "refs/heads/main" or (name in {"ref", "new_name"} and value in MAIN_REFS)
+    if re.search(r"git/refs?/heads/(main|session-logs)$", norm) or any(
+            value in {"refs/heads/main", "refs/heads/session-logs"} or (name in {"ref", "new_name"} and value in PROTECTED_REFS)
             for name, value in refs):
-        return ["запись в refs/heads/main через gh api запрещена"]
-    if re.search(r"(^|/)branches/main(/|$)", norm):
-        return ["изменение ветки main через gh api запрещено"]
+        return ["запись в защищённую ветку через gh api запрещена"]
+    if re.search(r"(^|/)branches/(main|session-logs)(/|$)", norm):
+        return ["изменение защищённой ветки через gh api запрещено"]
     if re.search(r"(^|/)contents/", norm):
         branches = [value for name, value in refs if name == "branch"]
-        if not branches or any(branch in MAIN_REFS for branch in branches):
-            return ["gh api contents без branch=<не main> пишет в main"]
+        if not branches or any(branch in PROTECTED_REFS for branch in branches):
+            return ["gh api contents требует явную незащищённую ветку"]
     if re.search(r"(^|/)pulls/[^/]+/reviews/[^/]+/dismissals$", norm):
         return ["снимать чужие ревью (dismissals) через gh api агенту нельзя"]
     if re.search(r"git/refs?/heads/claim/", norm) or (re.search(r"git/refs$", norm) and any(
@@ -885,8 +894,8 @@ def check_graphql(fields, hidden):
     if m:
         return [f"мутация {m.group(1)} через gh api graphql запрещена "
                 "(слияние PR, запись веток, метки, защита веток)"]
-    if "refs/heads/main" in blob:
-        return ["запись в refs/heads/main через gh api graphql запрещена"]
+    if "refs/heads/main" in blob or "refs/heads/session-logs" in blob:
+        return ["запись в защищённую ветку через gh api graphql запрещена"]
     return []
 
 

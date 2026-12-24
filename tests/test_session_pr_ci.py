@@ -20,6 +20,8 @@ class Fake:
         if method == "POST":
             self.updates.append((path, fields))
             return 201, {}, {}
+        if path.endswith("/statuses"):
+            return 200, getattr(self, "statuses", []), {}
         if path.endswith("/pulls/7"):
             return 200, self.pr.copy(), {}
         if "/compare/" in path:
@@ -49,9 +51,40 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ci.discover(gh, "push", {"ref": "refs/heads/task/evil"})
 
+    def test_dispatch_schedule_and_manual_reconciliation(self):
+        gh = Fake()
+        sid = "2026-01-03_alice_M1_abcdef"
+        gh.pr["body"] = "Session-ID: " + sid
+        event = {"action": "session-log-published", "client_payload": {"session_id": sid, "sha": "c" * 40}}
+        expected = [{"number": 7, "sha": "a" * 40}]
+        self.assertEqual(ci.discover(gh, "repository_dispatch", event), expected)
+        event["client_payload"]["session_id"] = sid + "2"
+        self.assertEqual(ci.discover(gh, "repository_dispatch", event), [])
+        for trigger in ("schedule", "workflow_dispatch"):
+            gh.statuses = [{"context": "session publication", "state": "failure", "description": "missing_publication"}]
+            self.assertEqual(ci.discover(gh, trigger, {}), expected)
+            gh.statuses.insert(0, {"context": "session publication", "state": "success"})
+            self.assertEqual(ci.discover(gh, trigger, {}), [])
+        with self.assertRaises(ValueError):
+            ci.discover(gh, "push", {"ref": "refs/heads/session-logs", "before": "0" * 40, "after": "c" * 40})
+
+    def test_reconciliation_does_not_repeat_unchanged_status(self):
+        gh = Fake()
+        gh.statuses = [{"context": "session publication", "state": "failure", "description": "missing_publication"}]
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "check", side_effect=["missing_publication", "accepted"]):
+            ci.evaluate(gh, 7, "a" * 40, reconcile=True)
+            self.assertFalse(gh.updates)
+            ci.evaluate(gh, 7, "a" * 40, reconcile=True)
+            self.assertEqual([x["state"] for _, x in gh.updates], ["success"])
+
     def test_workflow_uses_only_main_checkout(self):
         text = (Path(__file__).resolve().parents[1] / ".github/workflows/session-publication.yml").read_text(encoding="utf-8")
-        self.assertIn("pull_request_target:", text)
+        for trigger in ("pull_request_target:", "repository_dispatch:", "session-log-published",
+                        "workflow_dispatch:", "7,22,37,52 * * * *"):
+            self.assertIn(trigger, text)
+        self.assertEqual(text.count("statuses: write"), 1)
+        self.assertEqual(text.count("fetch-depth: 1"), 2)
         self.assertEqual(text.count("ref: main"), 2)
         self.assertEqual(text.count("persist-credentials: false"), 2)
         self.assertNotIn("github.event.pull_request.head", text)

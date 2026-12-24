@@ -344,6 +344,15 @@ class SessionUsageTests(unittest.TestCase):
         self.assertEqual(results["actor"][0]["cached"], 300)
         self.assertIn("выключен", "\n".join(usage.render_usage(self.repo, [], lambda _: [])))
 
+    def test_reports_use_the_supplied_immutable_snapshot(self):
+        path = self.session("published", snapshot(5))
+        legacy = path.with_name("legacy.json")
+        legacy.write_bytes(path.read_bytes())
+        path.unlink()
+        records = sessions.session_store.snapshot_directory(legacy.parent)
+        legacy.unlink()
+        self.assertEqual(list(sessions.reports(self.repo, records).values()), [snapshot(5)])
+
     def test_cumulative_snapshots_per_machine_and_legacy_fallback(self):
         path = self.repo / "logs/usage/actor.json"
         a, b = "m-1234567890ab", "m-111111111111"

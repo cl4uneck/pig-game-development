@@ -41,7 +41,7 @@ def status(gh, pr, state, description):
         raise ValueError(f"status update failed: HTTP {code}")
 
 
-def evaluate(gh, number, expected_head):
+def evaluate(gh, number, expected_head, *, reconcile=False):
     # The workflow serializes this entire operation per PR across all event types.
     for _ in range(3):
         pr = pull(gh, number)
@@ -49,7 +49,8 @@ def evaluate(gh, number, expected_head):
             return "closed"
         if pr["head"] != expected_head:
             raise ValueError("PR head changed; a new event must evaluate it")
-        status(gh, pr, "pending", "Checking session publication")
+        if not reconcile:
+            status(gh, pr, "pending", "Checking session publication")
         try:
             associated = gate.get(gh, f"repos/{REPO}/commits/{pr['head']}/pulls")
             if not isinstance(associated, list) or not all(isinstance(p, dict) for p in associated):
@@ -69,18 +70,15 @@ def evaluate(gh, number, expected_head):
             return "closed"
         if any(current[key] != pr[key] for key in ("head", "base", "body", "author", "author_type")):
             continue
-        status(gh, pr, "success" if result in OK else "failure", result)
+        state = "success" if result in OK else "failure"
+        previous = _latest(gh, pr["head"]) if reconcile else {}
+        if (previous.get("state"), previous.get("description")) != (state, result):
+            status(gh, pr, state, result)
         return result
     raise ValueError("PR changed repeatedly during evaluation")
 
 
-def discover(gh, event_name, event):
-    if event_name == "pull_request_target":
-        number = (event.get("pull_request") or {}).get("number")
-        if type(number) is not int or number < 1:
-            raise ValueError("invalid event PR number")
-        pr = pull(gh, number)
-        return [{"number": number, "sha": pr["head"]}] if pr else []
+def _main_push(gh, event_name, event):
     if event_name != "push" or event.get("ref") != "refs/heads/main":
         raise ValueError("unexpected event")
     before, after = event.get("before"), event.get("after")
@@ -106,8 +104,39 @@ def discover(gh, event_name, event):
         match = gate.validator.PATH.fullmatch(path) if file["status"] == "added" else None
         if match:
             publications[path.removeprefix("logs/sessions/").removesuffix(".json")] = match.group(2).casefold()
-    if not publications:
-        return []
+    return publications
+
+
+def _latest(gh, head):
+    statuses = gate.get(gh, f"repos/{REPO}/commits/{head}/statuses")
+    if not isinstance(statuses, list) or not all(isinstance(item, dict) for item in statuses):
+        raise ValueError("invalid status list")
+    return next((item for item in statuses if item.get("context") == "session publication"), {})
+
+
+def discover(gh, event_name, event):
+    if event_name == "pull_request_target":
+        number = (event.get("pull_request") or {}).get("number")
+        if type(number) is not int or number < 1:
+            raise ValueError("invalid event PR number")
+        pr = pull(gh, number)
+        return [{"number": number, "sha": pr["head"]}] if pr else []
+    if event_name == "push":
+        publications = _main_push(gh, event_name, event)
+        if not publications:
+            return []
+    elif event_name == "repository_dispatch":
+        payload = event.get("client_payload") or {}
+        sid = payload.get("session_id") if isinstance(payload, dict) else None
+        match = gate.validator.PATH.fullmatch(f"logs/sessions/{sid}.json") if isinstance(sid, str) else None
+        if event.get("action") != "session-log-published" or not match:
+            raise ValueError("invalid publication dispatch")
+        # Payload is a selection hint only. Evaluation resolves both trusted heads.
+        publications = {sid: match.group(2).casefold()}
+    elif event_name in {"schedule", "workflow_dispatch"}:
+        publications = None
+    else:
+        raise ValueError("unexpected event")
     prs = gate.get(gh, f"repos/{REPO}/pulls", {"state": "open", "base": "main"})
     if not isinstance(prs, list):
         raise ValueError("invalid open PR list")
@@ -118,13 +147,20 @@ def discover(gh, event_name, event):
     for pr in prs:
         sid = gate.session_id(pr.get("body"))
         user = pr.get("user")
-        if (isinstance(sid, str) and sid in publications and isinstance(user, dict)
-                and isinstance(user.get("login"), str)
-                and user["login"].casefold() == publications[sid]):
-            head = (pr.get("head") or {}).get("sha")
-            if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
-                raise ValueError("invalid PR head SHA")
-            selected.append({"number": pr["number"], "sha": head})
+        if publications is not None and not (
+                isinstance(sid, str) and sid in publications and isinstance(user, dict)
+                and isinstance(user.get("login"), str) and user["login"].casefold() == publications[sid]):
+            continue
+        head = (pr.get("head") or {}).get("sha")
+        if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+            raise ValueError("invalid PR head SHA")
+        latest = _latest(gh, head) if publications is None else {}
+        if latest.get("state") == "success":
+            continue
+        if (event_name == "schedule" and latest.get("state") == "failure"
+                and latest.get("description") not in {"missing_publication", "publication_unavailable"}):
+            continue
+        selected.append({"number": pr["number"], "sha": head})
     if len(selected) > 256:
         raise ValueError("more than 256 open PRs; reconciliation requires batching")
     return selected
@@ -142,7 +178,8 @@ def main():
     if (len(sys.argv) != 4 or sys.argv[1] != "evaluate" or not re.fullmatch(r"[1-9][0-9]*", sys.argv[2])
             or not re.fullmatch(r"[0-9a-f]{40}", sys.argv[3])):
         raise ValueError("expected discover or evaluate PR_NUMBER HEAD_SHA")
-    print(evaluate(gh, int(sys.argv[2]), sys.argv[3]))
+    print(evaluate(gh, int(sys.argv[2]), sys.argv[3],
+                   reconcile=os.getenv("GITHUB_EVENT_NAME") != "pull_request_target"))
 
 
 if __name__ == "__main__":
