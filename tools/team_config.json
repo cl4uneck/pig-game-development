@@ -51,46 +51,5 @@
     "cl4uneck/pig-game-base": [
       "decisions/README.md"
     ]
-  },
-  "self_merge": {
-    "cl4uneck/pig-game-development": {
-      "allow": [
-        "logs/**",
-        "docs/**",
-        "**/*.md",
-        "*.md"
-      ],
-      "deny": [
-        "logs/sessions/**",
-        "AGENTS.md",
-        "**/AGENTS.md",
-        "CLAUDE.md",
-        "**/CLAUDE.md",
-        ".agents/**",
-        ".claude/**",
-        ".codex/**",
-        ".github/**",
-        ".githooks/**",
-        "docs/team/humans.txt"
-      ]
-    },
-    "cl4uneck/pig-game-base": {
-      "allow": [
-        "**"
-      ],
-      "deny": [
-        "decisions/**",
-        "AGENTS.md",
-        "**/AGENTS.md",
-        "CLAUDE.md",
-        "**/CLAUDE.md",
-        ".claude/**",
-        ".codex/**",
-        ".github/**",
-        ".githooks/**",
-        "tools/**",
-        "docs/team/humans.txt"
-      ]
-    }
   }
 }
