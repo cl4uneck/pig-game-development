@@ -1,6 +1,10 @@
 name: session publication
 
 on:
+  # Use only the PR number. Both jobs check out main and read current PR data via the API.
+  pull_request_target:
+    branches: [main]
+    types: [edited]
   workflow_run:
     workflows: ["checks"]
     types: [completed]

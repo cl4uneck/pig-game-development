@@ -97,23 +97,38 @@ class TestInitWorktree(unittest.TestCase):
         self.assertEqual(len(git(self.clone, "worktree", "list").splitlines()), 1)
         self.assertEqual(git(self.clone, "status", "--porcelain"), "")
 
-    @patch.object(log_session, "check_origin")
-    def test_main_history_is_idempotent_or_conflicting(self, _origin):
+    def historical_log(self):
         log = self.finished("existing")
         dest = self.clone / "logs/sessions" / log.name
         dest.parent.mkdir(parents=True)
-        dest.write_bytes(log.read_bytes())
+        dest.write_bytes(log.read_bytes() + b"\n")
+        log.write_bytes(log.read_bytes() + b"\r\n")
         git(self.clone, "add", ".")
         git(self.clone, "commit", "-qm", "legacy")
         git(self.clone, "push", "-q", "origin", "main")
+        return log, git(self.clone, "rev-parse", "origin/main")
+
+    @patch.object(log_session, "check_origin")
+    def test_main_history_is_idempotent_or_conflicting(self, _origin):
+        log, main = self.historical_log()
         with patch.object(log_session.http.client, "HTTPSConnection", side_effect=AssertionError):
             result = log_session.publish(self.clone, log)
             self.assertTrue(result["already_published"])
-            self.assertEqual(result["branch"], "session-logs")
+            self.assertEqual((result["branch"], result["sha"]), ("main", main))
             log.write_bytes(log.read_bytes() + b" ")
             with self.assertRaisesRegex(ValueError, "different log"):
                 log_session.publish(self.clone, log)
         self.assertFalse(git(self.clone, "ls-remote", "origin", "refs/heads/session-logs"))
+
+    @patch.object(log_session, "check_origin")
+    def test_main_only_log_with_existing_session_branch(self, _origin):
+        log, main = self.historical_log()
+        other = log_session.publish(self.clone, self.finished("other"))
+        with patch.object(log_session, "_dispatch", side_effect=AssertionError):
+            result = log_session.publish(self.clone, log)
+        self.assertTrue(result["already_published"])
+        self.assertEqual((result["branch"], result["sha"]), ("main", main))
+        self.assertEqual(git(self.clone, "rev-parse", "origin/session-logs"), other["sha"])
 
     @patch.object(log_session, "check_origin")
     def test_auth_failure_is_not_bootstrap(self, _origin):

@@ -92,6 +92,8 @@ class GateTests(unittest.TestCase):
         original = self.gh.api
         for code, historical, current, expected in [
                 (200, None, b"log", "accepted"), (200, b"log", b"log", "accepted"),
+                (200, b"log\n", b"log\r\n", "accepted"), (200, b"log\r\n", b"log\n", "accepted"),
+                (200, b"log\n", b"log \r\n", "invalid_publication"),
                 (200, b"log", b"new", "invalid_publication"), (200, None, None, "missing_publication"),
                 (403, b"log", None, "publication_unavailable"), (500, b"log", None, "publication_unavailable"),
                 (200, b"log", b"truncated", "publication_unavailable")]:
@@ -106,6 +108,8 @@ class GateTests(unittest.TestCase):
                     doc["truncated"] = source == b"truncated"
                     for entry in doc["tree"]:
                         entry["sha"] = path[-40:]
+                        if entry["type"] == "blob" and source is not None:
+                            entry["size"] = len(source)
                     if source is None:
                         doc["tree"] = []
                 if "/git/blobs/" in path:

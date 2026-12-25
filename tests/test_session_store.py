@@ -74,6 +74,13 @@ class StoreTests(unittest.TestCase):
         self.git("update-ref", "-d", "refs/remotes/origin/session-logs")
         self.assertEqual(len(store.snapshot(self.repo)), 2)
 
+    def test_cross_branch_crlf_copy_is_one_unmodified_record(self):
+        crlf = self.raw.replace(b"\n", b"\r\n")
+        self.orphan((self.legacy.name, crlf, "100644"))
+        records = store.snapshot(self.repo, strict=True)
+        self.assertEqual((len(records), records.diagnostics), (1, []))
+        self.assertEqual(records.find(self.legacy.name, "SHORT").raw, crlf)
+
     def test_remote_conflict_by_filename_or_casefolded_id(self):
         for name, raw in [("other.json", b'{"session_id":"short"}'), ("LEGACY NAME.json", b'{}')]:
             self.orphan((name, raw, "100644"))

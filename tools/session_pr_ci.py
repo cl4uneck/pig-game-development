@@ -147,6 +147,12 @@ def _workflow_prs(gh, run):
 
 
 def discover(gh, event_name, event):
+    if event_name == "pull_request_target":
+        number = event.get("number")
+        if event.get("action") != "edited" or type(number) is not int or number < 1:
+            raise ValueError("invalid PR edit")
+        pr = pull(gh, number)
+        return [{"number": number, "sha": pr["head"]}] if pr else []
     if event_name == "workflow_run":
         return _workflow_prs(gh, event.get("workflow_run"))
     if event_name == "push":
@@ -173,21 +179,18 @@ def discover(gh, event_name, event):
         raise ValueError("incomplete open PR list")
     selected = []
     for pr in prs:
-        sid = gate.session_id(pr.get("body"))
-        user = pr.get("user")
-        if publications is not None and not (
-                isinstance(sid, str) and sid in publications and isinstance(user, dict)
-                and isinstance(user.get("login"), str) and user["login"].casefold() == publications[sid]):
-            continue
         head = (pr.get("head") or {}).get("sha")
         if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
             raise ValueError("invalid PR head SHA")
-        latest = _latest(gh, head) if publications is None else {}
-        if latest.get("state") == "success":
-            continue
-        if (event_name == "schedule" and latest.get("state") == "failure"
-                and latest.get("description") not in {"missing_publication", "publication_unavailable"}):
-            continue
+        # A commit status says nothing about the current PR body. Even a
+        # publication for the old ID must recheck a previously green head.
+        if publications is not None:
+            sid = gate.session_id(pr.get("body"))
+            user = pr.get("user")
+            matches = (sid in publications and isinstance(user, dict)
+                       and isinstance(user.get("login"), str) and user["login"].casefold() == publications[sid])
+            if not matches and _latest(gh, head).get("state") != "success":
+                continue
         selected.append({"number": pr["number"], "sha": head})
     if len(selected) > 256:
         raise ValueError("more than 256 open PRs; reconciliation requires batching")
@@ -207,7 +210,7 @@ def main():
             or not re.fullmatch(r"[0-9a-f]{40}", sys.argv[3])):
         raise ValueError("expected discover or evaluate PR_NUMBER HEAD_SHA")
     print(evaluate(gh, int(sys.argv[2]), sys.argv[3],
-                   reconcile=os.getenv("GITHUB_EVENT_NAME") != "workflow_run"))
+                   reconcile=os.getenv("GITHUB_EVENT_NAME") not in {"workflow_run", "pull_request_target"}))
 
 
 if __name__ == "__main__":

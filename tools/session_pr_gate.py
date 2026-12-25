@@ -9,6 +9,7 @@ import binascii
 import re
 
 import session_log_validator as validator
+import session_store
 from review_policy import ts
 
 POLICY_PATH = "tools/session_pr_gate.py"
@@ -136,7 +137,7 @@ def check(gh, repo, main_sha, activated, pr):
         published = _publication(gh, repo, main_sha, sid)
         branch = _session_head(gh, repo)
         current = _publication(gh, repo, branch, sid) if branch else None
-        if current is not None and published is not None and current != published:
+        if current is not None and published is not None and not session_store.equivalent(current, published):
             return "invalid_publication"
         raw = current if current is not None else published
         if raw is None:

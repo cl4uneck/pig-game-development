@@ -487,7 +487,7 @@ def publish(root: Path, source: Path) -> dict:
             if existing({SESSION_LOGS_BRANCH: parent}):
                 return success(parent, True)
         if historical:
-            return dict(ok=True, already_published=True, path=path, sha=main, branch=SESSION_LOGS_BRANCH,
+            return dict(ok=True, already_published=True, path=path, sha=main, branch="main",
                         recheck="pending")
         head = _commit_log(root, parent, path, raw, env)
         check_origin(root, url)

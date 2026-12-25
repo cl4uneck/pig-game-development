@@ -12,6 +12,7 @@ import session_pr_ci as ci
 class Fake:
     def __init__(self):
         self.updates = []
+        self.statuses = []
         self.pr = {"number": 7, "state": "open", "head": {"sha": "a" * 40},
                    "base": {"ref": "main"}, "user": {"login": "alice", "type": "User"},
                    "body": "body", "created_at": "2026-01-03T00:00:00Z", "updated_at": "now"}
@@ -19,9 +20,10 @@ class Fake:
     def api(self, method, path, fields=None, paginate=True):
         if method == "POST":
             self.updates.append((path, fields))
+            self.statuses.insert(0, fields)
             return 201, {}, {}
         if path.endswith("/statuses"):
-            return 200, getattr(self, "statuses", []), {}
+            return 200, self.statuses, {}
         if path.endswith("/pulls/7"):
             return 200, self.pr.copy(), {}
         if "/compare/" in path:
@@ -113,28 +115,84 @@ class Tests(unittest.TestCase):
             gh.statuses = [{"context": "session publication", "state": "failure", "description": "missing_publication"}]
             self.assertEqual(ci.discover(gh, trigger, {}), expected)
             gh.statuses.insert(0, {"context": "session publication", "state": "success"})
-            self.assertEqual(ci.discover(gh, trigger, {}), [])
+            self.assertEqual(ci.discover(gh, trigger, {}), expected)
         with self.assertRaises(ValueError):
             ci.discover(gh, "push", {"ref": "refs/heads/session-logs", "before": "0" * 40, "after": "c" * 40})
+
+    def test_edit_uses_only_valid_number_and_current_open_main_pr(self):
+        gh = Fake()
+        event = {"action": "edited", "number": 7, "pull_request": {"head": {"sha": "b" * 40}}}
+        with patch.object(gh, "api", wraps=gh.api) as api:
+            self.assertEqual(ci.discover(gh, "pull_request_target", event), [{"number": 7, "sha": "a" * 40}])
+            api.assert_called_once_with("GET", f"repos/{ci.REPO}/pulls/7", None, False)
+        with patch.object(gh, "api") as api:
+            for change in ({"action": "opened"}, {"number": True}, {"number": 0}, {"number": "../7"}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    ci.discover(gh, "pull_request_target", {**event, **change})
+            api.assert_not_called()
+        for change in ({"base": {"ref": "other"}}, {"state": "closed"}):
+            gh = Fake()
+            gh.pr.update(change)
+            self.assertEqual(ci.discover(gh, "pull_request_target", event), [])
+
+    def evaluate_event(self, gh, trigger, event):
+        sha = gh.pr["head"]["sha"]
+        self.assertEqual(ci.discover(gh, trigger, event), [{"number": 7, "sha": sha}])
+        with patch.dict(os.environ, GITHUB_EVENT_NAME=trigger), patch.object(ci.lib, "GitHub", return_value=gh), \
+                patch.object(sys, "argv", ["ci", "evaluate", "7", sha]), patch("builtins.print"):
+            ci.main()
+
+    def test_replaced_or_removed_session_revokes_success_on_same_head(self):
+        sid = "2026-01-03_alice_M1_abcdef"
+        events = {
+            "pull_request_target": {"action": "edited", "number": 7},
+            "schedule": {},
+            "workflow_dispatch": {},
+            "repository_dispatch": {"action": "session-log-published", "client_payload": {"session_id": sid}},
+            "push": {"ref": "refs/heads/main", "before": "b" * 40, "after": "c" * 40},
+        }
+        log = {"contributor": "alice", "finished_at": "2026-01-03T01:00:00Z"}
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "_session_head", return_value=None), \
+                patch.object(ci.gate, "_publication", side_effect=lambda *args: b"log" if args[-1] == sid else None), \
+                patch.object(ci.gate.validator, "validate_publication", return_value=log):
+            for trigger, event in events.items():
+                for body, reason in (("Session-ID: 2026-01-03_alice_M1_123456", "missing_publication"),
+                                     ("", "missing_session")):
+                    with self.subTest(trigger=trigger, body=body):
+                        gh = Fake()
+                        gh.pr["body"] = "Session-ID: " + sid
+                        sha = gh.pr["head"]["sha"]
+                        self.assertEqual(ci.evaluate(gh, 7, sha), "accepted")
+                        self.assertEqual(gh.statuses[0]["state"], "success")
+                        gh.pr["body"] = body
+                        self.evaluate_event(gh, trigger, event)
+                        self.assertEqual(gh.statuses[0]["state"], "failure")
+                        self.assertEqual(gh.statuses[0]["description"], reason)
+                        self.assertTrue(gh.updates[-1][0].endswith("/" + sha))
+                        if trigger == "pull_request_target":
+                            self.assertEqual(gh.statuses[1]["state"], "pending")
 
     def test_reconciliation_does_not_repeat_unchanged_status(self):
         gh = Fake()
         gh.statuses = [{"context": "session publication", "state": "failure", "description": "missing_publication"}]
         with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
-                patch.object(ci.gate, "check", side_effect=["missing_publication", "accepted"]):
+                patch.object(ci.gate, "check", side_effect=["missing_publication", "accepted", "accepted"]):
             ci.evaluate(gh, 7, "a" * 40, reconcile=True)
             self.assertFalse(gh.updates)
+            ci.evaluate(gh, 7, "a" * 40, reconcile=True)
             ci.evaluate(gh, 7, "a" * 40, reconcile=True)
             self.assertEqual([x["state"] for _, x in gh.updates], ["success"])
 
     def test_workflow_uses_only_main_checkout(self):
         text = (Path(__file__).resolve().parents[1] / ".github/workflows/session-publication.yml").read_text(encoding="utf-8")
         for trigger in ('workflow_run:\n    workflows: ["checks"]\n    types: [completed]',
+                        'pull_request_target:\n    branches: [main]\n    types: [edited]',
                         'push:\n    branches: [main]\n    paths: ["logs/sessions/**"]',
                         "repository_dispatch:\n    types: [session-log-published]",
                         "workflow_dispatch:", 'schedule:\n    - cron: "7,22,37,52 * * * *"'):
             self.assertIn(trigger, text)
-        self.assertNotIn("pull_request_target:", text)
+        self.assertNotIn("pull_request:", text)
         header, jobs = text.split("\njobs:\n")
         self.assertIn("\npermissions: {}\n", header)
         discover, evaluate = jobs.split("\n  evaluate:\n")
