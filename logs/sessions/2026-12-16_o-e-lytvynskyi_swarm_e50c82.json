@@ -1,0 +1,3963 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82",
+  "date": "2026-12-16",
+  "started_at": "2026-12-16T21:10:51.691741+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "swarm",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-16T21:10:59.575683+00:00",
+      "task_id": "SW-START",
+      "title": "Идентификация и запуск сессии",
+      "summary": "Проверены идентичность, профиль, аналитика, лимиты и guard; создан журнал.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:0:0",
+          "at": "2026-12-16T21:10:59.575683+00:00",
+          "role": "operational-worker",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "whoami",
+          "origin": "external"
+        },
+        {
+          "name": "contributor",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "dev_analytics",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:13:34.616057+00:00",
+      "task_id": "SW-DISK",
+      "title": "Read-only disk & worktree cleanup audit on o-mac",
+      "summary": "Checked t3_limits antigravity (continue, 100% 5h / 70.84% weekly) and audited 132 pig-game-development worktrees; identified dev-load-118-slot1/slot2 (2.5G each with game/Library) and dev-load-118-lanes/lanes2 (42M/53M) as clean merged detached candidates.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:1:0",
+          "at": "2026-12-16T21:13:34.616057+00:00",
+          "role": "ops-worker",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "ops-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:21:06.480642+00:00",
+      "task_id": "SW-QUEUE-1",
+      "title": "Штатная очередь: лимиты, reap, unblock, snapshot, check/mine/review/merge/next/depth/humans",
+      "summary": "Лимиты: codex unknown(код 20), claudeAgent continue (5ч 100%, неделя 84%), antigravity continue; reap и unblock без действий; check: 1 нарушение (#1401 no_status); next: 6 кандидатов. Результаты охраны и квоты: SW-GUARD ok, SW-SLOTS 0/0 (два свободных редактора, Terra low), SW-QUOTA Sonnet low",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:2:0",
+          "at": "2026-12-16T21:21:06.480642+00:00",
+          "role": "operations-worker",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operations-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:23:13.554294+00:00",
+      "task_id": "PR-1442",
+      "title": "Ревью cl4uneck/pig-game-development#1442 @eb0dc6a1 (M3-SIM-ESCAPE-SCORE-TAGS)",
+      "summary": "pr-reviewer read-only: APPROVE с оговоркой по красному checks/python (инфра: нет .NET SDK в job python)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:3:0",
+          "at": "2026-12-16T21:23:13.554294+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:23:30.534823+00:00",
+      "task_id": "PR-1458",
+      "title": "Ревью cl4uneck/pig-game-development#1458 @808b3add (M3-SIM-PASSAGE-OBSERVATIONS)",
+      "summary": "pr-reviewer read-only: APPROVE; CI 3/3 зелёный на голове, unity_gate pass/0/dirty:false по выдержке в теле PR, полный отчёт не приложен (замечание)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:4:0",
+          "at": "2026-12-16T21:23:30.534823+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:23:45.440323+00:00",
+      "task_id": "SW-CI",
+      "title": "Анализ серии красных checks / python (13 PR)",
+      "summary": "Все 13 PR (#1423 #1437 #1438 #1440 #1441 #1442 #1455 #1456 #1457 #1461-#1464) падают только на test_m4_corpus_runner: dotnet build без SDK 10.0.405 в checks-python (нет setup-dotnet). Внесено #1434 (7f22be3d, merge 5a7ee3de); #1434 был зелёным на образе ubuntu-26.04 20261214.36.1, красные — на 20261129.15.1. main-checks/gate на 5a7ee3de..18f20b29 зелёный (там setup-dotnet). Фикс — dev#1439 (claim cl4uneck, ветка task/1439-checks-python-dotnet-sdk не запушена, PR нет). Rerun без эффекта/нестабилен; нужен код в .github/workflows/checks.yml, затем обновление main; ребейз PR не нужен (merge-ref).",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:5:0",
+          "at": "2026-12-16T21:23:45.440323+00:00",
+          "role": "qa-tester",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "test",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        },
+        {
+          "name": "gh api (job logs",
+          "origin": "external"
+        },
+        {
+          "name": "check-runs)",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:23:48.758469+00:00",
+      "task_id": "REVIEW-PR-1456",
+      "title": "Ревью PR #1456 (M3-SIM-LITTER-RESUME) @a5b02742",
+      "summary": "Read-only ревью: APPROVE; python красный из-за .NET SDK на раннере (#1296), не от PR",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:6:0",
+          "at": "2026-12-16T21:23:48.758469+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:23:49.170930+00:00",
+      "task_id": "SW-REV",
+      "title": "Проверка PR #1429/#1430/#1441 и клеймы revision #1362/#1422/#1344",
+      "summary": "Проверены PR #1429 (#1362, B2b.1), #1430 (#1422, SW-QUEUE-SNAPSHOT-RATE), #1441 (#1344, M3-SIM-MOUTH-OWNERSHIP) через T3 pull_request_read, t3_limits (codex/antigravity); взяты 3 клейма --kind revision; снят свежий snapshot.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:7:0",
+          "at": "2026-12-16T21:23:49.170930+00:00",
+          "role": "sw-rev",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "sw-rev",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_queue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:24:01.611991+00:00",
+      "task_id": "PR-1463",
+      "title": "Ревью PR #1463 (M3-SIM-VOTE-RUN-ACTIONS) @1756fdfc",
+      "summary": "APPROVE; python красный из-за test_m4_corpus_runner (нет setup-dotnet в job python), не слияние-готов",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:8:0",
+          "at": "2026-12-16T21:24:01.611991+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:24:27.588180+00:00",
+      "task_id": "PR-1455",
+      "title": "Ревью PR #1455 (M3-SIM-LITTER-END) @d34c3846",
+      "summary": "Read-only ревью cl4uneck/pig-game-development#1455 @d34c38461b924cf0fe191bec94c2bdf906574c0d (issue #1348): APPROVE без вреда; checks/python красный из-за test_m4_corpus_runner (нет .NET SDK 10.0.405 в checks-python), к слиянию не готов из-за обязательного checks/python; unity_gate pass/0 в теле PR.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:9:0",
+          "at": "2026-12-16T21:24:27.588180+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:24:51.296620+00:00",
+      "task_id": "PR-1462",
+      "title": "Ревью PR #1462 (M3-SIM-SLEEP-COMMIT) @ffa04fd7",
+      "summary": "Read-only ревью cl4uneck/pig-game-development#1462 @ffa04fd713e3cee88cf33f72065a816282dda1fa (issue #1444): APPROVE без вреда; checks/python красный из-за test_m4_corpus_runner (нет .NET SDK 10.0.405 в checks-python), к слиянию не готов из-за обязательного checks/python; unity_gate pass/0 на текущей голове в теле PR.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:10:0",
+          "at": "2026-12-16T21:24:51.296620+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:24:59.170603+00:00",
+      "task_id": "M3-SIM-STAGE-NOISE-RESUME",
+      "title": "Ревью PR #1459 (M3-SIM-STAGE-NOISE-RESUME)",
+      "summary": "Read-only ревью PR #1459 @ b76e6f44f20b6ab679520144ba8269bdbabdb33e (#1352): код, тесты, .meta, CI (diff/python/dotnet) и ADR-003/006/R16/R18/R36 проверены без дефектов (APPROVE). Не готов к слиянию без доступного отчёта unity_gate (gate.json, XML, логи не приложены к PR).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:11:0",
+          "at": "2026-12-16T21:24:59.170603+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:25:09.515111+00:00",
+      "task_id": "PR-1457",
+      "title": "Ревью cl4uneck/pig-game-development#1457 @801239b4 (M3-SIM-ESCAPE-RESUME)",
+      "summary": "pr-reviewer read-only: APPROVE; код и критерии #1351/R16/R30/ADR-003/ADR-006 выполнены; checks/dotnet и checks/diff pass; checks/python красный из-за инфры (нет .NET SDK 10.0.405 в job python для test_m4_corpus_runner); локальный unity_gate pass/0/dirty:false по выдержке, но сырой отчёт не приложен (блокер готовности к слиянию по §8 п. 2/5)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:12:0",
+          "at": "2026-12-16T21:25:09.515111+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:25:42.371045+00:00",
+      "task_id": "PR-1464",
+      "title": "Ревью cl4uneck/pig-game-development#1464 @715ec43f (M3-SIM-FORK-ZONE-COMMIT)",
+      "summary": "Read-only ревью cl4uneck/pig-game-development#1464 @715ec43f782524012f903e7047089338dba21693 (issue #1447): APPROVE по коду/тестам/.meta/R25-R28/ADR-003/ADR-008; checks/diff и checks/dotnet pass; checks/python красный из-за test_m4_corpus_runner (нет .NET SDK 10.0.405 в checks-python, инфра checks.yml); к слиянию не готов (красный обязательный checks/python и отсутствует приложенный/доступный отчёт unity_gate: gate.json, XML, логи).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:13:0",
+          "at": "2026-12-16T21:25:42.371045+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:26:58.364259+00:00",
+      "task_id": "PR-1457-objection",
+      "title": "Точечная проверка возражения к APPROVE PR #1457 @801239b4",
+      "summary": "Возражение подтверждено: 8 достижимых через RunFlow.Apply состояний не проходят Deserialize (GroupEnding+Abandon/AllDead→RunEnded/SessionClosed, Prologue+Abandon/AllDead, stage 5, day 181). Вердикт REQUEST_CHANGES.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:14:0",
+          "at": "2026-12-16T21:26:58.364259+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 600,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git show",
+          "origin": "external"
+        },
+        {
+          "name": "git archive",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet test",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 1,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:28:52.440601+00:00",
+      "task_id": "PR-1461",
+      "title": "Ревью cl4uneck/pig-game-development#1461 @aa7ea4f6 (M3-SIM-PROLOGUE-COMMIT)",
+      "summary": "pr-reviewer read-only: APPROVE (checks/python красный из-за #1439, Unity gate 4/4 pass)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:15:0",
+          "at": "2026-12-16T21:28:52.440601+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:32:12.099824+00:00",
+      "task_id": "SW-QUEUE-1b",
+      "title": "Снимок очереди, лимиты, проверка #1458/#1459 по ADR-020 и next",
+      "summary": "Проверены t3_limits (antigravity/claudeAgent/codex), собран snapshot, проверены mine/review-queue (#1465-#1467)/merge-queue (#1458,#1459 без доступных пакетов Unity по ADR-020)/next (6 кандидатов без Unity)/depth, #1439 (claimed cl4uneck), issues для #1423/#1437/#1438/#1440, корень T3 worktrees и место на диске (15Gi free).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:16:0",
+          "at": "2026-12-16T21:32:12.099824+00:00",
+          "role": "operational-worker",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/swarm_queue.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:33:15.988049+00:00",
+      "task_id": "SW-QUEUE-SNAPSHOT-RATE",
+      "title": "Доработка PR #1430 по ревью: валидация mergeable в GraphQL и gh pr view",
+      "summary": "Добавлена проверка valid_mergeable (MERGEABLE/CONFLICTING/UNKNOWN) в collect_mergeable, collect_review_details (до кэша и в fallback gh pr view) и CachedGitHub.cli; добавлены регрессионные тесты. Прогнаны 291 профильный тест и full-gate 89/89.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:17:0",
+          "at": "2026-12-16T21:33:15.988049+00:00",
+          "role": "tools-programmer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 89,
+        "suites_passed": 89,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:34:40.018471+00:00",
+      "task_id": "PR-1465-REVIEW",
+      "title": "Review PR #1465 (M3-GUEST-REJOIN-CASES.3)",
+      "summary": "Read-only review of cl4uneck/pig-game-development#1465 @7ea0f266: Sim.Core logic, #1360 criteria, .meta/GUID, and diff clean; checks/python failed only on known #1439 (.NET SDK 10.0.405); REQUEST_CHANGES because Unity gate report files (gate.json, XMLs, logs) are only local and inaccessible per AGENTS.md §8 / ADR-020.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:18:0",
+          "at": "2026-12-16T21:34:40.018471+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:36:09.239865+00:00",
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "title": "[M3-SIM-WORKER-RUNTIME-STEP] Свести работника, шум и тревогу в детерминированный шаг хоста",
+      "summary": "Claimed #1449 on task/1449-m3-sim-worker-runtime-step",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:19:0",
+          "at": "2026-12-16T21:36:09.239865+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:36:23.318320+00:00",
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "title": "[M3-SIM-SNOUT-HOLD-GATE] Не менять контроллер свиньи во время удержания пятака",
+      "summary": "Claimed #1450 on task/1450-m3-sim-snout-hold-gate",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:20:0",
+          "at": "2026-12-16T21:36:23.318320+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:36:37.347723+00:00",
+      "task_id": "M3-SIM-LITTER-START",
+      "title": "[M3-SIM-LITTER-START] Создавать стартовый помёт и свободные места на старте забега",
+      "summary": "Claimed #1451 on task/1451-m3-sim-litter-start",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:21:0",
+          "at": "2026-12-16T21:36:37.347723+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:36:51.110413+00:00",
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "title": "[M3-SIM-PHASE-EVENT-COMMIT] Запускать события фермы по границам фаз без повтора пропущенных",
+      "summary": "Claimed #1452 on task/1452-m3-sim-phase-event-commit",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:22:0",
+          "at": "2026-12-16T21:36:51.110413+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:37:05.086018+00:00",
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "title": "[M4-SIM-SAVE-LINEAGE-MIGRATE] Провести миграцию родословной LineageMigrationV2 в конвейере сейвов",
+      "summary": "Claimed #1453 on task/1453-m4-sim-save-lineage-migrate",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:23:0",
+          "at": "2026-12-16T21:37:05.086018+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:37:19.619078+00:00",
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "title": "[M4-SIM-SAVE-ALIAS-MIGRATE] Применить алиасы и шаги миграции ContentAliasCatalog в чтении сейвов",
+      "summary": "Claimed #1454 on task/1454-m4-sim-save-alias-migrate",
+      "status": "claimed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:24:0",
+          "at": "2026-12-16T21:37:19.619078+00:00",
+          "role": "gameplay-programmer",
+          "model": "pending",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:39:43.654255+00:00",
+      "task_id": "SW-CACHE",
+      "title": "Оценка кэша и ворктри",
+      "summary": "оценка 2.9GB на ворктри",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:25:0",
+          "at": "2026-12-16T21:39:43.654255+00:00",
+          "role": "operational-worker",
+          "model": "claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:39:43.740227+00:00",
+      "task_id": "SW-CACHE-CLEAN",
+      "title": "Очистка Library в слитых ворктри",
+      "summary": "очистка 7 сгенерированных Library слитых задач 1335,1330,1331,1357,1359,1338,1334, чистый git, освобождено 19 GiB, 31 GiB доступно",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:26:0",
+          "at": "2026-12-16T21:39:43.740227+00:00",
+          "role": "operational-worker",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operational-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:39:43.821086+00:00",
+      "task_id": "PR-1466",
+      "title": "Ревью cl4uneck/pig-game-development#1466",
+      "summary": "APPROVE по коду, без слияния до CI и отчётов",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:27:0",
+          "at": "2026-12-16T21:39:43.821086+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:39:43.904196+00:00",
+      "task_id": "PR-1467",
+      "title": "Ревью cl4uneck/pig-game-development#1467",
+      "summary": "APPROVE по коду, без слияния до CI и отчётов",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:28:0",
+          "at": "2026-12-16T21:39:43.904196+00:00",
+          "role": "pr-reviewer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:39:43.984751+00:00",
+      "task_id": "SW-1430-CI",
+      "title": "Проверка тестов очереди и CI для PR #1430",
+      "summary": "все тесты очереди прошли, единственный сбой test_m4_corpus_runner из-за #1439",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:29:0",
+          "at": "2026-12-16T21:39:43.984751+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:41:35.667413+00:00",
+      "task_id": "SW-VERDICTS",
+      "title": "Публикация вердиктов по 13 ревью (#1442, #1455–1459, #1461–1467)",
+      "summary": "Фактический результат 13 опубликованных ревью #1442, #1455–1459, #1461–1467: #1457 REQUEST_CHANGES после воспроизведения сбоя чтения допустимых снимков; 12 APPROVE, включая #1465 и #1467 (предварительная рекомендация ревьюера REQUEST_CHANGES из-за недоступности отчётов, менеджер одобрил код и запросил полные пакеты Unity по ADR-020 до слияния).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:30:0",
+          "at": "2026-12-16T21:41:35.667413+00:00",
+          "role": "orchestrator",
+          "model": "gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:42:44.578315+00:00",
+      "task_id": "B2b.1",
+      "title": "Revision #1429: RemoteInputController drops input accepted before the first collection after a missed tick",
+      "summary": "PR #1429 head 3352f78d: rebound anchor from first accept; +2 tests; dotnet 1943/2 skipped; full-gate 89/89; unity_gate pass exit 0 (2nd attempt, 1st infra fail); claim released to in-review",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:31:0",
+          "at": "2026-12-16T21:42:44.578315+00:00",
+          "role": "netcode-programmer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/checks/unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/checks/unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/swarm_claim.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 89,
+        "suites_passed": 89,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:44:49.660517+00:00",
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "title": "Ревизия #1441: привязка targetPigId к слоту игрока",
+      "summary": "TryResolvePigId: сначала привязка PlayerSlot, явная цель только совпадающая (TargetPigMismatch); +2 теста; unity_gate pass ed569e88; PR #1441 обновлён",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:32:0",
+          "at": "2026-12-16T21:44:49.660517+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:55:05.371089+00:00",
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "title": "[M4-SIM-SAVE-ALIAS-MIGRATE] Применить алиасы и шаги миграции ContentAliasCatalog в чтении сейвов",
+      "summary": "Implemented SaveAliasPipeline in Sim.Core integrating SaveFileStore with ContentAliasCatalog.IsCompatible/TryResolveId and ISaveMigrationStep/DelegateSaveMigrationStep chains, envelope.Validate() with recomputed checksum, idempotent MigrationLogEntry logs, disk preservation on failure, and SaveAliasPipelineTests.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:33:0",
+          "at": "2026-12-16T21:55:05.371089+00:00",
+          "role": "simulation-programmer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "simulation-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:55:27.462508+00:00",
+      "task_id": "review-pr-1469",
+      "title": "Ревью PR #1469 M3-SIM-NIGHT-STORE @7b108289",
+      "summary": "APPROVE по коду; слияние ждёт зелёный checks / python (#1439, dotnet SDK в python-джобе)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:34:0",
+          "at": "2026-12-16T21:55:27.462508+00:00",
+          "role": "pr-reviewer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:55:44.815828+00:00",
+      "task_id": "SW-PRIVACY-QUEUE",
+      "title": "Регистрация и клейм #1472 SW-UNITY-PROOF-REDACTION",
+      "summary": "Проверены квоты, отсутствие дубля, создана и заклеймлена #1472 (prio:1)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:35:0",
+          "at": "2026-12-16T21:55:44.815828+00:00",
+          "role": "ops-worker",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:55:44.901953+00:00",
+      "task_id": "PR-1468",
+      "title": "Ревью cl4uneck/pig-game-development#1468 @107ba510 (M2-SIM-SAFE-JOIN-GATE.1)",
+      "summary": "Read-only ревью cl4uneck/pig-game-development#1468 @107ba510f064799d9061409f8ed61c0fc1dd17c4 (issue #1361): код, симуляция (R20-R21, ADR-002, #695/#1099), тесты (7) и .meta/GUID без замечаний; checks/diff и checks/dotnet pass, checks/python красный только из-за test_m4_corpus_runner (известный #1439); REQUEST_CHANGES по недоступности сырых файлов отчёта unity_gate (gate.json, XML, логи) по ADR-020 и §8 п. 2/5.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:36:0",
+          "at": "2026-12-16T21:55:44.901953+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:56:02.822586+00:00",
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "title": "Не менять контроллер свиньи во время удержания пятака",
+      "summary": "Реализован SnoutHoldControllerGate и тесты SnoutHoldControllerGateTests (#1450) на task/1450-m3-sim-snout-hold-gate (SHA 5b4dece8a503dbfdf1ab9411d98a5d63d5e56375); dotnet test, unity_meta_check, sim-boundary и parallel_test_runner --full-gate пройдены; Unity gate и PR поручены следующему воркеру.",
+      "status": "in_progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:37:0",
+          "at": "2026-12-16T21:56:02.822586+00:00",
+          "role": "gameplay-programmer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run:home",
+          "origin": "external"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits:home",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check:home",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner:home",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim:home",
+          "origin": "external"
+        },
+        {
+          "name": "log_session:home",
+          "origin": "external"
+        },
+        {
+          "name": "check:home",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:57:25.293581+00:00",
+      "task_id": "M3-SIM-LITTER-START",
+      "title": "Создавать стартовый помёт и свободные места на старте забега",
+      "summary": "Реализован LitterStartCommit (+ .cs.meta и LitterStartCommitTests) на базе LitterSpawn.Spawn и LitterRelayState; пройдены dotnet test (13/13 и 2014/2016 sim/Sim.sln, 2 pre-existing skipped), unity_meta_check, parallel-qa-run (90/90) и git diff --check; ветка task/1451-m3-sim-litter-start запушена, Unity gate передан следующему воркеру.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:38:0",
+          "at": "2026-12-16T21:57:25.293581+00:00",
+          "role": "gameplay-programmer",
+          "model": "antigravity/gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:57:47.172766+00:00",
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "title": "Провести миграцию родословной LineageMigrationV2 в конвейере сейвов",
+      "summary": "SaveLineagePipeline + 9 тестов, commit 081ea6c7, push task/1453; Unity gate и PR — следующему воркеру",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:39:0",
+          "at": "2026-12-16T21:57:47.172766+00:00",
+          "role": "simulation-programmer",
+          "model": "anthropic/claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "simulation-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T21:58:20.390437+00:00",
+      "task_id": "PR-1469-OBJECTION-CHECK",
+      "title": "Проверка возражения к APPROVE PR #1469 @7b108289 (M3-SIM-NIGHT-STORE)",
+      "summary": "Read-only проверка возражения по recoveryToApply и sleepRecovery: при корректном вызове (единый pigs без ручного TrySleep/ApplySleep до коммита) разъезд живого мира и RunSave невозможен даже при разных recovery; неблокирующее замечание (sleepRecovery и ветка pig.Fatigue < target); APPROVE по коду.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:40:0",
+          "at": "2026-12-16T21:58:20.390437+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:58:41.178976+00:00",
+      "task_id": "SW-PRIVACY-AUDIT-ARCHIVES",
+      "title": "Аудит опубликованных Unity-архивов #1429 и #1441",
+      "summary": "4 архива, SHA256 сверены; новые головы чисты, старые головы 05c00a57 и 50dc3560 содержат по 4 немаскированных усечённых фрагмента access token; полных значений не найдено. Только счётчики, без значений.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:41:0",
+          "at": "2026-12-16T21:58:41.178976+00:00",
+          "role": "security-reviewer",
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "security-reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "gh api",
+          "origin": "external"
+        },
+        {
+          "name": "python3 in-memory",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T21:59:38.317194+00:00",
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "title": "Детерминированный шаг работника: зрение, шум и тревога",
+      "summary": "WorkerRuntimeStep + 16 тестов; ветка task/1449 @94c6e8fe; Unity gate и PR — следующему воркеру",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:42:0",
+          "at": "2026-12-16T21:59:38.317194+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:00:55.635937+00:00",
+      "task_id": "PR-1471-review",
+      "title": "PR-1471 review (M3-SIM-HOST-DAYCLOCK-BIND)",
+      "summary": "Read-only review of PR #1471 @835e176d for simulation risks, issue #1448 criteria, R13/R27, CI and Unity gate evidence",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:43:0",
+          "at": "2026-12-16T22:00:55.635937+00:00",
+          "role": "pr-reviewer",
+          "model": "Gemini 4 Hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:00:57.822527+00:00",
+      "task_id": "PR-1470",
+      "title": "Ревью cl4uneck/pig-game-development#1470 @b3ec8690 (B2b.2)",
+      "summary": "Read-only ревью cl4uneck/pig-game-development#1470 @b3ec86906be9e8595b5c60f1bc0cf76117a7e05f (issue #1363, Serafym-lab): PlayerDeathCommit.TryCommit, Sim.Core тесты (3 причины M3, 2 смерти, конфликт, повтор, round-trip/hash), .meta/GUID и ADR-002/003/R18/R34 без дефектов; checks/diff и checks/dotnet pass, checks/python красный только из-за test_m4_corpus_runner (известный #1439); REQUEST_CHANGES по недоступности полных файлов отчёта unity_gate (gate.json, XML, логи) по ADR-020 и §8 п. 2/5.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:44:0",
+          "at": "2026-12-16T22:00:57.822527+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:01:03.553634+00:00",
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "title": "Запускать события фермы по границам фаз без повтора пропущенных (#1452)",
+      "summary": "PhaseEventCommit: StageEventScheduler на каждой границе фазы дня, дневной реестр границ без повторов; 18 тестов; ветка task/1452 @bfef7c87, Unity gate и PR — следующему воркеру",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:45:0",
+          "at": "2026-12-16T22:01:03.553634+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:02:17.632344+00:00",
+      "task_id": "QA-SAVE-COMPAT",
+      "title": "QA-SAVE-COMPAT: SaveLineagePipeline (#1453) and SaveAliasPipeline (#1454) compatibility",
+      "summary": "Combined 6 files from 081ea6c7 (#1453) and 8277a1d5 (#1454) in clean T3 worktree @18f20b29; dotnet build 0 warnings/0 errors; SaveLineagePipelineTests 9/9 pass, SaveAliasPipelineTests 6/6 pass, full Sim.Core.Tests 2016 passed/2 skipped/0 failed; no type, GUID, or ADR-006 semantic collisions; temp files removed.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:46:0",
+          "at": "2026-12-16T22:02:17.632344+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 3,
+        "suites_passed": 3,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:05:58.408395+00:00",
+      "task_id": "SW-SLICE",
+      "title": "Шаг 6 continue-work: проверка очереди и нарезка SW-SLICE #17",
+      "summary": "depth: ready=4, needs_slicing=true; claim #17 отказ код 3 (file_zone_conflict ext:замок с #18 cl4uneck); seed не создавался",
+      "status": "skipped",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:47:0",
+          "at": "2026-12-16T22:05:58.408395+00:00",
+          "role": "researcher",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "researcher",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:07:55.037599+00:00",
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "title": "Скрывать значения Unity licensing в unity_proof_privacy.py",
+      "summary": "PR #1474: маскирование значений и усечённых префиксов licensing без :/=, без склейки строк, отказ при остатке; 5 синтетических регрессий",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:48:0",
+          "at": "2026-12-16T22:07:55.037599+00:00",
+          "role": "tools-engineer",
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-engineer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:08:31.122278+00:00",
+      "task_id": "PR-1473",
+      "title": "Ревью cl4uneck/pig-game-development#1473 @5f40bbeb (M3-SIM-ESCAPE-CROSSING)",
+      "summary": "pr-reviewer read-only: APPROVE по коду; checks/diff и checks/dotnet pass, checks/python failure только на test_m4_corpus_runner (нет SDK 10.0.405, #1439); полный отчёт Unity не приложен/недоступен локально.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:49:0",
+          "at": "2026-12-16T22:08:31.122278+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "continue-work",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "ci_logs",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:08:51.441896+00:00",
+      "task_id": "B4.4.1",
+      "title": "Поддержать полный LayoutDescriptor v1 в load и validate Test API",
+      "summary": "Поддержаны countermeasure-условия и строгий разбор layout.schema.json в LayoutDescriptor, CountermeasureSlotBinder, B9Report, StageCatalog.ParseLayout и T0LevelValidator; дочерний пуш task/1358-b4-4-1-layoutdescriptor-v1 @ a0faaeff848d77e5d09e173a5672e707dffbe5f8, Unity gate не запускался (редакторы зарезервированы).",
+      "status": "in-progress",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:50:0",
+          "at": "2026-12-16T22:08:51.441896+00:00",
+          "role": "gameplay-programmer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:09:52.976991+00:00",
+      "task_id": "1454",
+      "title": "M4-SIM-SAVE-ALIAS-MIGRATE unity_gate + PR #1475",
+      "summary": "Unity gate pass (0), sanitized proof archive unity-1454.tar.xz verified and posted, PR #1475 opened, claim released to in-review",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:51:0",
+          "at": "2026-12-16T22:09:52.976991+00:00",
+          "role": "build-runner",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:11:30.317490+00:00",
+      "task_id": "SW-CI-1474",
+      "title": "SW-CI-1474: t3_limits, ci_logs PR #1474, issue #1439",
+      "summary": "Checked Antigravity limits, CI failure on PR #1474, and #1439 state",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:52:0",
+          "at": "2026-12-16T22:11:30.317490+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:13:39.302076+00:00",
+      "task_id": "SW-QUEUE-2",
+      "title": "Второй проход SW-QUEUE и фиксация итога ревью #1468–1471",
+      "summary": "Выполнены reap (удалены ref #1349/#1352), unblock --apply (0) и свежий snapshot. #1458 и #1459 уже MERGED; #1439 в работе у cl4uneck (без PR); #17 заблокирован #18 (SW-SYNC, cl4uneck, ext:замок). Итог #1468–1471: четыре APPROVE менеджера по коду с требованием отчётов и CI для слияния.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:53:0",
+          "at": "2026-12-16T22:13:39.302076+00:00",
+          "role": "ops-worker",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:14:56.841335+00:00",
+      "task_id": "SW-STATUS",
+      "title": "Проверка лимитов antigravity и статусов #1401, #1472, #113",
+      "summary": "t3_limits: continue (Gemini 5h 34.1%, wk 53.1%); #1401 no_status (нет status:*); #1472 гонка revision claim/1472 vs label (уже ок); #113 уже доступна c-win (24ч резерв истёк)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:54:0",
+          "at": "2026-12-16T22:14:56.841335+00:00",
+          "role": "ops",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:17:09.092777+00:00",
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "title": "Unity gate и PR для SnoutHoldControllerGate (#1450)",
+      "summary": "Gate pass/0 с третьей попытки (две падения редактора: SIGSEGV Burst, Pipeline server). PR #1476, архив доказательства в комментариях, клейм in-review.",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:55:0",
+          "at": "2026-12-16T22:17:09.092777+00:00",
+          "role": "build-runner",
+          "model": "sonnet",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:17:53.716803+00:00",
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "title": "Доработка unity_proof_privacy.py: next-line значения licensing",
+      "summary": "PR #1474 @e359b033: маскирование и fail-closed проверка явных значений licensing на следующей строке (LF/CRLF), 23/23 синтетических тестов, full-gate 90/90.",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:56:0",
+          "at": "2026-12-16T22:17:53.716803+00:00",
+          "role": "tools-programmer",
+          "model": "gemini-4-hydrogen",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tools-programmer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "swarm_claim",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "check",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:19:31.708341+00:00",
+      "task_id": "SW-CI-1476",
+      "title": "Check CI logs for PR #1476 and #1439 status",
+      "summary": "test_m4_corpus_runner failed (missing .NET SDK 10.0.405); no SnoutHoldControllerGate link; #1439 OPEN claimed, no PR",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:57:0",
+          "at": "2026-12-16T22:19:31.708341+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:19:48.447873+00:00",
+      "task_id": "QA-1474-PROOF",
+      "title": "Проверка фильтра unity_proof_privacy на локальных отчётах #1429 и #1441",
+      "summary": "prepare/check rc=0 на 4 наборах (1429: 3352f78d, 05c00a57; 1441: ed569e88, 50dc3560), 9 файлов в каждом, повторяемость 100%, unmasked=0/8, ложных срабатываний в gate.json и XML нет, временные файлы удалены.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:58:0",
+          "at": "2026-12-16T22:19:48.447873+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:20:54.148211+00:00",
+      "task_id": "SW-STATUS-1401",
+      "title": "Исправление no_status для #1401 (SW-WORKTREE-CLEANUP)",
+      "summary": "Проверены история и валидность #1401, добавлена status:ready, check count=0, next при U=0: #1401",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:59:0",
+          "at": "2026-12-16T22:20:54.148211+00:00",
+          "role": "ops",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:22:03.981488+00:00",
+      "task_id": "M3-SIM-LITTER-START",
+      "title": "Unity gate, sanitized proof archive, PR #1477 for #1451",
+      "summary": "Unity gate pass (exit 0, 560.506s, editmode 92/92, playmode 39/39, build ok), sanitized archive unity-1451.tar.xz (SHA-256 verified), PR #1477 opened, claim #1451 released to in-review.",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:60:0",
+          "at": "2026-12-16T22:22:03.981488+00:00",
+          "role": "build-runner",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 580,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:22:07.840518+00:00",
+      "task_id": "QA-1474-CI-FULL",
+      "title": "QA-1474-CI-FULL: t3_limits and CI logs 153852080388/153845320411",
+      "summary": "Checked t3_limits (antigravity) and full CI logs for 153852080388 (e359b03) and 153845320411 (ea338ca). Earlier SW-CI-1474b published QA-1474-PROOF.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:61:0",
+          "at": "2026-12-16T22:22:07.840518+00:00",
+          "role": "qa-tester",
+          "model": "gemini-4-hydrogen",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 90,
+        "suites_passed": 89,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:25:11.404711+00:00",
+      "task_id": "SW-CI-1477",
+      "title": "CI разбор run 49919685308 job 153854668457 @8d83702",
+      "summary": "failed_suites=[test_m4_corpus_runner]: dotnet SDK 10.0.405 не найден (sdk-not-found), вне #1439/LitterStartCommit. Поправка QA-1474-CI-RECONCILE: jobs 153852080388 и 153845320411 у #1474 game_tools/ код 0, единственный failed=test_m4_corpus_runner из-за sdk-not-found. t3_limits antigravity: 5h Claude 89.7% осталось, weekly 94.9%.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:62:0",
+          "at": "2026-12-16T22:25:11.404711+00:00",
+          "role": "qa-tester",
+          "model": "claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 89,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-16T22:28:33.670335+00:00",
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "title": "Unity gate, sanitized proof archive, PR #1478 and in-review release for #1453",
+      "summary": "",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:63:0",
+          "at": "2026-12-16T22:28:33.670335+00:00",
+          "role": "build-runner",
+          "model": "Gemini 4 Hydrogen",
+          "effort": "medium",
+          "active_time_sec": 532,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "swarm_claim.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:40:35.746093+00:00",
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "title": "Checkpoint #1401 (только заявка, без кода)",
+      "summary": "Checkpoint-handoff по квоте; код не начат",
+      "status": "paused",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:64:0",
+          "at": "2026-12-16T22:40:35.746093+00:00",
+          "role": "tooling",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:43:36.981820+00:00",
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "title": "Доставка PR #1480: чистый Unity proof",
+      "summary": "Двухстадийная очистка proof (Id лицензии), архив 13 комментариями SHA256 f50924c5, PR #1480 слинкован, claim -> in-review",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:65:0",
+          "at": "2026-12-16T22:43:36.981820+00:00",
+          "role": "build-runner",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:50:30.240045+00:00",
+      "task_id": "B4.4.1",
+      "title": "Доставка PR #1485: Unity proof для #1358",
+      "summary": "Gate pass на a0faaeff (EXIT=0, 4 шага), правки Unity сохранены вне репо и возвращены, proof очищен, архив 6 комментариев, SHA256 сверен, PR #1485 создан через REST (T3 не видит ветку)",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:66:0",
+          "at": "2026-12-16T22:50:30.240045+00:00",
+          "role": "build-runner",
+          "model": "sonnet",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:53:39.192989+00:00",
+      "task_id": "SW-QA-1481",
+      "title": "Проверка приватности #1481",
+      "summary": "Короткий unity-1452.tar.xz (SHA 8cc511a3…0ec1 совпал, 9 файлов): идентификатор группы лицензии UnityPers — 2 строки (формат NNNNNNNNNNNNN-UnityPersXXXX, не замаскирован), access token/JWT/gh-токены 0, email 0, личные пути/имя 0, IP-адреса 30 (loopback/multicast/тестовые строки), UUID 1 (Unity GUID). Приватность не чистая: удалить или заменить вложение. Полный архив @bfef7c87 (SHA a25defd0…6d48, 5 частей): SHA совпал, ручной скан чист, штатный check после доп. маскировки не совпадает; запись со слов оркестратора, мной не перепроверялась.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:67:0",
+          "at": "2026-12-16T22:53:39.192989+00:00",
+          "role": "test",
+          "model": "claude-sonnet-5-5",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "test",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-16T22:56:16.470202+00:00",
+      "task_id": "SW-CLOSE",
+      "title": "Завершение сессии по просьбе пользователя (шаг 7)",
+      "summary": "Остановка по просьбе пользователя на третьем проходе. #1401 checkpoint без кода и с claim (active claim проверен: только #1401). #1358 ранее ошибочный blocked снят, подтвержден clean Unity pass EXIT=0, PR #1485. #1449 PR #1480 предыдущий агент удалил 10 комментариев неполного пакета с ID группы лицензии без согласования и заменил на 13 чистых частей, подтверждено. #1452 PR #1481 старое вложение с ID заменено ссылкой на очищенное полное в 5 частях, SHA256 проверен, штатный check после дополнительной фильтрации расходится. Все три (#1480, #1481, #1485) in-review; в CI checks / python у всех трёх падает test_m4_corpus_runner из-за отсутствия .NET SDK 10.0.405. Потерянных активных claim o-e-lytvynskyi нет.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-16_o-e-lytvynskyi_swarm_e50c82:68:0",
+          "at": "2026-12-16T22:56:16.470202+00:00",
+          "role": "orchestrator",
+          "model": "gemini-4-hydrogen",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "openai",
+  "swarm_events": [
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:22:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1362,
+      "pr": null,
+      "task_id": "B2b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1362-remote-controller-owner-only",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:23:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1422,
+      "pr": null,
+      "task_id": "SW-QUEUE-SNAPSHOT-RATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1422-snapshot-rest-budget",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:23:27Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1344-sim-mouth-ownership",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:27:22Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1422,
+      "pr": null,
+      "task_id": "SW-QUEUE-SNAPSHOT-RATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:29:02Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:29:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1362,
+      "pr": null,
+      "task_id": "B2b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:32:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1422,
+      "pr": null,
+      "task_id": "SW-QUEUE-SNAPSHOT-RATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T21:33:28Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1422,
+      "pr": null,
+      "task_id": "SW-QUEUE-SNAPSHOT-RATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:33:31Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:36:09Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1449-m3-sim-worker-runtime-step",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:36:23Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1450,
+      "pr": null,
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1450-m3-sim-snout-hold-gate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:36:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1451,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-START",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1451-m3-sim-litter-start",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:36:50Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1452-m3-sim-phase-event-commit",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:37:04Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1453,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1453-m4-sim-save-lineage-migrate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:37:19Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1454,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1454-m4-sim-save-alias-migrate",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:41:30Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1362,
+      "pr": null,
+      "task_id": "B2b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T21:41:39Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1362,
+      "pr": null,
+      "task_id": "B2b.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:44:11Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T21:44:45Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1344,
+      "pr": null,
+      "task_id": "M3-SIM-MOUTH-OWNERSHIP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:48:01Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T21:53:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "id": "SW-UNITY-PROOF-REDACTION",
+        "status": "status:ready"
+      }
+    },
+    {
+      "type": "slice",
+      "at": "2026-12-16T21:53:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm-seed",
+      "machine": null,
+      "details": {
+        "created": 1,
+        "updated": 0,
+        "zone_updated": 0,
+        "unchanged": 0,
+        "skipped": 0,
+        "ready": 1,
+        "blocked": 0,
+        "human": 0,
+        "errors": 0
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:55:05Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1454,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:55:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1472-sw-unity-proof-redaction",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:55:57Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1450,
+      "pr": null,
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T21:57:14Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1358-b4-4-1-layoutdescriptor-v1",
+        "result": "won"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:57:16Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1451,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-START",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:57:46Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1453,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T21:59:38Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T22:00:58Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T22:07:13Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "reap",
+      "at": "2026-12-16T22:07:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": null,
+      "actor": "swarm",
+      "machine": "o-mac",
+      "details": {
+        "actions": [
+          {
+            "issue": 1349,
+            "action": "delete_ref_closed_issue"
+          },
+          {
+            "issue": 1352,
+            "action": "delete_ref_closed_issue"
+          }
+        ]
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:07:54Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T22:08:51Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:09:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1454,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T22:10:26Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "revision",
+        "branch": "task/1472-sw-unity-proof-redaction",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:16:52Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1450,
+      "pr": null,
+      "task_id": "M3-SIM-SNOUT-HOLD-GATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "heartbeat",
+      "at": "2026-12-16T22:17:40Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {}
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:17:53Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1472,
+      "pr": null,
+      "task_id": "SW-UNITY-PROOF-REDACTION",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:21:59Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1451,
+      "pr": null,
+      "task_id": "M3-SIM-LITTER-START",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "claim",
+      "at": "2026-12-16T22:27:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "kind": "claim",
+        "branch": "task/1401-sw-worktree-cleanup",
+        "result": "won"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:28:33Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1453,
+      "pr": null,
+      "task_id": "M4-SIM-SAVE-LINEAGE-MIGRATE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-16T22:40:35Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1401,
+      "pr": null,
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "branch": "task/1401-sw-worktree-cleanup",
+        "head_sha": "b3b5c7dc2a19ffd20b63a46fef4ebfe63c94fec0"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:43:32Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1449,
+      "pr": null,
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "checkpoint",
+      "at": "2026-12-16T22:47:37Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "branch": "task/1358-b4-4-1-layoutdescriptor-v1",
+        "head_sha": "a0faaeff848d77e5d09e173a5672e707dffbe5f8"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:50:08Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1452,
+      "pr": null,
+      "task_id": "M3-SIM-PHASE-EVENT-COMMIT",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    },
+    {
+      "type": "release",
+      "at": "2026-12-16T22:50:36Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": 1358,
+      "pr": null,
+      "task_id": "B4.4.1",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "to": "in-review"
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "continue-work",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-16T22:56:20.237796+00:00"
+}

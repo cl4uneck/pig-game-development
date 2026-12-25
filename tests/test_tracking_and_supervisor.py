@@ -1,18 +1,23 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import contributor  # noqa: E402
 import log_session  # noqa: E402
+import session_usage  # noqa: E402
 import supervisor_sync  # noqa: E402
+import stats_roadmap  # noqa: E402
+import t3_usage  # noqa: E402
 import timer  # noqa: E402
 
 
@@ -23,9 +28,10 @@ class TestTrackingAndSupervisor(unittest.TestCase):
             shutil.copy2(ROOT / fname, self.tmp / fname)
         (self.tmp / "tools").mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools" / "pricing.json", self.tmp / "tools" / "pricing.json")
-        shutil.copytree(ROOT / "templates", self.tmp / "templates")
-        if (ROOT / "tools" / "swarm_config.json").is_file():
-            shutil.copy2(ROOT / "tools" / "swarm_config.json", self.tmp / "tools" / "swarm_config.json")
+        for folder in ("templates", ".agents", ".orchestration"):
+            shutil.copytree(ROOT / folder, self.tmp / folder)
+        if (ROOT / "tools" / "team_config.json").is_file():
+            shutil.copy2(ROOT / "tools" / "team_config.json", self.tmp / "tools" / "team_config.json")
         if (ROOT / ".github").is_dir():
             shutil.copytree(ROOT / ".github", self.tmp / ".github")
         if (ROOT / "docs").is_dir():  # цели ссылок из library.md/AGENTS.md (docs/swarm/calibration.md)
@@ -35,12 +41,12 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_invalid_event_target_reports_loss_without_overwriting(self):
-        import swarm_lib
+        import session_events
         log = self.tmp / "session.json"
         log.write_text("[]")
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
-            self.assertFalse(swarm_lib.emit_event({"type": "stop"}, log))
+            self.assertFalse(session_events.emit_event({"type": "stop"}, log))
         self.assertIn(str(log), errors.getvalue())
         self.assertEqual(log.read_text(), "[]")
 
@@ -272,9 +278,11 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("| `task-delegation` | `home` | 2 | 2 |", readme)
         self.assertIn("| `custom-helper.sh` | `external` | 1 | 1 |", readme)
         self.assertIn("#### Расход токенов", readme)
-        self.assertEqual(readme.count("<details>"), 3)
-        self.assertEqual(readme.count("</details>"), 3)
-        self.assertNotIn("custom-helper.sh", readme.split("<details>")[0])
+        self.assertIn("С какого числа ведётся статистика", readme)
+        self.assertIn("Сбор T3 Code по участникам", readme)
+        self.assertEqual(readme.count("<details>"), 5)
+        self.assertEqual(readme.count("</details>"), 5)
+        self.assertNotIn("custom-helper.sh", readme.split("🛠️ Реестр инструментов")[0])
 
         p1 = json.loads((self.tmp / "logs" / "contributors" / "cl4uneck.json").read_text(encoding="utf-8"))
         self.assertEqual(p1["top_effort"], "medium")
@@ -313,8 +321,23 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertGreaterEqual(len({e["type"] for e in tpl["swarm_events"]}), 3)
 
     def test_v2_init_events_finish(self) -> None:
+        fake_repo = self.tmp / "fake-repo"
+        (fake_repo / ".git").mkdir(parents=True)
+        (fake_repo / "logs/contributors").mkdir(parents=True)
+        (fake_repo / "logs/contributors/l.json").write_text("{}")
+        def fake_git(root, *args):
+            if args == ("remote", "get-url", "origin"):
+                return b"https://github.com/cl4uneck/pig-game-development.git"
+            return str(fake_repo / ".git").encode()
+        real_bind = session_usage.bind
+        self.enterContext(patch.object(session_usage, "bind", side_effect=lambda root, handle: real_bind(fake_repo, handle)))
+        self.enterContext(patch.object(session_usage, "git_bytes", side_effect=fake_git))
+        self.enterContext(patch.object(Path, "home", return_value=self.tmp))
+        self.enterContext(patch.object(session_usage.usage, "find_data_dir", return_value=self.tmp / "no-t3"))
+        self.enterContext(patch.dict(os.environ, {k: "" for k in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME")}))
         sfile = self._init("sw1", "--machine", "o-mac", "--vendor", "anthropic")
         data = json.loads(sfile.read_text(encoding="utf-8"))
+        self.assertEqual(data["t3"], {"status": "not_installed"})
         self.assertEqual((data["schema_version"], data["machine"], data["vendor"]), (2, "o-mac", "anthropic"))
 
         def add(*args):
@@ -335,7 +358,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         data = json.loads(sfile.read_text(encoding="utf-8"))
         self.assertEqual(len(data["swarm_events"]), 2)
         self.assertEqual(data["swarm_events"][0]["machine"], "o-mac")  # inherited from the session
-        self.assertEqual(data["swarm"], {"skill": "continue-work", "stop_reason": "quota",
+        self.assertEqual(data["swarm"], {"skill": "flow", "stop_reason": "quota",
                                          "limits": {"start_left_pct": 90.0, "end_left_pct": 19.5}})
         self.assertEqual(list(sfile.parent.glob("*.tmp")), [])
 
@@ -349,15 +372,12 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(json.loads(sfile.read_text(encoding="utf-8"))["schema_version"], 2)
 
     def test_emit_event_compatible_format(self) -> None:
-        try:
-            import swarm_lib
-        except ImportError:
-            self.skipTest("swarm_lib is not available")
+        import session_events
         import os
         sfile = self._init("sw_emit")
         os.environ["PIG_SESSION_LOG"] = str(sfile)
         try:
-            self.assertTrue(swarm_lib.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
+            self.assertTrue(session_events.emit_event({"type": "claim", "repo": "o/r", "issue": 1, "pr": None,
                                                   "task_id": "A", "actor": "l", "machine": None, "details": {}}))
         finally:
             os.environ.pop("PIG_SESSION_LOG", None)
@@ -426,22 +446,106 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertEqual(summary["total_sessions"], 0)
         self.assertFalse(summary["profiles"])
         text = supervisor_sync.render_stats_markdown(summary)
-        self.assertIn("| 0 | 0 / 0 · готово н/д |", text)
+        self.assertIn("| 0 | 0 / 0 · н/д · 0 уник. |", text)
         self.assertIn("Журнал задач и запусков · 0", text)
 
-    def test_untimed_milestones_by_volume_then_name(self):
-        for name, count in (("z", 1), ("a", 1), ("M1b", 9)):
+    def test_embedded_usage_without_standalone_export_and_latest_delivery(self):
+        profile = self.tmp / "logs/contributors/alice.json"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text("{}")
+        row = dict.fromkeys(t3_usage.FIELDS, 0)
+        row.update(day="2026-12-15", model="gpt-6.3-astra", provider="Codex 1", turns=1,
+                   complete=1, input=12650, cached=10000, output=2)
+        doc = dict(version=2, handle="alice", machine="m-1234567890ab", daily=[row],
+                   providers={"Codex 1": "disabled"}, rates_date=None,
+                   fallback_date="2026-12-01", fallback_models=[])
+        for index, attempt in enumerate([dict(status="collected", since=None, snapshot=doc),
+                                         dict(status="unavailable")]):
+            sid = f"2026-12-17_alice_M1_00000{index}"
+            self._write_session(sid, "alice", [], "M1")
+            path = self.tmp / f"logs/sessions/{sid}.json"
+            session = json.loads(path.read_bytes())
+            session.update(schema_version=2, date="2026-12-17", t3=attempt,
+                           finished_at=f"2026-12-17T0{index}:00:00+00:00", swarm={"stop_reason": "done"})
+            path.write_text(json.dumps(session))
+        self._write_session("legacy", "bob", [dict(runs=[dict(self._run(), tokens={"input": 250})])])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| Разбивка T3 Code по провайдерам | 2026-12-17 | 2026-12-15 |", text)
+        self.assertIn("| `alice` | 1 | 2026-12-15 | 2026-12-17 · хранилище недоступно |", text)
+        self.assertIn("| `bob` | 0 | н/д | нет записи о сборе |", text)
+        self.assertIn("12 652", text)
+        self.assertIn("Codex 1", text)
+        self.assertIn("250", text)
+
+    def test_roadmap_before_other_session_labels(self):
+        for name, count in (("z", 1), ("a", 1), ("m1B", 9), ("swarm", 12), ("M4", 20)):
             self._write_session(name, "alice", [{"task_id": f"{name}-{i}", "runs": []}
                                                 for i in range(count)], milestone=name)
-        text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["profiles"]["alice"]["milestones"], ["M1b", "M4"])
+        text = supervisor_sync.render_stats_markdown(summary)
+        roadmap, labels = text.split("#### Сессии по меткам")
+        for name in ("swarm", "a", "z"):
+            self.assertNotIn(f"| {name} |", roadmap)
+            self.assertIn(f"| {name} |", labels)
+        positions = [roadmap.index(f"| {name} |") for name in ("M0", "M1a", "M1b", "M2", "M3", "M4", "M5", "M6")]
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(labels.index("| M1b |"), labels.index("| M4 |"))
+        self.assertIn("работы завершены по сообщению владельца", roadmap)
         self.assertLess(text.index("| M1b |"), text.index("| a |"))
         self.assertLess(text.index("| a |"), text.index("| z |"))
+
+    def test_acceptance_refresh_fallback_and_reopening(self):
+        path = self.tmp / stats_roadmap.SNAPSHOT
+        snapshot = {"checked_on": "2026-12-16", "gates": {
+            "M1b": {"status": "completed", "issue": 99, "closed_on": "2026-12-16"}}}
+        with patch.object(stats_roadmap, "fetch_gates", return_value=snapshot):
+            stats_roadmap.load_gates(self.tmp, refresh=True)
+            self.assertFalse(path.exists())  # dry run
+            stats_roadmap.load_gates(self.tmp, refresh=True, write=True)
+        recorded = path.read_bytes()
+        with patch.object(stats_roadmap, "fetch_gates", side_effect=OSError):
+            cached = stats_roadmap.load_gates(self.tmp, refresh=True, write=True)
+        self.assertEqual(recorded, path.read_bytes())
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        summary["gates"] = cached
+        rendered = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("Показаны сохранённые данные", rendered)
+        self.assertIn("Принято 16.12.2026 · #99", rendered)
+        self.assertNotIn("работы завершены по сообщению владельца", rendered)
+        for state, label in (("open", "Приёмка открыта"), ("closed", "Закрыто без приёмки")):
+            cached["gates"]["M1b"]["status"] = state
+            self.assertIn(label, stats_roadmap.gate_label("M1b", cached))
+
+    def test_method_dates_and_first_data_are_independent(self):
+        self._write_session("a", "alice", [{"runs": [self._run(sec=0)]}])
+        self._write_session("b", "alice", [{"runs": [dict(self._run(1), tokens={"input": 10, "cached_input": 0})]}])
+        path = self.tmp / "logs/sessions/b.json"
+        data = json.loads(path.read_text())
+        data["date"] = "2026-12-14"
+        data["swarm_events"] = [{"type": "review", "actor": "alice", "at": "2026-12-14T01:00:00+02:00"}]
+        path.write_text(json.dumps(data))
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["first"]["review"], "2026-12-13")
+        self.assertEqual(summary["first"]["time"], "2026-12-14")
+        text = supervisor_sync.render_stats_markdown(summary)
+        self.assertIn("| Токены из журналов | 2026-12-09 | 2026-12-14 |", text)
+        self.assertIn("| Расчётная стоимость API из журналов | 2026-12-09 | 2026-12-14 |", text)
+        self.assertIn("| Доля попаданий в кеш | 2026-12-09 | 2026-12-14 |", text)
+        self.assertIn("| Трения | 2026-12-10 | н/д |", text)
 
     def test_journal_code_pipe(self):
         self._write_session("a", "alice", [{"task_id": "A|B", "runs": []}])
         text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
         self.assertIn(r"`A\|B`", text)
         self.assertIn("Журнал задач и запусков · 1", text)
+
+    def test_dashboard_hides_paths_before_truncation(self):
+        for value in (r"Ошибка в D:\Work Folder\private", "/Users/alice/details", r"\\host\private"):
+            self.assertEqual(supervisor_sync.cell(value, 5), "[локальный путь скрыт]")
+        for value in ("tools/t3_limits.py", "https://github.com/team"):
+            self.assertEqual(supervisor_sync.cell(value), value)
 
     def test_hit_rate_uses_only_paired_input(self):
         self._write_session("a", "alice", [{"task_id": "A", "runs": [
@@ -493,7 +597,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         data["swarm_events"] = [{"at": "2026-12-12T12:00:00Z", "type": "review", "actor": "unknown"}]
         path.write_text(json.dumps(data))
         text = supervisor_sync.render_stats_markdown(supervisor_sync.aggregate(self.tmp)[0])
-        visible, details = text.split("<details>", 1)
+        visible, details = text.split("🛠️ Реестр инструментов", 1)
         self.assertNotIn("`unknown`", visible)
         self.assertIn("| `unknown` | 0 | 0 | 1 |", details)
 
@@ -608,7 +712,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("до 4 тасков", capped)
         self.assertIn("до 6 субагентов на сессию", capped)
         self.assertNotIn("сняты", capped)
-        (self.tmp / "tools" / "swarm_config.json").write_text(
+        (self.tmp / "tools" / "team_config.json").write_text(
             json.dumps({"limits": {"milestones_global": 5, "tasks_per_contributor": None, "subagents_per_session": 6}}), encoding="utf-8")
         summary, _ = supervisor_sync.aggregate(self.tmp)
         text = supervisor_sync.render_stats_markdown(summary)

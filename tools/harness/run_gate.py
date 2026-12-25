@@ -24,9 +24,11 @@ Unity error policy per check (wf3 fix-tools-b): "on_error_code": {"18": "needs_h
 exit code of the Unity CLI (architecture-docs/unity/toolchain.md, table 'Коды возврата'); UPPER_CASE keys match
 errors[0].code of its JSON answer (a trailing * = prefix). A string match wins. retry = run until_ready_cmd
 (unity status --until-ready ...), then rerun, at most retry_max times; out of retries = red. If until_ready_cmd
-itself maps to needs_human, the check is needs_human.
+itself maps to needs_human, its result is reported. On Unity lanes, exit 18 and OPEN_BLOCKED_BY_DIALOG*
+always require a human. Subsequent ready checks on a blocked Unity lane are skipped for this run.
 Scope (gate.scope): every changed file must match the applies_to of one of the chosen types, or be one of
-progress.md and .task.json. Several types: --type asset-3d,animation (all their checks run).
+progress.md and .task.json. Code also covers paired .meta files of changed Unity sources and their folders.
+Several types: --type asset-3d,animation (all their checks run).
 Ownership (wf3 fix-residual-tools, against "gate shopping"): a DoD may list "owns" globs. A changed file matched by
 some type's "owns" belongs to the type whose matching glob has the longest literal prefix (text before the first
 wildcard); if none of the chosen types is among those owners, gate.scope is red. Model specs (tools/assets/data/**)
@@ -83,6 +85,22 @@ def match_glob(path, pattern):
     return matches(0, 0)
 
 
+def code_meta_paths(changed, patterns):
+    """Use Git paths on both sides of a move, including folders no longer on disk."""
+    assets = pathlib.PurePosixPath("game/Assets")
+    paired = set()
+    for source in changed:
+        if not source.startswith("game/Assets/") or not source.endswith((".cs", ".asmdef")):
+            continue
+        if not any(match_glob(source, pattern) for pattern in patterns):
+            continue
+        path = pathlib.PurePosixPath(source)
+        while path != assets:
+            paired.add(path.as_posix() + ".meta")
+            path = path.parent
+    return paired.intersection(changed)
+
+
 def dod_ref(path, dod, repo):
     # Bind the digest to the definition we validated, even for an external --dod-dir.
     data = path.read_bytes()
@@ -107,21 +125,28 @@ def resolve_tools_python(tools_dir, explicit):
     return sys.executable
 
 
-def collect_inputs(repo, spec, changed):
-    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+def matching_inputs(repo, spec, changed):
+    """Match names, including deletions, without opening paths supplied by a manifest."""
     globs = spec.get("globs", [])
     if spec.get("changed_only", True):
         pool = changed
     else:
         pool = sorted(set(changed) | {str(p.relative_to(repo).as_posix()) for p in pathlib.Path(repo).rglob("*")
                                       if p.is_file() and gl.EVIDENCE_DIRNAME not in p.parts and ".git" not in p.parts})
-    matched = sorted({f for f in pool for g in globs if match_glob(f, g)})
+    return sorted({f for f in pool for g in globs if match_glob(f, g)})
+
+
+def collect_inputs(repo, spec, changed):
+    """Return (matched, existing): matched counts deleted files too (a deleted legal table must still run the check)."""
+    matched = matching_inputs(repo, spec, changed)
     existing = [os.path.join(repo, f) for f in matched if os.path.isfile(os.path.join(repo, f))]
     return matched, existing
 
 
-def policy_action(policy, exit_code, code0):
+def policy_action(policy, exit_code, code0, *, unity_lane=False):
     """Unity error policy: errors[0].code string (exact or prefix*) first, then the process exit code."""
+    if unity_lane and (exit_code == 18 or isinstance(code0, str) and code0.startswith("OPEN_BLOCKED_BY_DIALOG")):
+        return "needs_human"
     if exit_code == 0 or not policy:
         return None
     if isinstance(code0, str):
@@ -201,22 +226,14 @@ def owners_of(path, all_dods):
     return owners
 
 
-def report_attachment_paths(ev, spec):
-    """Evidence-relative paths listed in a check's JSON report (relative to the report's folder)."""
-    rp = os.path.join(ev, spec["report"])
-    try:
-        data = gl.load_json(rp)
-    except (OSError, ValueError) as e:
-        return None, "report %s unreadable: %s" % (spec["report"], e)
-    items = data.get(spec.get("key", "attachments")) if isinstance(data, dict) else None
-    if not isinstance(items, list):
-        return None, "report %s has no list %r" % (spec["report"], spec.get("key", "attachments"))
-    base = os.path.dirname(spec["report"])
-    paths = ["/".join(filter(None, (base, x))) for x in items if isinstance(x, str)]
-    if (len(paths) != len(items) or any(not contract.evidence_path(x) for x in items)
-            or any(not contract.evidence_path(p) for p in paths)):
-        return None, "report %s contains invalid attachment paths" % spec["report"]
-    return paths, None
+def evidence_metadata(ev, rel):
+    path = contract.evidence_file(ev, rel)
+    if path is not None:
+        try:
+            return {"sha256": gl.sha256_file(path), "bytes": path.stat().st_size}
+        except OSError:
+            pass
+    return None
 
 
 def main():
@@ -285,7 +302,9 @@ def main():
     checks_out, red, planned, needs_human = [], [], [], []
     # scope: every changed file must belong to one of the chosen types (no "gate shopping" with an empty type)
     scope = sorted({g for _p, d in dods for g in d.get("applies_to", [])})
-    outside = [f for f in changed if f not in ALWAYS_ALLOWED and not any(match_glob(f, g) for g in scope)]
+    paired = code_meta_paths(changed, all_dods["code"]["applies_to"]) if "code" in types else set()
+    outside = [f for f in changed if f not in ALWAYS_ALLOWED and f not in paired
+               and not any(match_glob(f, g) for g in scope)]
     owned_elsewhere = []
     for f in changed:
         own = owners_of(f, all_dods)
@@ -296,6 +315,7 @@ def main():
                  "impl": "ready", "required": True, "lane": "any", "status": "fail" if bad_scope else "pass",
                  "exit": 1 if bad_scope else 0, "started_utc": gl.utc_now(), "duration_s": 0.0, "log": "logs/gate.scope.log",
                  "detail": {"applies_to": scope, "always_allowed": list(ALWAYS_ALLOWED), "outside": outside,
+                            "paired_meta": sorted(paired),
                             "owned_elsewhere": owned_elsewhere}}
     with open(os.path.join(ev, "logs", "gate.scope.log"), "w", encoding="utf-8") as f:
         json.dump(scope_rec["detail"], f, ensure_ascii=False, indent=2)
@@ -310,6 +330,7 @@ def main():
         red.append("gate.scope")
     checks_out.append(scope_rec)
     report_atts = []  # (check id, spec) of checks that ran and list extra attachments in their report
+    blocked_lanes = {}
     for c in all_checks:
         rec = {"id": c["id"], "title": c["title"], "impl": c["impl"], "required": c.get("required", True),
                "lane": c.get("lane", "any")}
@@ -327,8 +348,15 @@ def main():
         log_rel = "logs/%s.log" % c["id"]
         for stale in [log_rel] + list(c.get("evidence", [])):  # old evidence must never satisfy a new run
             sp = os.path.join(ev, stale)
-            if os.path.isfile(sp):
+            if os.path.lexists(sp):
+                if contract.evidence_file(ev, stale) is None:
+                    die("unsafe or invalid evidence file: " + stale)
                 os.unlink(sp)
+        lane = rec["lane"]
+        if lane in blocked_lanes:
+            rec.update(status="skipped", reason=f"Lane {lane} blocked by {blocked_lanes[lane]} (needs_human)")
+            checks_out.append(rec)
+            continue
         started = gl.utc_now()
         t0 = time.monotonic()
         if "builtin" in c:
@@ -348,55 +376,59 @@ def main():
             rec["cmd"] = argv
             rec["inputs"] = [os.path.relpath(p, repo) for p in inputs]
             policy = {str(k): v for k, v in (c.get("on_error_code") or {}).items()}
+            unity_lane = lane.startswith("unity-")
+            source = "cmd"
             attempts = []
             retry_max = c.get("retry_max", 2)
             while True:
                 exit_code, out, err = run_cmd(argv, repo, c.get("timeout_s", 1800))
                 summ, code0 = summarize_stdout(out)
-                action = policy_action(policy, exit_code, code0)
+                action = policy_action(policy, exit_code, code0, unity_lane=unity_lane)
                 attempts.append({"exit": exit_code, "errors0_code": code0, "action": action})
                 if action == "retry" and len(attempts) <= retry_max:
                     if c.get("until_ready_cmd"):  # unity status --until-ready (exit 12/17: no editor answered / busy)
                         ur = expand(c["until_ready_cmd"], ctx, [])
                         u_exit, u_out, u_err = run_cmd(ur, repo, c.get("timeout_s", 1800))
-                        _s, u_code0 = summarize_stdout(u_out)
-                        u_action = policy_action(policy, u_exit, u_code0)
+                        u_summ, u_code0 = summarize_stdout(u_out)
+                        u_action = policy_action(policy, u_exit, u_code0, unity_lane=unity_lane)
                         attempts[-1]["until_ready"] = {"cmd": ur, "exit": u_exit, "errors0_code": u_code0, "action": u_action}
                         if u_action == "needs_human":
-                            attempts[-1]["action"] = "needs_human"
+                            # Keep the retry trigger in attempts and report the actual blocker.
+                            source = "until_ready_cmd"
+                            attempts[-1]["cmd"] = argv
+                            rec["cmd"] = ur
+                            exit_code, out, err = u_exit, u_out, u_err
+                            summ, code0, action = u_summ, u_code0, u_action
                             break
                     continue
                 break
             with open(os.path.join(ev, log_rel), "w", encoding="utf-8") as f:
                 f.write("$ %s\n# exit %s\n# attempts %s\n--- stdout\n%s\n--- stderr\n%s\n" % (
-                    " ".join(argv), exit_code, json.dumps(attempts), out, err))
+                    " ".join(rec["cmd"]), exit_code, json.dumps(attempts), out, err))
             ok_exits = c.get("ok_exits", [0])
-            rec.update(started_utc=started, duration_s=round(time.monotonic() - t0, 3), exit=attempts[-1]["exit"], log=log_rel)
-            if len(attempts) > 1:
+            rec.update(started_utc=started, duration_s=round(time.monotonic() - t0, 3), exit=exit_code, log=log_rel)
+            if len(attempts) > 1 or source == "until_ready_cmd":
                 rec["attempts"] = attempts
             if summ is not None:
                 rec["summary"] = summ
             if code0 is not None:
                 rec["errors0_code"] = code0
-            if attempts[-1]["action"] == "needs_human":
+            if action == "needs_human":
                 rec["status"] = "needs_human"
+                rec["detail"] = {"source": source}
+                if unity_lane:
+                    blocked_lanes[lane] = c["id"]
                 what = {"18": "modal dialog in the editor", "3": "not signed in to Unity", "4": "Unity needs configuration (licence)"}
-                ur_rec = attempts[-1].get("until_ready") or {}
-                if ur_rec.get("action") == "needs_human":
-                    exit_code, code0 = ur_rec.get("exit"), ur_rec.get("errors0_code")
-                    src = "until_ready_cmd (unity status --until-ready)"
-                else:
-                    src = "Unity CLI"
-                rec["reason"] = ("%s exit %s, errors[0].code %s: %s. Do not rerun; a human must act (AGENTS.md)."
-                                 % (src, exit_code, code0, what.get(str(exit_code), "mapped to needs_human in the DoD")))
+                rec["reason"] = ("Unity CLI %s exit %s, errors[0].code %s: %s. Do not rerun; a human must act (AGENTS.md)."
+                                 % (source, exit_code, code0, what.get(str(exit_code), "needs human intervention")))
                 needs_human.append(c["id"])
             else:
                 rec["status"] = "pass" if exit_code in ok_exits else "fail"
-                if rec["status"] == "fail" and attempts[-1]["action"] == "retry":
+                if rec["status"] == "fail" and action == "retry":
                     rec["reason"] = "Unity CLI still busy or unreachable after %d retries (exit %s)" % (retry_max, exit_code)
         if c.get("report_attachments") and rec.get("status") in ("pass", "fail"):
             report_atts.append((c["id"], c["report_attachments"]))
-        missing_ev = [e for e in c.get("evidence", []) if not os.path.isfile(os.path.join(ev, e))]
+        missing_ev = [e for e in c.get("evidence", []) if contract.evidence_file(ev, e) is None]
         if missing_ev and rec["status"] == "pass":
             rec["status"] = "fail"
             rec["reason"] = "missing evidence: %s" % ", ".join(missing_ev)
@@ -407,9 +439,13 @@ def main():
 
     att_list = [x for _p, d in dods for x in d.get("attachments", [])]
     for cid, spec in report_atts:
-        paths, err = report_attachment_paths(ev, spec)
-        if err:
-            red.append("attachment-report:%s (%s)" % (cid, err))
+        try:
+            report = contract.evidence_file(ev, spec["report"])
+            if report is None:
+                raise ValueError("missing or unsafe report")
+            paths = contract.report_attachment_paths(spec, report.read_bytes())
+        except (OSError, ValueError, RecursionError) as err:
+            red.append("attachment-report:%s (%s: %s)" % (cid, spec["report"], err))
             continue
         for pth in paths:
             att_list.append({"path": pth, "title": "из отчёта проверки %s" % cid, "who": "agent", "required": True,
@@ -421,13 +457,13 @@ def main():
             attachments[path] = att
     att_out = []
     for att in attachments.values():
-        p = os.path.join(ev, att["path"])
+        metadata = evidence_metadata(ev, att["path"])
         r = {"path": att["path"], "title": att.get("title", ""), "required": att.get("required", True),
              "who": att.get("who", "agent")}
         if att.get("source"):
             r["source"] = att["source"]
-        if os.path.isfile(p):
-            r.update(present=True, sha256=gl.sha256_file(p), bytes=os.path.getsize(p))
+        if metadata is not None:
+            r.update(present=True, **metadata)
         else:
             r["present"] = False
             if r["required"]:
@@ -438,11 +474,14 @@ def main():
     for root, dirs, names in os.walk(ev):
         dirs.sort()
         for n in sorted(names):
-            fp = os.path.join(root, n)
-            rel = os.path.relpath(fp, ev).replace(os.sep, "/")
+            rel = os.path.relpath(os.path.join(root, n), ev).replace(os.sep, "/")
             if rel in ("manifest.json", "stop_gate_state.json"):
                 continue
-            files.append({"path": rel, "sha256": gl.sha256_file(fp), "bytes": os.path.getsize(fp)})
+            metadata = evidence_metadata(ev, rel)
+            if metadata is None:
+                red.append("attachment:" + rel)
+                continue
+            files.append({"path": rel, **metadata})
 
     # Never attribute earlier results to inputs observed after the checks.
     if gl.worktree_fingerprint(repo) != tree:

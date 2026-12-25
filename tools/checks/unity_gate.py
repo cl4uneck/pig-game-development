@@ -219,15 +219,39 @@ def needs_human_reason(result: CliResult) -> str:
 def summarize_nunit(path: Path) -> dict:
     """Totals and failed tests from a Unity NUnit 3 results file."""
     root = ET.parse(path).getroot()
-    totals = {key: int(root.get(key, "0") or 0) for key in ("total", "passed", "failed", "skipped", "inconclusive")}
+    if root.tag != "test-run":
+        raise ValueError(f"expected NUnit test-run, got {root.tag}")
+    if not root.get("result", "").strip():
+        raise ValueError("missing test-run result")
+
+    observed = dict.fromkeys(("passed", "failed", "skipped", "inconclusive"), 0)
+    totals = {}
+    for key in ("total", *observed):
+        value = root.get(key, "")
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(f"expected non-negative integer for {key}, got {value!r}")
+        totals[key] = int(value)
+    if totals["total"] != sum(totals[key] for key in observed):
+        raise ValueError("total does not match passed + failed + skipped + inconclusive")
+
     failed = []
     for case in root.iter("test-case"):
-        if case.get("result") == "Failed":
+        # Unity may append a label, e.g. Skipped(Ignored) or Failed(Error).
+        outcome = case.get("result", "").partition("(")[0].lower()
+        if outcome not in observed:
+            raise ValueError(f"invalid test-case result: {case.get('result')!r}")
+        observed[outcome] += 1
+        if outcome == "failed":
             message = ""
             node = case.find("failure/message")
             if node is not None and node.text:
                 message = node.text.strip()[:MESSAGE_LIMIT]
             failed.append({"name": case.get("fullname") or case.get("name") or "?", "message": message})
+    if len(failed) > totals["failed"]:
+        raise ValueError(f"failed={totals['failed']} omits failed test-case {failed[totals['failed']]['name']}")
+    for key, count in observed.items():
+        if count != totals[key]:
+            raise ValueError(f"{key}={totals[key]} disagrees with test-case count {count}")
     return {"result": root.get("result"), **totals, "failed_tests": failed}
 
 
@@ -237,30 +261,43 @@ def compiler_diagnostics(payload: dict | None) -> list[str]:
     items = []
     for key in ("errors", "warnings"):
         for entry in data.get(key) or []:
-            text = entry.get("raw") or entry.get("message") if isinstance(entry, dict) else entry
-            if text:
-                items.append(str(text)[:MESSAGE_LIMIT])
+            text = entry
+            if isinstance(entry, dict):
+                text = entry.get("raw") or entry.get("message") or entry.get("code")
+            detail = str(text or f"compiler {key} entry without details")
+            items.append(SECRET_ARG_RE.sub(r"\1\2" + REDACTED, detail)[:MESSAGE_LIMIT])
     return items
 
 
 def log_diagnostics(log: Path) -> list[str]:
     """Distinct `<file>.cs(line,col): warning|error CSxxxx:` lines in an Editor.log."""
-    try:
-        text = log.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
     return list(dict.fromkeys(m.group(0).strip()[:MESSAGE_LIMIT] for m in DIAGNOSTIC_RE.finditer(text)))
 
 
-def redact_log(log: Path) -> None:
-    """Replace Hub access tokens and session ids in an Editor log the gate keeps in its report."""
+def redact_log(log: Path) -> bool:
+    """Redact Hub credentials and return whether the log was readable and nonempty."""
     try:
         text = log.read_text(encoding="utf-8", errors="surrogateescape")
     except OSError:
-        return
+        return False
     clean = SECRET_ARG_RE.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
     if clean != text:
         log.write_text(clean, encoding="utf-8", errors="surrogateescape")
+    return bool(text)
+
+
+def valid_player(output: Path) -> bool:
+    def nonempty_file(path: Path) -> bool:
+        return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+    if output.suffix != ".app":
+        return nonempty_file(output)
+    # The executable name follows the Unity product name, which can differ from the bundle name.
+    contents = output / "Contents"
+    binaries = contents / "MacOS"
+    return (all(not path.is_symlink() and path.is_dir() for path in (output, contents, binaries))
+            and any(nonempty_file(path) for path in binaries.iterdir()))
 
 
 def log_mentions_project(log: Path, project: Path) -> bool:
@@ -462,10 +499,17 @@ class Gate:
     editor_pid: int | None = None  # pid of the editor this run launched with `unity open`, None otherwise
 
     # -- helpers -----------------------------------------------------------------------------------------------
-    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES)) -> tuple[str, CliResult]:
+    def call(self, step: dict, args: list[str], timeout: float, *, retry_codes=frozenset(RETRY_CODES),
+             outputs: tuple[Path, ...] = (),
+             before_attempt: Callable[[], None] | None = None) -> tuple[str, CliResult]:
         """Run one CLI command with the 12/17 retry policy. Never repeats a needs-human answer."""
         attempt = 0
         while True:
+            # Neither a previous run of this SHA nor a busy editor's partial output proves this attempt.
+            for stale in outputs:
+                stale.unlink(missing_ok=True)
+            if before_attempt:
+                before_attempt()
             result = self.cli(args, timeout + CLI_MARGIN)
             step["commands"].append(result.record())
             verdict = classify(result, retry_codes=retry_codes)
@@ -497,7 +541,19 @@ class Gate:
             step["editor_log"] = {"path": None, "project_verified": False,
                                   "note": f"Unity did not write {log.name}: Editor log not confirmed"}
             return False
-        redact_log(log)
+        try:
+            redacted = redact_log(log)
+        except OSError:
+            redacted = False
+        if not redacted:
+            # An unverified editor log can still contain Hub credentials.
+            note = f"cannot read or redact {log.name}: Editor log not confirmed"
+            try:
+                log.unlink(missing_ok=True)
+            except OSError:
+                note += "; unsafe log remains, do not share the report"
+            step["editor_log"] = {"path": None, "project_verified": False, "note": note}
+            return False
         verified = log_mentions_project(log, self.project)
         step["editor_log"] = {"path": log.name, "project_verified": verified}
         if not verified:
@@ -512,9 +568,17 @@ class Gate:
         try:
             self.recompile_with_log(step, log)
         finally:
-            # Every exit (open, eval or compile failure, needs-human, pass) leaves a redacted log; after
-            # `close`, so lines the editor printed while closing are covered too.
-            redact_log(log)
+            # Redact on every exit, including lines printed during close. Preserve needs-human and failures.
+            if not self.check_editor_log(step, log) and step.get("status") == "pass":
+                self.fail(step, step["editor_log"]["note"])
+        if step.get("status") == "pass":
+            try:
+                logged = log_diagnostics(log)
+            except OSError as exc:
+                self.fail(step, f"cannot read {log.name}: {exc}")
+                return
+            if logged:
+                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
 
     def recompile_with_log(self, step: dict, log: Path) -> None:
         project = str(self.project)
@@ -568,10 +632,8 @@ class Gate:
                 self.fail(step, f"unity recompile --strict failed (exit {compiled.code}, "
                                 f"{compiled.error_code}): {details}")
                 return
-            # Second line of defence: warnings printed while the editor opened (own -logFile).
-            logged = log_diagnostics(log)
-            if logged:
-                self.fail(step, f"compiler warnings/errors in {log.name}: " + "; ".join(logged[:20]))
+            if diagnostics:
+                self.fail(step, "compiler warnings/errors in recompile: " + "; ".join(diagnostics[:20]))
                 return
             step["status"] = "pass"
         finally:
@@ -624,14 +686,18 @@ class Gate:
         nunit = self.report_dir / f"{stem}.xml"
         junit = self.report_dir / f"{stem}.junit.xml"
         log = self.report_dir / f"{stem}-Editor.log"
-        for stale in (nunit, junit, log):
-            stale.unlink(missing_ok=True)  # a report left by an earlier run of this SHA must not count
         # Everything after `--` goes to the editor: its own log, never the shared per-user Editor.log
         # (checked live with CLI 1.3.0 / 6000.3.30f1: the editor command line ends with this -logFile).
-        verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
-                                           "--report-format", "nunit,junit", "--junit-output", str(junit),
-                                           "--timeout", str(TEST_TIMEOUT), "--format", "json",
-                                           "--", "-logFile", str(log)], TEST_TIMEOUT)
+        try:
+            verdict, result = self.call(step, ["test", str(self.project), "--mode", mode, "--output", str(nunit),
+                                               "--report-format", "nunit,junit", "--junit-output", str(junit),
+                                               "--timeout", str(TEST_TIMEOUT), "--format", "json",
+                                               "--", "-logFile", str(log)], TEST_TIMEOUT, outputs=(nunit, junit, log))
+        except OSError as exc:
+            if any(cmd["argv"][1] == "test" for cmd in step["commands"]):
+                self.check_editor_log(step, log)
+            self.fail(step, f"{mode}: cannot prepare or run test: {exc}")
+            return
         log_ok = self.check_editor_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
@@ -649,9 +715,9 @@ class Gate:
             self.fail(step, f"no NUnit report (unity test exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if summary["failed"] or summary["result"] not in ("Passed", None) or verdict != "ok":
+        if summary["failed"] or summary["result"] != "Passed" or verdict != "ok":
             names = ", ".join(t["name"] for t in summary["failed_tests"][:20])
-            self.fail(step, f"{mode}: {summary['failed']} of {summary['total']} tests failed"
+            self.fail(step, f"{mode} ({nunit.name}): {summary['failed']} of {summary['total']} tests failed"
                             + (f": {names}" if names else f" (unity test exit {result.code}, result "
                                                          f"{summary['result']})"))
             return
@@ -662,20 +728,62 @@ class Gate:
         if summary["total"] == 0:
             step.setdefault("messages", []).append(f"{mode}: no tests in the project yet")
 
+    @staticmethod
+    def finish_build_log(step: dict, log: Path) -> bool:
+        """Only advertise a verified log. Discard anything we could not safely redact."""
+        try:
+            if not log.is_symlink() and log.is_file() and redact_log(log):
+                step["build"]["log"] = log.name
+                return True
+        except OSError:
+            pass
+        try:
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("build.log remains")
+        except OSError:
+            step.setdefault("messages", []).append(
+                "Cannot remove unverified build.log. It may contain credentials. Please do not share this report.")
+        return False
+
     def step_build(self, step: dict) -> None:
         assert self.report_dir is not None
-        name = BUILD_TARGETS.get(self.build_target, "Game")
-        output = self.report_dir / "build" / self.build_target / name
+        if self.build_target not in BUILD_TARGETS:
+            self.fail(step, f"unsupported build target: {self.build_target}")
+            return
+        root = self.report_dir / "build"
+        output = root / self.build_target / BUILD_TARGETS[self.build_target]
         log = self.report_dir / "build.log"
-        shutil.rmtree(output.parent, ignore_errors=True)
-        log.unlink(missing_ok=True)
-        verdict, result = self.call(step, ["build", str(self.project), "--target", self.build_target,
-                                           "--output", str(output), "--log-file", str(log), "--no-tail",
-                                           "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT),
-                                           "--format", "json"], BUILD_TIMEOUT)
-        redact_log(log)
         step["build"] = {"target": self.build_target, "output": output.relative_to(self.report_dir).as_posix(),
-                         "log": log.name}
+                         "log": None}
+        attempted = False
+
+        def prepare_build() -> None:
+            nonlocal attempted
+            if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+                raise OSError("unsafe build directory")
+            if output.parent.exists():
+                shutil.rmtree(output.parent)
+            # Exclusive creation also detects a cleanup that silently left the previous result.
+            output.parent.mkdir(parents=True)
+            log.unlink(missing_ok=True)
+            if log.exists() or log.is_symlink():
+                raise OSError("previous build.log remains")
+            attempted = True
+
+        args = ["build", str(self.project), "--target", self.build_target,
+                "--output", str(output), "--log-file", str(log), "--no-tail",
+                "--allow-dirty-build", "--timeout", str(BUILD_TIMEOUT), "--format", "json"]
+        try:
+            verdict, result = self.call(step, args, BUILD_TIMEOUT, before_attempt=prepare_build)
+        except OSError as exc:
+            self.fail(step, f"cannot prepare clean build for {self.build_target} and build.log: {exc}")
+            if not attempted:
+                step["messages"].append("Previous build.log was not verified. Please do not share this report.")
+            return
+        finally:
+            # A failed retry cleanup may leave the preceding attempt's raw log in the report.
+            log_ok = attempted and self.finish_build_log(step, log)
         if verdict == "needs-human":
             self.needs_human(step, result)
             return
@@ -683,8 +791,15 @@ class Gate:
             self.fail(step, f"unity build {self.build_target} failed (exit {result.code}, {result.error_code}): "
                             + ("; ".join(result.error_messages) or result.output.strip()[-MESSAGE_LIMIT:]))
             return
-        if not output.exists():
-            self.fail(step, f"unity build reported success but {output.name} is missing")
+        try:
+            player_ok = not output.parent.is_symlink() and valid_player(output)
+        except OSError:
+            player_ok = False
+        if not player_ok:
+            self.fail(step, f"unity build reported success but {output.name} is missing, empty or invalid")
+            return
+        if not log_ok:
+            self.fail(step, "unity build reported success but build.log is missing, empty or cannot be read or redacted")
             return
         step["status"] = "pass"
 

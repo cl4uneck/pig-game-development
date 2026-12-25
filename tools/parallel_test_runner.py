@@ -66,13 +66,11 @@ sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 # Classification only. Discovery always supplies the complete list of suites.
 PARALLEL_SAFE = frozenset({
     "game_tools",
-    "test_continue_work_commands", "test_continue_work_scripts", "test_docs_commands",
+    "test_review_policy", "test_team_scripts", "test_docs_commands",
     "test_guard_copies", "test_guard_cr3", "test_guard_main", "test_guard_review_fixes",
     "test_install_agent_guards", "test_kb_lookup", "test_machine_inventory",
     "test_merge_audit", "test_no_bytecode", "test_parallel_runner", "test_parallel_test_runner",
-    "test_swarm_board", "test_swarm_claim", "test_swarm_github_setup", "test_swarm_lib",
-    "test_swarm_queue", "test_swarm_queue_review", "test_swarm_seed", "test_swarm_self_improve",
-    "test_swarm_stats", "test_team_compat", "test_tracking_and_supervisor",
+    "test_team_data", "test_flow_retirement", "test_session_stats", "test_team_compat", "test_tracking_and_supervisor",
     "test_unity_and_logs", "test_worktree_guard",
 })
 
@@ -189,7 +187,7 @@ def select_affected_suites(suites: list[dict], files: list[str], test_dir: Path)
         if path.parent == test_dir and path.suffix == ".py" and stem.startswith("test_"):
             stem = stem.removeprefix("test_")
         elif path.parent == repo_dir / "tools" and path.suffix == ".py":
-            if stem in {"swarm_lib", "swarm_rules"}:
+            if stem in {"team_data", "review_policy", "session_events", "github_reader", "flow", "card_validation"}:
                 return suites
         else:
             return suites
@@ -244,7 +242,7 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     try:
         temp_dir = tempfile.mkdtemp(prefix=f"pig-test-{prefix_name}-")
         try:
-            # A private log also prevents swarm_lib's active-session fallback from
+            # A private log also prevents session_events's active-session fallback from
             # sending test events to a real session when the variable is absent.
             session_log = Path(temp_dir) / "session.json"
             session_log.write_text("{}", encoding="utf-8")
