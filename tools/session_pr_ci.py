@@ -114,13 +114,41 @@ def _latest(gh, head):
     return next((item for item in statuses if item.get("context") == "session publication"), {})
 
 
-def discover(gh, event_name, event):
-    if event_name == "pull_request_target":
-        number = (event.get("pull_request") or {}).get("number")
+def _workflow_prs(gh, run):
+    if not isinstance(run, dict) or run.get("event") != "pull_request":
+        return []
+    sha = run.get("head_sha")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha) or not int(sha, 16):
+        return []
+    candidates = run.get("pull_requests", [])
+    # Fork runs can omit the PR association. A commit can also be an ancestor
+    # of unrelated PR heads, so re-read each PR and require the exact run SHA.
+    if candidates == []:
+        candidates = gate.get(gh, f"repos/{REPO}/commits/{sha}/pulls")
+    if not isinstance(candidates, list):
+        raise ValueError("invalid workflow PR list")
+    seen = set()
+    selected = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or not isinstance(candidate.get("base", {}), dict):
+            raise ValueError("invalid workflow PR")
+        if candidate.get("base", {}).get("ref", "main") != "main":
+            continue
+        number = candidate.get("number")
         if type(number) is not int or number < 1:
-            raise ValueError("invalid event PR number")
+            raise ValueError("invalid workflow PR number")
+        if number in seen:
+            continue
+        seen.add(number)
         pr = pull(gh, number)
-        return [{"number": number, "sha": pr["head"]}] if pr else []
+        if pr and pr["head"] == sha:
+            selected.append({"number": number, "sha": pr["head"]})
+    return selected
+
+
+def discover(gh, event_name, event):
+    if event_name == "workflow_run":
+        return _workflow_prs(gh, event.get("workflow_run"))
     if event_name == "push":
         publications = _main_push(gh, event_name, event)
         if not publications:
@@ -179,7 +207,7 @@ def main():
             or not re.fullmatch(r"[0-9a-f]{40}", sys.argv[3])):
         raise ValueError("expected discover or evaluate PR_NUMBER HEAD_SHA")
     print(evaluate(gh, int(sys.argv[2]), sys.argv[3],
-                   reconcile=os.getenv("GITHUB_EVENT_NAME") != "pull_request_target"))
+                   reconcile=os.getenv("GITHUB_EVENT_NAME") != "workflow_run"))
 
 
 if __name__ == "__main__":

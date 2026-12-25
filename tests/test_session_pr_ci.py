@@ -37,9 +37,58 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
+    def test_workflow_run_uses_current_pr_and_deduplicates_numbers(self):
+        gh = Fake()
+        run = {"event": "pull_request", "head_sha": "a" * 40,
+               "pull_requests": [{"number": 7}, {"number": 7, "base": {"ref": "main"}},
+                                 {"number": 8, "base": {"ref": "release"}}]}
+        with patch.object(gh, "api", wraps=gh.api) as api:
+            self.assertEqual(ci.discover(gh, "workflow_run", {"workflow_run": run}),
+                             [{"number": 7, "sha": "a" * 40}])
+            api.assert_called_once_with("GET", f"repos/{ci.REPO}/pulls/7", None, False)
+
+    def test_workflow_run_fork_resolves_head_and_rechecks_pr(self):
+        gh = Fake()
+        sha = "a" * 40
+        run = {"event": "pull_request", "head_sha": sha, "pull_requests": []}
+        with patch.object(gh, "api", wraps=gh.api) as api:
+            self.assertEqual(ci.discover(gh, "workflow_run", {"workflow_run": run}),
+                             [{"number": 7, "sha": sha}])
+            api.assert_any_call("GET", f"repos/{ci.REPO}/commits/{sha}/pulls", None, True)
+            api.assert_any_call("GET", f"repos/{ci.REPO}/pulls/7", None, False)
+        gh.pr["head"]["sha"] = "b" * 40
+        self.assertEqual(ci.discover(gh, "workflow_run", {"workflow_run": run}), [])
+
+    def test_workflow_run_ignores_non_pr_and_invalid_sha_before_lookup(self):
+        gh = Fake()
+        with patch.object(gh, "api") as api:
+            for run in ({"event": "push", "head_sha": "a" * 40, "pull_requests": [{"number": 7}]},
+                        {"event": "pull_request", "pull_requests": [{"number": 7}]},
+                        {"event": "pull_request", "head_sha": "0" * 40},
+                        {"event": "pull_request", "head_sha": "z" * 40},
+                        {"event": "pull_request", "head_sha": "../pulls/7"}):
+                with self.subTest(run=run):
+                    self.assertEqual(ci.discover(gh, "workflow_run", {"workflow_run": run}), [])
+            api.assert_not_called()
+
+    def test_workflow_run_rejects_closed_retargeted_or_changed_pr(self):
+        run = {"event": "pull_request", "head_sha": "a" * 40, "pull_requests": [{"number": 7}]}
+        for change in ({"state": "closed"}, {"base": {"ref": "other"}}, {"head": {"sha": "b" * 40}}):
+            with self.subTest(change=change):
+                gh = Fake()
+                gh.pr.update(change)
+                self.assertEqual(ci.discover(gh, "workflow_run", {"workflow_run": run}), [])
+
+    def test_workflow_run_invalid_pr_number_or_api_head_fails_closed(self):
+        gh = Fake()
+        gh.pr["head"]["sha"] = "invalid"
+        for number in (True, -1, "7", 7):
+            run = {"event": "pull_request", "head_sha": "a" * 40, "pull_requests": [{"number": number}]}
+            with self.subTest(number=number), self.assertRaises(ValueError):
+                ci.discover(gh, "workflow_run", {"workflow_run": run})
+
     def test_events(self):
         gh = Fake()
-        self.assertEqual(ci.discover(gh, "pull_request_target", {"pull_request": {"number": 7}}), [{"number": 7, "sha": "a" * 40}])
         gh.pr["body"] = 'Session-ID: 2026-01-03_alice_M1_abcdef'
         event = {"ref": "refs/heads/main", "before": "b" * 40, "after": "c" * 40,
                  "commits": [{"id": "c" * 40}]}
@@ -80,14 +129,27 @@ class Tests(unittest.TestCase):
 
     def test_workflow_uses_only_main_checkout(self):
         text = (Path(__file__).resolve().parents[1] / ".github/workflows/session-publication.yml").read_text(encoding="utf-8")
-        for trigger in ("pull_request_target:", "repository_dispatch:", "session-log-published",
-                        "workflow_dispatch:", "7,22,37,52 * * * *"):
+        for trigger in ('workflow_run:\n    workflows: ["checks"]\n    types: [completed]',
+                        'push:\n    branches: [main]\n    paths: ["logs/sessions/**"]',
+                        "repository_dispatch:\n    types: [session-log-published]",
+                        "workflow_dispatch:", 'schedule:\n    - cron: "7,22,37,52 * * * *"'):
             self.assertIn(trigger, text)
-        self.assertEqual(text.count("statuses: write"), 1)
-        self.assertEqual(text.count("fetch-depth: 1"), 2)
-        self.assertEqual(text.count("ref: main"), 2)
-        self.assertEqual(text.count("persist-credentials: false"), 2)
-        self.assertNotIn("github.event.pull_request.head", text)
+        self.assertNotIn("pull_request_target:", text)
+        header, jobs = text.split("\njobs:\n")
+        self.assertIn("\npermissions: {}\n", header)
+        discover, evaluate = jobs.split("\n  evaluate:\n")
+        self.assertTrue(discover.startswith("  discover:\n"))
+        for job, access in ((discover, "read"), (evaluate, "write")):
+            self.assertEqual(job.count("permissions:"), 1)
+            self.assertIn("    permissions:\n      contents: read\n      pull-requests: read\n"
+                          f"      statuses: {access}\n    runs-on:", job)
+            self.assertEqual(job.count("actions/checkout@"), 1)
+            self.assertEqual(job.count("ref:"), 1)
+            self.assertIn("          ref: main\n          fetch-depth: 1\n"
+                          "          persist-credentials: false\n", job)
+        self.assertNotIn("github.event.", text)
+        self.assertNotIn("github.head_ref", text)
+        self.assertNotIn("download-artifact", text)
         self.assertIn("group: session-publication-${{ github.repository }}-${{ matrix.pr.sha }}", text)
 
     def test_token_avoids_credential_fallback(self):
