@@ -1,12 +1,12 @@
 # Команда гейм-студии (субагенты) — `pig-game-development`
 
 Полный состав виртуальной гейм-студии для разработки 3D-кооперативной игры **180 DAYS** на Unity.
-Общие правила оркестрации, параллелизма (лимиты роя по разделу 4, параллельные тесты) и таблица тиров моделей — в [AGENTS.md](AGENTS.md).
+Use [AGENTS.md](AGENTS.md) for model tiers, assignment authority and parallelism. Role labels never expand the [Team policy](.orchestration/team.json).
 
 > **Жёсткие правила:**
 > 1. Основной запущенный агент — **только `orchestrator` (менеджер)**. Назначает исполнителей и пополняет пул до 6 активных субагентов, принимает решения по приоритетам, вердиктам и слиянию ([AGENTS.md](AGENTS.md), раздел 2).
 > 2. Для `3d-artist` при создании и доработке 3D-моделей в Blender обязательна пара **`codex / gpt-6.3-astra` с `reasoningEffort: high`**, в том числе для такой работы из карточек `tech-artist`. Обе версии Astra разрешены для других ролей субагентов, включая `pr-reviewer`. Запрет для Claude Fable, Gemini 4 Neon и аналогов действует во всех ролях субагентов. `persistent`, `ultra` и `max` запрещены всем субагентам ([AGENTS.md](AGENTS.md), раздел 5).
-> 3. Каждому субагенту выдаётся короткий бриф со ссылками по [templates/task-brief.md](templates/task-brief.md). Исполнитель задачи сразу сдаёт готовый `PR_BODY` по [шаблону PR](.github/pull_request_template.md) с `Closes`/`Refs`, проверками и маркером `swarm:pr`. Ревьюер сразу сдаёт `REVIEW_BODY` строго по [templates/pr-review.md](templates/pr-review.md). Лог сессии и сбор проектных событий (ADR-018) обязательны для всех ролей (§7). Используй `<S>` и `<LOG>` из брифа; события субагентов автоматически привязываются к родительской сессии через `tools/log_session.py` и `tools/dev_analytics.py`. Оркестратор завершает общий лог через `finish`, `publish` без PR и синхронизирует очередь аналитики (`tools/dev_analytics.py sync`). Блок `Telemetry` — по желанию.
+> 3. Include the [brief](templates/task-brief.md), shared session ID and log path. Authors supply the [PR body](.github/pull_request_template.md) and independent reviewers supply a [review](templates/pr-review.md) on the tested SHA. Follow §7 for log completion, project analytics and any publication restrictions. Never send Flow journal data as analytics.
 > 4. Воркеры читают issues, диффы и CI, сверяют зоны файлов и передают результаты следующему исполнителю. По брифу воркер может готовить и проверять worktree, где это допускает среда, и выполнять обычный пуш только в свою назначенную ветку `task/<N>-*`. Роль `pr-reviewer` остаётся read-only.
 
 ---
@@ -15,7 +15,7 @@
 
 | Роль | Зона ответственности | Права записи | Лучшие модели (совет) | Рекомендуемый `effort` |
 | :--- | :--- | :--- | :--- | :--- |
-| **`orchestrator`** *(основной агент)* | Приоритеты, назначение воркеров и пополнение пула, решения по ревью и слияниям, отчёт пользователю. Операционную работу в очереди роя (`continue-work`) поручает воркерам | Метаданные оркестрации, публикация вердикта и `gh pr merge` по [AGENTS.md](AGENTS.md) §8 | **Gemini 4 Neon** / **Claude Opus 5.5** / **GPT-6.3 Astra** *(DeepSeek не рекомендуется как оркестратор)* | `medium`–`high` |
+| **`orchestrator`** *(основной агент)* | Приоритеты, назначение воркеров и пополнение пула, решения по ревью и слияниям, отчёт пользователю. Delegates [Flow operations](.agents/skills/flow/SKILL.md) to workers | Метаданные оркестрации, публикация вердикта и `gh pr merge` по [AGENTS.md](AGENTS.md) §8 | **Gemini 4 Neon** / **Claude Opus 5.5** / **GPT-6.3 Astra** *(DeepSeek не рекомендуется как оркестратор)* | `medium`–`high` |
 | **`library-supervisor`** *(супервизор библиотеки)* | Мейнтейнинг библиотеки и метрик: агрегация по-сессионных логов `logs/sessions/*.json`, обновление профилей всех контрибьюторов, пересборка 3 таблиц и сводки в `README.md` через `tools/supervisor_sync.py`, контроль отсутствия дубликатов и битых ссылок в `library.md` / `skills.md` / `subagents.md` / `pig-game-base` | `logs/contributors/`, `README.md`, индексы `library.md` / `skills.md` / `pig-game-base/log/` | **DeepSeek V4.1 Flash** (`high`) / **GPT-6 Luna** / **Gemini 4 Hydrogen** | `low`–`medium` *(DeepSeek: `high`)* |
 
 ---

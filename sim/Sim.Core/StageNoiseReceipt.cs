@@ -67,8 +67,26 @@ namespace Sim.Core
         /// <summary>Stimuli in delivery order, one per applied event ID.</summary>
         public IReadOnlyList<NoiseStimulus> Stimuli => _stimuli;
 
+        /// <summary>The stage counter this receipt feeds.</summary>
+        public StageNoiseCounter Counter => _counter;
+
         /// <summary>One line per place mismatch, in delivery order.</summary>
         public IReadOnlyList<string> Diagnostics => _diagnostics;
+
+        /// <summary>Replaces the recorded receipts; the caller validates uniqueness and order first.</summary>
+        internal void Adopt(IReadOnlyList<NoiseStimulus> stimuli, IReadOnlyList<string> diagnostics)
+        {
+            _byId.Clear();
+            _stimuli.Clear();
+            _diagnostics.Clear();
+            for (int i = 0; i < stimuli.Count; i++)
+            {
+                NoiseStimulus stimulus = stimuli[i];
+                _byId[stimulus.EventId] = stimulus;
+                _stimuli.Add(stimulus);
+            }
+            for (int i = 0; i < diagnostics.Count; i++) _diagnostics.Add(diagnostics[i]);
+        }
 
         /// <summary>The caller passes the multiplier once; it is applied exactly once per new ID.</summary>
         public NoiseReceiptOutcome Confirm(string eventId, NoiseSourceCell source, int tick,

@@ -1,0 +1,121 @@
+"""Read-only session publication gate for pull requests targeting main."""
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True
+
+import base64
+import binascii
+import re
+
+import session_log_validator as validator
+from review_policy import ts
+
+POLICY_PATH = "tools/session_pr_gate.py"
+
+
+class GateUnavailable(ValueError):
+    """GitHub did not provide a complete response."""
+
+
+def get(gh, path, fields=None, paginate=True):
+    status, data, headers = gh.api("GET", path, fields, paginate)
+    if status != 200 or 'rel="next"' in headers.get("link", ""):
+        raise GateUnavailable(f"GET {path}: incomplete response ({status})")
+    return data
+
+
+def activation(gh, repo):
+    """Use GitHub's merge time, not a timestamp supplied in a log or commit."""
+    ref = get(gh, f"repos/{repo}/git/ref/heads/main", paginate=False)
+    sha = (ref.get("object") or {}).get("sha") if isinstance(ref, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("invalid main ref")
+    commits = get(gh, f"repos/{repo}/commits", {"sha": sha, "path": POLICY_PATH, "per_page": 100})
+    if not isinstance(commits, list):
+        raise ValueError("invalid policy history")
+    if not commits:
+        return sha, None
+    first = commits[-1].get("sha") if isinstance(commits[-1], dict) else None
+    if not isinstance(first, str) or not re.fullmatch(r"[0-9a-f]{40}", first):
+        raise ValueError("invalid policy commit")
+    pulls = get(gh, f"repos/{repo}/commits/{first}/pulls")
+    if not isinstance(pulls, list):
+        raise ValueError("invalid policy pull requests")
+    matches = [p for p in pulls if isinstance(p, dict) and p.get("merged_at")
+               and (p.get("base") or {}).get("ref") == "main"]
+    if len(matches) != 1 or ts(matches[0]["merged_at"]) is None:
+        raise ValueError("cannot determine unique policy merge time")
+    return sha, matches[0]["merged_at"]
+
+
+def session_id(body):
+    """One standalone field in the PR template. Ignore quoted or fenced examples."""
+    found = None
+    fence = None
+    for line in (body or "").splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence + r"[ \t]*", line):
+                fence = None
+            continue
+        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if opening:
+            marker = opening[1]
+            fence = marker[0] + "{" + str(len(marker)) + ",}"
+        elif line.startswith("Session-ID:"):
+            if found is not None:
+                return ""  # ambiguous
+            found = line.removeprefix("Session-ID:").strip()
+    return found
+
+
+def check(gh, repo, main_sha, activated, pr):
+    if pr.get("author_type") == "Bot":
+        return "exempt_bot"
+    created, cutoff = ts(pr.get("created_at")), ts(activated)
+    if not created or not cutoff:
+        return "invalid_pr_time"
+    if created < cutoff:
+        return "exempt_existing"
+    sid = session_id(pr.get("body"))
+    if not isinstance(sid, str):
+        return "missing_session"
+    path = f"logs/sessions/{sid}.json"
+    if not validator.PATH.fullmatch(path):
+        return "invalid_session"
+    try:
+        commit = get(gh, f"repos/{repo}/git/commits/{main_sha}", paginate=False)
+        tree_sha = (commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None
+        if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+            return "publication_unavailable"
+        for part, mode, kind in (("logs", "040000", "tree"), ("sessions", "040000", "tree"),
+                                 (sid + ".json", "100644", "blob")):
+            tree = get(gh, f"repos/{repo}/git/trees/{tree_sha}", paginate=False)
+            if not isinstance(tree, dict) or tree.get("truncated") or not isinstance(tree.get("tree"), list):
+                return "publication_unavailable"
+            matches = [item for item in tree["tree"] if item.get("path") == part]
+            if not matches:
+                return "missing_publication"
+            if len(matches) != 1 or matches[0].get("mode") != mode or matches[0].get("type") != kind:
+                return "invalid_publication"
+            if kind == "blob" and (type(matches[0].get("size")) is not int
+                                   or matches[0]["size"] > validator.MAX_BYTES):
+                return "invalid_publication"
+            tree_sha = matches[0].get("sha")
+            if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+                return "invalid_publication"
+        data = get(gh, f"repos/{repo}/git/blobs/{tree_sha}", paginate=False)
+        if not isinstance(data, dict) or data.get("encoding") != "base64":
+            raise ValueError("not a blob")
+        raw = base64.b64decode("".join(data["content"].split()), validate=True)
+        log = validator.validate_publication(path, raw)
+        if str(log["contributor"]).casefold() != str(pr.get("author") or "").casefold():
+            return "author_mismatch"
+        finished = ts(log.get("finished_at"))
+        if not finished or finished < created:
+            return "old_publication"
+    except GateUnavailable:
+        return "publication_unavailable"
+    except (ValueError, KeyError, TypeError, binascii.Error, UnicodeError):
+        return "invalid_publication"
+    return "accepted"

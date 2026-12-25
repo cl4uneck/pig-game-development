@@ -1,4 +1,5 @@
 """Shared DoD and evidence contract for the runner, Stop hook and offline validator."""
+import json
 from pathlib import Path, PurePosixPath
 import re
 from string import Formatter
@@ -62,8 +63,37 @@ def schema_errors(value, schema, root=None, where=""):
 def evidence_path(path):
     parts = PurePosixPath(path).parts
     return (bool(parts) and not path.startswith("/") and "\\" not in path and ".." not in parts
-            and path == "/".join(parts) and ":" not in parts[0]
+            and path == "/".join(parts) and ":" not in path and not re.search(r"[\0\ud800-\udfff]", path)
             and path not in {"manifest.json", "stop_gate_state.json"})
+
+
+def evidence_file(ev, rel):
+    """Return a regular file inside the evidence directory, including after symlink resolution."""
+    if not evidence_path(rel):
+        return None
+    try:
+        root = Path(ev).resolve(strict=True)
+        path = (root / rel).resolve(strict=True)
+        path.relative_to(root)
+        return path if path.is_file() else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def report_attachment_paths(spec, raw):
+    """Parse the exact report bytes supplied by the runner or verified by Stop."""
+    data = json.loads(raw.decode("utf-8"))
+    key = spec.get("key", "attachments")
+    items = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ValueError(f"no list {key!r}")
+    base = PurePosixPath(spec["report"]).parent
+    paths = []
+    for item in items:
+        if not isinstance(item, str) or not evidence_path(item):
+            raise ValueError("invalid attachment path")
+        paths.append(str(base / item))
+    return paths
 
 
 def load_dod(path, tools=TOOLS, check_commands=True):

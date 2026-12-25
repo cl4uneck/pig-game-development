@@ -29,6 +29,7 @@ import wave
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+LOC = ROOT / "content/loc/a11y.csv"
 RATE = 22050
 EVENTS = (
     "worker.alarm", "worker.near", "vote.open", "vote.result",
@@ -83,7 +84,7 @@ def check():
                    "--required", str(required), "--clips-dir", str(HERE),
                    "--provenance", str(ROOT / "assets/provenance.jsonl")]
 
-        def run(label, mapping, loc, expected):
+        def run(label, mapping, loc, expected, diagnostic=None):
             path = directory / "bank.json"
             path.write_text(json.dumps(mapping))
             print(label, flush=True)
@@ -91,24 +92,29 @@ def check():
                                     capture_output=True, text=True)
             print(result.stdout, end="", flush=True)
             assert result.returncode == expected, result.stderr
+            if diagnostic:
+                assert diagnostic in result.stdout, diagnostic
 
         missing = json.loads(json.dumps(bank))
         del missing["event-map"]["worker.alarm"]
-        run("RED: deleted alarm binding", missing, HERE / "a11y.csv", 1)
-        with (HERE / "a11y.csv").open(newline="") as source:
+        run("RED: deleted alarm binding", missing, LOC, 1)
+        with LOC.open(encoding="utf-8-sig", newline="") as source:
             reader = csv.DictReader(source)
             columns, rows = reader.fieldnames, list(reader)
-        rows[0]["ru"] = ""
+        key = bank["event-map"]["vote.result"]["caption"]["key"]
         broken_loc = directory / "a11y.csv"
-        with broken_loc.open("w", newline="") as target:
-            writer = csv.DictWriter(target, fieldnames=columns)
-            writer.writeheader()
-            writer.writerows(rows)
-        run("RED: deleted Russian caption", bank, broken_loc, 1)
+        for lang in ("en", "ru"):
+            with broken_loc.open("w", encoding="utf-8", newline="") as target:
+                writer = csv.DictWriter(target, fieldnames=columns)
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({**row, lang: ""} if row["key"] == key else row)
+            run(f"RED: deleted {lang} vote result caption", bank, broken_loc, 1,
+                f"vote.result: missing {lang} caption {key}")
         missing_file = json.loads(json.dumps(bank))
         missing_file["event-map"]["worker.alarm"]["clip"] = "absent.wav"
-        run("RED: missing real clip", missing_file, HERE / "a11y.csv", 1)
-        run("GREEN: committed bank with real clip checks", bank, HERE / "a11y.csv", 0)
+        run("RED: missing real clip", missing_file, LOC, 1)
+        run("GREEN: committed bank with real clip checks", bank, LOC, 0)
 
 
 if __name__ == "__main__":

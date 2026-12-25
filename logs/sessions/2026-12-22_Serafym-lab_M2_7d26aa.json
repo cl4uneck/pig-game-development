@@ -1,0 +1,96 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-22_Serafym-lab_M2_7d26aa",
+  "date": "2026-12-22",
+  "started_at": "2026-12-22T17:59:57.672566+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M2",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-22T18:15:33.264480+00:00",
+      "task_id": "ops-flow-blocker-2026-12-22",
+      "title": "Flow PR queue blocked by review state and expired leases",
+      "summary": "Startup checks passed: install-agent-guards fixed and verified ok:true; merge_inventory.py --check OK; flow.py doctor ok:true v1.6.0; 2/2 Unity slots free. All 16 Serafym-lab PRs (#1442, #1455, #1456, #1457, #1461–#1471, #1473) have GitHub CHANGES_REQUESTED from cl4uneck but remain in Flow status review; no Flow changes verdict was recorded because of Flow LEASE_EXPIRED. Tried resume+start on #1455 (M3-SIM-LITTER-END) and #1456 (M3-SIM-LITTER-RESUME): resume succeeded (fence: 1), origin/main merged locally (unpushed), and start was blocked with STALE_SHA because status is review rather than rework. Parallel resumes on #1442, #1457, #1462, and #1463 hit CAPACITY (2 active leases). Flow has zero regular ready tasks; SW-SLICE/SW-RETRO are service locks. Peer PRs have current-HEAD CHANGES_REQUESTED, merge conflicts, or require operator Flow 1.6.1 cutover (#1500).",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-22_Serafym-lab_M2_7d26aa:0:0",
+          "at": "2026-12-22T18:15:33.264480+00:00",
+          "role": "operations",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "estimated"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "antigravity",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "disabled",
+        "Antigravity 2": "disabled",
+        "Antigravity 3": "enabled",
+        "Antigravity 4": "disabled",
+        "Antigravity 5": "disabled",
+        "Claude 1": "disabled",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Codex 3": "disabled",
+        "Codex 4": "disabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "rates_date": "2026-12-22",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "needs-human-only",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-22T18:15:36.476718+00:00"
+}

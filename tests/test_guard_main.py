@@ -92,11 +92,14 @@ class PrePushHookTest(unittest.TestCase):
         self.git("remote", "set-url", "origin", url)
         (self.work / "tools").mkdir()
         validator = self.work / "tools/session_log_validator.py"
-        shutil.copy(REPO / "tools/session_log_validator.py", validator)
+        for name in ("session_log_validator.py", "session_usage.py", "t3_usage.py"):
+            shutil.copy(REPO / "tools" / name, self.work / "tools" / name)
         sid = "2026-12-13_c_M1_test"
         path = f"logs/sessions/{sid}.json"
         data = json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
-                               contributor="c", milestone="M1", swarm={"stop_reason": "done"}))
+                               contributor="c", milestone="M1", swarm={"stop_reason": "done"},
+                               started_at="2026-12-13T00:00:00+00:00", finished_at="2026-12-13T01:00:00+00:00",
+                               t3={"status": "not_installed"}))
 
         def git(*args):
             result = self.git(*args)
@@ -135,6 +138,18 @@ class PrePushHookTest(unittest.TestCase):
                 self.assertEqual((self.work / "lfs-input").read_text(), update)
 
         hook(ok=True)
+        for t3 in (None, {"status": "error"}, {"status": "unavailable"}, {"status": "collected"}):
+            bad_data = json.loads(data)
+            if t3 is None:
+                del bad_data["t3"]
+            else:
+                bad_data["t3"] = t3
+            hook(commit(json.dumps(bad_data)))
+        collected = json.loads(data)
+        collected["t3"] = {"status": "collected", "since": None, "snapshot": {
+            "version": 2, "handle": "c", "machine": "m-1234567890ab", "providers": {},
+            "rates_date": None, "fallback_date": "2026-12-01", "fallback_models": [], "daily": []}}
+        hook(commit(json.dumps(collected)), ok=True)
         hook(remote="fork")
         hook(target=url.replace("development", "base"))
         hook(target=url + ".evil")
@@ -328,7 +343,7 @@ ALLOWED = [
     "gh pr edit 12 --add-label accepted",
     "gh pr comment 12 --body '/accept'",
     "gh pr comment 12 --body '<!-- swarm:merge {\"pr\":12} -->'",
-    "python3 tools/swarm_claim.py claim 12",
+    "python3 tools/whoami.py --vendor openai",
     "tools/install-agent-guards --check",
     "gh pr edit 12 --add-label status:in-review",
     "git push origin claim-notes",
@@ -460,7 +475,7 @@ class GuardBashTest(unittest.TestCase):
         self.assertEqual(self.file_hook("Write", {"file_path": "/x/.git/hooks/pre-push"}), 2)
         self.assertEqual(self.file_hook("NotebookEdit", {"notebook_path": ".codex/x.ipynb"}), 2)
         for path in ("sim/Sim.Core/SimTick.cs", ".github/workflows/checks.yml",
-                     ".gitattributes", "tools/swarm_claim.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml",
+                     ".gitattributes", "tools/whoami.py", ".github/ISSUE_TEMPLATE/task.yml", "docs/team/machines.yaml",
                      # the merge script and the main audit are gone (12.12.2026)
                      "tools/merge.py", "tools/merge_policy.json", ".github/scripts/x.py",
                      "docs/team/audit-exceptions.txt"):
