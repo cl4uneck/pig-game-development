@@ -174,6 +174,9 @@ def manifest_errors(manifest):
 
     files = {item["path"]: item["sha256"] for item in manifest["files"]}
     for check in checks:
+        if check["id"] == "gate.scope" and (check["status"] != "pass" or check["exit"] != 0
+                                           or not check["required"] or check["impl"] != "ready"):
+            errors.append("gate.scope: expected a required ready check with pass and exit 0")
         if check["required"] and check["status"] in {"fail", "not_run", "needs_human"}:
             errors.append(f"{check['id']}: required check is {check['status']}")
         if check["status"] == "pass":
