@@ -4,6 +4,39 @@ namespace Sim.Core.Tests;
 
 public class CoopVoteSessionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UndefinedChoice_LeavesHashQueueAndSilenceDeadlineUnchanged(bool queued)
+    {
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(0, isNpc: false);
+        vote.SetParticipant(1, isNpc: false);
+        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, ForkZoneFlowCommit.ServiceTargetId)));
+        Assert.True(vote.CastVote(0, VoteChoice.Yes));
+        ulong before = vote.AppendParticipantHash(0);
+        Assert.False(queued ? vote.QueueVote(1, (VoteChoice)256, 1) : vote.CastVote(1, (VoteChoice)256));
+        Assert.Equal(before, vote.AppendParticipantHash(0));
+        Assert.Equal(VoteChoice.None, vote.GetVote(1));
+        Assert.Equal(VoteStatus.Active, vote.Step(989).Status);
+        Assert.Equal(VoteStatus.Passed, vote.Step(990).Status);
+    }
+
+    [Fact]
+    public void UndefinedCategory_CannotStartOrReplaceProposal()
+    {
+        var vote = new CoopVoteSession();
+        var invalid = new VoteProposal((VoteCategory)257, ForkZoneFlowCommit.ServiceTargetId);
+        Assert.False(vote.TryStartVote(invalid));
+        Assert.Equal(VoteStatus.Idle, vote.Status);
+        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, ForkZoneFlowCommit.ServiceTargetId)));
+        var before = vote.GetSnapshot();
+        Assert.False(vote.TryRevote(new VoteProposal((VoteCategory)(-1), "invalid")));
+        Assert.False(vote.TryStartVote(new[] { VoteCategory.StageTransition, invalid.Category }, "invalid"));
+        Assert.False(vote.TryRevote(new[] { VoteCategory.IrreversibleFork, invalid.Category }, "invalid"));
+        Assert.Equal(before, vote.GetSnapshot());
+    }
+
     [Fact]
     public void CategoryPriority_ResolvesHighestAndPreemptsLowerPriorityOnly()
     {

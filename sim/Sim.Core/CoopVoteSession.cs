@@ -332,6 +332,16 @@ namespace Sim.Core
             return true;
         }
 
+        /// <summary>Host confirmed the same seat returned. Keep its choice and silence window (F6).</summary>
+        public bool ReconnectParticipant(int playerSlot)
+        {
+            if (!_participants.TryGetValue(playerSlot, out ParticipantState state) || !state.Disconnected)
+                return false;
+
+            state.Disconnected = false;
+            return true;
+        }
+
         public bool IsAbstained(int playerSlot)
         {
             return _participants.TryGetValue(playerSlot, out ParticipantState state) && state.Abstained;
@@ -342,11 +352,26 @@ namespace Sim.Core
             return _participants.TryGetValue(playerSlot, out ParticipantState state) ? state.Choice : VoteChoice.None;
         }
 
+        private static bool ValidChoice(VoteChoice choice) =>
+            choice == VoteChoice.None || choice == VoteChoice.Yes || choice == VoteChoice.No;
+
+        private static bool ValidCategory(VoteCategory category) =>
+            category >= VoteCategory.StageTransition && category <= VoteCategory.IrreversibleSharedAction;
+
+        private static bool ValidCategories(IReadOnlyList<VoteCategory> categories)
+        {
+            if (categories == null || categories.Count == 0) return false;
+            for (int i = 0; i < categories.Count; i++)
+                if (!ValidCategory(categories[i])) return false;
+            return true;
+        }
+
         /// <summary>
         /// Starts a vote if idle or if the new proposal has strictly higher category priority than the active vote.
         /// </summary>
         public bool TryStartVote(VoteProposal proposal)
         {
+            if (!ValidCategory(proposal.Category)) return false;
             if (Status == VoteStatus.Active && !HasHigherPriority(proposal.Category, CurrentProposal.Category))
             {
                 return false;
@@ -358,6 +383,7 @@ namespace Sim.Core
 
         public bool TryStartVote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
         {
+            if (!ValidCategories(matchingCategories)) return false;
             VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
             return TryStartVote(new VoteProposal(resolved, targetId));
         }
@@ -368,6 +394,7 @@ namespace Sim.Core
         /// </summary>
         public bool TryRevote(VoteProposal proposal)
         {
+            if (!ValidCategory(proposal.Category)) return false;
             if (Status != VoteStatus.Active) return false;
             if (HasHigherPriority(CurrentProposal.Category, proposal.Category))
             {
@@ -380,6 +407,7 @@ namespace Sim.Core
 
         public bool TryRevote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
         {
+            if (!ValidCategories(matchingCategories)) return false;
             VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
             return TryRevote(new VoteProposal(resolved, targetId));
         }
@@ -402,6 +430,7 @@ namespace Sim.Core
         /// </summary>
         public bool CastVote(int playerSlot, VoteChoice choice)
         {
+            if (!ValidChoice(choice)) return false;
             if (!CanAcceptVote(playerSlot, out ParticipantState state)) return false;
             if (choice == VoteChoice.None && state.Choice == VoteChoice.None && !state.Abstained) return false;
 
@@ -420,6 +449,7 @@ namespace Sim.Core
         /// </summary>
         public bool QueueVote(int playerSlot, VoteChoice choice, long tick)
         {
+            if (!ValidChoice(choice)) return false;
             if (tick <= _currentTick) return false;
             if (!CanAcceptVote(playerSlot, out _)) return false;
 
@@ -500,12 +530,7 @@ namespace Sim.Core
                 OpenedAtTick);
         }
 
-        // A new gathering must not inherit a terminal vote, even if its roster changed.
-        internal void ResetCompletedVote()
-        {
-            if (Status == VoteStatus.Cancelled || Status == VoteStatus.Passed)
-                ResetProposal(default, VoteStatus.Idle);
-        }
+        internal void ResetForGathering() => ResetProposal(default, VoteStatus.Idle);
 
         private void StartProposal(VoteProposal proposal) => ResetProposal(proposal, VoteStatus.Active);
 

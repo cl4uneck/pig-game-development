@@ -13,8 +13,44 @@ public class ForkZoneFlowCommitTests
     public void PublicApi_DoesNotExposeMutableForkState()
     {
         var api = typeof(ForkZoneFlowCommit);
+        Assert.DoesNotContain(api.GetMethods(), method => method.ReturnType == typeof(CoopVoteSession));
+        Assert.DoesNotContain(api.GetFields(), field => field.FieldType == typeof(CoopVoteSession));
         Assert.DoesNotContain(api.GetMethods(), method => method.ReturnType == typeof(IrreversibleForkState));
         Assert.DoesNotContain(api.GetFields(), field => field.FieldType == typeof(IrreversibleForkState));
+    }
+
+    [Fact]
+    public void Solo_OutsideProposalCannotCommitOnGatheringTick()
+    {
+        var commit = SoloCommit(out _);
+        Assert.False(commit.ChooseBranch(0, Service));
+        Assert.False(commit.TryRevote(0, Service));
+        Assert.False(commit.QueueBranchChoice(0, Service, 1));
+        commit.Step(89);
+        commit.SetInSafeZone(0, true);
+        var gathered = commit.Step(90);
+        Assert.True(gathered.Opened);
+        Assert.False(gathered.Committed);
+        Assert.Equal(VoteStatus.Idle, gathered.Vote.Status);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.False(commit.Step(179).Committed);
+        Assert.True(commit.Step(180).Committed);
+    }
+
+    [Fact]
+    public void Regather_ConfirmedReturningHumanCanObject()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.DisconnectParticipant(1));
+        commit.SetInSafeZone(1, false);
+        Assert.Equal(VoteStatus.Cancelled, commit.Step(1).Vote.Status);
+        Assert.True(commit.ReconnectParticipant(1));
+        Assert.False(commit.ChooseBranch(1, Yard));
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.Step(2).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Yard));
+        Assert.False(commit.Step(992).Committed);
     }
 
     [Fact]
@@ -22,15 +58,15 @@ public class ForkZoneFlowCommitTests
     {
         var commit = CoopCommit(2, out _);
         Assert.True(commit.Step(0).Opened);
-        Assert.True(commit.VoteSession.DisconnectParticipant(1));
-        Assert.True(commit.VoteSession.IsEligibleVoter(1));
+        Assert.True(commit.DisconnectParticipant(1));
+        Assert.True(commit.IsEligibleVoter(1));
 
         Assert.False(commit.ChooseBranch(1, Service));
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
 
         Assert.True(commit.ChooseBranch(0, Yard));
-        Assert.Equal(ForkZoneFlowCommit.YardTargetId, commit.VoteSession.CurrentProposal.TargetId);
-        Assert.Equal(VoteChoice.Yes, commit.VoteSession.GetVote(0));
+        Assert.Equal(ForkZoneFlowCommit.YardTargetId, commit.Vote.Proposal.TargetId);
+        Assert.Equal(VoteChoice.Yes, commit.GetVote(0));
     }
 
     [Fact]
@@ -45,9 +81,9 @@ public class ForkZoneFlowCommitTests
         Assert.False(commit.IsOpened);
         Assert.False(commit.IsLocked);
         Assert.Equal(RunFlowState.StageDay, commit.Flow.State);
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
         Assert.False(commit.ChooseBranch(0, Service));
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
     }
 
     [Fact]
@@ -69,7 +105,7 @@ public class ForkZoneFlowCommitTests
         Assert.False(commit.IsLocked);
 
         Assert.True(commit.ChooseBranch(0, Service));
-        VoteSnapshot active = commit.VoteSession.GetSnapshot();
+        VoteSnapshot active = commit.Vote;
         Assert.Equal(VoteStatus.Active, active.Status);
         Assert.Equal(VoteCategory.IrreversibleFork, active.Proposal.Category);
         Assert.Equal(FeedYard + ":service", active.Proposal.TargetId);
@@ -79,7 +115,7 @@ public class ForkZoneFlowCommitTests
         var beforePass = commit.Step(CoopVoteSession.UnanimousCountdownTicks - 1);
         Assert.False(beforePass.Committed);
         Assert.Null(beforePass.ResolveStep);
-        Assert.Equal(VoteStatus.Active, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Active, commit.Vote.Status);
         Assert.False(commit.IsLocked);
         Assert.Equal(RunFlowState.ForkVote, commit.Flow.State);
 
@@ -91,7 +127,7 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(RunFlowState.StageDay, resolveStep.Snapshot.State);
         Assert.Equal(new[] { RunFlowOutput.ForkActionApplied }, resolveStep.Outputs);
         Assert.Equal(RunFlowState.StageDay, commit.Flow.State);
-        Assert.Equal(VoteStatus.Passed, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Passed, commit.Vote.Status);
         Assert.Equal(Service, commit.LockedBranchId);
         Assert.True(commit.IsBranchOpen(Service));
         Assert.False(commit.IsBranchOpen(Yard));
@@ -138,11 +174,11 @@ public class ForkZoneFlowCommitTests
         Assert.True(partial.IsNoOp);
         Assert.False(commit.IsOpened);
         Assert.Equal(RunFlowState.StageDay, commit.Flow.State);
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
         Assert.False(commit.ChooseBranch(0, Service));
         Assert.False(commit.ChooseBranch(2, Service));
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
-        Assert.False(commit.VoteSession.IsEligibleVoter(2));
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
+        Assert.False(commit.IsEligibleVoter(2));
 
         commit.SetInSafeZone(1, true);
         Assert.True(commit.AllActivePlayersInSafeZone);
@@ -161,7 +197,7 @@ public class ForkZoneFlowCommitTests
         Assert.True(gathered.Opened);
 
         Assert.True(commit.ChooseBranch(0, Yard));
-        VoteSnapshot oneYes = commit.VoteSession.GetSnapshot();
+        VoteSnapshot oneYes = commit.Vote;
         Assert.Equal(VoteStatus.Active, oneYes.Status);
         Assert.Equal(FeedYard + ":yard", oneYes.Proposal.TargetId);
         Assert.Equal(1, oneYes.YesCount);
@@ -170,7 +206,7 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(0, oneYes.RemainingCountdownTicks);
 
         Assert.True(commit.ChooseBranch(1, Yard));
-        VoteSnapshot bothYes = commit.VoteSession.GetSnapshot();
+        VoteSnapshot bothYes = commit.Vote;
         Assert.Equal(2, bothYes.YesCount);
         Assert.Equal(VoteCountdownMode.Unanimous, bothYes.CountdownMode);
         Assert.Equal(CoopVoteSession.UnanimousCountdownTicks, bothYes.RemainingCountdownTicks);
@@ -196,7 +232,7 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.ChooseBranch(0, Service));
         Assert.True(commit.ChooseBranch(1, Yard));
 
-        VoteSnapshot tie = commit.VoteSession.GetSnapshot();
+        VoteSnapshot tie = commit.Vote;
         Assert.Equal(VoteStatus.Active, tie.Status);
         Assert.Equal(FeedYard + ":service", tie.Proposal.TargetId);
         Assert.Equal(1, tie.YesCount);
@@ -205,14 +241,14 @@ public class ForkZoneFlowCommitTests
 
         var stuck = commit.Step(CoopVoteSession.SilenceTimeoutTicks + 600);
         Assert.True(stuck.IsNoOp);
-        Assert.Equal(VoteStatus.Active, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Active, commit.Vote.Status);
         Assert.False(commit.IsLocked);
         Assert.Equal(RunFlowState.ForkVote, commit.Flow.State);
         Assert.False(commit.IsBranchOpen(Service));
         Assert.False(commit.IsBranchOpen(Yard));
 
         Assert.True(commit.ChooseBranch(1, Service));
-        VoteSnapshot agreed = commit.VoteSession.GetSnapshot();
+        VoteSnapshot agreed = commit.Vote;
         Assert.Equal(2, agreed.YesCount);
         Assert.Equal(VoteCountdownMode.Unanimous, agreed.CountdownMode);
 
@@ -254,11 +290,11 @@ public class ForkZoneFlowCommitTests
         Assert.False(commit.ChooseBranch(0, Service));
         Assert.False(commit.ChooseBranch(0, Yard));
 
-        Assert.True(commit.VoteSession.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, FeedYard + ":yard")));
-        Assert.True(commit.VoteSession.CastVote(0, VoteChoice.Yes));
+        Assert.False(commit.TryRevote(0, Yard));
+        Assert.False(commit.QueueBranchChoice(0, Yard, 100));
         var revisited = commit.Step(CoopVoteSession.UnanimousCountdownTicks + 2 + CoopVoteSession.UnanimousCountdownTicks);
         Assert.True(revisited.IsNoOp);
-        Assert.Equal(VoteStatus.Passed, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Passed, commit.Vote.Status);
         Assert.Equal(Service, commit.LockedBranchId);
         Assert.True(commit.IsBranchOpen(Service));
         Assert.False(commit.IsBranchOpen(Yard));
@@ -272,7 +308,7 @@ public class ForkZoneFlowCommitTests
         commit.SetInSafeZone(0, true);
         Assert.True(commit.Step(0).Opened);
         Assert.True(commit.ChooseBranch(0, Yard));
-        Assert.True(commit.VoteSession.CancelVote());
+        Assert.True(commit.CancelVote());
 
         var cancelled = commit.Step(1);
 
@@ -313,7 +349,7 @@ public class ForkZoneFlowCommitTests
         commit.SetInSafeZone(0, true);
         Assert.True(commit.Step(0).Opened);
         Assert.True(commit.ChooseBranch(0, Yard));
-        Assert.True(commit.VoteSession.CancelVote());
+        Assert.True(commit.CancelVote());
         Assert.Equal(RunFlowState.StageDay, commit.Step(1).Flow.State);
 
         commit.SetInSafeZone(0, false);
@@ -333,7 +369,7 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.ChooseBranch(1, Yard));
         Assert.True(commit.ChooseBranch(2, Service));
 
-        VoteSnapshot snap = commit.VoteSession.GetSnapshot();
+        VoteSnapshot snap = commit.Vote;
         Assert.Equal(VoteCountdownMode.Slow, snap.CountdownMode);
         Assert.Equal(CoopVoteSession.SlowCountdownTicks, snap.RemainingCountdownTicks);
 
@@ -358,7 +394,7 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.ChooseBranch(1, Yard));
         Assert.True(commit.ChooseBranch(2, Yard));
 
-        VoteSnapshot snap = commit.VoteSession.GetSnapshot();
+        VoteSnapshot snap = commit.Vote;
         Assert.Equal(VoteStatus.Active, snap.Status);
         Assert.Equal(FeedYard + ":service", snap.Proposal.TargetId);
         Assert.Equal(1, snap.YesCount);
@@ -385,7 +421,7 @@ public class ForkZoneFlowCommitTests
         commit.SetInSafeZone(1, false);
         Assert.False(commit.AllActivePlayersInSafeZone);
         Assert.False(commit.ChooseBranch(0, Service));
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
 
         var lost = commit.Step(1);
         Assert.False(lost.Committed);
@@ -412,14 +448,14 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.Step(0).Opened);
         Assert.True(commit.ChooseBranch(0, Service));
         Assert.True(commit.ChooseBranch(1, Service));
-        Assert.Equal(VoteStatus.Active, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Active, commit.Vote.Status);
 
         commit.SetInSafeZone(1, false);
         var cancelled = commit.Step(CoopVoteSession.UnanimousCountdownTicks);
         Assert.False(cancelled.Committed);
         Assert.NotNull(cancelled.ResolveStep);
         Assert.Equal(RunFlowState.StageDay, commit.Flow.State);
-        Assert.Equal(VoteStatus.Cancelled, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Cancelled, commit.Vote.Status);
         Assert.False(commit.IsLocked);
     }
 
@@ -433,12 +469,11 @@ public class ForkZoneFlowCommitTests
 
         var noYes = CoopCommit(2, out _);
         Assert.True(noYes.Step(0).Opened);
-        Assert.True(noYes.VoteSession.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, FeedYard + ":service")));
-        Assert.True(noYes.VoteSession.CastVote(0, VoteChoice.No));
-        Assert.True(noYes.VoteSession.CastVote(1, VoteChoice.Yes));
+        Assert.True(noYes.ChooseBranch(1, Service));
+        Assert.True(noYes.ChooseBranch(0, Yard));
 
-        Assert.Equal(yesNo.VoteSession.GetSnapshot().YesCount, noYes.VoteSession.GetSnapshot().YesCount);
-        Assert.Equal(yesNo.VoteSession.GetSnapshot().NoCount, noYes.VoteSession.GetSnapshot().NoCount);
+        Assert.Equal(yesNo.Vote.YesCount, noYes.Vote.YesCount);
+        Assert.Equal(yesNo.Vote.NoCount, noYes.Vote.NoCount);
         Assert.NotEqual(yesNo.ComputeHash(), noYes.ComputeHash());
     }
 
@@ -494,18 +529,117 @@ public class ForkZoneFlowCommitTests
     public void CancelledProposal_CannotRestartBeforeResolution()
     {
         var commit = OpenServiceVote();
-        Assert.True(commit.VoteSession.CancelVote());
+        Assert.True(commit.CancelVote());
         Assert.False(commit.ChooseBranch(1, Yard));
+        Assert.False(commit.TryRevote(1, Yard));
+        Assert.False(commit.QueueBranchChoice(1, Yard, 1));
         Assert.Equal(RunFlowState.StageDay, commit.Step(1).Flow.State);
     }
 
     [Fact]
-    public void ChooseBranch_CannotCastIntoHigherPriorityVote()
+    public void Revote_ReverseConsensusNeedsNewChoicesAndFullCountdown()
     {
         var commit = OpenServiceVote();
-        Assert.True(commit.VoteSession.TryStartVote(new VoteProposal(VoteCategory.StageTransition, "next")));
+        Assert.True(commit.ChooseBranch(1, Service));
+        commit.Step(89);
+        Assert.True(commit.QueueBranchChoice(1, Service, 90));
+        Assert.True(commit.TryRevote(1, Yard));
+        Assert.Equal(ForkZoneFlowCommit.YardTargetId, commit.Vote.Proposal.TargetId);
+        Assert.Equal(2, commit.Vote.SilentCount);
+        Assert.Equal(0, commit.Vote.RemainingCountdownTicks);
+        Assert.True(commit.ChooseBranch(1, Yard));
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.False(commit.Step(178).Committed);
+        Assert.True(commit.Step(179).Committed);
+        Assert.Equal(Yard, commit.LockedBranchId);
+    }
+
+    [Fact]
+    public void InvalidInputsAndLostGatheringCannotChangeVote()
+    {
+        var commit = OpenServiceVote();
+        ulong before = commit.ComputeHash();
+        Assert.False(commit.TryRevote(1, "other"));
+        Assert.False(commit.QueueBranchChoice(1, "other", 1));
+        Assert.False(commit.TryRevote(2, Yard));
+        Assert.False(commit.QueueBranchChoice(2, Yard, 1));
+        Assert.Equal(before, commit.ComputeHash());
+        commit.SetInSafeZone(1, false);
+        Assert.False(commit.WithdrawVote(0));
+        Assert.False(commit.TryRevote(0, Yard));
+        Assert.False(commit.QueueBranchChoice(0, Yard, 1));
+    }
+
+    [Theory]
+    [InlineData(900)]
+    [InlineData(990)]
+    public void QueuedOpposition_PrecedesTimeoutAndCommit(int tick)
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.QueueBranchChoice(1, Yard, tick));
+        var result = commit.Step(990);
+        Assert.False(result.Committed);
+        Assert.Equal(1, result.Vote.NoCount);
+        Assert.Equal(VoteCountdownMode.None, result.Vote.CountdownMode);
+    }
+
+    [Fact]
+    public void Regather_StillAwayGuestCannotVoteWithoutConfirmedReturn()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.DisconnectParticipant(1));
+        commit.SetInSafeZone(1, false);
+        commit.Step(1);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.Step(2).Opened);
+        Assert.True(commit.IsDisconnected(1));
+        Assert.True(commit.ChooseBranch(0, Service));
         Assert.False(commit.ChooseBranch(1, Yard));
-        Assert.Equal(VoteChoice.None, commit.VoteSession.GetVote(1));
+        Assert.False(commit.TryRevote(1, Yard));
+        Assert.False(commit.QueueBranchChoice(1, Yard, 3));
+        Assert.True(commit.Step(992).Committed);
+    }
+
+    [Fact]
+    public void ReturnMidVote_DropsQueuedInputButKeepsPriorOpposition()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.ChooseBranch(1, Yard));
+        Assert.True(commit.QueueBranchChoice(1, Service, 2));
+        Assert.True(commit.DisconnectParticipant(1));
+        Assert.False(commit.WithdrawVote(1));
+        commit.Step(1);
+        Assert.True(commit.ReconnectParticipant(1));
+        Assert.False(commit.ReconnectParticipant(1));
+        Assert.False(commit.ReconnectParticipant(2));
+        Assert.False(commit.Step(990).Committed);
+        Assert.Equal(VoteChoice.No, commit.GetVote(1));
+        Assert.True(commit.ChooseBranch(1, Service));
+        Assert.True(commit.Step(1080).Committed);
+    }
+
+    [Fact]
+    public void ReturnMidVote_KeepsOriginalSilenceDeadline()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.DisconnectParticipant(1));
+        commit.Step(899);
+        Assert.True(commit.ReconnectParticipant(1));
+        Assert.Equal(1, commit.Step(900).Vote.AbstainedCount);
+        Assert.True(commit.Step(990).Committed);
+    }
+
+    [Fact]
+    public void FourPlayers_OnlyThreeVotesStartMajorityCountdown()
+    {
+        var commit = OpenServiceVote(4);
+        Assert.True(commit.ChooseBranch(1, Service));
+        Assert.Equal(VoteCountdownMode.None, commit.Step(300).Vote.CountdownMode);
+        Assert.True(commit.ChooseBranch(2, Service));
+        Assert.Equal(VoteCountdownMode.Slow, commit.Vote.CountdownMode);
+        Assert.False(commit.Step(599).Committed);
+        Assert.True(commit.Step(600).Committed);
     }
 
     [Fact]
@@ -529,8 +663,8 @@ public class ForkZoneFlowCommitTests
         silent.Step(100);
         withdrawn.Step(100);
         Assert.True(withdrawn.ChooseBranch(1, Yard));
-        Assert.True(withdrawn.VoteSession.CastVote(1, VoteChoice.None));
-        Assert.Equal(silent.VoteSession.GetSnapshot(), withdrawn.VoteSession.GetSnapshot());
+        Assert.True(withdrawn.WithdrawVote(1));
+        Assert.Equal(silent.Vote, withdrawn.Vote);
         Assert.NotEqual(silent.ComputeHash(), withdrawn.ComputeHash());
 
         const int deadline = CoopVoteSession.SilenceTimeoutTicks + CoopVoteSession.UnanimousCountdownTicks;
@@ -547,19 +681,19 @@ public class ForkZoneFlowCommitTests
             var commit = OpenServiceVote(3);
             commit.Step(100);
             Assert.True(commit.ChooseBranch(lateSlot, Yard));
-            Assert.True(commit.VoteSession.CastVote(lateSlot, VoteChoice.None));
+            Assert.True(commit.WithdrawVote(lateSlot));
             Assert.Equal(1, commit.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.AbstainedCount);
-            Assert.True(commit.VoteSession.CancelVote());
+            Assert.True(commit.CancelVote());
             return commit;
         }
 
         var a = CancelWithOneAbstention(1);
         var b = CancelWithOneAbstention(2);
-        Assert.Equal(a.VoteSession.GetSnapshot(), b.VoteSession.GetSnapshot());
+        Assert.Equal(a.Vote, b.Vote);
         for (int slot = 0; slot < 3; slot++)
-            Assert.Equal(a.VoteSession.GetVote(slot), b.VoteSession.GetVote(slot));
-        Assert.False(a.VoteSession.IsAbstained(1));
-        Assert.True(b.VoteSession.IsAbstained(1));
+            Assert.Equal(a.GetVote(slot), b.GetVote(slot));
+        Assert.False(a.IsAbstained(1));
+        Assert.True(b.IsAbstained(1));
         Assert.NotEqual(a.ComputeHash(), b.ComputeHash());
     }
 
@@ -568,9 +702,9 @@ public class ForkZoneFlowCommitTests
     {
         var commit = OpenServiceVote();
         ulong initial = commit.ComputeHash();
-        Assert.True(commit.VoteSession.QueueVote(1, VoteChoice.No, 30));
+        Assert.True(commit.QueueBranchChoice(1, Yard, 30));
         Assert.NotEqual(initial, commit.ComputeHash());
-        Assert.True(commit.VoteSession.DisconnectParticipant(1));
+        Assert.True(commit.DisconnectParticipant(1));
         Assert.NotEqual(initial, commit.ComputeHash());
         Assert.False(commit.ChooseBranch(1, Service));
     }
@@ -627,12 +761,12 @@ public class ForkZoneFlowCommitTests
         Assert.False(commit.ChooseBranch(0, "fork.m3.feed_yard:service"));
         Assert.False(commit.ChooseBranch(1, Service));
         Assert.False(commit.ChooseBranch(5, Service));
-        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+        Assert.Equal(VoteStatus.Idle, commit.Vote.Status);
 
         Assert.True(commit.ChooseBranch(0, Yard));
-        Assert.Equal(VoteStatus.Active, commit.VoteSession.Status);
-        Assert.Equal(VoteCategory.IrreversibleFork, commit.VoteSession.CurrentProposal.Category);
-        Assert.Equal(FeedYard + ":yard", commit.VoteSession.CurrentProposal.TargetId);
+        Assert.Equal(VoteStatus.Active, commit.Vote.Status);
+        Assert.Equal(VoteCategory.IrreversibleFork, commit.Vote.Proposal.Category);
+        Assert.Equal(FeedYard + ":yard", commit.Vote.Proposal.TargetId);
     }
 
     [Fact]

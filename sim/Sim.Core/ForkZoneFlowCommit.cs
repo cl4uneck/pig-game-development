@@ -58,7 +58,7 @@ namespace Sim.Core
         private bool _gathered;
 
         public RunFlowSnapshot Flow { get; private set; }
-        public CoopVoteSession VoteSession => _vote;
+        public VoteSnapshot Vote => _vote.GetSnapshot();
         public string LockedBranchId => _fork.LockedBranchId;
         public bool IsOpened => _fork.IsOpened;
         public bool IsLocked => _fork.IsLocked;
@@ -111,34 +111,54 @@ namespace Sim.Core
                 _gathered = false;
         }
 
-        /// <summary>
-        /// Player picks a branch once the fork is open. Opens the irreversible_fork vote for that branch
-        /// target when no vote is running, otherwise votes for the active proposal's target if it matches
-        /// the chosen branch and against it if the player chose the other branch. Refused before the fork
-        /// opens and after a branch is locked.
-        /// </summary>
+        public bool IsEligibleVoter(int playerSlot) => _vote.IsEligibleVoter(playerSlot);
+        public bool IsDisconnected(int playerSlot) => _vote.IsDisconnected(playerSlot);
+        public bool IsAbstained(int playerSlot) => _vote.IsAbstained(playerSlot);
+        public VoteChoice GetVote(int playerSlot) => _vote.GetVote(playerSlot);
+
+        public bool DisconnectParticipant(int playerSlot) => _vote.DisconnectParticipant(playerSlot);
+
+        /// <summary>Confirm same-seat return independently of position. Voting still requires gathering.</summary>
+        public bool ReconnectParticipant(int playerSlot) => _vote.ReconnectParticipant(playerSlot);
+
+        private bool CanChoose(int playerSlot) =>
+            _gathered && Flow.State == RunFlowState.ForkVote && _fork.IsOpened && !_fork.IsLocked &&
+            AllActivePlayersInSafeZone && _inSafeZone.Contains(playerSlot) && !_vote.IsDisconnected(playerSlot);
+
+        /// <summary>The first choice proposes a branch. Later choices support or oppose that proposal.</summary>
         public bool ChooseBranch(int playerSlot, string branchId)
         {
-            if (!_fork.IsOpened || _fork.IsLocked) return false;
-            if (!_gathered || Flow.State != RunFlowState.ForkVote) return false;
-            if (!AllActivePlayersInSafeZone) return false;
             string? target = BranchTarget(branchId);
-            if (target == null) return false;
-            if (!_vote.IsEligibleVoter(playerSlot) || _vote.IsDisconnected(playerSlot)) return false;
-            if (_vote.Status == VoteStatus.Idle)
-            {
-                if (!_vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, target)))
-                    return false;
-            }
-
-            VoteProposal proposal = _vote.CurrentProposal;
-            if (_vote.Status != VoteStatus.Active || proposal.Category != VoteCategory.IrreversibleFork ||
-                (proposal.TargetId != ServiceTargetId && proposal.TargetId != YardTargetId))
+            if (target == null || !CanChoose(playerSlot)) return false;
+            if (_vote.Status == VoteStatus.Idle &&
+                !_vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, target)))
                 return false;
 
-            bool forTarget = string.Equals(proposal.TargetId, target, StringComparison.Ordinal);
-            return _vote.CastVote(playerSlot, forTarget ? VoteChoice.Yes : VoteChoice.No);
+            return _vote.CastVote(playerSlot, ChoiceFor(target));
         }
+
+        private VoteChoice ChoiceFor(string target) =>
+            _vote.CurrentProposal.TargetId == target ? VoteChoice.Yes : VoteChoice.No;
+
+        /// <summary>Queue input for the active proposal only. Cancellation and revote discard it.</summary>
+        public bool QueueBranchChoice(int playerSlot, string branchId, long tick)
+        {
+            string? target = BranchTarget(branchId);
+            return target != null && CanChoose(playerSlot) && _vote.QueueVote(playerSlot, ChoiceFor(target), tick);
+        }
+
+        public bool WithdrawVote(int playerSlot) =>
+            CanChoose(playerSlot) && _vote.CastVote(playerSlot, VoteChoice.None);
+
+        /// <summary>Start a fresh proposal without carrying over any choices, including the initiator's.</summary>
+        public bool TryRevote(int playerSlot, string branchId)
+        {
+            string? target = BranchTarget(branchId);
+            return target != null && CanChoose(playerSlot) &&
+                _vote.TryRevote(new VoteProposal(VoteCategory.IrreversibleFork, target));
+        }
+
+        public bool CancelVote() => _vote.CancelVote();
 
         /// <summary>
         /// Opens the fork and moves RunFlow through ForkZoneGathered when the zone just completed.
@@ -161,7 +181,7 @@ namespace Sim.Core
             if (!zoneStep.Accepted)
                 return new ForkZoneFlowCommitResult(Flow, vote);
 
-            _vote.ResetCompletedVote();
+            _vote.ResetForGathering();
             _fork.TryOpen(allActivePlayersInSafeArea: true);
             Flow = zoneStep.Snapshot;
             _gathered = true;
