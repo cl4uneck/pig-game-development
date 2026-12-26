@@ -56,7 +56,6 @@ namespace Sim.Core
         private readonly SortedSet<int> _inSafeZone = new SortedSet<int>();
         private long _tick;
         private bool _gathered;
-        private VoteSnapshot? _resolvedVote;
 
         public RunFlowSnapshot Flow { get; private set; }
         public IrreversibleForkState Fork => _fork;
@@ -89,7 +88,7 @@ namespace Sim.Core
             if (isNpc || !isActive)
             {
                 _activePlayers.Remove(playerSlot);
-                if (!isActive) _inSafeZone.Remove(playerSlot);
+                _inSafeZone.Remove(playerSlot);
                 ResetGatherIfIncomplete();
                 return;
             }
@@ -100,14 +99,16 @@ namespace Sim.Core
         /// <summary>Reports whether the player is inside the safe zone of node feed_yard.choice.</summary>
         public void SetInSafeZone(int playerSlot, bool inSafeZone)
         {
-            if (inSafeZone) _inSafeZone.Add(playerSlot);
+            if (inSafeZone && _activePlayers.Contains(playerSlot)) _inSafeZone.Add(playerSlot);
             else _inSafeZone.Remove(playerSlot);
             ResetGatherIfIncomplete();
         }
 
         private void ResetGatherIfIncomplete()
         {
-            if (Flow.State == RunFlowState.StageDay && !AllActivePlayersInSafeZone)
+            // Latch every exit until Step resolves the old gathering. Returning between
+            // ticks must not allow the old countdown to commit.
+            if (!AllActivePlayersInSafeZone)
                 _gathered = false;
         }
 
@@ -120,20 +121,23 @@ namespace Sim.Core
         public bool ChooseBranch(int playerSlot, string branchId)
         {
             if (!_fork.IsOpened || _fork.IsLocked) return false;
-            if (Flow.State != RunFlowState.ForkVote) return false;
+            if (!_gathered || Flow.State != RunFlowState.ForkVote) return false;
             if (!AllActivePlayersInSafeZone) return false;
             string? target = BranchTarget(branchId);
             if (target == null) return false;
-            if (!_vote.IsEligibleVoter(playerSlot)) return false;
-            if (_vote.Status == VoteStatus.Passed) return false;
-
-            if (_vote.Status == VoteStatus.Idle || _vote.Status == VoteStatus.Cancelled)
+            if (!_vote.IsEligibleVoter(playerSlot) || _vote.IsDisconnected(playerSlot)) return false;
+            if (_vote.Status == VoteStatus.Idle)
             {
                 if (!_vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, target)))
                     return false;
             }
 
-            bool forTarget = string.Equals(_vote.CurrentProposal.TargetId, target, StringComparison.Ordinal);
+            VoteProposal proposal = _vote.CurrentProposal;
+            if (_vote.Status != VoteStatus.Active || proposal.Category != VoteCategory.IrreversibleFork ||
+                (proposal.TargetId != ServiceTargetId && proposal.TargetId != YardTargetId))
+                return false;
+
+            bool forTarget = string.Equals(proposal.TargetId, target, StringComparison.Ordinal);
             return _vote.CastVote(playerSlot, forTarget ? VoteChoice.Yes : VoteChoice.No);
         }
 
@@ -158,6 +162,7 @@ namespace Sim.Core
             if (!zoneStep.Accepted)
                 return new ForkZoneFlowCommitResult(Flow, vote);
 
+            _vote.ResetCompletedVote();
             _fork.TryOpen(allActivePlayersInSafeArea: true);
             Flow = zoneStep.Snapshot;
             _gathered = true;
@@ -179,14 +184,10 @@ namespace Sim.Core
             RunFlowStep? zoneStep = gathered.ZoneStep;
             bool opened = gathered.Opened;
 
-            bool zoneLostBeforeCommit = !_fork.IsLocked && Flow.State == RunFlowState.ForkVote && !AllActivePlayersInSafeZone;
+            bool voting = !_fork.IsLocked && Flow.State == RunFlowState.ForkVote;
+            bool zoneLostBeforeCommit = voting && !_gathered;
             if (zoneLostBeforeCommit)
-            {
-                _gathered = false;
-                if (_vote.Status == VoteStatus.Active)
-                    _vote.CancelVote();
-                _resolvedVote = _vote.GetSnapshot();
-            }
+                _vote.CancelVote();
 
             if (tick > _tick)
             {
@@ -197,43 +198,20 @@ namespace Sim.Core
             RunFlowStep? resolveStep = null;
             bool committed = false;
 
-            if (zoneLostBeforeCommit)
+            VoteSnapshot snapshot = _vote.GetSnapshot();
+            if (voting && (zoneLostBeforeCommit || snapshot.Status == VoteStatus.Passed ||
+                           snapshot.Status == VoteStatus.Cancelled))
             {
-                RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(false));
+                committed = !zoneLostBeforeCommit && FeedYardVoteCommit.TryCommit(_fork, snapshot);
+                RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(committed));
                 if (resolved.Accepted)
                 {
                     Flow = resolved.Snapshot;
                     resolveStep = resolved;
                 }
             }
-            else if (!_fork.IsLocked && Flow.State == RunFlowState.ForkVote)
-            {
-                VoteSnapshot snapshot = _vote.GetSnapshot();
-                bool alreadyResolved = _resolvedVote.HasValue && SameVote(_resolvedVote.Value, snapshot);
-                if (!alreadyResolved && snapshot.Status == VoteStatus.Passed)
-                {
-                    _resolvedVote = snapshot;
-                    if (FeedYardVoteCommit.TryCommit(_fork, snapshot)) committed = true;
-                    RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(committed));
-                    if (resolved.Accepted)
-                    {
-                        Flow = resolved.Snapshot;
-                        resolveStep = resolved;
-                    }
-                }
-                else if (!alreadyResolved && snapshot.Status == VoteStatus.Cancelled)
-                {
-                    _resolvedVote = snapshot;
-                    RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(false));
-                    if (resolved.Accepted)
-                    {
-                        Flow = resolved.Snapshot;
-                        resolveStep = resolved;
-                    }
-                }
-            }
 
-            return new ForkZoneFlowCommitResult(Flow, _vote.GetSnapshot(), zoneStep, resolveStep, opened, committed);
+            return new ForkZoneFlowCommitResult(Flow, snapshot, zoneStep, resolveStep, opened, committed);
         }
 
         /// <summary>True only for the locked branch; the other branch stays closed until the end of the stage.</summary>
@@ -287,28 +265,15 @@ namespace Sim.Core
             {
                 BinaryPrimitives.WriteInt32LittleEndian(buf, slot);
                 BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), _inSafeZone.Contains(slot) ? 1 : 0);
-                buf[8] = (byte)_vote.GetVote(slot);
-                buf[9] = _vote.IsAbstained(slot) ? (byte)1 : (byte)0;
-                buf[10] = 0;
-                buf[11] = 0;
-                hash = StableHash.Fnv1a64(buf.Slice(0, 12), hash);
+                hash = StableHash.Fnv1a64(buf.Slice(0, 8), hash);
             }
 
+            hash = _vote.AppendParticipantHash(hash);
+            hash = _fork.AppendPassageHash(hash);
             BinaryPrimitives.WriteInt64LittleEndian(buf, _tick);
             hash = StableHash.Fnv1a64(buf.Slice(0, 8), hash);
             return hash;
         }
-
-        private static bool SameVote(VoteSnapshot a, VoteSnapshot b) =>
-            a.Status == b.Status &&
-            a.Proposal.Equals(b.Proposal) &&
-            a.OpenedAtTick == b.OpenedAtTick &&
-            a.EligibleCount == b.EligibleCount &&
-            a.VotingPoolCount == b.VotingPoolCount &&
-            a.YesCount == b.YesCount &&
-            a.NoCount == b.NoCount &&
-            a.SilentCount == b.SilentCount &&
-            a.AbstainedCount == b.AbstainedCount;
 
         private static string? BranchTarget(string? branchId)
         {

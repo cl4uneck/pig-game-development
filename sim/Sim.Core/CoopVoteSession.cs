@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 
 namespace Sim.Core
@@ -115,7 +116,7 @@ namespace Sim.Core
     public sealed class IrreversibleForkState
     {
         private readonly HashSet<string> _branches;
-        private readonly HashSet<int> _playersPassedThrough = new HashSet<int>();
+        private readonly SortedSet<int> _playersPassedThrough = new SortedSet<int>();
 
         public string ForkId { get; }
         public bool IsOpened { get; private set; }
@@ -186,6 +187,19 @@ namespace Sim.Core
         }
 
         public bool HasPlayerPassed(int playerSlot) => _playersPassedThrough.Contains(playerSlot);
+
+        internal ulong AppendPassageHash(ulong hash)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, _playersPassedThrough.Count);
+            hash = StableHash.Fnv1a64(bytes, hash);
+            foreach (int slot in _playersPassedThrough)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(bytes, slot);
+                hash = StableHash.Fnv1a64(bytes, hash);
+            }
+            return hash;
+        }
     }
 
     /// <summary>
@@ -486,11 +500,20 @@ namespace Sim.Core
                 OpenedAtTick);
         }
 
-        private void StartProposal(VoteProposal proposal)
+        // A new gathering must not inherit a terminal vote, even if its roster changed.
+        internal void ResetCompletedVote()
         {
-            Status = VoteStatus.Active;
+            if (Status == VoteStatus.Cancelled || Status == VoteStatus.Passed)
+                ResetProposal(default, VoteStatus.Idle);
+        }
+
+        private void StartProposal(VoteProposal proposal) => ResetProposal(proposal, VoteStatus.Active);
+
+        private void ResetProposal(VoteProposal proposal, VoteStatus status)
+        {
+            Status = status;
             CurrentProposal = proposal;
-            OpenedAtTick = _currentTick;
+            OpenedAtTick = status == VoteStatus.Active ? _currentTick : 0;
             CountdownMode = VoteCountdownMode.None;
             RemainingCountdownTicks = 0;
             _queuedVotes.Clear();
@@ -501,6 +524,38 @@ namespace Sim.Core
                 state.Abstained = false;
                 state.WindowStartTick = _currentTick;
             }
+        }
+
+        // VoteSnapshot contains totals only. Hash the inputs that distinguish future ticks
+        // in slot order, then queued votes in (tick, slot) order. Ignore expired timers.
+        internal ulong AppendParticipantHash(ulong hash)
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            BinaryPrimitives.WriteInt64LittleEndian(bytes, _currentTick);
+            hash = StableHash.Fnv1a64(bytes.Slice(0, 8), hash);
+            foreach (ParticipantState state in _participants.Values)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(bytes, state.PlayerSlot);
+                bytes[4] = (byte)state.Choice;
+                bytes[5] = state.Abstained ? (byte)1 : (byte)0;
+                bytes[6] = state.Disconnected ? (byte)1 : (byte)0;
+                bytes[7] = 0;
+                bool silent = Status == VoteStatus.Active && state.Choice == VoteChoice.None && !state.Abstained;
+                BinaryPrimitives.WriteInt64LittleEndian(bytes.Slice(8), silent ? state.WindowStartTick : 0);
+                hash = StableHash.Fnv1a64(bytes, hash);
+            }
+
+            foreach (var queued in _queuedVotes)
+            {
+                BinaryPrimitives.WriteInt64LittleEndian(bytes, queued.Key);
+                foreach (var input in queued.Value)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(8), input.Key);
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(12), (int)input.Value);
+                    hash = StableHash.Fnv1a64(bytes, hash);
+                }
+            }
+            return hash;
         }
 
         private bool CanAcceptVote(int playerSlot, out ParticipantState state)

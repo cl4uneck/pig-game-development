@@ -400,7 +400,7 @@ public class ForkZoneFlowCommitTests
     }
 
     [Fact]
-    public void ComputeHash_DistinguishesPerSlotVoteChoicesAndAbstentions()
+    public void ComputeHash_DistinguishesPerSlotVoteChoices()
     {
         var yesNo = CoopCommit(2, out _);
         Assert.True(yesNo.Step(0).Opened);
@@ -416,20 +416,176 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(yesNo.VoteSession.GetSnapshot().YesCount, noYes.VoteSession.GetSnapshot().YesCount);
         Assert.Equal(yesNo.VoteSession.GetSnapshot().NoCount, noYes.VoteSession.GetSnapshot().NoCount);
         Assert.NotEqual(yesNo.ComputeHash(), noYes.ComputeHash());
+    }
 
-        var abstainA = CoopCommit(2, out _);
-        Assert.True(abstainA.Step(0).Opened);
-        Assert.True(abstainA.ChooseBranch(1, Service));
-        Assert.Equal(VoteStatus.Active, abstainA.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.Status);
-        Assert.True(abstainA.VoteSession.IsAbstained(0));
+    [Fact]
+    public void Regather_AfterCancelledPlayerLeavesRoster_DoesNotReplayCancellation()
+    {
+        var commit = CoopCommit(2, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        commit.SetInSafeZone(1, false);
+        Assert.Equal(VoteStatus.Cancelled, commit.Step(1).Vote.Status);
+        commit.SetParticipant(1, ControllerKind.Remote, false);
 
-        var abstainB = CoopCommit(2, out _);
-        Assert.True(abstainB.Step(0).Opened);
-        Assert.True(abstainB.ChooseBranch(0, Service));
-        Assert.Equal(VoteStatus.Active, abstainB.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.Status);
-        Assert.True(abstainB.VoteSession.IsAbstained(1));
+        var fresh = commit.Step(2);
+        Assert.True(fresh.Opened);
+        Assert.Null(fresh.ResolveStep);
+        Assert.Equal(RunFlowState.ForkVote, fresh.Flow.State);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.True(commit.Step(2 + CoopVoteSession.UnanimousCountdownTicks).Committed);
+        Assert.Equal(Yard, commit.LockedBranchId);
+    }
 
-        Assert.NotEqual(abstainA.ComputeHash(), abstainB.ComputeHash());
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BriefZoneExit_InvalidatesPendingVoteEvenIfPlayerReturnsBeforeStep(bool poll)
+    {
+        var commit = CoopCommit(2, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Service));
+        commit.SetInSafeZone(1, false);
+        if (poll) Assert.True(commit.TryGatherZone().IsNoOp);
+        commit.SetInSafeZone(1, true);
+        Assert.False(commit.ChooseBranch(0, Service));
+
+        var lost = commit.Step(CoopVoteSession.UnanimousCountdownTicks);
+        Assert.Equal(VoteStatus.Cancelled, lost.Vote.Status);
+        Assert.Equal(RunFlowState.StageDay, lost.Flow.State);
+        Assert.False(commit.IsLocked);
+        Assert.True(commit.Step(CoopVoteSession.UnanimousCountdownTicks + 1).Opened);
+    }
+
+    private static ForkZoneFlowCommit OpenServiceVote(int players = 2)
+    {
+        var commit = CoopCommit(players, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        return commit;
+    }
+
+    [Fact]
+    public void CancelledProposal_CannotRestartBeforeResolution()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.VoteSession.CancelVote());
+        Assert.False(commit.ChooseBranch(1, Yard));
+        Assert.Equal(RunFlowState.StageDay, commit.Step(1).Flow.State);
+    }
+
+    [Fact]
+    public void ChooseBranch_CannotCastIntoHigherPriorityVote()
+    {
+        var commit = OpenServiceVote();
+        Assert.True(commit.VoteSession.TryStartVote(new VoteProposal(VoteCategory.StageTransition, "next")));
+        Assert.False(commit.ChooseBranch(1, Yard));
+        Assert.Equal(VoteChoice.None, commit.VoteSession.GetVote(1));
+    }
+
+    [Fact]
+    public void LateOpposition_RejoinsPoolAndStopsUnanimousCountdown()
+    {
+        var commit = OpenServiceVote();
+        const int timeout = CoopVoteSession.SilenceTimeoutTicks;
+        Assert.Equal(VoteCountdownMode.Unanimous, commit.Step(timeout).Vote.CountdownMode);
+        Assert.True(commit.ChooseBranch(1, Yard));
+        var tie = commit.Step(timeout + CoopVoteSession.UnanimousCountdownTicks);
+        Assert.Equal(2, tie.Vote.VotingPoolCount);
+        Assert.Equal(VoteCountdownMode.None, tie.Vote.CountdownMode);
+        Assert.False(tie.Committed);
+    }
+
+    [Fact]
+    public void ComputeHash_DistinguishesSilenceRestartedByWithdrawal()
+    {
+        var silent = OpenServiceVote();
+        var withdrawn = OpenServiceVote();
+        silent.Step(100);
+        withdrawn.Step(100);
+        Assert.True(withdrawn.ChooseBranch(1, Yard));
+        Assert.True(withdrawn.VoteSession.CastVote(1, VoteChoice.None));
+        Assert.Equal(silent.VoteSession.GetSnapshot(), withdrawn.VoteSession.GetSnapshot());
+        Assert.NotEqual(silent.ComputeHash(), withdrawn.ComputeHash());
+
+        const int deadline = CoopVoteSession.SilenceTimeoutTicks + CoopVoteSession.UnanimousCountdownTicks;
+        Assert.True(silent.Step(deadline).Committed);
+        Assert.False(withdrawn.Step(deadline).Committed);
+        Assert.True(withdrawn.Step(deadline + 100).Committed);
+    }
+
+    [Fact]
+    public void ComputeHash_DistinguishesAbstentionsWithIdenticalChoicesAndNoRunningTimers()
+    {
+        static ForkZoneFlowCommit CancelWithOneAbstention(int lateSlot)
+        {
+            var commit = OpenServiceVote(3);
+            commit.Step(100);
+            Assert.True(commit.ChooseBranch(lateSlot, Yard));
+            Assert.True(commit.VoteSession.CastVote(lateSlot, VoteChoice.None));
+            Assert.Equal(1, commit.Step(CoopVoteSession.SilenceTimeoutTicks).Vote.AbstainedCount);
+            Assert.True(commit.VoteSession.CancelVote());
+            return commit;
+        }
+
+        var a = CancelWithOneAbstention(1);
+        var b = CancelWithOneAbstention(2);
+        Assert.Equal(a.VoteSession.GetSnapshot(), b.VoteSession.GetSnapshot());
+        for (int slot = 0; slot < 3; slot++)
+            Assert.Equal(a.VoteSession.GetVote(slot), b.VoteSession.GetVote(slot));
+        Assert.False(a.VoteSession.IsAbstained(1));
+        Assert.True(b.VoteSession.IsAbstained(1));
+        Assert.NotEqual(a.ComputeHash(), b.ComputeHash());
+    }
+
+    [Fact]
+    public void ComputeHash_DistinguishesDisconnectAndQueuedInput()
+    {
+        var commit = OpenServiceVote();
+        ulong initial = commit.ComputeHash();
+        Assert.True(commit.VoteSession.QueueVote(1, VoteChoice.No, 30));
+        Assert.NotEqual(initial, commit.ComputeHash());
+        Assert.True(commit.VoteSession.DisconnectParticipant(1));
+        Assert.NotEqual(initial, commit.ComputeHash());
+        Assert.False(commit.ChooseBranch(1, Service));
+    }
+
+    [Fact]
+    public void FourPlayers_PassageHashIsOrderIndependentAndSurvivesRosterChanges()
+    {
+        var a = OpenServiceVote(4);
+        var b = OpenServiceVote(4);
+        foreach (var commit in new[] { a, b })
+        {
+            for (int slot = 1; slot < 4; slot++)
+                Assert.True(commit.ChooseBranch(slot, Service));
+            Assert.True(commit.Step(CoopVoteSession.UnanimousCountdownTicks).Committed);
+        }
+
+        for (int slot = 0; slot < 4; slot++)
+        {
+            Assert.True(a.TryPassThrough(slot, Service));
+            Assert.True(b.TryPassThrough(3 - slot, Service));
+            Assert.False(a.TryPassThrough(slot, Yard));
+            if (slot < 3) Assert.NotEqual(a.ComputeHash(), b.ComputeHash());
+        }
+        Assert.Equal(a.ComputeHash(), b.ComputeHash());
+        a.SetParticipant(0, ControllerKind.Local, false);
+        Assert.True(a.HasPlayerPassed(0));
+        Assert.False(a.IsBranchOpen(Yard));
+    }
+
+    [Fact]
+    public void ReplacingNpcWithHumanRequiresFreshZoneMembership()
+    {
+        var commit = CoopCommit(1, out _);
+        commit.SetParticipant(1, ControllerKind.Ai);
+        commit.SetInSafeZone(1, true);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        Assert.False(commit.Step(0).Opened);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.Step(1).Opened);
     }
 
     [Fact]
