@@ -50,6 +50,40 @@ public class RunVoteActionsTests
     }
 
     [Fact]
+    public void CoopAbandon_MajorityWaitsForSlowCountdown()
+    {
+        var day = Day();
+        var session = Voters(3);
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, VoteChoice.Yes));
+        Assert.True(session.CastVote(2, VoteChoice.No));
+
+        session.Step(CoopVoteSession.SlowCountdownTicks - 1);
+        Reject(action, day);
+        session.Step(CoopVoteSession.SlowCountdownTicks);
+        var step = action.Apply(day);
+        Assert.Equal(RunEndReason.Abandoned, step.Snapshot.EndReason);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+        Reject(action, step.Snapshot);
+    }
+
+    [Fact]
+    public void SoloEnding_PassedVoteCannotOverrideAnotherEnd()
+    {
+        var day = Day();
+        var session = Voters();
+        Assert.True(RunVoteActions.TryStart(day, session, Ending, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+
+        var end = RunFlow.Apply(day, RunFlowInput.AllPigsDeadPoolEmpty());
+        Assert.Equal(RunEndReason.AllDead, end.Snapshot.EndReason);
+        Reject(action, end.Snapshot);
+        Reject(action, day);
+    }
+
+    [Fact]
     public void CoopEnding_TieAndWithdrawalWait_ThenCompletionEndsOnce()
     {
         var day = Day();

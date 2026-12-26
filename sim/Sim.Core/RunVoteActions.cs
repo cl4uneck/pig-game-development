@@ -11,8 +11,6 @@ namespace Sim.Core
     {
         private readonly RunFlowSnapshot _origin;
         private readonly CoopVoteSession _session;
-        private readonly VoteProposal _proposal;
-        private readonly long _openedAtTick;
         private readonly long _openedRevision;
         private readonly RunFlowInput _input;
         private bool _closed;
@@ -21,8 +19,6 @@ namespace Sim.Core
         {
             _origin = origin;
             _session = session;
-            _proposal = session.CurrentProposal;
-            _openedAtTick = session.OpenedAtTick;
             _openedRevision = session.OpenedRevision;
             _input = input;
         }
@@ -54,22 +50,12 @@ namespace Sim.Core
         public RunFlowStep Apply(RunFlowSnapshot current)
         {
             if (current == null) throw new ArgumentNullException(nameof(current));
-            if (!_closed && ReferenceEquals(current, _origin)
-                && _session.OpenedRevision == _openedRevision
-                && _session.OpenedAtTick == _openedAtTick
-                && _session.CurrentProposal.Equals(_proposal))
-            {
-                if (_session.Status == VoteStatus.Passed)
-                {
-                    _closed = true;
-                    return RunFlow.Apply(current, _input);
-                }
-                _closed = _session.Status != VoteStatus.Active;
-            }
-            else
-            {
-                _closed = true;
-            }
+            bool matches = !_closed && ReferenceEquals(current, _origin)
+                && _session.OpenedRevision == _openedRevision;
+            _closed = !matches || _session.Status != VoteStatus.Active;
+
+            if (matches && _session.Status == VoteStatus.Passed)
+                return RunFlow.Apply(current, _input);
 
             return new RunFlowStep(current, RunFlowRejection.NotAllowedInState, Array.Empty<RunFlowOutput>());
         }
