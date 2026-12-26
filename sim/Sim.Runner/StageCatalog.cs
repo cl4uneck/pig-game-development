@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -88,9 +89,12 @@ internal sealed class StageCatalog
                 ? Directory.GetFiles(measuresDir, "*.json").Order(StringComparer.Ordinal).Select(Read)
                 : Enumerable.Empty<JsonElement>()).ToArray();
         var countermeasures = measures
-            .Select(c => new CountermeasureVariant(c.GetProperty("target").GetProperty("moduleId").GetString()!,
+            .Select(c => new CountermeasureVariant(
+                c.GetProperty("target").GetProperty("moduleId").GetString()!,
                 c.GetProperty("target").GetProperty("variationId").GetString()!,
-                c.GetProperty("effect").GetProperty("replacementVariationId").GetString()!)).ToArray();
+                c.GetProperty("effect").GetProperty("replacementVariationId").GetString()!,
+                c.GetProperty("id").GetString()!,
+                c.GetProperty("target").GetProperty("stageId").GetString()!)).ToArray();
 
         var skeletonSlots = slots.Select(s => (s.SlotId, s.Rotation, s.Allowed)).ToArray();
         var generator = LayoutGenerator.FromSkeleton(stageId, version, skeletonSlots, modules, reserve,
@@ -112,7 +116,7 @@ internal sealed class StageCatalog
         var definition = ToSkeletonDef(skeleton);
         var definitions = moduleFiles.Select(ToModuleDef).ToArray();
         var l1 = new LevelValidatorL1(definition, definitions, rules);
-        var validator = new T0LevelValidator(l1, new ValidationContext(profiles), countermeasures);
+        var validator = new T0LevelValidator(l1, new ValidationContext(profiles), countermeasures, requireConditionIds: true);
 
         var stage = new T0Stage(stageId, version, contextHash, generator, validator,
             origins, graphs, skeleton.GetProperty("entrySlotId").GetString()!, skeleton.GetProperty("exitSlotId").GetString()!,
@@ -221,35 +225,120 @@ internal sealed class StageCatalog
     }
 
     /// <summary>
-    /// Rebuild a descriptor from its JSON form (the API load and validate commands). Only the current descriptor
-    /// format and generator are accepted; the catalog version is checked by the session (ADR-004).
+    /// Rebuild a descriptor from its JSON form (the API load and validate commands) according to layout.schema.json
+    /// without rolling the generator. The catalog version and countermeasure consistency are checked by the session/validator.
     /// </summary>
     public static LayoutDescriptor ParseLayout(JsonElement json)
     {
-        if (!json.TryGetProperty("schemaVersion", out JsonElement schema) || schema.ValueKind != JsonValueKind.Number ||
-            !schema.TryGetInt32(out int schemaVersion) || schemaVersion != 1)
+        if (json.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("Layout must be a JSON object");
+
+        var root = ReadExactObject(json, "layout",
+            required: ["schemaVersion", "generatorVersion", "runSeed", "contentVersion", "generationContextHash", "stageId", "slots", "conditions"],
+            optional: ["$schema"]);
+
+        if (root.TryGetValue("$schema", out JsonElement schemaRef) && schemaRef.ValueKind != JsonValueKind.String)
+            throw new ArgumentException("Layout $schema must be a string");
+
+        JsonElement schema = root["schemaVersion"];
+        if (schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int schemaVersion) || schemaVersion != 1)
             throw new ArgumentException("Unsupported layout schemaVersion; expected 1");
-        if (!json.TryGetProperty("generatorVersion", out JsonElement generator) || generator.ValueKind != JsonValueKind.String ||
-            generator.GetString() != LayoutDescriptor.GeneratorVersion)
+
+        JsonElement generator = root["generatorVersion"];
+        if (generator.ValueKind != JsonValueKind.String || generator.GetString() != LayoutDescriptor.GeneratorVersion)
             throw new ArgumentException("Unsupported layout generatorVersion; expected " + LayoutDescriptor.GeneratorVersion);
-        var slots = json.GetProperty("slots").EnumerateArray().Select(s => new SlotPlacement(
-            s.GetProperty("slotId").GetString()!, s.GetProperty("moduleId").GetString()!,
-            s.GetProperty("variationId").GetString()!, s.GetProperty("rotation").GetInt32())).ToArray();
-        int? rain = null;
-        if (json.TryGetProperty("conditions", out JsonElement conditions))
+
+        string seedText = RequireString(root["runSeed"], "runSeed");
+        if (!ulong.TryParse(seedText, NumberStyles.None, CultureInfo.InvariantCulture, out ulong seed) ||
+            seed.ToString(CultureInfo.InvariantCulture) != seedText)
+            throw new ArgumentException("runSeed must be a canonical unsigned 64-bit integer string");
+
+        string stageId = RequireString(root["stageId"], "stageId");
+        string contentVersion = RequireString(root["contentVersion"], "contentVersion");
+        string contextHash = RequireString(root["generationContextHash"], "generationContextHash");
+
+        JsonElement slotsJson = root["slots"];
+        if (slotsJson.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Layout slots must be an array");
+        var seenSlots = new HashSet<string>(StringComparer.Ordinal);
+        var slotList = new List<SlotPlacement>();
+        foreach (JsonElement slotElement in slotsJson.EnumerateArray())
         {
-            foreach (JsonElement c in conditions.EnumerateArray())
+            var slotObj = ReadExactObject(slotElement, "layout.slots[]",
+                required: ["slotId", "moduleId", "variationId", "rotation"]);
+            JsonElement rotElement = slotObj["rotation"];
+            if (rotElement.ValueKind != JsonValueKind.Number || !rotElement.TryGetInt32(out int rotation))
+                throw new ArgumentException("Slot rotation must be an integer from 0 to 3");
+            var placement = new SlotPlacement(
+                RequireString(slotObj["slotId"], "slotId"),
+                RequireString(slotObj["moduleId"], "moduleId"),
+                RequireString(slotObj["variationId"], "variationId"),
+                rotation);
+            if (!seenSlots.Add(placement.SlotId))
+                throw new ArgumentException("Duplicate slotId " + placement.SlotId);
+            slotList.Add(placement);
+        }
+        slotList.Sort((a, b) => string.CompareOrdinal(a.SlotId, b.SlotId));
+
+        JsonElement conditionsJson = root["conditions"];
+        if (conditionsJson.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Layout conditions must be an array");
+        int? rain = null;
+        var seenConditions = new HashSet<string>(StringComparer.Ordinal);
+        var conditions = new List<LayoutCondition>();
+        foreach (JsonElement condElement in conditionsJson.EnumerateArray())
+        {
+            var condObj = ReadExactObject(condElement, "layout.conditions[]", required: ["id", "params"]);
+            string id = RequireString(condObj["id"], "condition.id");
+            if (!seenConditions.Add(id))
+                throw new ArgumentException("Duplicate layout condition " + id);
+
+            if (id == LayoutCondition.WeatherRainId)
             {
-                if (c.GetProperty("id").GetString() != "weather.rain")
-                    throw new ArgumentException("Unknown layout condition " + c.GetProperty("id").GetString());
-                rain = c.GetProperty("params").GetProperty("intensity").GetInt32();
+                var paramObj = ReadExactObject(condObj["params"], "weather.rain.params", required: ["intensity"]);
+                JsonElement intensityEl = paramObj["intensity"];
+                if (intensityEl.ValueKind != JsonValueKind.Number || !intensityEl.TryGetInt32(out int intensity))
+                    throw new ArgumentException("weather.rain intensity must be an integer");
+                rain = intensity;
+                conditions.Add(LayoutCondition.WeatherRain(intensity));
+            }
+            else if (id == "countermeasure.welded_gap_v1")
+            {
+                var paramObj = ReadExactObject(condObj["params"], id + ".params", required: ["slotId"]);
+                string slotId = RequireString(paramObj["slotId"], id + ".params.slotId");
+                conditions.Add(LayoutCondition.Countermeasure(id, slotId));
+            }
+            else
+            {
+                throw new ArgumentException("Unknown layout condition " + id);
             }
         }
-        string seedText = json.GetProperty("runSeed").GetString()!;
-        if (!ulong.TryParse(seedText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong seed))
-            throw new ArgumentException("runSeed must be an unsigned 64-bit integer string");
-        // Each slot has exactly one candidate, so the generator returns this very descriptor in canonical order.
-        var single = new LayoutGenerator(json.GetProperty("stageId").GetString()!, json.GetProperty("contentVersion").GetString()!, slots, slots);
-        return single.Generate(seed, json.GetProperty("generationContextHash").GetString()!, _ => null, rain).Layout;
+
+        return LayoutDescriptor.FromPlacements(seed, stageId, contentVersion, contextHash,
+            slotList.ToArray(), rain, conditions);
     }
+
+    private static Dictionary<string, JsonElement> ReadExactObject(JsonElement element, string context,
+        string[] required, string[]? optional = null)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException(context + " must be a JSON object");
+        var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (JsonProperty prop in element.EnumerateObject())
+        {
+            if (!props.TryAdd(prop.Name, prop.Value))
+                throw new ArgumentException($"Duplicate {context} property {prop.Name}");
+            if (Array.IndexOf(required, prop.Name) < 0 && (optional == null || Array.IndexOf(optional, prop.Name) < 0))
+                throw new ArgumentException($"Unexpected {context} property {prop.Name}");
+        }
+        foreach (string name in required)
+            if (!props.ContainsKey(name))
+                throw new ArgumentException($"Missing {context} property {name}");
+        return props;
+    }
+
+    private static string RequireString(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.String
+            ? element.GetString()!
+            : throw new ArgumentException(name + " must be a string");
 }

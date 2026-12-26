@@ -2,6 +2,8 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
+from ..collectors.sessions import session_store
+
 from collections import Counter, defaultdict
 import json
 import sqlite3
@@ -23,9 +25,11 @@ def _pending(outbox):
 def _evidence(paths):
     expected = defaultdict(set)
     errors = []
-    for path in (paths.dev_root/"logs/sessions").glob("*.json"):
+    records = session_store.snapshot(paths.dev_root, include_local=True)
+    errors.extend(d["file"] for d in records.diagnostics)
+    for path in records:
         try:
-            data = read_json(path, {})
+            data = path.decode()
             key = data.get("contributor"), "session_logs"
             sid = data.get("session_id") or path.stem
             expected[key].add(("session_id", str(sid)))

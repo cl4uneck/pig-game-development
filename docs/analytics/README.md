@@ -79,7 +79,7 @@ python3 tools/dev_analytics.py status
 
 | Группа метрик | Источник | Доступность | Точность | Способ автоматизации |
 |---|---|---|---|---|
-| `historical.*` — 5 метрик × 2 версии схемы сессии | `session_logs` (`logs/sessions/*.json`) | `historical` — читается как есть, задним числом не пересчитывается | `exact` | Чтение опубликованных логов v1/v2; без переписывания файлов |
+| `historical.*` — 5 метрик × 2 версии схемы сессии | `session_logs` (`logs/sessions/*.json` из `session-logs` и `main`, плюс локальные черновики) | `historical` — читается как есть, задним числом не пересчитывается | `exact` | Чтение опубликованных логов v1/v2; без переписывания файлов |
 | `tasks.*` — 16 метрик | `github_issues` (GitHub Issues) | `awaiting_activation` до активации источника | `exact` | Снимок очереди и метаданных issues через GitHub API; `task_key` = `repository_id#task_id` |
 | `time.*` — 16 метрик интервалов | `dev_analytics` (собственные события интервалов) | `awaiting_activation` | `exact` | События `task_event`, `pr_event`, `review_event`, `ci_workflow_run`; объединение пересекающихся интервалов |
 | `milestone.*` — 14 метрик, из них `milestone.forecast` | `github_issues` | `awaiting_activation`; `forecast` — `estimated` | `exact` / `estimated` | Состав задач майлстоуна, скорость закрытия, p10–p90 при достаточной выборке |
