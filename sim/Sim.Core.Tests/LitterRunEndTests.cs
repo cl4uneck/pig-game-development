@@ -1,0 +1,440 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Xunit;
+
+namespace Sim.Core.Tests;
+
+public class LitterRunEndTests
+{
+    private const ulong Alice = 10;
+    private const ulong Bob = 20;
+    private static readonly IReadOnlyDictionary<int, Vector3> NoPositions = new Dictionary<int, Vector3>();
+
+    private static RunFlowSnapshot DayOne()
+    {
+        var state = RunFlow.Start();
+        state = RunFlow.Apply(state, RunFlowInput.LayoutAccepted()).Snapshot;
+        return RunFlow.Apply(state, RunFlowInput.PrologueCompleted()).Snapshot;
+    }
+
+    private static RunFlowSnapshot EscapeAttemptState() =>
+        RunFlow.Apply(DayOne(), RunFlowInput.FarmBoundaryCrossed()).Snapshot;
+
+    private static RunFlowSnapshot EndingState() =>
+        RunFlow.Apply(EscapeAttemptState(), RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Escaped)).Snapshot;
+
+    [Fact]
+    public void LastDeath_EndsRunOnceThroughRunFlowAndClosesControl()
+    {
+        var f = new Fixture(1);
+        var alice = f.Register(Alice, 0);
+        var bob = f.Register(Bob, 1); // stays in Lobby and must not block the ending
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.Equal(PlayerLifecycleState.DeathClip, alice.State);
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        var result = f.Runner().Step(f.Flow);
+
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, result.EndResult.Reason);
+        Assert.Equal(RunFlowState.RunEnded, result.Flow.State);
+        Assert.Equal(RunEndReason.AllDead, result.Flow.EndReason);
+        var step = Assert.Single(result.FlowSteps);
+        Assert.True(step.Accepted);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+
+        // Control is closed: no join, no sibling choice, and the clip ends with the run-end tag.
+        Assert.Null(f.Lifecycle.RequestJoin(Bob, 11));
+        Assert.Equal(PlayerLifecycleEvent.Eliminated, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
+        Assert.Equal(PlayerLifecycleState.RunEndTag, alice.State);
+        f.Lifecycle.QueueChoice(Alice, 1, 26);
+        f.Lifecycle.AdvanceChoices(26, NoPositions);
+        Assert.Equal(PlayerLifecycleState.RunEndTag, alice.State);
+        Assert.Equal(PlayerLifecycleState.Lobby, bob.State);
+    }
+
+    [Fact]
+    public void RepeatedTick_DoesNotEmitSecondRunEnd()
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        var runner = f.Runner();
+
+        var first = runner.Step(f.Flow);
+        Assert.True(first.EndResult.RunEnded);
+        Assert.Single(first.FlowSteps);
+
+        var repeat = runner.Step(first.Flow);
+        Assert.False(repeat.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, repeat.EndResult.Reason);
+        Assert.Empty(repeat.FlowSteps);
+        Assert.Same(first.Flow, repeat.Flow);
+
+        // Re-sending the stale pre-ending snapshot must not replay the event either.
+        var stale = runner.Step(f.Flow);
+        Assert.False(stale.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, stale.EndResult.Reason);
+        Assert.Empty(stale.FlowSteps);
+        Assert.Equal(RunFlowState.RunEnded, stale.Flow.State);
+        Assert.Equal(RunEndReason.AllDead, stale.Flow.EndReason);
+    }
+
+    [Fact]
+    public void TwoSimultaneousDeaths_WithOneFreeSibling_WaitThenKeepRunAliveForSurvivor()
+    {
+        var f = new Fixture(3);
+        f.Register(Alice, 0);
+        f.Register(Bob, 1);
+        f.JoinAndChoose(Alice, 1, 0);
+        f.JoinAndChoose(Bob, 2, 2);
+        var runner = f.Runner();
+
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.True(f.Lifecycle.ReportDeath(Bob, DeathCause.Crush, 10));
+        Assert.Equal(1, f.Litter.FreeSiblingCount);
+
+        var waiting = runner.Step(f.Flow);
+        Assert.False(waiting.EndResult.RunEnded);
+        Assert.Null(waiting.EndResult.Reason);
+        Assert.Empty(waiting.FlowSteps);
+        Assert.Equal(RunFlowState.StageDay, waiting.Flow.State);
+
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, f.Lifecycle.AdvanceDeathClip(Bob, 25, skip: true));
+        var bothChoosing = runner.Step(waiting.Flow);
+        Assert.False(bothChoosing.EndResult.RunEnded);
+        Assert.Null(bothChoosing.EndResult.Reason);
+
+        f.Lifecycle.QueueChoice(Alice, 3, 26);
+        f.Lifecycle.AdvanceChoices(26, NoPositions);
+        Assert.Equal(PlayerLifecycleState.Controlling, f.Players[0].State);
+        var afterChoice = runner.Step(bothChoosing.Flow);
+        Assert.False(afterChoice.EndResult.RunEnded);
+        Assert.Null(afterChoice.EndResult.Reason);
+
+        // Bob's deadline expires with the pool now empty: Bob is eliminated, Alice keeps the run going.
+        f.Lifecycle.AdvanceChoices(625, NoPositions);
+        Assert.Equal(PlayerLifecycleState.Eliminated, f.Players[1].State);
+        Assert.Equal(PlayerLifecycleState.Controlling, f.Players[0].State);
+        var oneSurvivor = runner.Step(afterChoice.Flow);
+        Assert.False(oneSurvivor.EndResult.RunEnded);
+        Assert.Null(oneSurvivor.EndResult.Reason);
+        Assert.Empty(oneSurvivor.FlowSteps);
+
+        // Only the death of the last surviving player ends the run.
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 626));
+        var ended = runner.Step(oneSurvivor.Flow);
+        Assert.True(ended.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, ended.EndResult.Reason);
+        Assert.Equal(RunEndReason.AllDead, ended.Flow.EndReason);
+    }
+
+    [Fact]
+    public void LateRegisteredGuest_ControllingLastFreeSibling_PreventsAllDeadAfterFirstDeath()
+    {
+        var f = new Fixture(2);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        var runner = f.Runner();
+
+        // Bob connects and registers after LitterRunEnd was created, taking the last free sibling.
+        f.Register(Bob, 1);
+        f.JoinAndChoose(Bob, 2, 2);
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.Equal(new[] { RunParticipant.Dead, RunParticipant.Alive }, runner.BuildParticipants());
+
+        var whileBobAlive = runner.Step(f.Flow);
+        Assert.False(whileBobAlive.EndResult.RunEnded);
+        Assert.Null(whileBobAlive.EndResult.Reason);
+        Assert.Empty(whileBobAlive.FlowSteps);
+        Assert.Equal(RunFlowState.StageDay, whileBobAlive.Flow.State);
+
+        Assert.True(f.Lifecycle.ReportDeath(Bob, DeathCause.Crush, 12));
+        var afterBobDies = runner.Step(whileBobAlive.Flow);
+        Assert.True(afterBobDies.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.AllDead, afterBobDies.EndResult.Reason);
+        Assert.Equal(RunFlowState.RunEnded, afterBobDies.Flow.State);
+    }
+
+    [Fact]
+    public void AfterEndedRun_ChoosingPlayersCannotSelectSibling()
+    {
+        var f = new Fixture(3);
+        var alice = f.Register(Alice, 0);
+        var bob = f.Register(Bob, 1);
+        f.JoinAndChoose(Alice, 1, 0);
+        f.JoinAndChoose(Bob, 2, 2);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.True(f.Lifecycle.ReportDeath(Bob, DeathCause.Crush, 10));
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, f.Lifecycle.AdvanceDeathClip(Bob, 25, skip: true));
+
+        var result = f.Runner().Step(f.Flow, abandonRunAccepted: true);
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Abandoned, result.EndResult.Reason);
+        int changesBefore = f.Assignments.Changes.Count;
+
+        f.Lifecycle.QueueChoice(Alice, 3, 26);
+        f.Lifecycle.QueueChoice(Bob, 3, 26);
+        f.Lifecycle.AdvanceChoices(26, NoPositions);
+
+        Assert.Equal(0UL, f.Litter.GetSibling(3)!.ControllerPeerId);
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, alice.State);
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, bob.State);
+        Assert.Equal(changesBefore, f.Assignments.Changes.Count);
+    }
+
+    [Fact]
+    public void NpcDeathAndLobbyPlayer_DoNotCountAsPlayers()
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0); // still in Lobby
+
+        var death = f.Litter.ReportPigDeath(1, 0);
+        Assert.Equal(DeathOutcome.NpcDied, death.Outcome);
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        var runner = f.Runner();
+        Assert.Equal(new[] { RunParticipant.Npc }, runner.BuildParticipants());
+        var result = runner.Step(f.Flow);
+        Assert.False(result.EndResult.RunEnded);
+        Assert.Null(result.EndResult.Reason);
+        Assert.Empty(result.FlowSteps);
+        Assert.Equal(RunFlowState.StageDay, result.Flow.State);
+    }
+
+    [Fact]
+    public void PlayerLeavingDuringDeathClip_LeavesNoParticipantsAndDoesNotEndRun()
+    {
+        var f = new Fixture(1);
+        var alice = f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.True(f.Lifecycle.Disconnect(Alice, 11));
+        Assert.Equal(PlayerLifecycleState.AwayFromSession, alice.State);
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        var result = f.Runner().Step(f.Flow);
+        Assert.False(result.EndResult.RunEnded);
+        Assert.Null(result.EndResult.Reason);
+        Assert.Empty(result.FlowSteps);
+        Assert.Equal(RunFlowState.StageDay, result.Flow.State);
+    }
+
+    [Fact]
+    public void DeathSimultaneousWithSuccessfulEscape_EndsAsEscapedOnce()
+    {
+        var f = new Fixture(1, EndingState());
+        var alice = f.Register(Alice, 0);
+        var bob = f.Register(Bob, 1);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        var runner = f.Runner();
+
+        var result = runner.Step(f.Flow, escaped: true);
+
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
+        Assert.Equal(RunFlowState.RunEnded, result.Flow.State);
+        Assert.Equal(RunEndReason.Escaped, result.Flow.EndReason);
+        var step = Assert.Single(result.FlowSteps);
+        Assert.True(step.Accepted);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+        Assert.Null(f.Lifecycle.RequestJoin(Bob, 11));
+        Assert.Equal(PlayerLifecycleEvent.Eliminated, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
+        Assert.Equal(PlayerLifecycleState.RunEndTag, alice.State);
+
+        var repeat = runner.Step(result.Flow, escaped: true);
+        Assert.False(repeat.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, repeat.EndResult.Reason);
+        Assert.Empty(repeat.FlowSteps);
+
+        var staleRepeat = runner.Step(f.Flow, escaped: true);
+        Assert.False(staleRepeat.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, staleRepeat.EndResult.Reason);
+        Assert.Empty(staleRepeat.FlowSteps);
+        Assert.Equal(RunFlowState.RunEnded, staleRepeat.Flow.State);
+        Assert.Equal(RunEndReason.Escaped, staleRepeat.Flow.EndReason);
+    }
+
+    [Fact]
+    public void SuccessfulEscapeFromEscapeAttempt_EmitsSingleRunEndedAcrossTransitions()
+    {
+        var f = new Fixture(1, EscapeAttemptState());
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+
+        var result = f.Runner().Step(f.Flow, escaped: true);
+
+        Assert.Equal(2, result.FlowSteps.Count);
+        Assert.True(result.FlowSteps[0].Accepted);
+        Assert.Equal(new[] { RunFlowOutput.EndingStarted }, result.FlowSteps[0].Outputs);
+        Assert.True(result.FlowSteps[1].Accepted);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, result.FlowSteps[1].Outputs);
+        Assert.Equal(RunFlowState.RunEnded, result.Flow.State);
+        Assert.Equal(RunEndReason.Escaped, result.Flow.EndReason);
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
+        Assert.Equal(1, result.FlowSteps.Sum(step => step.Outputs.Count(o => o == RunFlowOutput.RunEnded)));
+    }
+
+    [Fact]
+    public void SameTickPriority_AbandonmentBeatsAllDead()
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+
+        var result = f.Runner().Step(f.Flow, abandonRunAccepted: true);
+
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Abandoned, result.EndResult.Reason);
+        Assert.Equal(RunEndReason.Abandoned, result.Flow.EndReason);
+        var step = Assert.Single(result.FlowSteps);
+        Assert.True(step.Accepted);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+    }
+
+    [Fact]
+    public void SameTickPriority_EscapeBeatsAbandonmentAndAllDead()
+    {
+        var f = new Fixture(1, EndingState());
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+
+        var result = f.Runner().Step(f.Flow, escaped: true, abandonRunAccepted: true);
+
+        Assert.True(result.EndResult.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
+        Assert.Equal(RunEndReason.Escaped, result.Flow.EndReason);
+        var step = Assert.Single(result.FlowSteps);
+        Assert.True(step.Accepted);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HostExit_ClosesSessionWithoutRunEndEvent(bool lastPigDies)
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.Register(Bob, 1);
+        f.JoinAndChoose(Alice, 1, 0);
+        if (lastPigDies) Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+
+        var result = f.Runner().Step(f.Flow, hostExited: true);
+
+        Assert.Equal(RunFlowState.SessionClosed, result.Flow.State);
+        Assert.Null(result.Flow.EndReason);
+        Assert.False(result.EndResult.RunEnded);
+        Assert.Null(result.EndResult.Reason);
+        var step = Assert.Single(result.FlowSteps);
+        Assert.True(step.Accepted);
+        Assert.Equal(new[] { RunFlowOutput.SessionClosed }, step.Outputs);
+        Assert.DoesNotContain(RunFlowOutput.RunEnded, step.Outputs);
+        Assert.Null(f.Lifecycle.RequestJoin(Bob, 11));
+    }
+
+    [Theory]
+    [InlineData(PlayerLifecycleState.Lobby, RunParticipant.Npc)]
+    [InlineData(PlayerLifecycleState.AwayFromSession, RunParticipant.Npc)]
+    [InlineData(PlayerLifecycleState.Controlling, RunParticipant.Alive)]
+    [InlineData(PlayerLifecycleState.ChoosingSibling, RunParticipant.Dead)]
+    [InlineData(PlayerLifecycleState.DeathClip, RunParticipant.Dead)]
+    [InlineData(PlayerLifecycleState.Eliminated, RunParticipant.Eliminated)]
+    [InlineData(PlayerLifecycleState.RunEndTag, RunParticipant.Eliminated)]
+    public void ParticipantMapping_UsesActualPlayerState(PlayerLifecycleState state, RunParticipant expected)
+    {
+        Assert.Equal(expected, LitterRunEnd.ToParticipant(state));
+    }
+
+    [Fact]
+    public void InvalidInputs_AreRejected()
+    {
+        var f = new Fixture(1);
+        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(null!, f.Litter, f.Players));
+        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(f.Lifecycle, null!, f.Players));
+        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(f.Lifecycle, f.Litter, null!));
+        Assert.Throws<ArgumentException>(() =>
+            new LitterRunEnd(f.Lifecycle, f.Litter, new PlayerLifecycle.Player[] { null! }));
+        var runner = f.Runner();
+        Assert.Throws<ArgumentNullException>(() => runner.Step(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LitterRunEnd.ToParticipant((PlayerLifecycleState)999));
+    }
+
+    private sealed class Fixture
+    {
+        public readonly LitterRelayState Litter;
+        public readonly RecordingAssignments Assignments = new();
+        public readonly PlayerLifecycle Lifecycle;
+        public readonly List<PlayerLifecycle.Player> Players = new();
+        public readonly RunFlowSnapshot Flow;
+
+        public Fixture(int siblings, RunFlowSnapshot? flow = null)
+        {
+            Litter = new LitterRelayState(Enumerable.Range(1, siblings).Select(id => new SiblingSeed(id, 12)), 123);
+            Lifecycle = new PlayerLifecycle(Litter, new SafeJoinGate(), new DeathClipTimeline(), Assignments,
+                (pig, peer) => new Controller(pig, peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
+            Flow = flow ?? DayOne();
+        }
+
+        public PlayerLifecycle.Player Register(ulong peer, int slot)
+        {
+            var player = Lifecycle.Register(peer, slot);
+            Players.Add(player);
+            return player;
+        }
+
+        public void Join(ulong peer, long tick)
+        {
+            Assert.NotNull(Lifecycle.RequestJoin(peer, tick));
+            Lifecycle.ResolveJoins(tick, JoinUnsafeFlags.None);
+        }
+
+        public void Choose(ulong peer, int pigId, long tick)
+        {
+            Lifecycle.QueueChoice(peer, pigId, tick);
+            Lifecycle.AdvanceChoices(tick, NoPositions);
+        }
+
+        public void JoinAndChoose(ulong peer, int pigId, long tick)
+        {
+            Join(peer, tick);
+            Choose(peer, pigId, tick + 1);
+        }
+
+        public LitterRunEnd Runner() => new(Lifecycle, Litter, Players);
+    }
+
+    private sealed record Controller(int PlayerSlot, ControllerKind Kind) : IController
+    {
+        public void CollectCommands(long tick, CommandQueue queue) { }
+    }
+
+    private readonly record struct Change(long Tick, int PigId, ulong Peer);
+
+    private sealed class RecordingAssignments : IControllerAssignments
+    {
+        public readonly List<Change> Changes = new();
+
+        public IController GetController(int pigId) => new Controller(pigId, ControllerKind.Ai);
+
+        public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
+        {
+            Assert.DoesNotContain(Changes, change => change.Tick == tick && change.PigId == pigId);
+            Changes.Add(new Change(tick, pigId, controllerPeerId));
+            return true;
+        }
+    }
+}
