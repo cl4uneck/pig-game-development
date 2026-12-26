@@ -116,6 +116,31 @@ class Base(unittest.TestCase):
         return " | ".join(v.reasons)
 
 
+class TestProcessSnapshot(unittest.TestCase):
+    @mock.patch.object(wc, "_is_windows", return_value=False)
+    @mock.patch.object(wc.os, "getpid", return_value=10)
+    @mock.patch.object(wc, "run", return_value=(0, "10 cleanup\n11 zsh\n12 ps\n13 sh\n", ""))
+    def test_missing_cwd_requires_confirmed_exit(self, _run, _pid, _windows):
+        for procfs in (True, False):
+            with (
+                self.subTest(procfs=procfs),
+                mock.patch.object(Path, "exists", return_value=procfs),
+                mock.patch.object(wc.os, "readlink", side_effect=[PermissionError(), FileNotFoundError(), ""]),
+                mock.patch.object(wc, "lsof_cwds", return_value={13: ""}),
+                mock.patch.object(wc.os, "kill", side_effect=[PermissionError(), ProcessLookupError(), None]) as probe,
+            ):
+                self.assertEqual(wc.process_snapshot(), [
+                    {"pid": 11, "cmd": "zsh", "cwd": None},
+                    {"pid": 13, "cmd": "sh", "cwd": None},
+                ])
+                self.assertEqual(probe.call_args_list, [mock.call(11, 0), mock.call(12, 0), mock.call(13, 0)])
+
+    def test_own_pid_is_ignored_even_when_its_cwd_is_missing(self):
+        path = Path.cwd()
+        own = {"pid": os.getpid(), "cmd": str(path), "cwd": None}
+        self.assertEqual(wc.processes_using(path, [own]), [])
+
+
 class TestProtections(Base):
     def test_clean_merged_candidate_is_ok(self):
         v = self.cleaner().evaluate(self.make())
@@ -251,6 +276,20 @@ class TestProtections(Base):
         path = self.make()
         c = wc.Cleaner(self.gh, snapshot=lambda: None, slug_of=lambda _c: "o/r", cwd=self.cwd, flow=self.flow)
         self.assertIn("проверить процессы", self.reasons(c.evaluate(path)))
+
+    def test_partial_process_snapshot_blocks_both_modes(self):
+        path = self.make()
+        pid = os.getpid()
+        self.procs = [{"pid": pid, "cmd": "cleanup", "cwd": str(self.tmp)},
+                      {"pid": pid + 1, "cmd": "idle", "cwd": str(self.tmp)},
+                      {"pid": pid + 2, "cmd": "zsh", "cwd": None}]
+        for lib_only in (False, True):
+            v, = self.cleaner(library_only=lib_only).run([path], apply=True)
+            self.assertEqual(v.result, "skipped")
+            self.assertIn("проверить процессы", self.reasons(v))
+            self.assertTrue((path / wc.LIBRARY_REL / "PackageCache/a.bin").is_file())
+        self.procs[-1]["cwd"] = ""
+        self.assertIsNone(wc.processes_using(path, self.procs))
 
     def test_windows_unavailable_process_cwd_blocks_both_modes(self):
         path = self.make()
@@ -392,6 +431,45 @@ class TestProtections(Base):
         res = self.cleaner(library_only=True).run([path], apply=True)
         self.assertEqual(res[0].result, "removed", res[0].detail)
         self.assertFalse((path / "game" / "Library").exists())
+
+    def test_unreadable_ignored_subdirectory_blocks_both_modes(self):
+        path = self.make()
+        hidden = path / wc.LIBRARY_REL / "nested"
+        hidden.mkdir()
+        report = hidden / "report.xml"
+        report.write_text("keep", encoding="utf-8")
+        scandir = os.scandir
+
+        def deny_nested(directory):
+            if not isinstance(directory, int) and Path(directory) == hidden:
+                raise PermissionError("unreadable")
+            return scandir(directory)
+
+        with mock.patch.object(os, "scandir", side_effect=deny_nested):
+            for lib_only in (False, True):
+                v, = self.cleaner(library_only=lib_only).run([path], apply=True, with_size=False)
+                self.assertEqual(v.result, "skipped")
+                self.assertIn("не удалось обойти", self.reasons(v))
+                self.assertEqual(report.read_text(encoding="utf-8"), "keep")
+
+    def test_package_changelog_allowed_but_logs_still_block_both_modes(self):
+        path = self.make()
+        package = path / wc.LIBRARY_REL / "PackageCache/com.unity.addressables@c0978d16db5d"
+        package.mkdir()
+        (package / "CHANGELOG.md").write_text("changes", encoding="utf-8")
+        for lib_only in (False, True):
+            v, = self.cleaner(library_only=lib_only).run([path], apply=False)
+            self.assertEqual(v.result, "dry-run", v.reasons)
+        for rel in ("Editor.log", "Player.log.1", "Logs/output.txt", "BuildLog.txt"):
+            log = package / rel
+            log.parent.mkdir(exist_ok=True)
+            log.write_text("keep", encoding="utf-8")
+            for lib_only in (False, True):
+                v, = self.cleaner(library_only=lib_only).run([path], apply=True)
+                self.assertEqual(v.result, "skipped", rel)
+                self.assertIn(rel, self.reasons(v))
+                self.assertTrue(log.is_file())
+            log.unlink()
 
     def test_windows_path_normalization(self):
         self.assertTrue(wc._same_path(r"D:\Worktrees\Task", "d:/worktrees/task/", case_insensitive=True))

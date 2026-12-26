@@ -133,24 +133,38 @@ def process_snapshot() -> list[dict] | None:
         # возможен пропуск терминалов и утилит внутри worktree — безопасный отказ (fail-closed).
         return None
     rc, out, _ = run(["ps", "-axo", "pid=,command="], timeout=60)
-    if rc != 0:
+    if rc != 0 or not out.strip():
         return None
-    for line in out.splitlines():
-        parts = line.strip().split(None, 1)
-        if parts and parts[0].isdigit():
-            procs.append({"pid": int(parts[0]), "cmd": parts[1] if len(parts) > 1 else "", "cwd": None})
-    if Path("/proc/self/cwd").exists():
-        for p in procs:
-            try:
-                p["cwd"] = os.readlink(f"/proc/{p['pid']}/cwd")
-            except OSError:
-                pass  # чужой процесс: cwd недоступен, остаётся проверка по командной строке
-        return procs
-    cwds = lsof_cwds()
+    procfs = Path("/proc/self/cwd").exists()
+    cwds = {} if procfs else lsof_cwds()
     if cwds is None:
         return None
-    for p in procs:
-        p["cwd"] = cwds.get(p["pid"])
+    own_pid = os.getpid()
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if not parts or not parts[0].isdigit():
+            return None
+        pid = int(parts[0])
+        if pid == own_pid:
+            continue
+        cwd = cwds.get(pid)
+        if procfs:
+            try:
+                cwd = os.readlink(f"/proc/{pid}/cwd")
+            except OSError:
+                cwd = None
+        if not cwd or not os.path.isabs(cwd):
+            # Между ps и чтением cwd процесс мог завершиться (включая сам ps).
+            # Сигнал 0 только проверяет PID. Отказ в доступе не доказывает выход.
+            cwd = None
+            if pid > 0:  # PID 0 у kill означает всю группу процессов.
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    continue
+                except OSError:
+                    pass
+        procs.append({"pid": pid, "cmd": parts[1] if len(parts) > 1 else "", "cwd": cwd})
     return procs
 
 
@@ -210,15 +224,18 @@ def processes_using(path: Path, snapshot: list[dict] | None = None, *,
     variants = {str(path), str(path.resolve())}
     patterns = [_cmdline_pattern(v, case_insensitive=case_insensitive) for v in variants]
     found = []
+    incomplete = False
     for p in procs:
         if p["pid"] == os.getpid():
             continue
         cwd = p.get("cwd")
+        if not cwd:
+            incomplete = True
         in_cwd = bool(cwd) and any(_is_same_or_parent(v, cwd, case_insensitive=case_insensitive) for v in variants)
         if in_cwd or any(pt.search(p["cmd"]) for pt in patterns):
             # Аргументы процесса не выводим: в них могут быть токены. Только PID и тип совпадения.
             found.append(f"pid {p['pid']} ({'cwd' if in_cwd else 'командная строка'})")
-    if not found and procs and not any(p.get("cwd") is not None for p in procs):
+    if not found and incomplete:
         return None
     return found
 
@@ -284,12 +301,19 @@ def _parts(rel: str) -> tuple[str, ...]:
 
 
 def _protected_part(parts: tuple[str, ...]) -> bool:
+    # CHANGELOG.md в корне пакета Unity — документация. Проверяем и само имя пакета.
+    if (len(parts) == 5 and parts[:3] == ("game", "Library", "PackageCache")
+            and parts[-1].lower() == "changelog.md"):
+        parts = parts[:-1]
     return any(w in part.lower() for part in parts for w in PROTECTED_WORDS)
 
 
 def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
     """Игнорируемые записи, которые нельзя терять. Неизвестное блокирует удаление."""
     blockers: list[str] = []
+
+    def _walk_error(exc: OSError) -> None:
+        raise exc
 
     def _check_file(fparts: tuple[str, ...]) -> None:
         rel = "/".join(fparts)
@@ -311,7 +335,7 @@ def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
         if is_dir:
             in_cache = any(parts[:len(c)] == c for c in CACHE_ROOTS)
             n = 0
-            for dp, _dirs, names in os.walk(target, followlinks=False):
+            for dp, _dirs, names in os.walk(target, followlinks=False, onerror=_walk_error):
                 rel_dir = _parts(os.path.relpath(dp, root))
                 for name in names:
                     _check_file(rel_dir + (name,))
