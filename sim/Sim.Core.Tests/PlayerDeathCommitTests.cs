@@ -11,36 +11,41 @@ public class PlayerDeathCommitTests
 {
     private readonly SimWorldState _world = new();
     private readonly ControllerAssignments _assignments;
-    private readonly PlayerLifecycle _lifecycle;
+    private readonly DeathClipTimeline _clips = new();
     private readonly ITestOutputHelper _output;
-    private readonly PlayerLifecycle.Player[] _players;
 
     public PlayerDeathCommitTests(ITestOutputHelper output)
     {
         _output = output;
         _assignments = new ControllerAssignments(_world);
-        var litter = new LitterRelayState(new[] { new SiblingSeed(11, 12), new SiblingSeed(22, 12) }, 123);
-        _lifecycle = new PlayerLifecycle(litter, new SafeJoinGate(), new DeathClipTimeline(), _assignments,
-            (pig, peer) => new Controller(pig, peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
-        _players = new[] { _lifecycle.Register(7, 0), _lifecycle.Register(8, 1) };
-        foreach (var player in _players)
-        {
-            int pig = player.PlayerSlot == 0 ? 11 : 22;
-            _world.AddPig(new PigSnapshot(pig, Vector3.Zero, Vector3.Zero, 0));
-            _assignments.Bind(pig, new Controller(pig, ControllerKind.Ai));
-            _lifecycle.RequestJoin(player.PeerId, 0);
-            _lifecycle.ResolveJoins(0, JoinUnsafeFlags.None);
-            _lifecycle.QueueChoice(player.PeerId, pig, 0);
-        }
-        _lifecycle.AdvanceChoices(0, new Dictionary<int, Vector3>());
-        _assignments.BeginTick();
-        Assert.Equal(11, _players[0].PigId);
-        Assert.Equal(22, _players[1].PigId);
-        _world.ConfirmInput(11, 1);
     }
 
-    private bool Commit(PlayerLifecycle.Player player, DeathCause cause) =>
-        PlayerDeathCommit.TryCommit(_world, _lifecycle, player, cause);
+    private (PlayerLifecycle Life, PlayerLifecycle.Player First, PlayerLifecycle.Player Second, LitterRelayState Litter)
+        Start(bool spareSibling = false)
+    {
+        int[] ids = spareSibling ? new[] { 11, 22, 33 } : new[] { 11, 22 };
+        var litter = new LitterRelayState(ids.Select(id => new SiblingSeed(id, 12)).ToArray(), 123);
+        var life = new PlayerLifecycle(litter, new SafeJoinGate(), _clips, _assignments,
+            (pig, peer) => new Controller(pig, peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
+        foreach (int pig in ids)
+        {
+            _world.AddPig(new PigSnapshot(pig, Vector3.Zero, Vector3.Zero, 0));
+            _assignments.Bind(pig, new Controller(pig, ControllerKind.Ai));
+        }
+        var first = life.Register(7, 0);
+        var second = life.Register(8, 1);
+        foreach (var player in new[] { first, second })
+        {
+            life.RequestJoin(player.PeerId, 0);
+            life.ResolveJoins(0, JoinUnsafeFlags.None);
+            life.QueueChoice(player.PeerId, ids[player.PlayerSlot], 0);
+        }
+        life.AdvanceChoices(0, new Dictionary<int, Vector3>());
+        _assignments.BeginTick();
+        Assert.Equal(11, first.PigId);
+        Assert.Equal(22, second.PigId);
+        return (life, first, second, litter);
+    }
 
     private SimSnapshot Capture()
     {
@@ -56,11 +61,12 @@ public class PlayerDeathCommitTests
     [InlineData(DeathCause.Fight, "fight")]
     public void DeathEmitsOnceBeforeControllerAndAcknowledgementChange(DeathCause cause, string id)
     {
-        var player = _players[0];
-        Assert.True(Commit(player, cause));
+        var (life, player, _, _) = Start();
+        _world.ConfirmInput(11, 1);
+        Assert.True(PlayerDeathCommit.TryCommit(_world, life, player, 11, cause));
         Assert.Null(player.PigId);
         Assert.Equal(PlayerLifecycleState.DeathClip, player.State);
-        Assert.False(Commit(player, cause));
+        Assert.False(PlayerDeathCommit.TryCommit(_world, life, player, 11, cause));
         var current = Capture();
         Assert.Equal(new SimEvent(SimEventKind.PigDied, 11, id), Assert.Single(current.Events));
         Assert.Equal(7UL, current.Pigs[0].ControllerPeerId);
@@ -75,13 +81,56 @@ public class PlayerDeathCommitTests
         Assert.Null(next.GetConfirmedInputTick(11));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LateRetryCannotKillNewSiblingButANewDeathWithTheSameCauseCan(bool skip)
+    {
+        var (life, player, partner, litter) = Start(spareSibling: true);
+        _world.ConfirmInput(22, _world.Tick);
+        bool Deliver(int victimId) => PlayerDeathCommit.TryCommit(_world, life, player, victimId, DeathCause.Crush);
+
+        Assert.True(Deliver(11));
+        Assert.False(Deliver(11));
+        Assert.Equal(new SimEvent(SimEventKind.PigDied, 11, "crush"), Assert.Single(Capture().Events));
+        long deadline = _world.Tick + (skip ? _clips.SkipAfterTicks : _clips.TotalMaxTicks);
+        while (_world.Tick < deadline) _assignments.BeginTick();
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, life.AdvanceDeathClip(7, _world.Tick, skip));
+        Assert.False(Deliver(11));
+        life.QueueChoice(7, 33, _world.Tick);
+        life.AdvanceChoices(_world.Tick, new Dictionary<int, Vector3>());
+        _assignments.BeginTick();
+
+        var before = Capture();
+        Assert.Equal(7UL, before.Pigs.Single(p => p.Id == 33).ControllerPeerId);
+        Assert.False(Deliver(11));
+        var after = Capture();
+        Assert.Empty(after.Events);
+        Assert.Equal(before.ComputeWorldHash(), after.ComputeWorldHash());
+        Assert.Equal(PlayerLifecycleState.Controlling, player.State);
+        Assert.Equal(33, player.PigId);
+        Assert.True(litter.GetSibling(33)!.IsAlive);
+
+        // A rejected retry must leave the next controller change available for the real death.
+        Assert.True(Deliver(33));
+        var current = Capture();
+        Assert.Equal(new SimEvent(SimEventKind.PigDied, 33, "crush"), Assert.Single(current.Events));
+        Assert.False(litter.GetSibling(33)!.IsAlive);
+        Assert.Equal(PlayerLifecycleState.DeathClip, player.State);
+        Assert.Equal(22, partner.PigId);
+        Assert.True(litter.GetSibling(22)!.IsAlive);
+        Assert.Equal(8UL, current.Pigs.Single(p => p.Id == 22).ControllerPeerId);
+        Assert.Equal(1L, current.GetConfirmedInputTick(22));
+    }
+
     [Fact]
     public void SchedulingConflictLeavesPlayerAndSnapshotUnchanged()
     {
-        var player = _players[0];
+        var (life, player, _, _) = Start();
+        _world.ConfirmInput(11, 1);
         Assert.True(_assignments.TryScheduleControllerChange(2, 11, 9, new Controller(11, ControllerKind.Remote)));
         var before = Capture();
-        Assert.False(Commit(player, DeathCause.Crush));
+        Assert.False(PlayerDeathCommit.TryCommit(_world, life, player, 11, DeathCause.Crush));
         Assert.Equal(PlayerLifecycleState.Controlling, player.State);
         Assert.Equal(11, player.PigId);
         var after = Capture();
@@ -94,8 +143,10 @@ public class PlayerDeathCommitTests
     [Fact]
     public void TwoDeathsKeepEmissionOrderAndHashAcrossReadsWireAndRestore()
     {
-        Assert.True(Commit(_players[1], DeathCause.Fight));
-        Assert.True(Commit(_players[0], DeathCause.Crush));
+        var (life, first, second, _) = Start();
+        _world.ConfirmInput(11, 1);
+        Assert.True(PlayerDeathCommit.TryCommit(_world, life, second, 22, DeathCause.Fight));
+        Assert.True(PlayerDeathCommit.TryCommit(_world, life, first, 11, DeathCause.Crush));
         var original = Capture();
         var decoded = SimSnapshotSerializer.Deserialize(SimSnapshotSerializer.Serialize(original));
         var restored = new SimWorldState();
