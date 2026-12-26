@@ -458,6 +458,18 @@ class TestProtections(Base):
         self.assertEqual(res[0].result, "removed", res[0].detail)
         self.assertFalse((path / "game" / "Library").exists())
 
+    def test_collapsed_game_entry_counts_only_files_outside_caches(self):
+        path = self.make()
+        lib = path / wc.LIBRARY_REL
+        with mock.patch.object(wc, "IGNORED_WALK_LIMIT", 1):
+            (lib / "another.bin").write_bytes(b"cache")
+            self.assertEqual(wc.ignored_blockers(path, ["game/"]), [])
+            (lib / "consolelog.txt").write_bytes(b"keep")
+            self.assertEqual(wc.ignored_blockers(path, ["game/"]), ["game/Library/consolelog.txt"])
+            for name in ("unknown1", "unknown2"):
+                (path / "game" / name).touch()
+            self.assertIn("слишком много файлов", str(wc.ignored_blockers(path, ["game/"])))
+
     def test_unreadable_ignored_subdirectory_blocks_both_modes(self):
         path = self.make()
         hidden = path / wc.LIBRARY_REL / "nested"

@@ -472,14 +472,16 @@ def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
         target = root / Path(*parts)
         is_dir = entry.endswith("/") or (target.is_dir() and not target.is_symlink())
         if is_dir:
-            in_cache = any(parts[:len(c)] == c for c in CACHE_ROOTS)
-            n = 0
+            outside_cache = 0
             for dp, _dirs, names in os.walk(target, followlinks=False, onerror=_walk_error):
                 rel_dir = _parts(os.path.relpath(dp, root))
                 for name in names:
                     _check_file(rel_dir + (name,))
-                    n += 1
-                if not in_cache and n > IGNORED_WALK_LIMIT:
+                # git ls-files --directory может свернуть game/Library/ до game/.
+                # Проверяем все имена, но лимит относится только к файлам вне кешей.
+                if not any(rel_dir[:len(c)] == c for c in CACHE_ROOTS):
+                    outside_cache += len(names)
+                if outside_cache > IGNORED_WALK_LIMIT:
                     blockers.append(entry + " (слишком много файлов для проверки)")
                     break
         else:
