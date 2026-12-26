@@ -27,7 +27,7 @@ class AdapterTests(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.home, self.profile = self.root / "Flow release", self.root / "Team profile"
         self.profile.mkdir()
-        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": "1.6.1",
+        self.manifest = {"schemaVersion": 1, "sourceSha": "1" * 40, "version": flow.VERSION,
                          "name": "t3-multi-agent-workflow", "files": {}}
         for rel in flow.REQUIRED | {name + "/stub.ts" for name in flow.RUNTIME}:
             path = self.home / rel
@@ -80,9 +80,18 @@ class AdapterTests(unittest.TestCase):
             reply = self.ingest_reply(argv)
         else:
             reply = dict(ok=True, command="coordinate", op=argv[argv.index("--op") + 1],
-                         project="pig-game-development", version="1.6.1", token=self.secret,
+                         project="pig-game-development", version=flow.VERSION, token=self.secret,
                          task=dict(id="DEMO", fence=1, owner="fixture", history=[self.secret]))
         return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode(), self.secret.encode())
+
+    def test_self_check_preserves_only_known_ids(self):
+        version = "project.policy.FLOW_VERSION_MISMATCH"
+        result = dict(ok=False, command="setup", code="SELF_CHECK_FAILED",
+                      selfCheck=dict(ok=False, failed=[version, "journal.local", str(self.root), self.secret]))
+        self.response = subprocess.CompletedProcess([], 1, json.dumps(result).encode())
+        with self.assertRaisesRegex(flow.Refused, "^SELF_CHECK_FAILED$") as error:
+            flow.runtime(self.home)("setup")
+        self.assertEqual(error.exception.failed, (version, "journal.local", "unknown", "unknown"))
 
     def invoke(self, *args, rc=0):
         out, err = io.StringIO(), io.StringIO()
@@ -136,6 +145,14 @@ class AdapterTests(unittest.TestCase):
         self.invoke("list", rc=1)
         self.manifest_file.unlink()
         self.invoke("list", rc=1)
+        self.process.assert_not_called()
+
+    def test_unsupported_release_suggests_upgrade(self):
+        self.manifest["version"] = "1.6.0"
+        self.pin()
+        error = self.invoke("doctor", rc=1)
+        self.assertEqual(error["code"], "UNSUPPORTED_RELEASE")
+        self.assertEqual(error["hint"], "Run: python3 tools/flow_setup.py --upgrade")
         self.process.assert_not_called()
 
     def test_added_deleted_and_corrupt_runtime(self):

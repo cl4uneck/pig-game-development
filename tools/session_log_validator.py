@@ -7,7 +7,7 @@ sys.dont_write_bytecode = True
 import json
 import re
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 MAX_BYTES = 512 * 1024
@@ -37,6 +37,17 @@ def unique_fields(pairs):
             raise ValueError("secret field in session log")
         result[key] = value
     return result
+
+
+def session_json(data, *, compact=False):
+    options = {"separators": (",", ":")} if compact else {"indent": 2}
+    return json.dumps(data, ensure_ascii=False, allow_nan=False, **options)
+
+
+def session_bytes(data, *, compact=False):
+    """Use the exact bytes that finish will write when checking the publication limit."""
+    raw = session_json(data, compact=compact)
+    return (raw + "\n").encode("utf-8")
 
 
 def validate_log(path: str, raw: bytes) -> None:
@@ -89,6 +100,30 @@ def validate_log(path: str, raw: bytes) -> None:
             raise ValueError("non-finite number")
 
 
+def validate_publication(path: str, raw: bytes) -> dict:
+    """Strict admission for a new publication; independent of legacy history readers."""
+    validate_log(path, raw)
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    try:
+        start = datetime.fromisoformat(data["started_at"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(data["finished_at"].replace("Z", "+00:00"))
+        if start.utcoffset() is None or end.utcoffset() is None or end < start:
+            raise ValueError("invalid session timestamps")
+        item = data["t3"]
+        if item != {"status": "not_installed"}:
+            if not isinstance(item, dict) or item.get("status") != "collected":
+                raise ValueError("T3 snapshot required")
+            # The hook invokes this script with -I, which removes its directory from sys.path.
+            tool_dir = str(Path(__file__).resolve().parent)
+            if tool_dir not in sys.path:
+                sys.path.insert(0, tool_dir)
+            from session_usage import validate_snapshot
+            validate_snapshot(data)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise ValueError("invalid finished session or T3 snapshot") from exc
+    return data
+
+
 def git_bytes(root: Path, *args: str) -> bytes:
     result = subprocess.run(["git", "--no-replace-objects", *args], cwd=root, capture_output=True)
     if result.returncode:
@@ -100,15 +135,19 @@ def validate_commit(root: Path, old: str, new: str) -> tuple[str, bytes]:
     def git(*args):
         return git_bytes(root, *args)
 
-    for oid in (old, new):
+    if len(old) != len(new) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", old):
+        raise ValueError("invalid old ref")
+    bootstrap = not int(old, 16)
+    for oid in ([new] if bootstrap else [old, new]):
         if (not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid) or not int(oid, 16)
                 or git("cat-file", "-t", oid).strip() != b"commit"):
             raise ValueError("invalid commit")
     header = git("cat-file", "commit", new).split(b"\n\n", 1)[0]
     parents = [line[7:] for line in header.splitlines() if line.startswith(b"parent ")]
-    if parents != [old.encode()] or git("rev-list", "--count", f"{old}..{new}").strip() != b"1":
-        raise ValueError("expected one fast-forward commit")
-    diff = git("diff-tree", "--no-commit-id", "--no-renames", "--ignore-submodules=none", "-r", "-z", "--raw", old, new)
+    if parents != ([] if bootstrap else [old.encode()]):
+        raise ValueError("expected orphan root or one fast-forward commit")
+    diff = git("diff-tree", "--no-commit-id", "--no-renames", "--ignore-submodules=none",
+               "-r", "-z", "--raw", *(["--root", new] if bootstrap else [old, new]))
     fields = diff.split(b"\0")
     if len(fields) != 3 or fields[2] or not re.fullmatch(
             rb":000000 100644 0+ [0-9a-f]+ A", fields[0]):
@@ -117,10 +156,11 @@ def validate_commit(root: Path, old: str, new: str) -> tuple[str, bytes]:
     obj = f"{new}:{path}"
     if not PATH.fullmatch(path) or int(git("cat-file", "-s", obj)) > MAX_BYTES:
         raise ValueError("invalid log path or size")
-    if path.lower().encode() in git("ls-tree", "-rz", "--name-only", old, "--", "logs/sessions").lower().split(b"\0"):
+    if not bootstrap and path.lower().encode() in git(
+            "ls-tree", "-rz", "--name-only", old, "--", "logs/sessions").lower().split(b"\0"):
         raise ValueError("session already exists with different case")
     raw = git("cat-file", "blob", obj)
-    validate_log(path, raw)
+    validate_publication(path, raw)
     return path, raw
 
 
@@ -138,7 +178,7 @@ def check_push(remote: str, url: str) -> None:
     check_origin(root, url)
     line, = sys.stdin.read().splitlines()
     _, new, ref, old = line.split()
-    if ref != "refs/heads/main":
+    if ref != "refs/heads/session-logs":
         raise ValueError("unexpected ref")
     validate_commit(root, old, new)
 
