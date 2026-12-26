@@ -11,10 +11,10 @@ namespace Sim.Core
         /// <summary>The flow snapshot after this step, or the input snapshot when nothing changed.</summary>
         public RunFlowSnapshot Flow { get; }
 
-        /// <summary>RunFlow steps attempted in order; empty when the run is still running.</summary>
+        /// <summary>RunFlow steps attempted in order, including any rejection.</summary>
         public IReadOnlyList<RunFlowStep> FlowSteps { get; }
 
-        /// <summary>RunEndEvaluator result; RunEnded is true only on the tick that entered the terminal state.</summary>
+        /// <summary>Accepted outcome. RunEnded is true only on the tick that ended the run.</summary>
         public RunEndResult EndResult { get; }
 
         public RunEndReason? Reason => EndResult.Reason;
@@ -37,22 +37,11 @@ namespace Sim.Core
     {
         private static readonly IReadOnlyList<RunFlowStep> NoSteps = Array.Empty<RunFlowStep>();
         private readonly PlayerLifecycle _lifecycle;
-        private readonly LitterRelayState _litter;
-        private RunEndReason? _previousReason;
-        private RunFlowSnapshot? _endedFlow;
+        private RunFlowSnapshot? _terminal;
 
-        public LitterRunEnd(PlayerLifecycle lifecycle, LitterRelayState litter,
-            IEnumerable<PlayerLifecycle.Player> players)
+        public LitterRunEnd(PlayerLifecycle lifecycle)
         {
             _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
-            _litter = litter ?? throw new ArgumentNullException(nameof(litter));
-            if (players == null) throw new ArgumentNullException(nameof(players));
-
-            foreach (PlayerLifecycle.Player player in players)
-            {
-                if (player == null)
-                    throw new ArgumentException("Players cannot contain null.", nameof(players));
-            }
         }
 
         /// <summary>
@@ -87,7 +76,12 @@ namespace Sim.Core
             int i = 0;
             foreach (PlayerLifecycle.Player player in players)
             {
-                participants[i++] = ToParticipant(player.State);
+                // Auto-selection reserves a living sibling before controller binding can be retried.
+                bool reserved = player.State == PlayerLifecycleState.ChoosingSibling &&
+                    player.PendingAutomaticPigId is int pigId &&
+                    _lifecycle.Litter.GetSibling(pigId) is { IsAlive: true } pig &&
+                    pig.ControllerPeerId == player.PeerId;
+                participants[i++] = reserved ? RunParticipant.Alive : ToParticipant(player.State);
             }
             return participants;
         }
@@ -103,89 +97,55 @@ namespace Sim.Core
         {
             if (flow == null) throw new ArgumentNullException(nameof(flow));
 
-            // Host exit closes the session without a run-end outcome, even if the litter is exhausted.
+            // Remember terminal snapshots even when supplied by the host. Session closure is final,
+            // including when a stale pre-exit tick is replayed without the hostExited flag.
+            if (flow.State == RunFlowState.SessionClosed ||
+                (_terminal == null && flow.State == RunFlowState.RunEnded))
+                CloseControl(flow);
+
+            if (_terminal != null && (!hostExited || _terminal.State == RunFlowState.SessionClosed))
+                return new LitterRunEndStep(_terminal, NoSteps, new RunEndResult(_terminal.EndReason, false));
+
             if (hostExited)
             {
-                RunFlowStep exitStep = RunFlow.Apply(flow, RunFlowInput.HostExited());
-                _lifecycle.EndRun();
-                return new LitterRunEndStep(exitStep.Snapshot, new[] { exitStep }, default);
+                RunFlowStep exit = RunFlow.Apply(_terminal ?? flow, RunFlowInput.HostExited());
+                CloseControl(exit.Snapshot);
+                return new LitterRunEndStep(exit.Snapshot, new[] { exit },
+                    new RunEndResult(exit.Snapshot.EndReason, false));
             }
 
-            // Repeated ticks after this instance ended the run stay idempotent, even with a stale snapshot.
-            if (_previousReason.HasValue && flow.State != RunFlowState.RunEnded &&
-                flow.State != RunFlowState.SessionClosed)
-            {
-                _lifecycle.EndRun();
-                return new LitterRunEndStep(_endedFlow ?? flow, NoSteps,
-                    new RunEndResult(_previousReason, false));
-            }
-
-            if (flow.State == RunFlowState.RunEnded)
-            {
-                _lifecycle.EndRun();
-                RunEndReason? existing = _previousReason ?? flow.EndReason;
-                if (!existing.HasValue) return new LitterRunEndStep(flow, NoSteps, default);
-                _previousReason = existing;
-                _endedFlow ??= flow;
-                return new LitterRunEndStep(flow, NoSteps, new RunEndResult(existing, false));
-            }
-
-            if (flow.State == RunFlowState.SessionClosed)
-            {
-                _lifecycle.EndRun();
-                return new LitterRunEndStep(flow, NoSteps,
-                    _previousReason.HasValue ? new RunEndResult(_previousReason, false) : default);
-            }
-
-            RunEndResult end = RunEndEvaluator.Evaluate(BuildParticipants(), _litter.FreeSiblingCount,
-                escaped, abandonRunAccepted, _previousReason);
-            if (!end.RunEnded)
-            {
-                return new LitterRunEndStep(flow, NoSteps, end);
-            }
+            RunEndResult end = RunEndEvaluator.Evaluate(BuildParticipants(), _lifecycle.Litter.FreeSiblingCount,
+                escaped, abandonRunAccepted);
+            if (!end.RunEnded) return new LitterRunEndStep(flow, NoSteps, end);
 
             var steps = new List<RunFlowStep>(2);
-            RunFlowSnapshot current = flow;
-            RunFlowStep step;
-            switch (end.Reason!.Value)
+            if (end.Reason == RunEndReason.Escaped && flow.State == RunFlowState.EscapeAttempt)
             {
-                case RunEndReason.Escaped:
-                    if (current.State == RunFlowState.EscapeAttempt)
-                    {
-                        step = RunFlow.Apply(current, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Escaped));
-                        steps.Add(step);
-                        if (!step.Accepted)
-                            return new LitterRunEndStep(flow, steps, new RunEndResult(end.Reason, false));
-                        current = step.Snapshot;
-                    }
-                    step = RunFlow.Apply(current, RunFlowInput.EndingCompleted());
-                    steps.Add(step);
-                    if (!step.Accepted)
-                        return new LitterRunEndStep(flow, steps, new RunEndResult(end.Reason, false));
-                    current = step.Snapshot;
-                    break;
-                case RunEndReason.Abandoned:
-                    step = RunFlow.Apply(current, RunFlowInput.AbandonRunAccepted());
-                    steps.Add(step);
-                    if (!step.Accepted)
-                        return new LitterRunEndStep(flow, steps, new RunEndResult(end.Reason, false));
-                    current = step.Snapshot;
-                    break;
-                case RunEndReason.AllDead:
-                    step = RunFlow.Apply(current, RunFlowInput.AllPigsDeadPoolEmpty());
-                    steps.Add(step);
-                    if (!step.Accepted)
-                        return new LitterRunEndStep(flow, steps, new RunEndResult(end.Reason, false));
-                    current = step.Snapshot;
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(flow), end.Reason, "Unknown run end reason.");
+                RunFlowStep escape = RunFlow.Apply(flow, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Escaped));
+                steps.Add(escape);
+                if (!escape.Accepted) return new LitterRunEndStep(flow, steps, default);
+                flow = escape.Snapshot;
             }
 
-            _previousReason = end.Reason;
-            _endedFlow = current;
-            _lifecycle.EndRun();
-            return new LitterRunEndStep(current, steps, end);
+            RunFlowInput input = end.Reason switch
+            {
+                RunEndReason.Escaped => RunFlowInput.EndingCompleted(),
+                RunEndReason.Abandoned => RunFlowInput.AbandonRunAccepted(),
+                RunEndReason.AllDead => RunFlowInput.AllPigsDeadPoolEmpty(),
+                _ => throw new InvalidOperationException("Unknown run end reason.")
+            };
+            RunFlowStep step = RunFlow.Apply(flow, input);
+            steps.Add(step);
+            if (!step.Accepted) return new LitterRunEndStep(flow, steps, default);
+
+            CloseControl(step.Snapshot);
+            return new LitterRunEndStep(step.Snapshot, steps, end);
+        }
+
+        private void CloseControl(RunFlowSnapshot terminal)
+        {
+            if (_terminal == null) _lifecycle.EndRun();
+            _terminal = terminal;
         }
     }
 }

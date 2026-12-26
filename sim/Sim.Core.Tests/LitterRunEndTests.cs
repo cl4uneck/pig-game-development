@@ -359,15 +359,110 @@ public class LitterRunEndTests
         Assert.Equal(expected, LitterRunEnd.ToParticipant(state));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LastSiblingReservedByAutoChoice_WaitsForBindingUnlessPigDies(bool survives)
+    {
+        var f = new Fixture(2);
+        var alice = f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
+        var runner = f.Runner();
+        long deadline = 25 + f.Litter.ChoiceTimeoutTicks;
+        f.Assignments.Reject = true;
+        f.Lifecycle.AdvanceChoices(deadline, NoPositions);
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, alice.State);
+        Assert.Equal(2, f.Litter.GetControlledPigId(Alice));
+        Assert.Equal(0, f.Litter.FreeSiblingCount);
+
+        var waiting = runner.Step(f.Flow);
+        Assert.False(waiting.RunEnded);
+        Assert.Empty(waiting.FlowSteps);
+
+        if (!survives) f.Litter.ReportPigDeath(2, deadline + 1);
+        f.Assignments.Reject = false;
+        f.Lifecycle.AdvanceChoices(deadline + 1, NoPositions);
+        var result = runner.Step(waiting.Flow);
+        Assert.Equal(!survives, result.RunEnded);
+        Assert.Equal(survives ? (RunEndReason?)null : RunEndReason.AllDead, result.Reason);
+        Assert.Equal(survives ? PlayerLifecycleState.Controlling : PlayerLifecycleState.RunEndTag, alice.State);
+    }
+
+    [Fact]
+    public void HostExit_StaysClosedOnRepeatedExitAndStaleDeathTick()
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        var runner = f.Runner();
+        var closed = runner.Step(f.Flow, hostExited: true);
+        Assert.Empty(runner.Step(closed.Flow, hostExited: true).FlowSteps);
+        Assert.Empty(runner.Step(f.Flow, hostExited: true).FlowSteps);
+        var repeat = runner.Step(f.Flow);
+        Assert.Same(closed.Flow, repeat.Flow);
+        Assert.Null(repeat.Reason);
+        Assert.False(repeat.RunEnded);
+        Assert.Empty(repeat.FlowSteps);
+    }
+
+    [Fact]
+    public void RejectedTransition_DoesNotPublishReasonOrCloseControl()
+    {
+        var f = new Fixture(1, RunFlow.Start());
+        f.Register(Alice, 0);
+        var runner = f.Runner();
+        var rejected = runner.Step(f.Flow, abandonRunAccepted: true);
+        Assert.Equal(RunFlowRejection.NotAllowedInState, Assert.Single(rejected.FlowSteps).Rejection);
+        Assert.Null(rejected.Reason);
+        Assert.False(rejected.RunEnded);
+        f.JoinAndChoose(Alice, 1, 0);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.Equal(RunEndReason.AllDead, runner.Step(DayOne()).Reason);
+    }
+
+    [Fact]
+    public void GuestDisconnect_ReturnedPigCanSaveTheLastPlayerUntilItDies()
+    {
+        var f = new Fixture(2);
+        f.Register(Alice, 1);
+        f.Register(Bob, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        f.JoinAndChoose(Bob, 2, 2);
+        var runner = f.Runner();
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+        Assert.True(f.Lifecycle.Disconnect(Bob, 10));
+        Assert.Equal(new[] { RunParticipant.Npc, RunParticipant.Dead }, runner.BuildParticipants());
+        Assert.Equal(1, f.Litter.FreeSiblingCount);
+        Assert.False(runner.Step(f.Flow).RunEnded);
+        Assert.Equal(DeathOutcome.NpcDied, f.Litter.ReportPigDeath(2, 11).Outcome);
+        Assert.Equal(RunEndReason.AllDead, runner.Step(f.Flow).Reason);
+    }
+
+    [Fact]
+    public void ExistingOutcome_SurvivesHostExitAndStaleSnapshots()
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        var ended = RunFlow.Apply(f.Flow, RunFlowInput.AbandonRunAccepted()).Snapshot;
+        var runner = f.Runner();
+        Assert.Empty(runner.Step(ended).FlowSteps);
+        Assert.Null(f.Lifecycle.RequestJoin(Alice, 1));
+        var closed = runner.Step(f.Flow, hostExited: true);
+        Assert.Equal(RunFlowState.SessionClosed, closed.Flow.State);
+        Assert.Equal(RunEndReason.Abandoned, closed.Reason);
+        Assert.False(closed.RunEnded);
+        Assert.Equal(new[] { RunFlowOutput.SessionClosed }, Assert.Single(closed.FlowSteps).Outputs);
+        Assert.Same(closed.Flow, runner.Step(ended).Flow);
+    }
+
     [Fact]
     public void InvalidInputs_AreRejected()
     {
         var f = new Fixture(1);
-        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(null!, f.Litter, f.Players));
-        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(f.Lifecycle, null!, f.Players));
-        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(f.Lifecycle, f.Litter, null!));
-        Assert.Throws<ArgumentException>(() =>
-            new LitterRunEnd(f.Lifecycle, f.Litter, new PlayerLifecycle.Player[] { null! }));
+        Assert.Throws<ArgumentNullException>(() => new LitterRunEnd(null!));
         var runner = f.Runner();
         Assert.Throws<ArgumentNullException>(() => runner.Step(null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => LitterRunEnd.ToParticipant((PlayerLifecycleState)999));
@@ -414,7 +509,7 @@ public class LitterRunEndTests
             Choose(peer, pigId, tick + 1);
         }
 
-        public LitterRunEnd Runner() => new(Lifecycle, Litter, Players);
+        public LitterRunEnd Runner() => new(Lifecycle);
     }
 
     private sealed record Controller(int PlayerSlot, ControllerKind Kind) : IController
@@ -427,11 +522,13 @@ public class LitterRunEndTests
     private sealed class RecordingAssignments : IControllerAssignments
     {
         public readonly List<Change> Changes = new();
+        public bool Reject;
 
         public IController GetController(int pigId) => new Controller(pigId, ControllerKind.Ai);
 
         public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
         {
+            if (Reject) return false;
             Assert.DoesNotContain(Changes, change => change.Tick == tick && change.PigId == pigId);
             Changes.Add(new Change(tick, pigId, controllerPeerId));
             return true;
