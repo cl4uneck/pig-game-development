@@ -52,8 +52,9 @@ public class Farm1CountermeasureRouteTests(ITestOutputHelper output)
         var welded = ValidatorL1Tests.Weld(baseline, stage);
         Assert.NotEqual(welded.GenerationContextHash, result.Layout.GenerationContextHash);
         Assert.Equal(expectedHash, result.Layout.GenerationContextHash);
-        var expected = new LayoutGenerator(stage.StageId, stage.ContentVersion, welded.Slots, welded.Slots)
-            .Generate(baseline.RunSeed, expectedHash, _ => null, baseline.RainIntensity).Layout;
+        var expected = LayoutDescriptor.FromPlacements(baseline.RunSeed, stage.StageId, stage.ContentVersion, expectedHash,
+            welded.Slots.ToArray(), baseline.RainIntensity,
+            [LayoutCondition.Countermeasure("countermeasure.welded_gap_v1", "fence_gap")]);
         Assert.Equal(expected.CanonicalBytes(), result.Layout.CanonicalBytes());
     }
 

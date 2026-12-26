@@ -12,7 +12,7 @@ Overall status:
   green       every ready check passed, every required attachment is present, no planned checks
   incomplete  every ready check passed and attachments are present, but the DoD still has planned checks
   red         a ready check failed (exit code, timeout, missing evidence), a required attachment is missing,
-              or a changed file is outside the type's applies_to (gate.scope: no "gate shopping")
+              a changed file is outside the type's applies_to, or HEAD, the tree or a selected DoD changed
   needs_human a Unity CLI check returned a code the DoD maps to needs_human (exit 18 = modal dialog, 3/4 = login or
               licence, errors[0].code OPEN_BLOCKED_BY_DIALOG*): do not rerun, call a human (AGENTS.md)
 
@@ -44,6 +44,7 @@ Inputs: a check with "inputs" runs when a changed file (also a deleted one) matc
 import argparse
 from fnmatch import fnmatchcase
 from functools import lru_cache
+import hashlib
 import json
 import os
 import pathlib
@@ -101,8 +102,12 @@ def code_meta_paths(changed, patterns):
 
 
 def dod_ref(path, dod, repo):
+    # Bind the digest to the definition we validated, even for an external --dod-dir.
+    data = path.read_bytes()
+    if json.loads(data) != dod:
+        raise ValueError(f"DoD changed while loading: {path}")
     return {"path": os.path.relpath(path, repo) if path.is_relative_to(repo) else str(path),
-            "sha256": gl.sha256_file(path), "version": dod["version"]}
+            "sha256": hashlib.sha256(data).hexdigest(), "version": dod["version"]}
 
 
 def resolve_tools_python(tools_dir, explicit):
@@ -260,18 +265,24 @@ def main():
     types = [t for t in a.type.split(",") if t]
     if not types or len(set(types)) != len(types):
         die("bad --type %r" % a.type)
+    head = gl.head_commit(repo)
+    branch = gl.current_branch(repo)
+    tree = gl.worktree_fingerprint(repo)
+    # Intermediate dirty runs are useful during development; stop_gate rejects them for completion.
+    dirty = head is None or gl.git(repo, "rev-parse", f"{head}^{{tree}}") != tree
     try:
         index = contract.load_dods(dod_dir, tools, complete=not a.dod_dir and not a.tools)
         dods = [index[t] for t in types]
+        refs = [dod_ref(path, definition, repo) for path, definition in dods]
     except KeyError as exc:
         die("no DoD for type %s in %s" % (exc, dod_dir))
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         die(str(exc))
     all_dods = {name: definition for name, (_, definition) in index.items()}
     all_checks = [c for _, d in dods for c in d["checks"]]
     if len({c["id"] for c in all_checks}) != len(all_checks):
         die("duplicate check IDs across selected DoDs")
-    dod_path, dod = dods[0]
+    _, dod = dods[0]
     task, task_src = gl.resolve_task(repo, a.task)
     if not task or not gl.TASK_ID_RE.fullmatch(task):
         die("no valid task id (use --task, PIG_TASK, .task.json or branch task/<id>-<slug>)")
@@ -426,10 +437,6 @@ def main():
             red.append(c["id"])
         checks_out.append(rec)
 
-    head = gl.head_commit(repo)
-    tree = gl.worktree_fingerprint(repo)
-    # Intermediate dirty runs are useful during development; stop_gate rejects them for completion.
-    dirty = head is None or gl.git(repo, "rev-parse", f"{head}^{{tree}}") != tree
     att_list = [x for _p, d in dods for x in d.get("attachments", [])]
     for cid, spec in report_atts:
         try:
@@ -476,6 +483,19 @@ def main():
                 continue
             files.append({"path": rel, **metadata})
 
+    # Never attribute earlier results to inputs observed after the checks.
+    if gl.worktree_fingerprint(repo) != tree:
+        red.append("gate.inputs: worktree changed")
+    if gl.head_commit(repo) != head:
+        red.append("gate.inputs: HEAD changed")
+    for (path, definition), ref in zip(dods, refs):
+        try:
+            digest = gl.sha256_file(path)
+        except OSError:
+            digest = None
+        if digest != ref["sha256"]:
+            red.append("gate.inputs: DoD changed or unavailable: " + definition["type"])
+
     if needs_human:
         overall = "needs_human"
     elif red:
@@ -489,9 +509,9 @@ def main():
     manifest = {
         "schema_version": gl.MANIFEST_SCHEMA_VERSION,
         "task": task, "task_source": task_src, "type": types[0],
-        "dod": dod_ref(dod_path, dod, repo),
-        "types": types, "extra_dods": [dod_ref(p, d, repo) for p, d in dods[1:]],
-        "repo": {"commit": head, "branch": gl.current_branch(repo), "base": base,
+        "dod": refs[0],
+        "types": types, "extra_dods": refs[1:],
+        "repo": {"commit": head, "branch": branch, "base": base,
                  "worktree_tree": tree, "dirty": dirty, "changed_files": changed},
         "created_utc": gl.utc_now(),
         "runner": {"tool": "run_gate.py", "version": VERSION, "python": platform.python_version(),
