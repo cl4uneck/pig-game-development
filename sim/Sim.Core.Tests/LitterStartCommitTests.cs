@@ -283,6 +283,70 @@ public class LitterStartCommitTests
     }
 
     [Fact]
+    public void RepeatedStartPreservesLastSiblingReservedAfterPlayerDeath()
+    {
+        var commit = new LitterStartCommit();
+        var streams = new RngStreams(Seed);
+        var gate = new SafeJoinGate();
+        var start = commit.Commit(streams, Breeds, 3, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        int returningPig = start.ActivePigIds[2];
+        foreach (int pigId in start.FreePigIds)
+            relay.ReportPigDeath(pigId, 1);
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.Equal(1, commit.JoinableSlots);
+
+        // The only living NPC is peer 3's former pig. Peer 2 now needs it to continue.
+        Assert.Equal(DeathOutcome.AwaitingSiblingChoice, relay.ReportPigDeath(start.ActivePigIds[1], 2).Outcome);
+        ulong liveHash = commit.ComputeStateHash();
+        Assert.NotEqual(start.StateHash, liveHash);
+        byte[] rng = streams.ExportState();
+        var duplicate = commit.Commit(streams, Breeds, 3, StartWeightKg, 8);
+        Assert.True(duplicate.IsDuplicate);
+        Assert.Same(relay, duplicate.Relay);
+        Assert.Equal(liveHash, duplicate.StateHash);
+        Assert.Equal(rng, streams.ExportState());
+        Assert.Equal(1, duplicate.LobbyFreeSlots);
+        Assert.Equal(2, commit.OccupiedSeats);
+        Assert.Equal(0, commit.JoinableSlots);
+
+        // A free coop seat alone must not allow a reconnect to claim the reserved sibling.
+        Assert.Equal(SafeJoinStatus.Rejected, commit.RequestLobbyJoin(gate, 3, 3, returningToLiveNpc: true).Status);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(3, 3).Outcome);
+        Assert.True(relay.TrySelectSibling(2, returningPig));
+        Assert.Equal(returningPig, relay.GetControlledPigId(2));
+        Assert.Equal(0, commit.LobbyFreeSlots);
+        Assert.Equal(2, commit.OccupiedSeats);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EliminatedPlayerCannotConsumeSeatFreedByDisconnect(bool returningToLiveNpc)
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 3, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        foreach (int pigId in start.FreePigIds)
+            relay.ReportPigDeath(pigId, 1);
+        Assert.Equal(DeathOutcome.PlayerEliminated, relay.ReportPigDeath(start.ActivePigIds[1], 2).Outcome);
+
+        // Peer 3 leaves a live NPC, but peer 2 is out for the rest of this run (R21).
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.Equal(1, commit.JoinableSlots);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(2, 3).Outcome);
+        Assert.Equal(SafeJoinStatus.Rejected, commit.RequestLobbyJoin(gate, 2, 3, returningToLiveNpc).Status);
+        Assert.False(gate.IsPending(2));
+
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 4, 3).Status);
+        var admitted = Assert.Single(gate.Tick(4, JoinUnsafeFlags.None, commit.JoinableSlots));
+        Assert.Equal(4UL, admitted.PeerId);
+        Assert.Equal(SafeJoinStatus.Admitted, admitted.Decision.Status);
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(4, 4).Outcome);
+    }
+
+    [Fact]
     public void LitterSizeTenKeepsPoolAndCoopLimit()
     {
         var commit = new LitterStartCommit();

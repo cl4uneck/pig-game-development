@@ -347,6 +347,10 @@ namespace Sim.Core
             bool returningToLiveNpc = false)
         {
             if (gate == null) throw new ArgumentNullException(nameof(gate));
+            // R21: a later disconnect can free a sibling, but an eliminated peer stays out for this run.
+            if (Relay?.IsPlayerEliminated(peerId) == true)
+                return gate.Request(peerId, requestTick, 0);
+
             int slots = JoinableSlots;
             bool hasSeat = slots > 0 || (Relay != null && IsSeated(Relay, peerId));
             return gate.Request(peerId, requestTick, slots, returningToLiveNpc && hasSeat);
