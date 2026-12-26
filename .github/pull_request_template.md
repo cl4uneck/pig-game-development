@@ -1,5 +1,9 @@
 Closes cl4uneck/pig-game-development#<N>
 
+Session-ID: <session_id>
+
+<!-- Replace <session_id> with the author’s log_session.py init ID. See docs/stats.md. -->
+
 ## Change
 
 - Task ID and scope

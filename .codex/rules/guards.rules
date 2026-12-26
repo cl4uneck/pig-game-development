@@ -15,7 +15,9 @@ MAIN = ["main", "HEAD:main", "+main", ":main", "refs/heads/main", "HEAD:refs/hea
         "+HEAD:main", "@:main", "main:main", "+main:main", "main:refs/heads/main",
         "+HEAD:refs/heads/main", "+refs/heads/main", "refs/heads/main:refs/heads/main",
         "+refs/heads/main:refs/heads/main", ":refs/heads/main", "@:refs/heads/main",
-        "HEAD:heads/main", "+@:main"]
+        "HEAD:heads/main", "+@:main", "session-logs", "refs/heads/session-logs",
+        "HEAD:session-logs", "HEAD:refs/heads/session-logs", ":session-logs", ":refs/heads/session-logs",
+        "session-logs:session-logs", "session-logs:refs/heads/session-logs", "@:session-logs"]
 REMOTES = ["origin", "upstream"]
 FORCE_OR_ALL = ["--force", "-f", "--force-with-lease", "--force-if-includes", "--mirror",
                 "--all", "--for", "--forc", "--force-w", "--force-with", "--force-with-l",
@@ -29,7 +31,7 @@ HOOKS_PATH = ["core.hooksPath", "core.hookspath", "core.HOOKSPATH", "CORE.HOOKSP
 prefix_rule(
     pattern = ["git", "push", REMOTES, MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
+    justification = "Manual pushes to main and session-logs are forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push origin main", "git push origin HEAD:main", "git push upstream +main",
              "git push origin main:main", "git push origin +HEAD:refs/heads/main"],
     not_match = ["git push origin feature/main-menu", "git push origin task/1-main"],
@@ -38,27 +40,27 @@ prefix_rule(
 prefix_rule(
     pattern = ["git", "push", UPSTREAM, REMOTES, MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
+    justification = "Manual pushes to main and session-logs are forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push -u origin main"],
 )
 
 prefix_rule(
     pattern = ["git", "push", REMOTES, DELETE, MAIN],
     decision = "forbidden",
-    justification = "Deleting main is forbidden.",
+    justification = "Deleting main or session-logs is forbidden.",
 )
 
 prefix_rule(
     pattern = ["git", "push", DELETE, REMOTES, MAIN],
     decision = "forbidden",
-    justification = "Deleting main is forbidden.",
+    justification = "Deleting main or session-logs is forbidden.",
     match = ["git push --delete origin main"],
 )
 
 prefix_rule(
     pattern = ["git", "push", ["--repo=origin", "--repo=upstream"], MAIN],
     decision = "forbidden",
-    justification = "Push to main is forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
+    justification = "Manual pushes to main and session-logs are forbidden. Push a task branch, open a PR and merge it with gh pr merge.",
     match = ["git push --repo=origin main"],
 )
 
@@ -201,3 +203,20 @@ prefix_rule(
 # They are blocked by the shared PreToolUse hook (.claude/hooks/guard_bash.py)
 # and by permissions.deny in .claude/settings.json.
 # Historical claim/* refs must remain read-only.
+
+SESSION_REFS = ["refs/heads/session-logs", "refs/remotes/origin/session-logs"]
+prefix_rule(
+    pattern = ["git", "update-ref", SESSION_REFS],
+    decision = "forbidden",
+    justification = "Use log_session.py publish for session-logs.",
+)
+prefix_rule(
+    pattern = ["git", "update-ref", ["-d", "--no-deref"], SESSION_REFS],
+    decision = "forbidden",
+    justification = "Do not change session-logs manually.",
+)
+prefix_rule(
+    pattern = ["git", "branch", ["-d", "-D", "--delete"], "session-logs"],
+    decision = "forbidden",
+    justification = "Do not delete session-logs.",
+)

@@ -236,7 +236,8 @@ def state(repo, global_claude=False):
         "repo": str(repo),
         "main_checkout": str(main_checkout(repo)),
         "session_log_validator": {"ok": repo_identity(repo) != "pig-game-development"
-                                  or (repo / "tools/session_log_validator.py").is_file()},
+                                  or all((repo / "tools" / name).is_file() for name in (
+                                      "session_log_validator.py", "session_usage.py", "t3_usage.py", "session_store.py"))},
         "hooks_path": {"expected": HOOKS_PATH, "actual": hooks or None, "ok": hooks == HOOKS_PATH},
         "codex_rules": {
             "path": str(rules_path),

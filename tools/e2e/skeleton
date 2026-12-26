@@ -1,12 +1,24 @@
 #!/usr/bin/env python3.12
-"""C6 contract smoke test. Install tools/recount/requirements.txt first."""
+"""C6 contract smoke test. Install tools/recount/requirements.txt first.
+
+With no arguments, test the current checkout. After fetching origin/main, use
+--after FULL_SHA to replay every integration since the last verified main SHA.
+Add --follow for a foreground runner on a trusted origin (fetch once a minute).
+No GitHub labels are needed. Each first-parent revision gets its own clean
+checkout, PlayMode test, report schema and recount from that exact revision.
+"""
+import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/recount"))
 from recount import as_object, finite_number, validate_report
@@ -36,7 +48,7 @@ def check_pair(host, client):
     return states[0]
 
 
-def main():
+def run_probe():
     directory = ROOT / "Reports/C6"
     directory.mkdir(parents=True, exist_ok=True)
     xml = directory / "playmode.xml"
@@ -69,8 +81,89 @@ def main():
     return 0
 
 
+def git(*args, cwd=ROOT):
+    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+
+def integrations(after):
+    # A side branch ancestor is not an integrated baseline. Never silently skip
+    # revisions on a rewritten or shallow main history.
+    history = git("rev-list", "--first-parent", "refs/remotes/origin/main").splitlines()
+    if after not in history:
+        raise ValueError("--after must be a full SHA on the first-parent history of origin/main")
+    return reversed(history[:history.index(after)])
+
+
+def run_integration(sha):
+    parent = ROOT / "Reports/runs" / sha / "C6"
+    parent.mkdir(parents=True, exist_ok=True)
+    evidence = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    print(f"C6 testing {sha} -> {evidence.relative_to(ROOT)}", flush=True)
+    # Preserve the project for the operator if Unity blocks on a dialog or
+    # the runner is interrupted. Never remove a possibly open editor project.
+    tree = evidence / "checkout"
+    git("worktree", "add", "--quiet", "--detach", str(tree), sha)
+    if git("rev-parse", "HEAD", cwd=tree) != sha or git("status", "--porcelain", cwd=tree):
+        raise ValueError(f"unclean C6 checkout for {sha}")
+    # Slot events contain private lease identifiers. Only echo the C6 summary.
+    result = subprocess.run([sys.executable, "-B", "tools/e2e/skeleton"],
+                            cwd=tree, capture_output=True, text=True)
+    for line in result.stdout.splitlines():
+        if line.startswith(("host.json schema + recount OK", "client.json schema + recount OK", "C6 OK ")):
+            print(line)
+    files = ("playmode.xml", "host.json", "client.json")
+    for name in files:
+        source = tree / "Reports/C6" / name
+        if source.is_file():
+            shutil.copyfile(source, evidence / name)
+    (evidence / "probe.json").write_text(
+        json.dumps({"head": sha, "probe_exit_code": result.returncode}) + "\n", encoding="utf-8")
+    if result.returncode == 18 or result.returncode < 0:
+        print("C6 interrupted or blocked; checkout retained for inspection", file=sys.stderr)
+        return result.returncode
+    try:
+        if result.returncode:
+            return result.returncode
+        if git("rev-parse", "HEAD", cwd=tree) != sha or git("status", "--porcelain", "-uno", cwd=tree):
+            raise ValueError(f"tracked files changed during C6 on {sha}")
+        for name in files:
+            if not (evidence / name).is_file():
+                raise ValueError(f"missing C6 evidence: {name}")
+        print(f"C6 passed {sha}", flush=True)
+        return 0
+    finally:
+        # Only remove our own disposable checkout with Unity-generated files.
+        git("worktree", "remove", "--force", str(tree))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--after", metavar="FULL_SHA", help="last verified main revision (exclusive)")
+    parser.add_argument("--follow", action="store_true", help="fetch trusted main and keep checking new revisions")
+    args = parser.parse_args()
+    if args.follow and not args.after:
+        parser.error("--follow requires --after")
+    if args.after is None:
+        return run_probe()
+
+    after = args.after
+    while True:
+        if args.follow:
+            git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+        for sha in integrations(after):
+            code = run_integration(sha)
+            if code:
+                print(f"C6 failed {sha} (exit {code}), last verified {after}", file=sys.stderr)
+                return code
+            after = sha
+        if not args.follow:
+            print(f"C6 up to date through {after}")
+            return 0
+        time.sleep(60)
+
+
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, ArithmeticError, ET.ParseError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, ArithmeticError, ET.ParseError, subprocess.SubprocessError) as exc:
         sys.exit(f"C6 FAIL: {exc}")

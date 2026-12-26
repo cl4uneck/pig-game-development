@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stderr, redirect_stdout
@@ -68,7 +70,8 @@ class UnityProofPrivacyTests(unittest.TestCase):
         with redirect_stdout(output), redirect_stderr(output):
             actual = privacy.main([action, str(self.source), str(self.dest), "--name", "FlightDeck"])
         self.assertEqual(actual, code, output.getvalue())
-        self.assertNotRegex(output.getvalue().lower(), r"moonfox|fake|example|flightdeck|traceback|pixel|private")
+        self.assertNotRegex(output.getvalue().lower(),
+                            r"moonfox|fake|example|flightdeck|traceback|pixel|private|123456789012|ab12cd34ef56")
 
     def test_full_bundle_preserves_facts_and_source(self):
         (self.source / "editmode.junit.xml").write_text(
@@ -200,6 +203,414 @@ class UnityProofPrivacyTests(unittest.TestCase):
         self.cli("prepare")
         self.assertEqual((self.dest / "Editor.log").read_bytes(),
                          b"-password *** -batchmode\n-license ***\n-logFile\n***\npassed / failed: 1 / 1")
+        self.cli("check")
+
+    def test_licensing_values_and_truncated_prefixes_are_masked(self):
+        # Synthetic values only: the shape follows Unity licensing messages, the content is made up.
+        log = (b"[Licensing::Module] Successfully updated the access token FaKe0Tok42...\n"
+               b"[Licensing::Module] Successfully updated the access token\n"
+               b"[Licensing::Client] Successfully resolved entitlement details\n"
+               b"Activation token FaKe1Act77\r\n"
+               b"Activation token: 'fake act value'\n"
+               b"License serial FAKE-SER1-AL22-ZZ99\n"
+               b"License serial=FAKE-SER2\n"
+               b"Serial number: FAKE-SN-1234 (synthetic)\n"
+               b"license key fakekeyonly\xe2\x80\xa6\n"
+               b"LICENSE_KEY \"fake key 7\"\n"
+               b"access token:\n[Licensing::Client] Connected\n"
+               b"License serial:\r\n-batchmode\n"
+               b"UNITY_LICENSE_KEY FaKe2Key88\n"
+               b'"--access-token"\n"fake quoted value"\n')
+        (self.source / "Editor.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "Editor.log").read_bytes(),
+                         b"[Licensing::Module] Successfully updated the access token ***\n"
+                         b"[Licensing::Module] Successfully updated the access token\n"
+                         b"[Licensing::Client] Successfully resolved entitlement details\n"
+                         b"Activation token ***\r\n"
+                         b"Activation token: ***\n"
+                         b"License serial ***\n"
+                         b"License serial=***\n"
+                         b"Serial number: *** (synthetic)\n"
+                         b"license key ***\n"
+                         b"LICENSE_KEY ***\n"
+                         b"access token:\n[Licensing::Client] Connected\n"
+                         b"License serial:\r\n-batchmode\n"
+                         b"UNITY_LICENSE_KEY ***\n"
+                         b'"--access-token"\n***\n')
+        self.cli("check")
+        # Repeatable: a second prepare from the same source writes the same bytes.
+        first = {p.name: p.read_bytes() for p in self.dest.iterdir()}
+        self.dest = self.dest.parent / "second"
+        self.cli("prepare")
+        self.assertEqual(first, {p.name: p.read_bytes() for p in self.dest.iterdir()})
+        cleaned = (self.dest / "Editor.log").read_text(encoding="utf-8")
+        identity = privacy.identities({}, [])
+        self.assertEqual(privacy.clean_file("Editor.log", cleaned, identity), cleaned)
+
+    def test_licensing_values_in_xml_and_json_are_masked(self):
+        gate = dict(GATE, note="Successfully updated the access token FaKe0Tok42...")
+        (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        (self.source / "playmode.xml").write_text(
+            '<test-run result="Passed"><output>Activation token FaKe1Act77\nlicense key: '
+            'FAKE-KEY-9</output><property name="info" value="License serial FAKE-SER1"/></test-run>',
+            encoding="utf-8")
+        self.cli("prepare")
+        self.assertEqual(json.loads((self.dest / "gate.json").read_bytes())["note"],
+                         "Successfully updated the access token ***")
+        root = ET.parse(self.dest / "playmode.xml").getroot()
+        self.assertEqual(root.findtext("output"), "Activation token ***\nlicense key: ***")
+        self.assertEqual(root.find("property").get("value"), "License serial ***")
+        self.cli("check")
+
+    def test_check_detects_residual_licensing_values(self):
+        self.cli("prepare")
+        log = self.dest / "Editor.log"
+        original = log.read_bytes()
+        for leak in [b"updated the access token FaKe0Tok42...", b"Activation token FaKe1Act77",
+                     b"Serial number FAKE-SN-1234", b"license key: FAKE-KEY-9", b"License serial ***-SER1"]:
+            with self.subTest(leak=leak):
+                log.write_bytes(original + leak + b"\n")
+                self.cli("check", 1)
+        log.write_bytes(original)
+        self.cli("check")
+
+    def test_values_after_a_kept_word_fail_closed(self):
+        # The sanitizer keeps ordinary words. A value-like token behind one is refused, not written.
+        for line in (b"Activation token for FAKE1ACT77 ok",
+                     b"License serial is FakeSer123456"):
+            with self.subTest(line=line):
+                (self.source / "build.log").write_bytes(line)
+                self.cli("prepare", 1)
+                self.assertFalse(self.dest.exists())
+
+    def test_review_1474_regressions(self):
+        # Flag on the line after an empty label, cut or dotted values, and the kept negation.
+        cases = {
+            b"access token:\n-password=FakePwd1234\n": b"access token:\n-password=***\n",
+            b"access token:\r\n-password=FakePwd1234\r\n": b"access token:\r\n-password=***\r\n",
+            b'access token:\n"fakekeyonly\xe2\x80\xa6"\n': b"access token:\n***\n",
+            b"Access token:\nFaKe0Tok42.AbCd...\n": b"Access token:\n***\n",
+            b"Successfully updated the access token for user with FaKe0Tok42...\n":
+                b"Successfully updated the access token for user with ***\n",
+            b"License key: not found\n": b"License key: not found\n",
+            b"Access token: not available\n": b"Access token: not available\n",
+            b"Serial number: missing\n": b"Serial number: missing\n",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                (self.source / "build.log").write_bytes(raw)
+                self.cli("prepare")
+                self.assertEqual((self.dest / "build.log").read_bytes(), expected)
+                self.cli("check")
+                shutil.rmtree(self.dest)
+
+    def test_check_rejects_same_open_value_in_source_and_copy(self):
+        self.cli("prepare")
+        for raw in (b"access token:\n-password=FakePwd1234\n", b'access token:\n"fakekeyonly\xe2\x80\xa6"\n',
+                    b"updated the access token for user with FaKe0Tok42...\n",
+                    b"-password missing.1234\n", b"-password invalid\r\n",
+                    b'Successfully updated the access token for user with "fakekeyonly\xe2\x80\xa6"\r\n',
+                    b"access token:\n-password bob\n", b"Access token:\r\nFaKe0Tok42.AbCd\r\n",
+                    b"Successfully updated the access token for user with FaKe0Tok42\n",
+                    b"Access token:\n\nfakekeyonly\n",
+                    b"Serial number=\r\nFakeKeyOnly (synthetic)\r\n"):
+            with self.subTest(raw=raw):
+                (self.source / "build.log").write_bytes(raw)
+                (self.dest / "build.log").write_bytes(raw)
+                self.cli("check", 1)
+
+    def roundtrip(self, container, text, code=0):
+        """Put text into Editor.log, an XML attribute or a gate.json string; return the copy's text."""
+        path = self.source / container
+        original = path.read_bytes()
+        if self.dest.exists():
+            shutil.rmtree(self.dest)
+        if container == "playmode.xml":
+            root = ET.Element("test-run", result="Passed")
+            ET.SubElement(root, "property", name="info", value=text)
+            path.write_text(ET.tostring(root, encoding="unicode"), encoding="utf-8")
+        elif container == "gate.json":
+            path.write_text(json.dumps(dict(GATE, note=text)), encoding="utf-8")
+        else:
+            path.write_bytes(text.encode("utf-8"))
+        try:
+            self.cli("prepare", code)
+            if code:
+                self.assertFalse(self.dest.exists())
+                return None
+            self.cli("check")
+            data = (self.dest / container).read_bytes()
+            if container == "playmode.xml":
+                return ET.fromstring(data).find("property").get("value")
+            if container == "gate.json":
+                gate = json.loads(data)
+                self.assertEqual({k: gate[k] for k in ("head", "status", "exit_code")},
+                                 {k: GATE[k] for k in ("head", "status", "exit_code")})
+                return gate["note"]
+            return data.decode("utf-8")
+        finally:
+            path.write_bytes(original)
+
+    CONTAINERS = ("Editor.log", "playmode.xml", "gate.json")
+
+    def test_review_1474_followup_values_are_hidden(self):
+        # Synthetic values only. Each case left the value open with prepare and check returning 0.
+        masked = {
+            "-password missing.1234{nl}": "-password ***{nl}",
+            "-password invalid{nl}": "-password ***{nl}",
+            "--password=none{nl}": "--password=***{nl}",
+            "password: missing{nl}": "password: ***{nl}",
+            "Bearer invalid{nl}": "Bearer ***{nl}",
+            "-accessToken=invalid{nl}": "-accessToken=***{nl}",
+            "License key: invalid.1234{nl}": "License key: ***{nl}",
+            "Access token:{nl}missing.1234{nl}": "Access token:{nl}***{nl}",
+            "access token:{nl}-password bob{nl}": "access token:{nl}-password ***{nl}",
+            'access token:{nl}-password "my secret"{nl}': "access token:{nl}-password ***{nl}",
+            "access token:{nl}{nl}-password=FakePwd1234{nl}": "access token:{nl}{nl}-password=***{nl}",
+            "Access token:{nl}FaKe0Tok42.AbCd{nl}": "Access token:{nl}***{nl}",
+            "Access token:{nl}eyJhbGciOi.eyJzdWIi.SflKxwRJ{nl}": "Access token:{nl}***{nl}",
+            "Access token:{nl}{nl}  FaKe0Tok42.AbCd (synthetic){nl}": "Access token:{nl}{nl}  *** (synthetic){nl}",
+            'Successfully updated the access token for user with "fakekeyonly\u2026"{nl}':
+                "Successfully updated the access token for user with ***{nl}",
+            "Successfully updated the access token for user with 'FaKe0Tok42...'{nl}":
+                "Successfully updated the access token for user with ***{nl}",
+        }
+        # A value behind kept words cannot be told from a message reliably: refuse the bundle.
+        refused = ("Successfully updated the access token for user with FaKe0Tok42{nl}",
+                   "Successfully updated the access token for user with FaKe0Tok42.AbCd{nl}",
+                   "Activation token was refreshed for the user with id 123456789{nl}",
+                   "access token:{nl}for user with FaKe0Tok42{nl}")
+        for container in self.CONTAINERS:
+            for nl in ("\n", "\r\n"):
+                for raw, expected in masked.items():
+                    with self.subTest(container=container, nl=nl, raw=raw):
+                        self.assertEqual(self.roundtrip(container, raw.format(nl=nl)), expected.format(nl=nl))
+                for raw in refused:
+                    with self.subTest(container=container, nl=nl, raw=raw):
+                        self.roundtrip(container, raw.format(nl=nl), code=1)
+
+    def test_review_1474_diagnostics_and_names_are_kept(self):
+        kept = ("License key: not found{nl}",
+                "License key: invalid{nl}",
+                "Access token: INVALID{nl}",
+                "License serial: invalid.{nl}",
+                "Access token:{nl}invalid{nl}",
+                "Access token: not available{nl}",
+                "[Licensing::Client] Unity.Licensing.Client started{nl}",
+                "[Licensing::Module] Successfully updated the access token{nl}Unity.Licensing.Client: connected{nl}",
+                "access token:{nl}[Licensing::Client] Connected{nl}",
+                "License serial:{nl}-batchmode{nl}",
+                "Serial number:{nl}{nl}Not available{nl}",
+                "License serial:{nl}Checking license... done{nl}",
+                "Serial number:{nl}Error 401 while validating{nl}",
+                "License serial:{nl}Re-trying connection in 5s...{nl}",
+                "Refreshing access token for user... ok{nl}",
+                "status fail exit 1{nl}")
+        for container in self.CONTAINERS:
+            for nl in ("\n", "\r\n"):
+                for raw in kept:
+                    with self.subTest(container=container, nl=nl, raw=raw):
+                        self.assertEqual(self.roundtrip(container, raw.format(nl=nl)), raw.format(nl=nl))
+
+    def test_long_lines_stay_fast_and_repeatable(self):
+        # About 1 MB per line. Backtracking regular expressions took minutes or hours on these.
+        size = 1 << 20
+        identity = privacy.identities({}, [])
+        lines = {
+            "dots after a kept word": "access token for " + "." * size + "x\n",
+            "spaces after a label": "access token" + " " * size + "x\n",
+            "spaces before a diagnostic": "License key:" + " " * size + "not found\n",
+            "blank lines after a label": "access token:" + "\n" * size + "FaKe0Tok42.AbCd\n",
+            "dotted value": "Access token:\n" + "Ab1." * (size // 4) + "\n",
+            "hyphen groups": "License serial:\r\n" + "AB12-" * (size // 5) + "\r\n",
+            "many labels": "access token: " * (size // 14) + "\n",
+            "secret key": "password" + " " * size + "\n",
+        }
+        for name, text in lines.items():
+            with self.subTest(name=name):
+                start = time.monotonic()
+                cleaned = privacy.clean_file("Editor.log", text, identity)
+                privacy.licensing_residual(cleaned)
+                self.assertEqual(privacy.clean_file("Editor.log", cleaned, identity), cleaned)
+                self.assertLess(time.monotonic() - start, 10)
+                self.assertNotIn("FaKe0Tok42", cleaned)
+                self.assertNotIn("Ab1.Ab1", cleaned)
+
+    def test_next_line_licensing_values_are_masked_with_lf_and_crlf(self):
+        # Synthetic values only: continuous alphanumeric and hyphen-grouped values on the next line.
+        log = (
+            b"License serial:\nFAKE-SER1-AL22-ZZ99\n"
+            b"License serial:\r\nAB12CD34EF56\r\n"
+            b"Serial number:\n123456789012\n"
+            b"Serial number:\r\n  FAKE-SN-1234 (synthetic)\r\n"
+            b"License serial:   \nABCD-EFGH-IJKL-MNOP\n"
+            b"Serial number=\r\nFAKESERIALKEY\r\n"
+            b"access token:\nFaKe0Tok42...\n"
+            b"License serial:\n\"FAKE-QUOT-5678\"\n"
+            b"License serial:\nSerial number:\nFAKE-NEST-9012\n"
+        )
+        (self.source / "Editor.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual(
+            (self.dest / "Editor.log").read_bytes(),
+            b"License serial:\n***\n"
+            b"License serial:\r\n***\r\n"
+            b"Serial number:\n***\n"
+            b"Serial number:\r\n  *** (synthetic)\r\n"
+            b"License serial:   \n***\n"
+            b"Serial number=\r\n***\r\n"
+            b"access token:\n***\n"
+            b"License serial:\n***\n"
+            b"License serial:\nSerial number:\n***\n",
+        )
+        self.cli("check")
+        cleaned = (self.dest / "Editor.log").read_text(encoding="utf-8")
+        identity = privacy.identities({}, [])
+        self.assertEqual(privacy.clean_file("Editor.log", cleaned, identity), cleaned)
+
+    def test_next_line_licensing_values_in_xml_and_json_are_masked(self):
+        gate = dict(GATE, note="License serial:\r\nFAKE-JSON-1234")
+        (self.source / "gate.json").write_text(json.dumps(gate), encoding="utf-8")
+        (self.source / "playmode.xml").write_text(
+            '<test-run result="Passed"><output>Serial number:\nAB12CD34EF56</output></test-run>',
+            encoding="utf-8",
+        )
+        self.cli("prepare")
+        self.assertEqual(json.loads((self.dest / "gate.json").read_bytes())["note"], "License serial:\r\n***")
+        root = ET.parse(self.dest / "playmode.xml").getroot()
+        self.assertEqual(root.findtext("output"), "Serial number:\n***")
+        self.cli("check")
+
+    def test_check_rejects_unmasked_next_line_values_and_fails_closed(self):
+        self.cli("prepare")
+        log = self.dest / "Editor.log"
+        original = log.read_bytes()
+        for leak in (
+            b"License serial:\nFAKE-SER1-AL22-ZZ99\n",
+            b"License serial:\r\nAB12CD34EF56\r\n",
+            b"Serial number:\n123456789012\n",
+            b"Serial number:\r\nFAKE-SN-1234\r\n",
+        ):
+            with self.subTest(leak=leak):
+                log.write_bytes(original + leak)
+                self.cli("check", 1)
+        log.write_bytes(original)
+        self.cli("check")
+
+        # Even if both source and dest hold the unmasked next-line leak, check must reject it.
+        for leak in (
+            b"License serial:\nFAKE-SER1-AL22-ZZ99\n",
+            b"Serial number:\r\nAB12CD34EF56\r\n",
+            b"Serial number:\n123456789012\n",
+        ):
+            with self.subTest(both_unmasked=leak):
+                self.assertTrue(privacy.licensing_residual(leak.decode("utf-8")))
+                (self.source / "Editor.log").write_bytes(leak)
+                log.write_bytes(leak)
+                self.cli("check", 1)
+
+        # Value preceded by an ordinary word on the next line must fail closed in both prepare and check.
+        for residual in (
+            b"License serial:\nis FakeSer123456\n",
+            b"Serial number:\r\nvalue FAKE-SN-1234\r\n",
+            b"Serial number:\nis 123456789012\n",
+            b"License serial:\nfor FaKe0Tok42...\n",
+        ):
+            with self.subTest(residual=residual):
+                (self.source / "build.log").write_bytes(residual)
+                other = self.dest
+                self.dest = other.parent / "blocked-copy"
+                self.cli("prepare", 1)
+                self.assertFalse(self.dest.exists())
+                self.dest = other
+                self.cli("check", 1)
+
+        (self.source / "gate.json").write_text(
+            json.dumps(dict(GATE, note="License serial:\nis FakeSer123456")),
+            encoding="utf-8",
+        )
+        other = self.dest
+        self.dest = other.parent / "blocked-json"
+        self.cli("prepare", 1)
+        self.assertFalse(self.dest.exists())
+        self.dest = other
+        self.cli("check", 1)
+
+    def test_next_line_ordinary_diagnostics_are_not_absorbed(self):
+        log = (
+            b"License serial:\n[Licensing::Client] Connected\n"
+            b"License serial:\r\n-batchmode\r\n"
+            b"License serial:\n  -batchmode\n"
+            b"Serial number:\n--strict\n"
+            b"Serial number:\r\nNot available\r\n"
+            b"License serial:\nWARNING: license not found\n"
+            b"License serial:\nChecking license... done\n"
+            b"Serial number:\r\nChecking license... done\r\n"
+            b"Serial number:\nError 401 while validating\n"
+            b"Serial number:\r\nError 401 while validating\r\n"
+            b"License serial:\nRe-trying connection in 5s...\n"
+            b"License serial:\r\nRe-trying connection in 5s...\r\n"
+            b"Serial number:\r\n2026-12-16 12:00:00 [Licensing] ok\r\n"
+            b"License serial:\n2026-12-16T22:10:12Z [Licensing] ok\n"
+            b"License serial:\nNullReferenceException: missing\n"
+            b"License serial:\nSerial number: ***\n"
+            b"Access token\nChecking license... done\n"
+            b"Successfully updated the access token\r\nRe-trying connection in 5s...\r\n"
+            b"Serial number\nError 401 while validating\n"
+            b"Serial number:\n\n"
+            b"[Licensing::Client] status fail exit 1\n"
+        )
+        self.assertFalse(privacy.licensing_residual(log.decode("utf-8")))
+        (self.source / "build.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), log)
+        self.cli("check")
+
+    def test_any_word_after_an_announced_value_is_masked(self):
+        # "<phrase>:" / "<phrase>=" masks standalone values and CamelCase tokens with notes, while
+        # preserving recognizable multi-word diagnostic phrases (both LF and CRLF) and idempotency.
+        log = (b"License serial:\nChecking license... done\n"
+               b"Serial number:\r\nError 401 while validating\r\n"
+               b"License serial:\nRe-trying connection in 5s...\n"
+               b"Access token:\n\nfakekeyonly\n"
+               b"Access token:\r\nfakekeyonly\r\n"
+               b"License serial:\n\"fakekeyonly\"\n"
+               b"Serial number:\r\n'fakekeyonly'\r\n"
+               b"Serial number=\r\nFakeKeyOnly (synthetic)\r\n"
+               b"Access token:\nFakeTokenValue\n")
+        expected = (b"License serial:\nChecking license... done\n"
+                    b"Serial number:\r\nError 401 while validating\r\n"
+                    b"License serial:\nRe-trying connection in 5s...\n"
+                    b"Access token:\n\n***\n"
+                    b"Access token:\r\n***\r\n"
+                    b"License serial:\n***\n"
+                    b"Serial number:\r\n***\r\n"
+                    b"Serial number=\r\n*** (synthetic)\r\n"
+                    b"Access token:\n***\n")
+        (self.source / "build.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), expected)
+        self.cli("check")
+        cleaned = (self.dest / "build.log").read_text(encoding="utf-8")
+        identity = privacy.identities({}, [])
+        self.assertEqual(privacy.clean_file("build.log", cleaned, identity), cleaned)
+
+    def test_ordinary_licensing_diagnostics_are_unchanged(self):
+        log = (b"[Licensing::Client] Successfully resolved entitlement details\n"
+               b"[Licensing::Module] Successfully updated the access token\n"
+               b"Activation token expired.\n"
+               b"Activation token (refresh) scheduled\n"
+               b"Checking license key... done\n"
+               b"License key was not found, retrying in 5s...\n"
+               b"License key expires 2027-01-01\n"
+               b"Serial number is invalid\n"
+               b"Refreshing access token for user... ok\n"
+               b"Access tokens are cached\n"
+               b"status fail exit 1\n")
+        (self.source / "build.log").write_bytes(log)
+        self.cli("prepare")
+        self.assertEqual((self.dest / "build.log").read_bytes(), log)
         self.cli("check")
 
     def test_xml_path_in_result_fails_before_write(self):

@@ -27,38 +27,107 @@ namespace Sim.Core.Bots
     {
         private readonly LevelValidatorL1 _validator;
         private readonly ValidationContext _context;
-        private readonly Dictionary<(string ModuleId, string VariationId), string> _baseByReplacement =
-            new Dictionary<(string, string), string>();
+        private readonly Dictionary<(string ModuleId, string VariationId), CountermeasureVariant> _byReplacement =
+            new Dictionary<(string, string), CountermeasureVariant>();
+        private readonly Dictionary<string, CountermeasureVariant> _byId =
+            new Dictionary<string, CountermeasureVariant>(StringComparer.Ordinal);
+        private readonly bool _requireConditionIds;
 
         public T0LevelValidator(LevelValidatorL1 validator, ValidationContext context,
-            IEnumerable<CountermeasureVariant>? countermeasures = null)
+            IEnumerable<CountermeasureVariant>? countermeasures = null, bool requireConditionIds = false)
         {
             _validator = validator ?? throw new ArgumentNullException(nameof(validator));
             _context = context ?? throw new ArgumentNullException(nameof(context));
+            _requireConditionIds = requireConditionIds;
             foreach (CountermeasureVariant measure in countermeasures ?? Array.Empty<CountermeasureVariant>())
             {
                 var key = (measure.ModuleId, measure.ReplacementVariationId);
-                if (_baseByReplacement.TryGetValue(key, out string? known) && known != measure.BaseVariationId)
+                if (_byReplacement.TryGetValue(key, out CountermeasureVariant? known) && known.BaseVariationId != measure.BaseVariationId)
                     throw new ArgumentException("Replacement " + measure.ModuleId + "/" + measure.ReplacementVariationId +
                         " has two base variations");
-                _baseByReplacement[key] = measure.BaseVariationId;
+                _byReplacement[key] = measure;
+                if (measure.Id != null)
+                {
+                    if (_byId.ContainsKey(measure.Id))
+                        throw new ArgumentException("Duplicate countermeasure id " + measure.Id);
+                    _byId.Add(measure.Id, measure);
+                    _requireConditionIds = true;
+                }
             }
         }
 
         public string Name => ValidationReport.ValidatorVersion;
 
-        public LayoutRejection? Validate(LayoutDescriptor layout) =>
-            _validator.Validate(layout, ContextFor(layout)).ToRejection();
+        public LayoutRejection? Validate(LayoutDescriptor layout)
+        {
+            if (_requireConditionIds)
+            {
+                LayoutRejection? conditionError = ValidateConditions(layout);
+                if (conditionError != null) return conditionError;
+            }
+            return _validator.Validate(layout, ContextFor(layout)).ToRejection();
+        }
+
+        private LayoutRejection? ValidateConditions(LayoutDescriptor layout)
+        {
+            foreach (LayoutCondition condition in layout.Conditions)
+            {
+                if (condition.Id == LayoutCondition.WeatherRainId) continue;
+                if (!_byId.TryGetValue(condition.Id, out CountermeasureVariant? measure))
+                    return new LayoutRejection("Unknown countermeasure condition " + condition.Id, condition.SlotId);
+                if (measure.StageId != null && layout.StageId != measure.StageId)
+                    return new LayoutRejection("Countermeasure " + condition.Id + " targets stage " + measure.StageId +
+                        ", not " + layout.StageId, condition.SlotId);
+
+                SlotPlacement? slot = null;
+                foreach (SlotPlacement p in layout.Slots)
+                {
+                    if (p.SlotId == condition.SlotId)
+                    {
+                        slot = p;
+                        break;
+                    }
+                }
+                if (slot == null)
+                    return new LayoutRejection("Countermeasure " + condition.Id + " references missing slot " + condition.SlotId,
+                        condition.SlotId);
+                if (slot.ModuleId != measure.ModuleId)
+                    return new LayoutRejection("Countermeasure " + condition.Id + " requires module " + measure.ModuleId +
+                        " in slot " + condition.SlotId + ", found " + slot.ModuleId, condition.SlotId);
+                if (slot.VariationId != measure.ReplacementVariationId)
+                    return new LayoutRejection("Countermeasure " + condition.Id + " requires variation " + measure.ReplacementVariationId +
+                        " in slot " + condition.SlotId + ", found " + slot.VariationId, condition.SlotId);
+            }
+
+            foreach (SlotPlacement p in layout.Slots)
+            {
+                if (!_byReplacement.TryGetValue((p.ModuleId, p.VariationId), out CountermeasureVariant? measure) || measure.Id == null)
+                    continue;
+                bool declared = false;
+                foreach (LayoutCondition condition in layout.Conditions)
+                {
+                    if (condition.Id == measure.Id && condition.SlotId == p.SlotId)
+                    {
+                        declared = true;
+                        break;
+                    }
+                }
+                if (!declared)
+                    return new LayoutRejection("Replacement variation " + p.ModuleId + "/" + p.VariationId +
+                        " in slot " + p.SlotId + " requires condition " + measure.Id, p.SlotId);
+            }
+            return null;
+        }
 
         /// <summary>The bound context plus the countermeasure slots actually applied in <paramref name="layout"/>.</summary>
         public ValidationContext ContextFor(LayoutDescriptor layout)
         {
-            if (_baseByReplacement.Count == 0) return _context;
+            if (_byReplacement.Count == 0) return _context;
             var applied = new List<CountermeasureSlot>(_context.CountermeasureSlots);
             foreach (SlotPlacement p in layout.Slots)
-                if (_baseByReplacement.TryGetValue((p.ModuleId, p.VariationId), out string? baseVariation) &&
+                if (_byReplacement.TryGetValue((p.ModuleId, p.VariationId), out CountermeasureVariant? measure) &&
                     !applied.Exists(s => s.SlotId == p.SlotId))
-                    applied.Add(new CountermeasureSlot(p.SlotId, baseVariation));
+                    applied.Add(new CountermeasureSlot(p.SlotId, measure.BaseVariationId));
             return applied.Count == _context.CountermeasureSlots.Count ? _context : _context.WithCountermeasures(applied);
         }
     }
