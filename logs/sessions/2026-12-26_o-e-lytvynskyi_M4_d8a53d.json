@@ -1,0 +1,560 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-26_o-e-lytvynskyi_M4_d8a53d",
+  "date": "2026-12-26",
+  "started_at": "2026-12-26T19:58:51.915421+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M4",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-26T20:01:37.381610+00:00",
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "title": "Проверка и удаление устаревшего архива в комментариях PR #1475",
+      "summary": "Подтверждены авторство и SHA-256. Удалены три части архива, исправлены ссылки. Повторно проверены отчёт на 26417b3c и статус rework обеих задач. SHA и Flow без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M4_d8a53d:0:0",
+          "at": "2026-12-26T20:01:37.381610+00:00",
+          "role": "operations",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3",
+          "origin": "external"
+        },
+        {
+          "name": "github-rest",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-26T20:14:52.339274+00:00",
+      "task_id": "SW-WORKTREE-CLEANUP",
+      "title": "Повторная доработка PR #1487 по ревью 6516521095",
+      "summary": "828c1d3d. Различение журналов и ресурсов Unity, тесты защит в обоих режимах, документация. 57/57 тестов, полный gate 91/91, diff и ссылки прошли. Addressables 0 блокировок из 1567, PackageCache 75 из 33168. На реальных данных только чтение. Flow submit подтверждён, review.",
+      "status": "in-review",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M4_d8a53d:1:0",
+          "at": "2026-12-26T20:14:52.339274+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3.12",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_cleanup.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-26T20:21:14.928268+00:00",
+      "task_id": "M4-SIM-SAVE-ALIAS-MIGRATE",
+      "title": "Повторная сдача #1475 после удаления устаревшего архива Unity",
+      "summary": "Влита main a228b572 после #1481. Исходники задачи не изменены. На 0130f026 Python 90/90, Unity 4/4, EditMode 92/92, PlayMode 40/40. Заголовки и данные отчёта проверены. Скачанный архив PR совпал с локальным и прошёл verifyUnityArchive. Flow submit подтверждён, статус review.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M4_d8a53d:2:0",
+          "at": "2026-12-26T20:21:14.928268+00:00",
+          "role": "build-runner",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "verifyUnityArchive",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 90,
+        "suites_passed": 90,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-26T20:22:14.730434+00:00",
+      "task_id": "SESSION-CLOSE",
+      "title": "Завершение общей сессии",
+      "summary": "PR #1475 на 0130f026 и PR #1487 на 828c1d3d повторно сданы; ожидание независимого ревью.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M4_d8a53d:3:0",
+          "at": "2026-12-26T20:22:14.730434+00:00",
+          "role": "operations",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "codex",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-26",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": [
+        {
+          "day": "2026-12-22",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 401277,
+          "cached": 332544,
+          "output": 12186,
+          "priced": 3,
+          "micro_usd": 438870,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 1797648,
+          "cached": 1616567,
+          "output": 38845,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 252941,
+          "cached": 195747,
+          "output": 3544,
+          "priced": 2,
+          "micro_usd": 9449,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-hydrogen",
+          "turns": 17,
+          "complete": 7,
+          "partial": 0,
+          "input": 632537,
+          "cached": 485017,
+          "output": 12088,
+          "priced": 7,
+          "micro_usd": 348316,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 40,
+          "complete": 40,
+          "partial": 0,
+          "input": 21088259,
+          "cached": 20124023,
+          "output": 226262,
+          "priced": 40,
+          "micro_usd": 9305240,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-haiku-5-5",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 1032381,
+          "cached": 842675,
+          "output": 14024,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-5",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 3011285,
+          "cached": 2792966,
+          "output": 32080,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-6",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 9142150,
+          "cached": 8771586,
+          "output": 59192,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 11,
+          "complete": 11,
+          "partial": 0,
+          "input": 1633295,
+          "cached": 1304157,
+          "output": 21081,
+          "priced": 11,
+          "micro_usd": 56497,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 5,
+          "complete": 4,
+          "partial": 1,
+          "input": 650943,
+          "cached": 542857,
+          "output": 8931,
+          "priced": 5,
+          "micro_usd": 179884,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 23,
+          "complete": 22,
+          "partial": 1,
+          "input": 22512915,
+          "cached": 21730933,
+          "output": 85850,
+          "priced": 23,
+          "micro_usd": 18382230,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-24",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 314943,
+          "cached": 264718,
+          "output": 9880,
+          "priced": 2,
+          "micro_usd": 338583,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-25",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 8466181,
+          "cached": 8167153,
+          "output": 62805,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 738642,
+          "cached": 662559,
+          "output": 18806,
+          "priced": 1,
+          "micro_usd": 609723,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 20,
+          "complete": 20,
+          "partial": 0,
+          "input": 11457167,
+          "cached": 10566592,
+          "output": 73488,
+          "priced": 20,
+          "micro_usd": 1786344,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 105,
+          "complete": 105,
+          "partial": 0,
+          "input": 100284378,
+          "cached": 97231742,
+          "output": 449307,
+          "priced": 105,
+          "micro_usd": 81286067,
+          "codex_log": 0,
+          "pi_log": 0
+        }
+      ]
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "needs-human-only",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-26T20:22:19.976007+00:00"
+}
