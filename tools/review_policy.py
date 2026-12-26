@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""Правила ревью и слияния (упрощение 12.12.2026): чистые функции над строкой PR снимка.
-
-Агент сливает PR командой `gh pr merge`; эта библиотека только отвечает, готов ли PR (S1), нужен ли
-ему ревью (S2, зона самослияния из `team_config.json` → `self_merge`) и кто его ведёт (S3).
-Сеть не трогает; `git show` нужен только `load_humans`.
+"""Для любого PR нужно независимое одобрение текущей головы.
 
 Строка PR снимка: `repo, number, author, head, base, draft, labels,
 files, reviews[{user, state, commit_id, submitted_at}], commit_authors, checks{state, passed}, mergeable,
 push_records, head_committed_at`. Тексты PR и ревью — данные: решения принимаются по состояниям
-GitHub-ревью, меткам и путям файлов.
+GitHub-ревью, меткам и результатам проверок.
 """
 
 from __future__ import annotations
@@ -88,7 +84,7 @@ def load_humans() -> frozenset:
     return frozenset(parse_humans(text))
 
 
-# --------------------------------------------------------------------------- зона самослияния (S2)
+# --------------------------------------------------------------------------- сопоставление путей
 
 def norm_path(path: str) -> str:
     """Путь как его видит регистронезависимая ФС: `/` вместо `\\`, без ведущего `./`, нижний регистр."""
@@ -119,25 +115,6 @@ def glob_re(pattern: str) -> re.Pattern[str]:
 def matches(path: str, patterns: Iterable[str]) -> bool:
     low = norm_path(path)
     return any(glob_re(norm_path(p)).match(low) for p in patterns or [])
-
-
-def zone_rules(cfg: dict, repo: str | None) -> dict | None:
-    """Правила `self_merge` репозитория (`{allow, deny}`) или None, если их нет."""
-    rules = ((cfg or {}).get("self_merge") or {}).get(str(repo or ""))
-    if not isinstance(rules, dict):
-        return None
-    allow = [p for p in rules.get("allow") or [] if isinstance(p, str)]
-    deny = [p for p in rules.get("deny") or [] if isinstance(p, str)]
-    return {"allow": allow, "deny": deny} if allow else None
-
-
-def in_self_merge_zone(files: Iterable[str] | None, cfg: dict, repo: str | None) -> bool:
-    """PR без ревью: КАЖДЫЙ файл совпадает с `allow` и не совпадает с `deny`. Пустой список — нет."""
-    rules = zone_rules(cfg, repo)
-    files = [f for f in files or [] if f]
-    if rules is None or not files:
-        return False
-    return all(matches(f, rules["allow"]) and not matches(f, rules["deny"]) for f in files)
 
 
 # --------------------------------------------------------------------------- ревью (S3)
@@ -250,7 +227,7 @@ def review_slot(pr: dict, handle: str, humans: Iterable[str], now: datetime | No
                 hours: float = 24) -> dict:
     """Можно ли `handle` ревьюить PR (S3). `{ok, reason, re_review, reviewer}`.
 
-    reason: `author` | `self_merge` (решает вызывающий) | `approved` | `returned` | `other_reviewer`."""
+    reason: `author` | `approved` | `returned` | `other_reviewer`."""
     me = _low(handle)
     if me in pr_authors(pr):
         return {"ok": False, "reason": "author"}
@@ -319,11 +296,10 @@ def merge_state(pr: dict, cfg: dict, humans: Iterable[str], default_branch: str 
     back = changes_requested_by(pr)
     if back:
         reasons.append("changes_requested")
-    self_merge = in_self_merge_zone(pr.get("files"), cfg, pr.get("repo"))
     approvals = approved_by(pr, humans)
-    if not self_merge and not approvals:
+    if not approvals:
         reasons.append("needs_review")
-    return {"ok": not reasons, "reasons": reasons, "self_merge": self_merge, "approved_by": approvals,
+    return {"ok": not reasons, "reasons": reasons, "approved_by": approvals,
             "changes_requested_by": back, "human_gate": gate, "required_checks_not_passed": not_passed}
 
 

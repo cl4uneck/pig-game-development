@@ -75,7 +75,7 @@ python3 tools/harness/run_gate.py --type text-loc
 
 ```bash
 tools/.venv/bin/python tools/narrative/lint_event.py content/narrative --schema content/schemas/event.schema.json --strings content/loc
-python3 tools/loc/check_strings.py content/loc --glossary content/glossary.csv --actions content/input/actions.json --baseline-ref origin/main
+python tools/loc/check_strings.py content/loc --glossary content/loc/glossary.csv --actions content/loc/actions.json --baseline-ref origin/main
 ```
 
 6. Подложи ошибку (ключ, которого нет; `U` в `evidence`) и покажи красный прогон. Верни как было.
