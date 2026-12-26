@@ -52,6 +52,11 @@ public class TestApiContextTests
         // A valid replacement outside the base pool makes accidental regeneration observable.
         var gap = saved["slots"]!.AsArray().Single(s => s!["slotId"]!.GetValue<string>() == "fence_gap")!;
         gap["variationId"] = "welded_gap";
+        saved["conditions"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "countermeasure.welded_gap_v1",
+            ["params"] = new JsonObject { ["slotId"] = "fence_gap" },
+        });
         var replies = Api([], new { cmd = "load", players = 4, layout = saved }, new { cmd = "load" });
         AssertLayout(saved, replies[0]);
         AssertLayout(Levelgen(4), replies[1]);

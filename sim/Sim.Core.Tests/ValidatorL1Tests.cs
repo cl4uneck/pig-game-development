@@ -356,6 +356,11 @@ public class ValidatorL1Tests(ITestOutputHelper output)
 
         var slot = layout["slots"]!.AsArray().Single(s => Str(s!, "moduleId") == "module.fence_gap" && Str(s!, "variationId") == "greybox")!;
         slot["variationId"] = "welded_gap";
+        layout["conditions"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "countermeasure.welded_gap_v1",
+            ["params"] = new JsonObject { ["slotId"] = Str(slot, "slotId") },
+        });
         string welded = layout.ToJsonString();
         var after = RunnerApi(args,
             """{"cmd":"validate","layout":""" + welded + "}", """{"cmd":"load","layout":""" + welded + "}");
