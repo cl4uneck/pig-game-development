@@ -81,7 +81,7 @@ class RenderingTests(Sandbox):
 class CommandTests(Sandbox):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.object(cli, "_paths", return_value=self.paths))
+        self.enterContext(patch.object(cli, "DEV_ROOT", self.root))
         self.command("init", "--contributor", "tester", "--machine", "lab")
 
     def test_lifecycle_and_diagnostics(self):

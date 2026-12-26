@@ -19,6 +19,16 @@
       "Edit(/.github/CODEOWNERS)"
     ],
     "deny": [
+      "Bash(git push * session-logs)",
+      "Bash(git push * session-logs *)",
+      "Bash(git push *:session-logs)",
+      "Bash(git push *:session-logs *)",
+      "Bash(git push *refs/heads/session-logs)",
+      "Bash(git push *refs/heads/session-logs *)",
+      "Bash(git update-ref *refs/heads/session-logs*)",
+      "Bash(git update-ref *refs/remotes/origin/session-logs*)",
+      "Bash(git branch -d session-logs)",
+      "Bash(git branch -D session-logs)",
       "Bash(git push * main)",
       "Bash(git push * main *)",
       "Bash(git push *:main)",

@@ -19,11 +19,16 @@ validate_log() {
         python3 -I tools/session_log_validator.py "$@"
     fi
 }
-blocked=$(awk '$3 == "refs/heads/main" || $3 == "refs/heads/master" {print "yes"}' "$input") || exit 1
+logs=$(awk '$3 == "refs/heads/session-logs" {print "yes"}' "$input") || exit 1
+if [ -n "$logs" ] && ! validate_log "$@" <"$input"; then
+    echo "pre-push: session-logs accepts one validated publication via log_session.py publish." >&2
+    exit 1
+fi
+blocked=$(awk '$3 == "refs/heads/main" || $3 == "refs/heads/master" {print $3}' "$input") || exit 1
 if [ -n "$blocked" ]; then
-    if [ "${PIG_ALLOW_MAIN_PUSH:-}" = "1" ]; then
+    if [ "${PIG_ALLOW_MAIN_PUSH:-}" = "1" ] && [ "$blocked" = "refs/heads/main" ]; then
         echo "pre-push: PIG_ALLOW_MAIN_PUSH=1, аварийный обход только для человека." >&2
-    elif ! validate_log "$@" <"$input"; then
+    else
         cat >&2 <<'MSG'
 
 pre-push: push в main запрещён.

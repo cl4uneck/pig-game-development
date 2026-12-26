@@ -7,16 +7,22 @@ from pathlib import Path
 from ..constants import DEV_REPO_ID, format_utc, parse_utc
 from ..security import redact_value
 
+if __package__.startswith("tools."):
+    from ... import session_store
+else:
+    import session_store
 
-def collect_session_logs(logs_dir: Path, *, repo_id=DEV_REPO_ID, include_team_events_dir: Path | None = None) -> tuple[list[dict], list[dict]]:
+
+def collect_session_logs(logs_dir: Path | None = None, *, root=None, repo_id=DEV_REPO_ID, include_team_events_dir: Path | None = None) -> tuple[list[dict], list[dict]]:
     events, diagnostics = [], []
     def diagnostic(path, error):
         diagnostics.append({'source': 'session_logs', 'file': path.name, 'error': error})
-    for path in sorted(Path(logs_dir).glob('*.json')):
+    records = (session_store.snapshot_directory(logs_dir) if logs_dir is not None
+               else session_store.snapshot(root, include_local=True))
+    diagnostics.extend(records.diagnostics)
+    for path in records:
         try:
-            data = json.loads(path.read_text(encoding='utf-8-sig'))
-            if not isinstance(data, dict):
-                raise ValueError('invalid document')
+            data = path.decode()
             sid = data.get('session_id') or path.stem
             date = data.get('date')
             if not date:

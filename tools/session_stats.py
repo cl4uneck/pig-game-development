@@ -7,9 +7,9 @@ deterministically; `--github` optionally adds facts from GitHub via `gh`
 (behind a replaceable `runner`).
 
 Usage:
-    python3 tools/session_stats.py events  --logs logs/sessions
-    python3 tools/session_stats.py metrics --logs logs/sessions [--since ISO] [--github] [--markdown]
-    python3 tools/session_stats.py frictions --logs logs/sessions [--since YYYY-MM-DD] [--markdown]
+    python3 tools/session_stats.py events  [--logs DIR]
+    python3 tools/session_stats.py metrics [--logs DIR] [--since ISO] [--github] [--markdown]
+    python3 tools/session_stats.py frictions [--logs DIR] [--since YYYY-MM-DD] [--markdown]
 """
 
 from __future__ import annotations
@@ -24,6 +24,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+
+if __package__:
+    from . import session_store
+else:
+    import session_store
 
 PARTS = ("claim_to_pr", "pr_to_review", "review_to_merge", "claim_to_merge")
 
@@ -86,8 +91,10 @@ def fmt_dur(sec: int | float | None) -> str:
 
 # --------------------------------------------------------------------------- loading
 
-def _session_files(logs: Path) -> list[Path]:
-    return sorted(logs.glob("*.json")) if logs.is_dir() else []
+def _session_files(logs: Path | None = None):
+    if logs is not None:
+        return session_store.snapshot_directory(logs)
+    return session_store.snapshot(Path.cwd(), include_local=True, strict=True)
 
 
 def canonicalize_handles(sessions: list[dict], preferred=()) -> None:
@@ -116,16 +123,11 @@ def canonicalize_handles(sessions: list[dict], preferred=()) -> None:
                 event["actor"] = names[event["actor"].casefold()]
 
 
-def load_sessions(logs: Path) -> list[dict]:
-    sessions = []
-    for path in _session_files(logs):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if isinstance(data, dict):
-            data["_file"] = path.name
-            sessions.append(data)
+def load_sessions(logs: Path | None = None) -> list[dict]:
+    files = _session_files(logs)
+    files.warn()
+    sessions = [dict(entry.decode(), _file=entry.name) for entry in files]
+    logs = logs if logs is not None else Path.cwd() / session_store.DIRECTORY
     canonicalize_handles(sessions, sorted(p.stem for p in (logs.parent / "contributors").glob("*.json")))
     return sessions
 
@@ -569,7 +571,7 @@ def participant_row(handle: str, p: dict) -> str:
             f"{p['takeovers']} | {fmt_dur(p['claim_to_merge_median_sec'])} | {tok} | {cost} |")
 
 
-def build(logs: Path, since: str | None = None, github: bool = False, runner: Runner | None = None) -> dict:
+def build(logs: Path | None = None, since: str | None = None, github: bool = False, runner: Runner | None = None) -> dict:
     sessions = load_sessions(logs)
     events = collect_events(sessions, since)
     result = compute_metrics(events, sessions)
@@ -585,15 +587,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Swarm statistics from session logs.")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_ev = sub.add_parser("events", help="All swarm events from all logs, sorted by time.")
-    p_ev.add_argument("--logs", default="logs/sessions")
+    p_ev.add_argument("--logs", type=Path, help="Read only this directory, without Git")
     p_ev.add_argument("--since", default=None)
     p_m = sub.add_parser("metrics", help="Swarm metrics per task, per swarm, per participant.")
-    p_m.add_argument("--logs", default="logs/sessions")
+    p_m.add_argument("--logs", type=Path, help="Read only this directory, without Git")
     p_m.add_argument("--since", default=None)
     p_m.add_argument("--github", action="store_true", help="Add facts from GitHub via gh (needs network).")
     p_m.add_argument("--markdown", action="store_true", help="Print a Markdown table instead of JSON.")
     p_f = sub.add_parser("frictions", help="Friction events grouped by (kind, where).")
-    p_f.add_argument("--logs", default="logs/sessions")
+    p_f.add_argument("--logs", type=Path, help="Read only this directory, without Git")
     p_f.add_argument("--since", default=None, help="YYYY-MM-DD (or ISO time).")
     p_f.add_argument("--markdown", action="store_true", help="Print a Markdown table instead of JSON.")
     args = parser.parse_args(argv)
@@ -601,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.since and parse_iso(args.since) is None:
         print(json.dumps({"error": f"invalid --since: {args.since!r}"}), file=sys.stderr)
         return 2
-    logs = Path(args.logs)
+    logs = args.logs
     if args.cmd == "events":
         events = collect_events(load_sessions(logs), args.since)
         print(json.dumps(events, indent=2, ensure_ascii=False))

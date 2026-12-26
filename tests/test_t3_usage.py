@@ -215,6 +215,19 @@ class T3UsageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 usage.summarize(dict(doc, **{key: bad}))
 
+    def test_daily_range_requires_valid_inclusive_end(self):
+        self.turn("range")
+        self.db.commit()
+        doc = self.collect()
+        row = doc["daily"][0]
+        row.update(day="2026-01-02", through="2026-01-31")
+        usage.summarize(doc, allow_empty=True)
+        self.assertEqual(usage.report_end(doc), "2026-01-31")
+        for end in ("2026-01-01", "2026-02-30", "20260131", None):
+            row["through"] = end
+            with self.subTest(end=end), self.assertRaises(ValueError):
+                usage.summarize(doc, allow_empty=True)
+
     def test_activation_boundary_uses_instant_and_preserves_provider_inventory(self):
         self.turn("early")
         self.db.commit()

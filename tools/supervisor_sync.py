@@ -21,8 +21,9 @@ from contributor import empty_profile
 from log_session import estimate_cost_usd, is_banned_subagent_model, is_historical_pr_review, load_pricing
 from stats_roadmap import ROADMAP, STAGES, canonical_stage, gate_label, load_gates
 from session_usage import reports
-from t3_usage import api_summary, render_usage
+from t3_usage import api_summary, render_usage, report_rows
 import session_stats
+import session_store
 
 START_MARKER = "<!-- STATS:START -->"
 END_MARKER = "<!-- STATS:END -->"
@@ -246,12 +247,11 @@ def check_local_links(root: Path) -> list[str]:
     return issues
 
 
-def aggregate(root: Path) -> tuple[dict, list[str]]:
+def aggregate(root: Path, *, include_local=True) -> tuple[dict, list[str]]:
     pricing = load_pricing(root)
     violations: list[str] = []
 
     contrib_dir = root / "logs" / "contributors"
-    sessions_dir = root / "logs" / "sessions"
     profiles: dict[str, dict] = {}
 
     if contrib_dir.exists():
@@ -264,7 +264,8 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
             base["created_at"] = raw.get("created_at") or base["created_at"]
             profiles[handle] = base
 
-    session_files = sorted(sessions_dir.glob("*.json")) if sessions_dir.exists() else []
+    session_files = session_store.snapshot(root, include_local=include_local, strict=True)
+    session_files.warn()
     model_effort_counts: Counter[tuple[str, str]] = Counter()
     model_effort_sec: defaultdict[tuple[str, str], int] = defaultdict(int)
     model_effort_cost: defaultdict[tuple[str, str], float] = defaultdict(float)
@@ -288,7 +289,7 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
     full_cost_tasks = 0
     full_cost_total = 0.0
 
-    sessions = [json.loads(path.read_text(encoding="utf-8")) for path in session_files]
+    sessions = [entry.decode() for entry in session_files]
     session_stats.canonicalize_handles(sessions, profiles)
     home = home_resources(root)
     milestones = defaultdict(lambda: {"sessions": 0, "tasks": 0, "done": 0, "sec": 0, "models": Counter()})
@@ -564,13 +565,14 @@ def aggregate(root: Path) -> tuple[dict, list[str]]:
         },
     }
     # Session snapshots are sufficient even before the first logs/usage export.
-    snapshots = reports(root)
+    snapshots = reports(root, session_files)
     for doc in snapshots.values():
-        for row in doc["daily"]:
-            if row["complete"] or row["partial"]:
-                observe("t3", row["day"])
-            if row.get("provider") and row["turns"]:
-                observe("providers", row["day"])
+        for row in report_rows(doc):
+            for day in {row["day"], row.get("through", row["day"])}:
+                if row["complete"] or row["partial"]:
+                    observe("t3", day)
+                if row.get("provider") and row["turns"]:
+                    observe("providers", day)
     summary["t3_delivery"] = t3_delivery(sessions, profiles, snapshots)
     profiles_sorted = ordered_profiles(summary)
 
@@ -588,7 +590,7 @@ def t3_delivery(sessions, profiles, snapshots):
     """Separate a participant's last attempt from the last usable cumulative report."""
     labels = {"collected": "снимок получен", "different_owner": "другой владелец",
               "unavailable": "хранилище недоступно", "error": "ошибка сбора",
-              "oversize": "превышен размер журнала", "ready": "сбор настроен"}
+              "oversize": "превышен размер журнала", "ready": "сбор настроен", "not_installed": "T3 не установлен"}
     latest = {}
     for session in sessions:
         handle = session.get("contributor")
@@ -602,7 +604,8 @@ def t3_delivery(sessions, profiles, snapshots):
         docs = [doc for (owner, _), doc in snapshots.items() if owner == handle]
         machines = sum("machine" in doc for doc in docs)
         count = str(machines) if machines or not docs else "н/д"
-        end = max((r["day"] for doc in docs for r in doc["daily"] if r["turns"]), default="н/д")
+        end = max((r.get("through", r["day"]) for doc in docs for r in report_rows(doc) if r["turns"]),
+                  default="н/д")
         attempt = "нет записи о сборе"
         if handle in latest:
             stamp, status = latest[handle]
@@ -974,6 +977,8 @@ def write_updates(root: Path, summary: dict) -> None:
     contrib_dir = root / "logs" / "contributors"
     contrib_dir.mkdir(parents=True, exist_ok=True)
     for handle, prof in summary["profiles"].items():
+        if not session_store.safe_name(f"{handle}.json"):
+            raise ValueError("Unsafe contributor filename")
         pfile = contrib_dir / f"{handle}.json"
         pfile.write_text(json.dumps(prof, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -995,11 +1000,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", help="Repository root override.")
     parser.add_argument("--dry-run", action="store_true", help="Compute stats without writing files.")
     parser.add_argument("--check-links", action="store_true", help="Also verify local markdown links.")
+    parser.add_argument("--published-only", action="store_true", help="Exclude worktree drafts from shared reports.")
     parser.add_argument("--refresh-gates", action="store_true", help="Read roadmap gate states from GitHub via gh.")
     args = parser.parse_args(argv)
 
     root = repo_root(args.root)
-    summary, violations = aggregate(root)
+    summary, violations = aggregate(root, include_local=not args.published_only)
     if args.refresh_gates:
         summary["gates"] = load_gates(root, refresh=True, write=not args.dry_run)
 

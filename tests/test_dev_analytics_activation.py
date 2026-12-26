@@ -77,7 +77,8 @@ class ActivationTests(Sandbox):
             write_json(self.logs / f"{version}.json", dict(schema_version=version, date="2026-12-10",
                        tasks=[dict(task_id=i+1) for i in range(version)]))
         original = {p: p.read_bytes() for p in self.logs.glob("*.json")}
-        rows, errors = collect_session_logs(self.logs)
+        rows, errors = collect_session_logs(root=self.root)
+        self.assertEqual((rows, errors), collect_session_logs(self.logs))
         self.assertFalse(errors)
         history = compute_snapshot(rows, self.paths)["activation"]["historical"]
         self.assertEqual([history[v]["tasks"] for v in ("v1", "v2")], [1, 2])

@@ -51,6 +51,10 @@ class TestWorktreeGuard(unittest.TestCase):
         self.assertFalse(wt_info["is_protected_branch"])
         self.assertTrue(wt_info["safe_for_work"])
 
+    def test_session_logs_is_reserved_even_for_owner(self):
+        for ref in ("master", "session-logs", "refs/heads/session-logs", "HEAD:session-logs", ":session-logs"):
+            self.assertFalse(wg.check_push_allowed(ref, owner_approved=True)[0])
+
     def test_push_guard_blocks_main_without_owner_approval(self) -> None:
         allowed, _ = wg.check_push_allowed("main", owner_approved=False)
         self.assertFalse(allowed)

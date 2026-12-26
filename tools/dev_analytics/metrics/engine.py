@@ -2,6 +2,8 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
+from ..collectors.sessions import session_store
+
 from datetime import timedelta
 
 from .. import SCHEMA_VERSION, PACKAGE_VERSION
@@ -69,9 +71,9 @@ def _historical(rows):
 
 def _session_versions(paths):
     versions = {}
-    for path in (paths.dev_root/"logs/sessions").glob("*.json"):
+    for path in session_store.snapshot(paths.dev_root, include_local=True):
         try:
-            row = read_json(path, {})
+            row = path.decode()
             versions[row.get("contributor"), row.get("session_id") or path.stem] = row.get("schema_version")
         except (OSError, ValueError, AttributeError):
             continue

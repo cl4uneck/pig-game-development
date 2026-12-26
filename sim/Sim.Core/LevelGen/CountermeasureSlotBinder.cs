@@ -14,6 +14,7 @@ namespace Sim.Core.LevelGen
         private readonly LayoutGenerator _generator;
         private readonly SlotPlacement[] _reserve;
         private readonly SlotPlacement? _reserveMarker;
+        private readonly LayoutCondition? _appliedCondition;
         public IReadOnlyList<SlotPlacement> Candidates { get; }
 
         public string? MissingTargetId { get; }
@@ -61,9 +62,13 @@ namespace Sim.Core.LevelGen
             if (litter.Profiles.Count != 1)
                 throw new ArgumentException("Supply only the current litter profile.", nameof(litter));
 
-            LayoutDescriptor WithContext(RunCountermeasureSnapshot snapshot, IEnumerable<SlotPlacement> slots) =>
+            LayoutDescriptor WithContext(RunCountermeasureSnapshot snapshot, IEnumerable<SlotPlacement> slots,
+                LayoutCondition? condition) =>
                 new LayoutDescriptor(baseline.RunSeed, baseline.StageId, baseline.ContentVersion,
-                    ContextHash(baseline.GenerationContextHash, litter, snapshot), slots.ToArray(), baseline.RainIntensity);
+                    ContextHash(baseline.GenerationContextHash, litter, snapshot), slots.ToArray(), baseline.RainIntensity,
+                    condition == null
+                        ? baseline.Conditions
+                        : baseline.Conditions.Where(c => c.Id != condition.Id).Append(condition));
 
             var entries = stageCatalog.ToDictionary(e => e.Rule.Id, StringComparer.Ordinal);
             var missing = new List<string>();
@@ -90,7 +95,8 @@ namespace Sim.Core.LevelGen
                     if (!entry.PassageEdgeIds.Any(edge => reachable.Contains(target.SlotId + "/" + edge))) continue;
                     var replacement = new SlotPlacement(target.SlotId, target.ModuleId, entry.ReplacementVariationId, target.Rotation);
                     var snapshot = new RunCountermeasureSnapshot(initial.RunOrdinal, measure);
-                    var layout = WithContext(snapshot, baseline.Slots.Select(p => p == target ? replacement : p));
+                    var layout = WithContext(snapshot, baseline.Slots.Select(p => p == target ? replacement : p),
+                        LayoutCondition.Countermeasure(measure.Id, target.SlotId));
                     var failure = validate(layout);
                     if (failure == null)
                         return (layout, measure.Id, missing.AsReadOnly(), RunFlowInput.LayoutAccepted(), snapshot);
@@ -100,7 +106,7 @@ namespace Sim.Core.LevelGen
                 if (rejection != null) break;
             }
 
-            var fallback = WithContext(initial, baseline.Slots);
+            var fallback = WithContext(initial, baseline.Slots, null);
             var fallbackFailure = validate(fallback);
             if (fallbackFailure != null)
                 throw new LayoutGenerationException(baseline.RunSeed, rejection ?? "No applicable countermeasure", fallbackFailure.Reason);
@@ -201,6 +207,7 @@ namespace Sim.Core.LevelGen
             // Its snapshots retain placement references, so a distinct, value-equivalent
             // placement identifies the fallback before Generate returns UsedReserve.
             _reserveMarker = new SlotPlacement(target.SlotId, target.ModuleId, replacement.VariationId, target.Rotation);
+            _appliedCondition = LayoutCondition.Countermeasure(entry.Id, target.SlotId);
             var boundReserve = _reserve.Select(p => p.SlotId == target.SlotId ? _reserveMarker : p);
             _generator = new LayoutGenerator(stageId, contentVersion, Candidates, boundReserve);
         }
@@ -209,19 +216,25 @@ namespace Sim.Core.LevelGen
             ulong seed, string contextHash, Func<LayoutDescriptor, LayoutRejection?> validate, int? rainIntensity = null)
         {
             LayoutDescriptor? fallback = null;
+            LayoutDescriptor? applied = null;
             LayoutRejection? Validate(LayoutDescriptor layout)
             {
-                if (_reserveMarker == null || !layout.Slots.Any(p => ReferenceEquals(p, _reserveMarker)))
-                    return validate(layout);
+                if (_reserveMarker != null && layout.Slots.Any(p => ReferenceEquals(p, _reserveMarker)))
+                {
+                    fallback = new LayoutDescriptor(seed, layout.StageId, layout.ContentVersion, contextHash, _reserve, rainIntensity);
+                    return validate(fallback);
+                }
 
-                fallback = new LayoutDescriptor(seed, layout.StageId, layout.ContentVersion, contextHash, _reserve, rainIntensity);
-                return validate(fallback);
+                if (_appliedCondition == null) return validate(layout);
+                applied = new LayoutDescriptor(seed, layout.StageId, layout.ContentVersion, contextHash,
+                    layout.Slots.ToArray(), rainIntensity, new[] { _appliedCondition });
+                return validate(applied);
             }
 
             var result = _generator.Generate(seed, contextHash, Validate, rainIntensity);
             var input = result.UsedReserve || MissingTargetId != null
                 ? RunFlowInput.ReserveWithoutCountermeasure() : RunFlowInput.LayoutAccepted();
-            return (fallback ?? result.Layout, result.Attempts, result.UsedReserve, input);
+            return (fallback ?? applied ?? result.Layout, result.Attempts, result.UsedReserve, input);
         }
     }
 }
