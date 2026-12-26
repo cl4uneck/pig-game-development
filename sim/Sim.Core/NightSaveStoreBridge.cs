@@ -4,6 +4,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Sim.Core.Snapshot;
 
 namespace Sim.Core
@@ -23,7 +24,7 @@ namespace Sim.Core
 
         public NightSaveStateSnapshot(int day, DayPhase phase, IReadOnlyList<double> fatigue)
         {
-            if (day < 0) throw new ArgumentOutOfRangeException(nameof(day));
+            if (day < 0 || day > RunScoringCalculator.MaxFarmDays) throw new ArgumentOutOfRangeException(nameof(day));
             if (!Enum.IsDefined(typeof(DayPhase), phase)) throw new ArgumentOutOfRangeException(nameof(phase));
             if (fatigue == null) throw new ArgumentNullException(nameof(fatigue));
             if (fatigue.Count == 0) throw new ArgumentException("At least one participant is required.", nameof(fatigue));
@@ -224,26 +225,35 @@ namespace Sim.Core
     /// <summary>
     /// R15, R16 bridge connecting <see cref="NightSaveTransition"/>, <see cref="RunSaveFileSlots"/>
     /// (<see cref="SaveFileStore"/>), <see cref="SimWorldState"/>, and participant fatigue recovery.
-    /// Writes to a staged copy of the world first; only on successful disk persistence does it
-    /// commit the world night state, recover participant fatigue, and call
-    /// <see cref="NightSaveTransition.CompleteWrite(long, bool)"/> with <c>true</c>.
+    /// Only a successful disk write changes the world and participant fatigue. Standalone writes
+    /// complete the transition here. For a night staged by RunFlow, use CommitFlowWrite instead.
     /// </summary>
     public sealed class NightSaveStoreBridge
     {
         public const string SectionKey = NightSaveStateSnapshot.SectionKey;
 
-        private readonly HashSet<long> _processedAttempts = new HashSet<long>();
+        // A replacement bridge for the same run must still recognize a redelivered vote.
+        // The host clock supplies run-relative OpenedAtTick. A failed write consumes no vote.
+        private static readonly ConditionalWeakTable<NightSaveTransition, HashSet<VoteSnapshot>> ConsumedVotes =
+            new ConditionalWeakTable<NightSaveTransition, HashSet<VoteSnapshot>>();
+        private readonly HashSet<VoteSnapshot> _consumedVotes;
+        private long _lastProcessedAttempt;
+        private readonly Func<SimSnapshot, bool>? _validateRunState;
 
         public NightSaveTransition Transition { get; }
         public RunSaveFileSlots Slots { get; }
         public SimWorldState World { get; }
         public double SleepRecovery { get; }
 
+        /// <param name="validateRunState">Optional owner check for additional run data in the
+        /// existing and staged snapshots. The caller stages a projected morning on a separate world.
+        /// An existing escape history cannot be overwritten without its owner's validation.</param>
         public NightSaveStoreBridge(
             NightSaveTransition transition,
             RunSaveFileSlots slots,
             SimWorldState world,
-            double sleepRecovery = PigFatigueModel.SleepRecovery)
+            double sleepRecovery = PigFatigueModel.SleepRecovery,
+            Func<SimSnapshot, bool>? validateRunState = null)
         {
             Transition = transition ?? throw new ArgumentNullException(nameof(transition));
             Slots = slots ?? throw new ArgumentNullException(nameof(slots));
@@ -254,6 +264,8 @@ namespace Sim.Core
                     "Sleep recovery must be finite and non-negative.");
             }
             SleepRecovery = sleepRecovery;
+            _consumedVotes = ConsumedVotes.GetOrCreateValue(transition);
+            _validateRunState = validateRunState;
         }
 
         public NightSaveStoreResult TrySleepAndStore(
@@ -263,18 +275,15 @@ namespace Sim.Core
             VoteSnapshot? vote = null,
             bool wantsSleep = true)
         {
-            if (participantFatigue == null) throw new ArgumentNullException(nameof(participantFatigue));
-            if (context == null) throw new ArgumentNullException(nameof(context));
-            if (IsReadOnlyList(participantFatigue))
-                throw new ArgumentException("Participant fatigue list must be writable.", nameof(participantFatigue));
-            context.ValidateEnvelopeMetadata();
+            ValidateWriteInputs(participantFatigue, context);
 
+            if (CannotStartNight(vote)) return RejectedSleep();
             double[] snapshot = CopyFatigue(participantFatigue);
             if (!Transition.TrySleep(elapsedTicks, snapshot, vote, wantsSleep))
                 return RejectedSleep();
 
             long attempt = Transition.Pending!.Attempt;
-            return CommitPendingCore(attempt, participantFatigue, null, context);
+            return CommitPendingCore(attempt, participantFatigue, null, context, vote);
         }
 
         public NightSaveStoreResult TrySleepAndStore(
@@ -288,12 +297,40 @@ namespace Sim.Core
             if (context == null) throw new ArgumentNullException(nameof(context));
             context.ValidateEnvelopeMetadata();
 
+            if (CannotStartNight(vote)) return RejectedSleep();
             double[] snapshot = ExtractFatigue(participants);
             if (!Transition.TrySleep(elapsedTicks, snapshot, vote, wantsSleep))
                 return RejectedSleep();
 
             long attempt = Transition.Pending!.Attempt;
-            return CommitPendingCore(attempt, null, participants, context);
+            return CommitPendingCore(attempt, null, participants, context, vote);
+        }
+
+        private bool CannotStartNight(VoteSnapshot? vote) =>
+            RunScoringCalculator.IsDayLimitReached(Transition.Day) ||
+            (vote.HasValue && _consumedVotes.Contains(vote.Value));
+
+        /// <summary>
+        /// For an accepted sleep in NightWrite. The synchronous owner must consume Pending via its
+        /// own CompleteWrite and keep the returned flow snapshot. Do not complete the receipt again.
+        /// A stale attempt never calls the owner. Invalid flow bindings are rejected before I/O.
+        /// </summary>
+        public NightSaveStoreResult CommitFlowWrite(long attempt, IList<double> participantFatigue,
+            RunSaveStoreContext context, RunFlowSnapshot flow, Action<long, bool> completeWrite)
+        {
+            if (flow == null) throw new ArgumentNullException(nameof(flow));
+            if (completeWrite == null) throw new ArgumentNullException(nameof(completeWrite));
+            ValidateWriteInputs(participantFatigue, context);
+            return CommitPendingCore(attempt, participantFatigue, null, context, flow: flow, completeWrite: completeWrite);
+        }
+
+        private static void ValidateWriteInputs(IList<double> participantFatigue, RunSaveStoreContext context)
+        {
+            if (participantFatigue == null) throw new ArgumentNullException(nameof(participantFatigue));
+            if (context == null) throw new ArgumentNullException(nameof(context));
+            if (IsReadOnlyList(participantFatigue))
+                throw new ArgumentException("Participant fatigue list must be writable.", nameof(participantFatigue));
+            context.ValidateEnvelopeMetadata();
         }
 
         public NightSaveStoreResult CommitPendingWrite(
@@ -301,11 +338,7 @@ namespace Sim.Core
             IList<double> participantFatigue,
             RunSaveStoreContext context)
         {
-            if (participantFatigue == null) throw new ArgumentNullException(nameof(participantFatigue));
-            if (context == null) throw new ArgumentNullException(nameof(context));
-            if (IsReadOnlyList(participantFatigue))
-                throw new ArgumentException("Participant fatigue list must be writable.", nameof(participantFatigue));
-            context.ValidateEnvelopeMetadata();
+            ValidateWriteInputs(participantFatigue, context);
 
             return CommitPendingCore(attempt, participantFatigue, null, context);
         }
@@ -335,27 +368,33 @@ namespace Sim.Core
             long attempt,
             IList<double>? fatigueList,
             IReadOnlyList<PigExertion>? pigs,
-            RunSaveStoreContext context)
+            RunSaveStoreContext context,
+            VoteSnapshot? vote = null,
+            RunFlowSnapshot? flow = null,
+            Action<long, bool>? completeWrite = null)
         {
             NightSave? pending = Transition.Pending;
-            bool isDuplicate = _processedAttempts.Contains(attempt) ||
+            bool isDuplicate = (attempt > 0 && attempt <= _lastProcessedAttempt) ||
                 (Transition.Confirmed != null && Transition.Confirmed.Attempt == attempt);
 
             if (isDuplicate || pending == null || pending.Attempt != attempt)
             {
-                bool completeAccepted = Transition.CompleteWrite(attempt, false);
                 return new NightSaveStoreResult(
                     sleepAccepted: false,
                     attempt: attempt,
                     writeSucceeded: false,
                     nightConfirmed: false,
-                    completeWriteAccepted: completeAccepted,
+                    completeWriteAccepted: false,
                     fatigueRecovered: false,
                     duplicateAttempt: isDuplicate,
                     confirmedSave: Transition.Confirmed,
                     saveResult: null,
                     worldHash: World.Capture().ComputeWorldHash());
             }
+
+            if (flow != null && (flow.State != RunFlowState.NightWrite || flow.Day != Transition.Day ||
+                flow.Phase != DayPhase.FreeTime))
+                throw new ArgumentException("Expected this day's pending NightWrite.", nameof(flow));
 
             if (fatigueList != null && fatigueList.Count != pending.Fatigue.Count)
             {
@@ -383,51 +422,24 @@ namespace Sim.Core
                 }
             }
 
-            NightSaveStateSnapshot nextNightState = NightSaveStateSnapshot.FromNightSave(pending);
-            SimWorldState stagedWorld = CloneWorld(World);
-            nextNightState.StoreIn(stagedWorld);
-
-            SaveEnvelope envelope = RunSaveSnapshot.Create(
-                stagedWorld,
-                context.LayoutDescriptor,
-                context.ContentVersion,
-                context.GameVersion,
-                context.CreatedUtc);
-
-            SaveOperationResult<SaveEnvelope> existing = Slots.Read(context.FarmId, context.RunOrdinal);
-            SaveOperationResult<SaveEnvelope> writeResult;
-            if (existing.ErrorCode == SaveErrorCode.FileNotFound)
-            {
-                writeResult = Slots.Create(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
-            }
-            else if (!existing.IsSuccess)
-            {
-                writeResult = existing;
-            }
-            else if (existing.Value == null ||
-                     existing.Value.Kind != SaveKind.RunSave ||
-                     existing.Value.SchemaVersion != RunSaveSnapshot.SchemaVersion)
-            {
-                writeResult = SaveOperationResult<SaveEnvelope>.Failure(
-                    existing.Value?.Kind == SaveKind.RunSave ? SaveErrorCode.InvalidVersion : SaveErrorCode.InvalidFormat,
-                    "Existing save slot is not a compatible RunSave.");
-            }
+            var writeResult = StoreMorning(pending, context, out var nextNightState);
+            _lastProcessedAttempt = attempt;
+            if (completeWrite == null)
+                Transition.CompleteWrite(attempt, writeResult.IsSuccess);
             else
-            {
-                writeResult = Slots.Overwrite(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
-            }
+                completeWrite(attempt, writeResult.IsSuccess);
 
-            _processedAttempts.Add(attempt);
+            if (Transition.Pending != null || (Transition.Confirmed == pending) != writeResult.IsSuccess)
+                throw new InvalidOperationException("The write owner did not complete the pending night.");
 
             if (!writeResult.IsSuccess)
             {
-                bool failedAccepted = Transition.CompleteWrite(attempt, false);
                 return new NightSaveStoreResult(
                     sleepAccepted: true,
                     attempt: attempt,
                     writeSucceeded: false,
                     nightConfirmed: false,
-                    completeWriteAccepted: failedAccepted,
+                    completeWriteAccepted: true,
                     fatigueRecovered: false,
                     duplicateAttempt: false,
                     confirmedSave: Transition.Confirmed,
@@ -435,7 +447,9 @@ namespace Sim.Core
                     worldHash: World.Capture().ComputeWorldHash());
             }
 
-            nextNightState.StoreIn(World);
+            if (vote.HasValue && vote.Value.Status == VoteStatus.Passed)
+                _consumedVotes.Add(vote.Value);
+            nextNightState!.StoreIn(World);
 
             bool recoveredParticipants = false;
             if (fatigueList != null)
@@ -459,18 +473,91 @@ namespace Sim.Core
                 recoveredParticipants = true;
             }
 
-            bool confirmedAccepted = Transition.CompleteWrite(attempt, true);
             return new NightSaveStoreResult(
                 sleepAccepted: true,
                 attempt: attempt,
                 writeSucceeded: true,
-                nightConfirmed: confirmedAccepted,
-                completeWriteAccepted: confirmedAccepted,
+                nightConfirmed: true,
+                completeWriteAccepted: true,
                 fatigueRecovered: recoveredParticipants,
                 duplicateAttempt: false,
                 confirmedSave: Transition.Confirmed,
                 saveResult: writeResult,
                 worldHash: World.Capture().ComputeWorldHash());
+        }
+
+        private SaveOperationResult<SaveEnvelope> StoreMorning(NightSave pending, RunSaveStoreContext context,
+            out NightSaveStateSnapshot? morning)
+        {
+            morning = null;
+            if (RunScoringCalculator.IsDayLimitReached(Transition.Day) || pending.Day != Transition.Day + 1)
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "Cannot save a morning beyond the farm day limit.");
+
+            var existing = Slots.Read(context.FarmId, context.RunOrdinal);
+            bool create = existing.ErrorCode == SaveErrorCode.FileNotFound;
+            if (!create)
+            {
+                if (!existing.IsSuccess) return existing;
+                var validation = ValidateSlot(existing.Value, context);
+                if (!validation.IsSuccess) return validation;
+            }
+
+            morning = NightSaveStateSnapshot.FromNightSave(pending);
+            var stagedWorld = EmptyWorld();
+            stagedWorld.Apply(World.Capture());
+            morning.StoreIn(stagedWorld);
+            if (_validateRunState != null && !ValidRunState(stagedWorld.Capture()))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The staged run state does not match the morning.");
+            var envelope = RunSaveSnapshot.Create(stagedWorld, context.LayoutDescriptor,
+                context.ContentVersion, context.GameVersion, context.CreatedUtc);
+            return create
+                ? Slots.Create(context.FarmId, context.RunOrdinal, envelope, context.IsHost)
+                : Slots.Overwrite(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
+        }
+
+        private SaveOperationResult<SaveEnvelope> ValidateSlot(SaveEnvelope envelope, RunSaveStoreContext context)
+        {
+            // A valid checksum does not imply that the payload or its night section can be loaded.
+            var scratch = EmptyWorld();
+            var restored = RunSaveSnapshot.Restore(envelope, scratch);
+            if (!restored.IsSuccess)
+                return SaveOperationResult<SaveEnvelope>.Failure(restored.ErrorCode, restored.ErrorMessage);
+            if (envelope.ContentVersion != context.ContentVersion)
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.MissingContentCompatibility,
+                    "Migrate the existing RunSave content before replacing it.");
+
+            var snapshot = scratch.Capture();
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (section.Key.StartsWith("escape.run.", StringComparison.Ordinal) && _validateRunState == null)
+                    return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                        "The existing escape history requires its run state validator.");
+                // Stage-boundary saves need not contain a night section.
+                if (section.Key.StartsWith("night.save.", StringComparison.Ordinal) &&
+                    (section.Key != SectionKey || !NightSaveStateSnapshot.TryRestore(snapshot, out var night) ||
+                     night!.Phase != DayPhase.Feeding || night.Day < 1))
+                    return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                        "The existing night section is invalid or unsupported.");
+            }
+            if (!ValidRunState(snapshot))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The existing run state cannot be restored.");
+            return SaveOperationResult<SaveEnvelope>.Success(envelope);
+        }
+
+        private bool ValidRunState(SimSnapshot snapshot)
+        {
+            try
+            {
+                return _validateRunState == null || _validateRunState(snapshot);
+            }
+            catch (FormatException)
+            {
+                // Section decoders may throw on non-canonical data. Keep the old slot intact.
+                return false;
+            }
         }
 
         private NightSaveStoreResult RejectedSleep() =>
@@ -486,13 +573,8 @@ namespace Sim.Core
                 saveResult: null,
                 worldHash: World.Capture().ComputeWorldHash());
 
-        private static SimWorldState CloneWorld(SimWorldState source)
-        {
-            RngStreams? rng = source.Rng != null ? new RngStreams(source.Rng.RunSeed) : null;
-            var clone = new SimWorldState(source.Tick, rng);
-            clone.Apply(source.Capture());
-            return clone;
-        }
+        private SimWorldState EmptyWorld() =>
+            new SimWorldState(rng: World.Rng == null ? null : new RngStreams(World.Rng.RunSeed));
 
         private static bool IsReadOnlyList(IList<double> values) =>
             values is System.Collections.IList nonGeneric ? nonGeneric.IsReadOnly : values.IsReadOnly;

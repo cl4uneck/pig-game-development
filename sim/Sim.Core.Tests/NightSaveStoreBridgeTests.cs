@@ -553,4 +553,191 @@ public sealed class NightSaveStoreBridgeTests(ITestOutputHelper output)
         Assert.Equal(hashBefore, world.Capture().ComputeWorldHash());
         Assert.Empty(temp.Directory.GetFiles());
     }
+
+    [Fact]
+    public void PassedVoteCanRetryButCannotStartAnotherNightEvenWithANewBridge()
+    {
+        static VoteSnapshot Passed(long tick)
+        {
+            var session = new CoopVoteSession(tick);
+            session.SetParticipant(0, false);
+            Assert.True(session.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, "sleep")));
+            Assert.True(session.CastVote(0, VoteChoice.Yes));
+            return session.Step(tick + CoopVoteSession.UnanimousCountdownTicks);
+        }
+
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = CreateWorld();
+        var night = new NightSaveTransition(1, true);
+        var bridge = new NightSaveStoreBridge(night, slots, world);
+        double[] fatigue = [95];
+        var first = Passed(SleepUnlockTick);
+        Assert.False(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(isHost: false), first).WriteSucceeded);
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(), first).NightConfirmed);
+        var path = Assert.Single(temp.Directory.GetFiles()).FullName;
+        var bytes = File.ReadAllBytes(path);
+        var confirmed = night.Confirmed;
+        var hash = world.Capture().ComputeWorldHash();
+        bridge = new NightSaveStoreBridge(night, slots, world);
+        Assert.False(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(), first).SleepAccepted);
+        Assert.False(bridge.TrySleepAndStore(SleepUnlockTick + 1, new[] { CreatePig(35) }, CreateContext(), first).SleepAccepted);
+        Assert.Null(night.Pending);
+        Assert.Same(confirmed, night.Confirmed);
+        Assert.Equal((2, 35d, hash), (night.Day, fatigue[0], world.Capture().ComputeWorldHash()));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+
+        var second = Passed(2 * SleepUnlockTick);
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(), second).NightConfirmed);
+        Assert.Equal(3, night.Day);
+        Assert.False(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext(), first).SleepAccepted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LastMorningIsLegalButNoWriteCanCreateDay181(bool pending)
+    {
+        using var temp = new TemporarySaveSlot();
+        var night = new NightSaveTransition(179, false);
+        var world = CreateWorld();
+        var bridge = new NightSaveStoreBridge(night, new RunSaveFileSlots(temp.Directory.FullName), world);
+        double[] fatigue = [85];
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext()).NightConfirmed);
+        var file = Assert.Single(temp.Directory.GetFiles()).FullName;
+        var bytes = File.ReadAllBytes(file);
+        var hash = world.Capture().ComputeWorldHash();
+        var last = night.Confirmed;
+        if (pending) Assert.True(night.TrySleep(SleepUnlockTick, fatigue));
+        var result = pending
+            ? bridge.CommitPendingWrite(night.Pending!.Attempt, fatigue, CreateContext())
+            : bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext());
+        Assert.False(result.WriteSucceeded);
+        Assert.False(result.NightConfirmed);
+        Assert.Equal(pending, result.CompleteWriteAccepted);
+        Assert.Null(night.Pending);
+        Assert.Same(last, night.Confirmed);
+        Assert.Equal((180, 25d, hash), (night.Day, fatigue[0], world.Capture().ComputeWorldHash()));
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+    }
+
+    [Theory]
+    [InlineData("payload", SaveErrorCode.InvalidFormat)]
+    [InlineData("kind", SaveErrorCode.InvalidFormat)]
+    [InlineData("content", SaveErrorCode.MissingContentCompatibility)]
+    [InlineData("rng", SaveErrorCode.InvariantViolation)]
+    [InlineData("night", SaveErrorCode.InvariantViolation)]
+    [InlineData("night-version", SaveErrorCode.InvariantViolation)]
+    [InlineData("escape", SaveErrorCode.InvariantViolation)]
+    public void ChecksummedButIncompatibleSlotSurvives(string problem, SaveErrorCode error)
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var old = CreateWorld(seed: problem == "rng" ? Seed + 1 : Seed);
+        if (problem == "night")
+        {
+            new NightSaveStateSnapshot(1, DayPhase.Feeding, [20]).StoreIn(old);
+            byte[] data = old.Capture().PrivateState.Single(s => s.Key == NightSaveStateSnapshot.SectionKey).Data.ToArray();
+            System.Buffers.Binary.BinaryPrimitives.WriteDoubleLittleEndian(data.AsSpan(data.Length - 8), double.NaN);
+            old.SetPrivateState(NightSaveStateSnapshot.SectionKey, data);
+        }
+        if (problem == "night-version") old.SetPrivateState("night.save.v2", [1]);
+        if (problem == "escape") old.SetPrivateState("escape.run.v1", [1]);
+        var initial = RunSaveSnapshot.Create(old, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(slots.Create("farm-alpha", 1, initial, true).IsSuccess);
+        var file = Assert.Single(temp.Directory.GetFiles()).FullName;
+        var bad = new SaveEnvelope(initial.Format, problem == "kind" ? SaveKind.GuestJournal : SaveKind.RunSave,
+            initial.SchemaVersion, problem == "content" ? "other" : ContentVersion, GameVersion, CreatedUtc,
+            problem == "payload" ? """{"layoutDescriptor":"{}","snapshot":"invalid-base64"}""" : initial.Payload)
+            .WithComputedChecksum();
+        Assert.True(SaveFileStore.Write(file, bad).IsSuccess);
+        Assert.True(slots.Read("farm-alpha", 1).Value.Validate().IsSuccess);
+        var before = File.ReadAllBytes(file);
+        var world = CreateWorld();
+        world.Rng!.Get("escape").NextUInt();
+        var rng = world.Rng.ExportState();
+        var hash = world.Capture().ComputeWorldHash();
+        var night = new NightSaveTransition(1, false);
+        double[] fatigue = [85];
+        var result = new NightSaveStoreBridge(night, slots, world).TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext());
+        Assert.Equal(error, result.SaveResult!.ErrorCode);
+        Assert.True(result.CompleteWriteAccepted);
+        Assert.Null(night.Pending);
+        Assert.Null(night.Confirmed);
+        Assert.Equal((1, 85d, hash), (night.Day, fatigue[0], world.Capture().ComputeWorldHash()));
+        Assert.Equal(rng, world.Rng.ExportState());
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
+    [Fact]
+    public void FlowOwnerAloneCompletesFailedWriteAndRetry()
+    {
+        using var temp = new TemporarySaveSlot();
+        var night = new NightSaveTransition(1, false);
+        var bridge = new NightSaveStoreBridge(night, new RunSaveFileSlots(temp.Directory.FullName), CreateWorld());
+        var flow = RunFlow.Apply(RunFlow.Start(), RunFlowInput.LayoutAccepted()).Snapshot;
+        flow = RunFlow.Apply(flow, RunFlowInput.PrologueCompleted()).Snapshot;
+        for (var phase = DayPhase.Inspection; phase <= DayPhase.FreeTime; phase++)
+            flow = RunFlow.Apply(flow, RunFlowInput.PhaseBoundary(phase)).Snapshot;
+        double[] fatigue = [85];
+        var calls = new List<(long, bool)>();
+        void Complete(long attempt, bool success)
+        {
+            calls.Add((attempt, success));
+            Assert.True(night.CompleteWrite(attempt, success));
+            var step = RunFlow.Apply(flow, success ? RunFlowInput.SaveWritten() : RunFlowInput.SaveFailed());
+            Assert.True(step.Accepted);
+            flow = step.Snapshot;
+        }
+
+        Assert.True(night.TrySleep(SleepUnlockTick, fatigue));
+        Assert.Throws<ArgumentException>(() => bridge.CommitFlowWrite(1, fatigue, CreateContext(), flow, Complete));
+        Assert.Empty(temp.Directory.GetFiles());
+        flow = RunFlow.Apply(flow, RunFlowInput.SleepAccepted()).Snapshot;
+        var failed = bridge.CommitFlowWrite(1, fatigue, CreateContext(isHost: false), flow, Complete);
+        Assert.False(failed.WriteSucceeded);
+        Assert.Equal((RunFlowState.StageDay, 1, 85d), (flow.State, flow.Day, fatigue[0]));
+        Assert.True(night.TrySleep(SleepUnlockTick, fatigue));
+        flow = RunFlow.Apply(flow, RunFlowInput.SleepAccepted()).Snapshot;
+        Assert.False(bridge.CommitFlowWrite(1, fatigue, CreateContext(), flow, Complete).CompleteWriteAccepted);
+        var saved = bridge.CommitFlowWrite(2, fatigue, CreateContext(), flow, Complete);
+        Assert.True(saved.NightConfirmed);
+        Assert.Equal((RunFlowState.StageDay, 2, DayPhase.Feeding, 25d), (flow.State, flow.Day, flow.Phase, fatigue[0]));
+        Assert.True(bridge.CommitFlowWrite(2, fatigue, CreateContext(), flow, Complete).DuplicateAttempt);
+        Assert.Equal([(1L, false), (2L, true)], calls);
+    }
+
+    [Fact]
+    public void RunOwnerChecksBothSnapshotsBeforeReplacementAndCanRetry()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = CreateWorld();
+        var night = new NightSaveTransition(1, false);
+        double[] fatigue = [85];
+        var original = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(slots.Create("farm-alpha", 1, original, true).IsSuccess);
+        var checks = new List<int>();
+        bool Validate(SimSnapshot snapshot)
+        {
+            int day = NightSaveStateSnapshot.TryRestore(snapshot, out var state) ? state!.Day : 0;
+            checks.Add(day);
+            if (checks.Count == 1) throw new FormatException();
+            return day == 0 || checks.Count > 3;
+        }
+
+        var bridge = new NightSaveStoreBridge(night, slots, world, validateRunState: Validate);
+        for (int i = 0; i < 2; i++)
+        {
+            var failed = bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext());
+            Assert.Equal(SaveErrorCode.InvariantViolation, failed.SaveResult!.ErrorCode);
+            Assert.Equal(original.Checksum, slots.Read("farm-alpha", 1).Value.Checksum);
+            Assert.False(NightSaveStateSnapshot.TryRestore(world.Capture(), out _));
+            Assert.Null(night.Pending);
+            Assert.Equal((1, 85d), (night.Day, fatigue[0]));
+        }
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext()).NightConfirmed);
+        Assert.Equal([0, 0, 2, 0, 2], checks);
+        Assert.Equal((2, 25d), (night.Day, fatigue[0]));
+    }
 }
