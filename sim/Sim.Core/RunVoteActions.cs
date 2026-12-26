@@ -4,12 +4,12 @@ namespace Sim.Core
 {
     /// <summary>
     /// Host-side, single-use binding between a run snapshot and a live vote (R24–R26).
-    /// Keep the handle while the countdown runs. Any accepted flow transition invalidates it,
-    /// including a new run with the same generation and identical serialized state.
+    /// Poll with the current snapshot. Only forward phase boundaries preserve the binding;
+    /// starting or restoring a run invalidates it even when the serialized state is identical.
     /// </summary>
     public sealed class RunVoteActions
     {
-        private readonly RunFlowSnapshot _origin;
+        private RunFlowSnapshot _lastObserved;
         private readonly CoopVoteSession _session;
         private readonly long _openedRevision;
         private readonly RunFlowInput _input;
@@ -17,7 +17,7 @@ namespace Sim.Core
 
         private RunVoteActions(RunFlowSnapshot origin, CoopVoteSession session, RunFlowInput input)
         {
-            _origin = origin;
+            _lastObserved = origin;
             _session = session;
             _openedRevision = session.OpenedRevision;
             _input = input;
@@ -50,13 +50,14 @@ namespace Sim.Core
         public RunFlowStep Apply(RunFlowSnapshot current)
         {
             if (current == null) throw new ArgumentNullException(nameof(current));
-            bool matches = !_closed && ReferenceEquals(current, _origin)
-                && _session.OpenedRevision == _openedRevision;
+            bool matches = !_closed && _session.OpenedRevision == _openedRevision
+                && current.IsPhaseContinuationOf(_lastObserved);
             _closed = !matches || _session.Status != VoteStatus.Active;
 
             if (matches && _session.Status == VoteStatus.Passed)
                 return RunFlow.Apply(current, _input);
 
+            if (!_closed) _lastObserved = current;
             return new RunFlowStep(current, RunFlowRejection.NotAllowedInState, Array.Empty<RunFlowOutput>());
         }
     }

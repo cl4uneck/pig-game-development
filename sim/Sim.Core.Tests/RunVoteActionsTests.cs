@@ -29,6 +29,130 @@ public class RunVoteActionsTests
         Assert.Empty(step.Outputs);
     }
 
+    private static HostDayClock Host(CoopVoteSession voters) =>
+        new(new DayPhaseClock(90 * SimTick.Hz, 90 * SimTick.Hz, 240 * SimTick.Hz, 90 * SimTick.Hz),
+            initialFlow: Day(), voteSession: voters);
+
+    [Theory]
+    [InlineData(VoteCategory.AbandonRun, false)]
+    [InlineData(VoteCategory.GroupEnding, false)]
+    [InlineData(VoteCategory.AbandonRun, true)]
+    [InlineData(VoteCategory.GroupEnding, true)]
+    public void HostCountdown_CrossesBoundaryAndCommitsOnce(VoteCategory category, bool waitForLaterPhases)
+    {
+        var session = Voters(2);
+        var host = Host(session);
+        host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz - 1);
+        var start = host.Flow;
+        var proposal = category == VoteCategory.AbandonRun ? Abandon : Ending;
+        Assert.True(RunVoteActions.TryStart(start, session, proposal, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, waitForLaterPhases ? VoteChoice.No : VoteChoice.Yes));
+
+        if (waitForLaterPhases)
+        {
+            // A tie lasts through Inspection and Freedom. Poll just before Cleaning ends.
+            var batch = host.Step(PlayMode.OnlineHost, false, (90 + 240 + 90) * SimTick.Hz);
+            Assert.Equal(3, batch.FlowSteps.Count);
+            Assert.Equal(DayPhase.Cleaning, batch.Flow.Phase);
+            Reject(action, batch.Flow);
+            Assert.True(session.CastVote(1, VoteChoice.Yes));
+        }
+
+        var boundary = host.Step(PlayMode.OnlineHost, false);
+        Assert.Single(boundary.FlowSteps);
+        Assert.Equal(waitForLaterPhases ? DayPhase.FreeTime : DayPhase.Inspection, boundary.Flow.Phase);
+        Assert.Equal(VoteStatus.Active, session.Status);
+        Reject(action, boundary.Flow);
+        var passed = host.Step(PlayMode.OnlineHost, false, Timeout - 1);
+        Assert.Equal(VoteStatus.Passed, session.Status);
+        var result = action.Apply(passed.Flow);
+        Assert.True(result.Accepted);
+        Assert.Equal(passed.Phase, result.Snapshot.Phase);
+        Reject(action, passed.Flow);
+        Reject(action, start);
+
+        if (category == VoteCategory.GroupEnding)
+        {
+            Assert.Equal(new[] { RunFlowOutput.EndingStarted }, result.Outputs);
+            Assert.True(result.Snapshot.GroupEnding);
+            result = RunFlow.Apply(result.Snapshot, RunFlowInput.EndingCompleted());
+            Assert.Equal(RunEndReason.Escaped, result.Snapshot.EndReason);
+        }
+        else
+        {
+            Assert.Equal(RunEndReason.Abandoned, result.Snapshot.EndReason);
+        }
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, result.Outputs);
+        Reject(action, result.Snapshot);
+    }
+
+    [Theory]
+    [InlineData(VoteCategory.AbandonRun)]
+    [InlineData(VoteCategory.GroupEnding)]
+    public void PhaseProgress_RejectsRollbackOtherBranchesAndRestarts(VoteCategory category)
+    {
+        var host = Host(Voters());
+        var start = host.Flow;
+        var proposal = category == VoteCategory.AbandonRun ? Abandon : Ending;
+        var inspection = host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz).Flow;
+        var sibling = RunFlow.Apply(start, RunFlowInput.PhaseBoundary(DayPhase.Inspection)).Snapshot;
+        var foreign = Host(Voters()).Step(PlayMode.OnlineHost, false, 180 * SimTick.Hz).Flow;
+        var reloaded = new RunFlowSnapshot(inspection.State, inspection.Generation, inspection.Stage,
+            inspection.Day, inspection.Phase, inspection.Wariness, inspection.KillTestNotCounted,
+            inspection.GroupEnding, inspection.EndReason);
+        Assert.Equal(inspection.Serialize(), reloaded.Serialize());
+        Assert.Equal(inspection.ComputeHash(), reloaded.ComputeHash());
+        var future = host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz).Flow;
+        Assert.Equal(future.Serialize(), foreign.Serialize());
+        var night = host.Step(PlayMode.OnlineHost, false, (240 + 90) * SimTick.Hz).Flow;
+        Assert.True(host.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        var retry = RunFlow.Apply(host.Flow, RunFlowInput.SaveFailed()).Snapshot;
+        Assert.Equal(night.Serialize(), retry.Serialize());
+        Assert.True(host.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.Equal(2, host.Flow.Day);
+
+        var restoredFuture = RunFlow.Apply(reloaded, RunFlowInput.PhaseBoundary(DayPhase.Freedom)).Snapshot;
+        var nextStage = RunFlow.Apply(inspection, RunFlowInput.StageTransition(true)).Snapshot;
+        foreach (var stale in new[] { start, sibling, foreign, reloaded, restoredFuture, retry, host.Flow, nextStage })
+        {
+            var votes = Voters();
+            Assert.True(RunVoteActions.TryStart(inspection, votes, proposal, out var action));
+            Assert.True(votes.CastVote(0, VoteChoice.Yes));
+            Assert.Equal(VoteStatus.Passed, votes.Step(Timeout).Status);
+            Reject(action, stale);
+            Reject(action, future);
+        }
+
+        var session = Voters();
+        Assert.True(RunVoteActions.TryStart(inspection, session, proposal, out var polled));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Reject(polled, future);
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+        Reject(polled, inspection);
+        Reject(polled, future);
+    }
+
+    [Theory]
+    [InlineData(VoteCategory.AbandonRun)]
+    [InlineData(VoteCategory.GroupEnding)]
+    public void HostBatch_CrossesAllPhasesWithoutIntermediatePoll(VoteCategory category)
+    {
+        var session = Voters();
+        var host = Host(session);
+        var proposal = category == VoteCategory.AbandonRun ? Abandon : Ending;
+        Assert.True(RunVoteActions.TryStart(host.Flow, session, proposal, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        var batch = host.Step(PlayMode.Solo, false, (90 + 90 + 240 + 90) * SimTick.Hz);
+        Assert.Equal(4, batch.FlowSteps.Count);
+        Assert.Equal(DayPhase.FreeTime, batch.Phase);
+        Assert.Equal(VoteStatus.Passed, session.Status);
+        var result = action.Apply(batch.Flow);
+        Assert.True(result.Accepted);
+        Assert.Equal(DayPhase.FreeTime, result.Snapshot.Phase);
+        Reject(action, batch.Flow);
+    }
+
     [Fact]
     public void SoloAbandon_OnlyAfterCountdown_EndsOnce()
     {
