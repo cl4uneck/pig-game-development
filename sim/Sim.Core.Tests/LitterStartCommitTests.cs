@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json;
 using Xunit;
 using Xunit.Abstractions;
@@ -136,7 +137,8 @@ public class LitterStartCommitTests
             IReadOnlyList<SafeJoinResolution> admitted = gate.Tick(tick++, JoinUnsafeFlags.None, commit.JoinableSlots);
             Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(admitted).Decision.Status);
 
-            Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(guestPeer, tick).Outcome);
+            Assert.True(commit.Relay!.IsAwaitingChoice(guestPeer));
+            Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(guestPeer, tick).Outcome);
             int freePigId = relay.Siblings.First(s => s.IsAlive && s.ControllerPeerId == 0).Id;
             Assert.True(relay.TrySelectSibling(guestPeer, freePigId));
             Assert.Equal(litterSize, commit.PoolCount);
@@ -190,7 +192,8 @@ public class LitterStartCommitTests
         Assert.Equal(SafeJoinStatus.Rejected, resolved[1].Decision.Status);
         Assert.Equal(SafeJoinReason.NoFreeSiblings, resolved[1].Decision.Reason);
 
-        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(801, 2).Outcome);
+        Assert.True(commit.Relay!.IsAwaitingChoice(801));
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(801, 2).Outcome);
         // Seat is reserved while the admitted guest is still choosing a sibling.
         Assert.Equal(4, commit.OccupiedSeats);
         Assert.Equal(0, commit.JoinableSlots);
@@ -310,7 +313,138 @@ public class LitterStartCommitTests
         Assert.Equal(1, commit.JoinableSlots);
         Assert.Empty(gate.Tick(3, JoinUnsafeFlags.Chase, commit.JoinableSlots));
         Assert.True(Assert.Single(gate.Tick(4, JoinUnsafeFlags.None, commit.JoinableSlots)).Decision.RequiresSiblingChoice);
-        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(3, 4).Outcome);
+        Assert.True(commit.Relay!.IsAwaitingChoice(3));
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(3, 4).Outcome);
+    }
+
+    [Theory]
+    [InlineData(JoinUnsafeFlags.None, SafeJoinReason.SafeMoment)]
+    [InlineData(JoinUnsafeFlags.Chase, SafeJoinReason.Timeout)]
+    public void QueuedReturnOwnsLastSeatBeforeAnotherReturnOrConfirmation(
+        JoinUnsafeFlags flags, SafeJoinReason reason)
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate(maxWaitTicks: flags == JoinUnsafeFlags.None ? 10 : 1);
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.True(relay.DisconnectPlayer(4));
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(5, 1).Outcome);
+        Assert.True(relay.TrySelectSibling(5, start.ActivePigIds[2]));
+        Assert.Equal(1, commit.JoinableSlots);
+
+        // Peer 3's old pig is taken. Admission from the queue competes with peer 4's live NPC.
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 3, 2, true).Status);
+        SafeJoinDecision first = Assert.Single(gate.Tick(3, flags, commit.JoinableSlots)).Decision;
+        Assert.Equal(SafeJoinStatus.Admitted, first.Status);
+        Assert.Equal(reason, first.Reason);
+        Assert.True(first.RequiresSiblingChoice);
+        Assert.Equal(SafeJoinStatus.Rejected, commit.RequestLobbyJoin(gate, 4, 3, true).Status);
+        Assert.True(relay.IsAwaitingChoice(3));
+        Assert.Equal(4, commit.OccupiedSeats);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(4, 3).Outcome);
+
+        foreach (bool hint in new[] { false, true })
+        {
+            SafeJoinDecision repeat = commit.RequestLobbyJoin(gate, 3, 3, hint);
+            Assert.Equal(SafeJoinStatus.Admitted, repeat.Status);
+            Assert.True(repeat.RequiresSiblingChoice);
+            Assert.Empty(gate.Tick(3, flags, commit.JoinableSlots));
+            Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(3, 3).Outcome);
+        }
+
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.False(relay.DisconnectPlayer(3));
+        Assert.Equal(1, commit.JoinableSlots);
+        Assert.Equal(SafeJoinStatus.Admitted, commit.RequestLobbyJoin(gate, 4, 4, true).Status);
+        Assert.Equal(start.ActivePigIds[3], relay.GetControlledPigId(4));
+        Assert.Equal(SafeJoinStatus.Rejected, commit.RequestLobbyJoin(gate, 3, 4, true).Status);
+        Assert.Equal(0, commit.JoinableSlots);
+    }
+
+    [Fact]
+    public void SuccessiveTicksReserveInFifoOrderAndReleaseOnDisconnectDeterministically()
+    {
+        static ulong Replay()
+        {
+            var commit = new LitterStartCommit();
+            var gate = new SafeJoinGate(maxWaitTicks: 2);
+            var rng = new RngStreams(Seed);
+            var start = commit.Commit(rng, Breeds, 2, StartWeightKg, 8);
+            var state = rng.ExportState();
+            LitterRelayState relay = start.Relay!;
+            Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 9, 1).Status);
+            Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 7, 2).Status);
+            Assert.Equal(1, commit.RequestLobbyJoin(gate, 9, 2).WaitedTicks);
+            Assert.Equal(9UL, Assert.Single(gate.Tick(3, JoinUnsafeFlags.Vote, commit.JoinableSlots)).PeerId);
+            Assert.Equal(1, commit.JoinableSlots);
+            Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 8, 3).Status);
+            var batch = gate.Tick(3, JoinUnsafeFlags.None, commit.JoinableSlots);
+            Assert.Equal(2, batch.Count);
+            Assert.Equal(7UL, batch[0].PeerId);
+            Assert.Equal(SafeJoinStatus.Admitted, batch[0].Decision.Status);
+            Assert.Equal(SafeJoinStatus.Rejected, batch[1].Decision.Status);
+            Assert.True(relay.DisconnectPlayer(9)); // Lost before confirmation.
+            Assert.True(relay.TrySelectSibling(7, start.FreePigIds[0]));
+            Assert.Equal(1, commit.JoinableSlots);
+            Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 8, 4).Status);
+            Assert.True(gate.Cancel(8));
+            Assert.Empty(gate.Tick(5, JoinUnsafeFlags.None, commit.JoinableSlots));
+            Assert.Equal(1, commit.JoinableSlots);
+            Assert.Equal(state, rng.ExportState());
+            return commit.ComputeStateHash();
+        }
+
+        Assert.Equal(Replay(), Replay());
+    }
+
+    [Fact]
+    public void QueuedReturnReclaimsPigReleasedDuringWaitAndTimeoutRejectionTakesNoSeat()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate(2, SafeJoinTimeoutPolicy.Reject);
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 3, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(5, 1).Outcome);
+        Assert.True(relay.TrySelectSibling(5, start.ActivePigIds[2]));
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 6, 1).Status);
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 3, 2, true).Status);
+        Assert.True(relay.DisconnectPlayer(5));
+        var batch = gate.Tick(3, JoinUnsafeFlags.None, commit.JoinableSlots);
+        Assert.Equal(SafeJoinStatus.Rejected, batch[0].Decision.Status);
+        Assert.False(relay.IsAwaitingChoice(6));
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig, batch[1].Decision.Reason);
+        Assert.False(batch[1].Decision.RequiresSiblingChoice);
+        Assert.Equal(start.ActivePigIds[2], relay.GetControlledPigId(3));
+        Assert.Equal(1, commit.JoinableSlots);
+    }
+
+    [Fact]
+    public void StaleCapacityCannotOverbookAndRetriesDoNotExtendSelectionDeadline()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8, choiceTimeoutTicks: 2);
+        LitterRelayState relay = start.Relay!;
+        Assert.True(relay.DisconnectPlayer(4));
+        int staleSlots = commit.JoinableSlots;
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 5, 1).Status);
+        Assert.Equal(SafeJoinStatus.Admitted, commit.RequestLobbyJoin(gate, 4, 1, true).Status);
+        Assert.Equal(SafeJoinStatus.Rejected, Assert.Single(gate.Tick(2, JoinUnsafeFlags.None, staleSlots)).Decision.Status);
+        Assert.False(relay.IsAwaitingChoice(5));
+
+        Assert.True(relay.DisconnectPlayer(4));
+        Assert.Equal(SafeJoinStatus.Waiting, commit.RequestLobbyJoin(gate, 5, 2).Status);
+        Assert.True(Assert.Single(gate.Tick(2, JoinUnsafeFlags.None, commit.JoinableSlots)).Decision.RequiresSiblingChoice);
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(5, 3).Outcome);
+        Assert.True(commit.RequestLobbyJoin(gate, 5, 3).RequiresSiblingChoice);
+        var positions = relay.Siblings.ToDictionary(p => p.Id, _ => Vector3.Zero);
+        Assert.Empty(relay.AdvanceTick(3, positions));
+        Assert.Single(relay.AdvanceTick(4, positions));
+        Assert.NotNull(relay.GetControlledPigId(5));
+        Assert.Equal(4, commit.OccupiedSeats);
     }
 
     [Fact]
@@ -402,7 +536,8 @@ public class LitterStartCommitTests
         var admitted = Assert.Single(gate.Tick(4, JoinUnsafeFlags.None, commit.JoinableSlots));
         Assert.Equal(4UL, admitted.PeerId);
         Assert.Equal(SafeJoinStatus.Admitted, admitted.Decision.Status);
-        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(4, 4).Outcome);
+        Assert.True(commit.Relay!.IsAwaitingChoice(4));
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(4, 4).Outcome);
     }
 
     [Fact]
