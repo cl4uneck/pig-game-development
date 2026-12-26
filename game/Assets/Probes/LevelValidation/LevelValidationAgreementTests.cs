@@ -99,6 +99,14 @@ namespace Pig.LevelValidation
             Assert.AreEqual("pass/fail", gpefVis.Reason);
             Record(gpefVis, l1Pass, l2Occluded, l2.Trace.ToArray());
 
+            // Replaying the same descriptor must not retain the temporary occluder or its ray hits.
+            var replay = l2.Validate(layout, fixture.Context);
+            CollectionAssert.AreEqual(l2Pass.CanonicalBytes(), replay.CanonicalBytes(), "L2 replay after occlusion");
+            CollectionAssert.AreEquivalent(
+                passTrace.Where(line => line.StartsWith("ray ", StringComparison.Ordinal)),
+                l2.Trace.Where(line => line.StartsWith("ray ", StringComparison.Ordinal)),
+                "Ray evidence must describe only the replayed layout");
+
             // 4a. graph-fail-engine-pass (navigation subcase: test copy of graph drops lane_a edges, geometry intact)
             var brokenNavModules = CloneWithMutation(fixture.Modules, "module.lane", v =>
                 new VariationDef(v.VariationId, v.AllowedRotations, v.Nodes, Array.Empty<EdgeDef>(), v.KeyPoints, v.GuardVisibility));
