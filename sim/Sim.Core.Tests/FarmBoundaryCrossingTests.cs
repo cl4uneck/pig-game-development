@@ -138,6 +138,27 @@ public class FarmBoundaryCrossingTests
     }
 
     [Fact]
+    public void SameStepThroughOverlappingExitsRollsOnlyOnce()
+    {
+        var streams = new RngStreams(4);
+        var commit = new EscapeAttemptCommit(streams);
+        var left = new FarmBoundaryCrossing(commit, Point(0, -2), Point(0, 1));
+        var right = new FarmBoundaryCrossing(commit, Point(0, -1), Point(0, 2));
+        var pig = Litter().Siblings[0];
+
+        var first = left.Observe(StartDay(), pig, 7, Inside, Outside)!;
+        Assert.Equal(EscapeAttemptOutcome.Returned, first.Attempt?.Outcome);
+        Assert.Equal(1, first.Snapshot.Wariness);
+        var afterFirst = streams.ExportState();
+
+        var duplicate = right.Observe(first.Snapshot, pig, 7, Inside, Outside)!;
+        Assert.True(duplicate.IsDuplicate);
+        Assert.Null(duplicate.Attempt);
+        Assert.Same(first.Snapshot, duplicate.Snapshot);
+        Assert.Equal(afterFirst, streams.ExportState());
+    }
+
+    [Fact]
     public void TwoPigsCrossingOnSameTickHaveDistinctAttempts()
     {
         var litter = Litter();
