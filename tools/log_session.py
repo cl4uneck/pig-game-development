@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
+import http.client
 import json
 import os
 import re
@@ -22,8 +23,10 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import session_store
+from session_store import SESSION_LOGS_BRANCH
 from model_check import check_model
-from session_log_validator import (MAX_BYTES, STOP_REASONS, check_origin, git_bytes, session_bytes,
+from session_log_validator import (DEV_URL, MAX_BYTES, STOP_REASONS, check_origin, git_bytes, session_bytes,
                                    validate_commit, validate_log, validate_publication)
 
 DEFAULT_BANNED_SUBAGENT_PATTERNS = ("fable", "neon")
@@ -401,57 +404,104 @@ def checked_log(source: Path) -> tuple[str, bytes]:
     return path, raw
 
 
+def _dispatch(root, url, head, sid):
+    """Best effort. Restrict credentials to the development origin and GitHub API."""
+    if not DEV_URL.fullmatch(url):
+        return "pending"
+    try:
+        token = os.environ.get("GH_TOKEN")
+        if not token:
+            result = subprocess.run(
+                ["git", "credential", "fill"], cwd=root, input=b"protocol=https\nhost=github.com\n\n",
+                capture_output=True, check=True, timeout=10,
+                env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
+            token = next((s[9:] for s in result.stdout.decode().splitlines() if s.startswith("password=")), None)
+        if token:
+            conn = http.client.HTTPSConnection("api.github.com", timeout=10)
+            try:
+                body = {"event_type": "session-log-published", "client_payload": {"sha": head, "session_id": sid}}
+                conn.request("POST", "/repos/cl4uneck/pig-game-development/dispatches", json.dumps(body),
+                             {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                              "User-Agent": "pig-session-publication"})
+                if conn.getresponse().status == 204:
+                    return "requested"
+            finally:
+                conn.close()
+    except Exception:
+        pass  # Never expose credential helper output, headers or HTTP errors.
+    return "pending"
+
+
+def _commit_log(root, parent, path, raw, env):
+    with tempfile.TemporaryDirectory(prefix="pig-publish-") as tmp:
+        isolated = dict(env, GIT_INDEX_FILE=str(Path(tmp) / "index"))
+
+        def git(*args, data=None):
+            result = subprocess.run(["git", "--no-replace-objects", *args], cwd=root,
+                                    env=isolated, input=data, capture_output=True, check=True)
+            return result.stdout.decode().strip()
+
+        git("read-tree", parent or "--empty")
+        oid = git("hash-object", "-w", "--no-filters", "--stdin", data=raw)
+        git("update-index", "--add", "--cacheinfo", "100644", oid, path)
+        tree = git("write-tree")
+        head = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", f"Log session {Path(path).stem}")
+    if validate_commit(root, parent or "0" * len(head), head) != (path, raw):
+        raise ValueError("committed log differs from source")
+    return head
+
+
 def publish(root: Path, source: Path) -> dict:
     path, raw = checked_log(source)
     url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
     check_origin(root, url)
     env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
     env.pop("PIG_ALLOW_MAIN_PUSH", None)
-    for attempt in range(4):
-        git_bytes(root, "fetch", "origin", "main")
-        parent = git_bytes(root, "rev-parse", "--verify", "refs/remotes/origin/main").decode().strip()
-        if git_bytes(root, "rev-parse", "FETCH_HEAD").decode().strip() != parent:
-            raise ValueError("origin/main was not updated by fetch")
-        entry = git_bytes(root, "ls-tree", parent, "--", path)
-        if entry:
-            if not entry.startswith(b"100644 blob "):
-                raise ValueError("existing session path is not a regular file")
-            obj = f"{parent}:{path}"
-            if (int(git_bytes(root, "cat-file", "-s", obj)) == len(raw)
-                    and git_bytes(root, "cat-file", "blob", obj) == raw):
-                return {"ok": True, "already_published": True, "path": path, "sha": parent}
-            raise ValueError("a different log already exists at this path")
-        with tempfile.TemporaryDirectory(prefix="pig-publish-") as tmp:
-            wt = Path(tmp) / "checkout"
-            try:
-                add = subprocess.run(["git", "worktree", "add", "--detach", str(wt), parent],
-                                     cwd=root, env=env, capture_output=True)
-                if add.returncode:
-                    raise ValueError("could not create publication worktree")
-                dest = wt / path
-                if dest.resolve() != wt.resolve() / path:
-                    raise ValueError("unsafe session directory")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with dest.open("xb") as stream:
-                    stream.write(raw)
-                # Preserve exact bytes even with core.autocrlf or clean filters.
-                oid = git_bytes(wt, "hash-object", "-w", "--no-filters", path).decode().strip()
-                git_bytes(wt, "update-index", "--add", "--cacheinfo", "100644", oid, path)
-                git_bytes(wt, "commit", "-m", f"Log session {source.stem}")
-                head = git_bytes(wt, "rev-parse", "HEAD").decode().strip()
-                if validate_commit(wt, parent, head) != (path, raw):
-                    raise ValueError("committed log differs from source")
-                check_origin(wt, url)
-                result = subprocess.run(["git", "push", "origin", "HEAD:refs/heads/main"],
-                                        cwd=wt, env=env, capture_output=True)
-                if not result.returncode:
-                    return {"ok": True, "already_published": False, "path": path, "sha": head}
-            finally:
-                if (wt / ".git").exists():
-                    git_bytes(root, "worktree", "remove", "--force", str(wt))
-        remote = git_bytes(root, "ls-remote", "--exit-code", "origin", "refs/heads/main")
-        if attempt == 3 or remote.split()[0].decode() == parent:
-            raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
+    env.pop("GIT_INDEX_FILE", None)
+
+    def success(head, already):
+        return dict(ok=True, already_published=already, path=path, sha=head, branch=SESSION_LOGS_BRANCH,
+                    recheck=_dispatch(root, url, head, source.stem))
+
+    def existing(refs):
+        logs = session_store.snapshot_refs(root, refs, strict=True)
+        record = logs.find(source.name, source.stem)
+        if record and not session_store.equivalent(record.raw, raw):
+            raise ValueError("a different log already exists at this path or session ID")
+        return record
+
+    tracking = "refs/remotes/origin/" + SESSION_LOGS_BRANCH
+    seen = bool(git_bytes(root, "for-each-ref", "--format=%(objectname)", tracking))
+    for _ in range(4):
+        main = session_store.fetch_branch(root, "main")
+        historical = existing({"main": main})
+        advertised = session_store.remote_head(root)
+        if not advertised and seen:
+            raise ValueError("origin/session-logs disappeared; refusing to bootstrap")
+        parent = None
+        if advertised:
+            seen = True
+            parent = session_store.fetch_branch(root, SESSION_LOGS_BRANCH)
+            if parent != advertised:
+                continue  # Another publisher advanced the ref during fetch.
+            if existing({SESSION_LOGS_BRANCH: parent}):
+                return success(parent, True)
+        if historical:
+            return dict(ok=True, already_published=True, path=path, sha=main, branch="main",
+                        recheck="pending")
+        head = _commit_log(root, parent, path, raw, env)
+        check_origin(root, url)
+        result = subprocess.run(["git", "push", "origin", f"{head}:refs/heads/{SESSION_LOGS_BRANCH}"],
+                                cwd=root, env=env, capture_output=True)
+        if not result.returncode:
+            return success(head, False)
+        remote = session_store.remote_head(root)
+        if remote == head:
+            return success(head, True)  # Accepted, but the acknowledgement was lost.
+        if not remote or remote == parent:
+            break
+        seen = True
+    raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
 
 
 def split_csv(value: str | None) -> list[str]:
@@ -754,7 +804,7 @@ def main(argv: list[str] | None = None) -> int:
             atomic_write_json(path, data)
             print(json.dumps({"status": "written", "session_id": sid, "path": str(path)}, ensure_ascii=False))
             return 0
-    except (ValueError, OSError, RecursionError) as exc:
+    except (ValueError, OSError, RecursionError, subprocess.SubprocessError) as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 

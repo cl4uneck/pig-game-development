@@ -87,12 +87,12 @@ class PrePushHookTest(unittest.TestCase):
         self.assertIn("push в main запрещён", out.stderr)
         return out
 
-    def test_log_only_exception(self):
+    def test_session_logs_only(self):
         url = "https://github.com/cl4uneck/pig-game-development.git"
         self.git("remote", "set-url", "origin", url)
         (self.work / "tools").mkdir()
         validator = self.work / "tools/session_log_validator.py"
-        for name in ("session_log_validator.py", "session_usage.py", "t3_usage.py"):
+        for name in ("session_log_validator.py", "session_usage.py", "t3_usage.py", "session_store.py"):
             shutil.copy(REPO / "tools" / name, self.work / "tools" / name)
         sid = "2026-12-13_c_M1_test"
         path = f"logs/sessions/{sid}.json"
@@ -109,7 +109,7 @@ class PrePushHookTest(unittest.TestCase):
         base = git("rev-parse", "HEAD")
 
         def commit(body=data, mode="100644", parent=base, extra=False, merge=False):
-            git("read-tree", parent)
+            git("read-tree", parent or "--empty")
             if body is None:
                 git("update-index", "--force-remove", path)
             else:
@@ -118,7 +118,7 @@ class PrePushHookTest(unittest.TestCase):
                 git("update-index", "--add", "--cacheinfo", mode, oid, path)
                 if extra:
                     git("update-index", "--add", "--cacheinfo", mode, oid, "extra")
-            return git("commit-tree", git("write-tree"), "-m", "log", "-p", parent,
+            return git("commit-tree", git("write-tree"), "-m", "log", *(["-p", parent] if parent else []),
                        *(["-p", base] if merge else []))
 
         good = commit()
@@ -129,14 +129,23 @@ class PrePushHookTest(unittest.TestCase):
         env = dict(self.env, PATH=str(self.work) + os.pathsep + self.env["PATH"],
                    GIT_EXEC_PATH=str(self.work))
 
-        def hook(new=good, old=base, remote="origin", target=url, count=1, ok=False):
-            update = f"HEAD {new} refs/heads/main {old}\n" * count
+        def hook(new=good, old=base, remote="origin", target=url, count=1, ok=False, branch="session-logs"):
+            update = f"HEAD {new} refs/heads/{branch} {old}\n" * count
             result = subprocess.run(["sh", str(HOOKS_DIR / "pre-push"), remote, target],
                                     cwd=self.work, input=update, env=env, capture_output=True, encoding="utf-8")
             self.assertEqual(result.returncode == 0, ok, result.stderr)
             if ok:
                 self.assertEqual((self.work / "lfs-input").read_text(), update)
 
+        zero = "0" * 40
+        hook(commit(parent=None), zero, ok=True)
+        hook(commit(parent=None, extra=True), zero)
+        hook(commit(parent=None, mode="120000"), zero)
+        hook(branch="main")
+        env["PIG_ALLOW_MAIN_PUSH"] = "1"
+        hook(commit(extra=True))
+        hook(commit(parent=None, extra=True), zero)
+        del env["PIG_ALLOW_MAIN_PUSH"]
         hook(ok=True)
         for t3 in (None, {"status": "error"}, {"status": "unavailable"}, {"status": "collected"}):
             bad_data = json.loads(data)
@@ -176,6 +185,12 @@ class PrePushHookTest(unittest.TestCase):
 
     def test_push_main_rejected(self):
         self.assert_rejected("main")
+        self.assertEqual(self.remote_heads(), set())
+
+    def test_emergency_flag_only_applies_to_main(self):
+        bypass = dict(self.env, PIG_ALLOW_MAIN_PUSH="1")
+        for branch in ("master", "session-logs"):
+            self.assertNotEqual(self.git("push", "origin", "HEAD:" + branch, env=bypass).returncode, 0)
         self.assertEqual(self.remote_heads(), set())
 
     def test_head_colon_main_rejected(self):
@@ -236,6 +251,13 @@ BLOCKED = [
     "gh pr edit 12 --remove-label human-gate",
     "gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=merge -f sha=abc",
     "gh api --method PUT repos/o/r/pulls/12/merge",
+    "git push origin HEAD:session-logs",
+    "git push origin :refs/heads/session-logs",
+    "git push origin --delete session-logs",
+    "git update-ref refs/heads/session-logs HEAD",
+    "git update-ref -d refs/heads/session-logs",
+    "git branch -D session-logs",
+    "gh api -X DELETE repos/o/r/git/refs/heads/session-logs",
     "git push origin :claim/12",
     "git push origin --delete claim/12",
     "git push --delete origin claim/12",

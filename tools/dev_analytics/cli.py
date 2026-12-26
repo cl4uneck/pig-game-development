@@ -41,7 +41,7 @@ def _out(text: str) -> None:
 def _paths(args):
     from .storage import AnalyticsPaths
     state, local = _dirs(args)
-    return AnalyticsPaths(team_store_dir=state, local_dir=local)
+    return AnalyticsPaths(dev_root=DEV_ROOT, team_store_dir=state, local_dir=local)
 
 
 def _filters(args):

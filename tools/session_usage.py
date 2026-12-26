@@ -16,8 +16,9 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import session_store
 import t3_usage as usage
-from session_log_validator import DEV_URL, MAX_BYTES, SECRET, git_bytes, session_bytes, session_json, validate_log
+from session_log_validator import DEV_URL, MAX_BYTES, SECRET, git_bytes, session_bytes, session_json
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_SNAPSHOT = 192 * 1024
@@ -199,7 +200,7 @@ def record(root, data, *, finish=False, compact=False):
     return data["t3"]["status"]
 
 
-def reports(root):
+def reports(root, records=None):
     """Latest cumulative snapshot per participant and machine. Never sum repeated exports."""
     chosen = {}
 
@@ -220,14 +221,14 @@ def reports(root):
             raise ValueError("Mismatched T3 snapshot name")
         # A manually refreshed local snapshot wins a tie with the same measured counters.
         consider(doc, float("inf"))
-    for path in sorted((root / "logs/sessions").glob("*.json")):
-        raw = path.read_bytes()
-        if b'"t3"' not in raw:
-            continue
-        data = json.loads(raw)
+    if records is None:
+        records = session_store.snapshot(root, include_local=True, strict=True)
+        records.warn()
+    for entry in records:
+        data = entry.decode()
         if not data.get("finished_at") or "t3" not in data:
             continue
-        validate_log("logs/sessions/" + path.name, raw)
+        # Legacy IDs and filenames predate publication rules. Validate the aggregate itself.
         doc = validate_snapshot(data)
         if doc is not None:
             consider(doc, utc(data["finished_at"]).timestamp())

@@ -9,6 +9,7 @@ import binascii
 import re
 
 import session_log_validator as validator
+import session_store
 from review_policy import ts
 
 POLICY_PATH = "tools/session_pr_gate.py"
@@ -69,6 +70,55 @@ def session_id(body):
     return found
 
 
+def _session_head(gh, repo):
+    status, ref, headers = gh.api("GET", f"repos/{repo}/git/ref/heads/session-logs", None, False)
+    if status == 404:
+        return None  # Expected before the first publication. Only the ref may be missing.
+    if (status != 200 or 'rel="next"' in headers.get("link", "") or not isinstance(ref, dict)
+            or ref.get("truncated")):
+        raise GateUnavailable("cannot resolve session-logs")
+    obj = ref.get("object")
+    sha = obj.get("sha") if isinstance(obj, dict) else None
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise GateUnavailable("invalid session-logs ref")
+    return sha
+
+
+def _publication(gh, repo, sha, sid):
+    commit = get(gh, f"repos/{repo}/git/commits/{sha}", paginate=False)
+    tree = commit.get("tree") if isinstance(commit, dict) else None
+    tree_sha = tree.get("sha") if isinstance(tree, dict) else None
+    if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+        raise GateUnavailable("incomplete publication tree")
+    for part, mode, kind in (("logs", "040000", "tree"), ("sessions", "040000", "tree"),
+                             (sid + ".json", "100644", "blob")):
+        tree = get(gh, f"repos/{repo}/git/trees/{tree_sha}", paginate=False)
+        if not isinstance(tree, dict) or tree.get("truncated") or not isinstance(tree.get("tree"), list):
+            raise GateUnavailable("incomplete publication tree")
+        if not all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in tree["tree"]):
+            raise GateUnavailable("incomplete publication entries")
+        matches = [item for item in tree["tree"] if item["path"].casefold() == part.casefold()]
+        if not matches:
+            return None
+        if (len(matches) != 1 or matches[0]["path"] != part
+                or matches[0].get("mode") != mode or matches[0].get("type") != kind):
+            raise ValueError("invalid publication entry")
+        if kind == "blob" and (type(matches[0].get("size")) is not int
+                               or matches[0]["size"] > validator.MAX_BYTES):
+            raise ValueError("invalid publication entry")
+        tree_sha = matches[0].get("sha")
+        if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
+            raise ValueError("invalid publication entry")
+    data = get(gh, f"repos/{repo}/git/blobs/{tree_sha}", paginate=False)
+    if (not isinstance(data, dict) or data.get("truncated") or data.get("encoding") != "base64"
+            or not isinstance(data.get("content"), str)):
+        raise GateUnavailable("incomplete publication blob")
+    raw = base64.b64decode("".join(data["content"].split()), validate=True)
+    if len(raw) != matches[0]["size"]:
+        raise GateUnavailable("incomplete publication blob")
+    return raw
+
+
 def check(gh, repo, main_sha, activated, pr):
     if pr.get("author_type") == "Bot":
         return "exempt_bot"
@@ -84,30 +134,14 @@ def check(gh, repo, main_sha, activated, pr):
     if not validator.PATH.fullmatch(path):
         return "invalid_session"
     try:
-        commit = get(gh, f"repos/{repo}/git/commits/{main_sha}", paginate=False)
-        tree_sha = (commit.get("tree") or {}).get("sha") if isinstance(commit, dict) else None
-        if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
-            return "publication_unavailable"
-        for part, mode, kind in (("logs", "040000", "tree"), ("sessions", "040000", "tree"),
-                                 (sid + ".json", "100644", "blob")):
-            tree = get(gh, f"repos/{repo}/git/trees/{tree_sha}", paginate=False)
-            if not isinstance(tree, dict) or tree.get("truncated") or not isinstance(tree.get("tree"), list):
-                return "publication_unavailable"
-            matches = [item for item in tree["tree"] if item.get("path") == part]
-            if not matches:
-                return "missing_publication"
-            if len(matches) != 1 or matches[0].get("mode") != mode or matches[0].get("type") != kind:
-                return "invalid_publication"
-            if kind == "blob" and (type(matches[0].get("size")) is not int
-                                   or matches[0]["size"] > validator.MAX_BYTES):
-                return "invalid_publication"
-            tree_sha = matches[0].get("sha")
-            if not isinstance(tree_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tree_sha):
-                return "invalid_publication"
-        data = get(gh, f"repos/{repo}/git/blobs/{tree_sha}", paginate=False)
-        if not isinstance(data, dict) or data.get("encoding") != "base64":
-            raise ValueError("not a blob")
-        raw = base64.b64decode("".join(data["content"].split()), validate=True)
+        published = _publication(gh, repo, main_sha, sid)
+        branch = _session_head(gh, repo)
+        current = _publication(gh, repo, branch, sid) if branch else None
+        if current is not None and published is not None and not session_store.equivalent(current, published):
+            return "invalid_publication"
+        raw = current if current is not None else published
+        if raw is None:
+            return "missing_publication"
         log = validator.validate_publication(path, raw)
         if str(log["contributor"]).casefold() != str(pr.get("author") or "").casefold():
             return "author_mismatch"

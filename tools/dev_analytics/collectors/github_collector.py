@@ -7,8 +7,12 @@ import re
 import time
 from pathlib import Path
 from hashlib import sha256
-from github_reader import GitHub, GitHubError
-from team_data import parse_marker
+if __package__.startswith("tools."):
+    from ...github_reader import GitHub, GitHubError
+    from ...team_data import parse_marker
+else:
+    from github_reader import GitHub, GitHubError
+    from team_data import parse_marker
 from ..constants import make_scoped_task_key, parse_utc
 from ..security import redact_value, validate_safe_export
 from ..storage import write_json
