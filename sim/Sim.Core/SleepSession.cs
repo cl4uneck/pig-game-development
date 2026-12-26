@@ -80,6 +80,8 @@ namespace Sim.Core
         private readonly int _minimumYes;
         private readonly double _sleepRecovery;
 
+        internal double Recovery => _sleepRecovery;
+
         public SleepSessionMode Mode { get; }
         public SleepSessionStatus Status { get; private set; } = SleepSessionStatus.Day;
         public long SleepUnlockTicks { get; }

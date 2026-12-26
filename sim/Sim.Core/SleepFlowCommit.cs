@@ -108,13 +108,10 @@ namespace Sim.Core
 
         private sealed class TransitionCommitState
         {
-            public bool LocalAttemptsUnique;
             public SessionCommitState? Session;
             public NightSave? Pending;
             public RunFlowSnapshot? Writing;
             public long OperationId;
-
-            public TransitionCommitState(bool localAttemptsUnique) => LocalAttemptsUnique = localAttemptsUnique;
         }
 
         // Host calls are serialized. Weak identity keys keep correlation local to live objects
@@ -125,16 +122,10 @@ namespace Sim.Core
         private static readonly ConditionalWeakTable<NightSaveTransition, TransitionCommitState> TransitionStates =
             new ConditionalWeakTable<NightSaveTransition, TransitionCommitState>();
 
-        private sealed class SleepRequest
-        {
-            // Null once this snapshot has been consumed.
-            public TransitionCommitState? RetryOwner;
-        }
-
         // A retry gets a new FreeTime snapshot. Consuming the old one prevents a second
         // request even if both the transition and the sleep session are replaced.
-        private static readonly ConditionalWeakTable<RunFlowSnapshot, SleepRequest> Requests =
-            new ConditionalWeakTable<RunFlowSnapshot, SleepRequest>();
+        private static readonly ConditionalWeakTable<RunFlowSnapshot, object> ConsumedRequests =
+            new ConditionalWeakTable<RunFlowSnapshot, object>();
 
         // Purely for callback correlation; never hashed or serialized into RunFlow or NightSave.
         private static long _nextOperationId;
@@ -144,7 +135,7 @@ namespace Sim.Core
         /// and stages the night save with the session's elapsed day ticks.
         /// <paramref name="fatigue"/> is the current-day participant fatigue in stable slot order,
         /// before sleep recovery (the same values <see cref="NightSaveTransition.TrySleep"/> takes).
-        /// In coop pass the passed sleep vote; solo ignores it.
+        /// Recovery must match the immutable session setting on every attempt. In coop pass the passed sleep vote; solo ignores it.
         /// When <see cref="NightSaveTransition.TrySleep"/> refuses after <see cref="RunFlow"/> allows the transition,
         /// <see cref="SleepFlowCommitResult.Step"/> is null because no flow transition was committed.
         /// Each accepted session is permanently bound to its generation, stage and day across all <see cref="NightSaveTransition"/>
@@ -162,7 +153,7 @@ namespace Sim.Core
             if (session.Status != SleepSessionStatus.Asleep)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
-            if (night.Day != snapshot.Day || snapshot.Day == int.MaxValue ||
+            if (night.Recovery != session.Recovery || night.Day != snapshot.Day || snapshot.Day == int.MaxValue ||
                 night.IsCoop != (session.Mode == SleepSessionMode.Online) ||
                 (night.IsCoop && vote?.Proposal.Category != VoteCategory.IrreversibleSharedAction))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
@@ -175,7 +166,7 @@ namespace Sim.Core
             if (existingSession != null && !existingSession.Fatigue.SequenceEqual(fatigue))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
-            if (Requests.TryGetValue(snapshot, out SleepRequest? request) && request.RetryOwner == null)
+            if (ConsumedRequests.TryGetValue(snapshot, out _))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
 
             var step = RunFlow.Apply(snapshot, RunFlowInput.SleepAccepted());
@@ -191,17 +182,8 @@ namespace Sim.Core
             NightSave pending = night.Pending!;
             long operationId = Interlocked.Increment(ref _nextOperationId);
             var writeAttempt = new SleepWriteAttempt(pending.Attempt, operationId);
-            // A new transition on a retry or later day restarts at 1. Its local IDs
-            // can collide with earlier writes, so only the operation token is safe.
-            var state = TransitionStates.GetValue(night, _ =>
-                new TransitionCommitState(snapshot.Day == 1 && request == null));
-            if (request != null && !ReferenceEquals(request.RetryOwner, state))
-            {
-                // Even switching back to the original instance cannot restore uniqueness.
-                request.RetryOwner!.LocalAttemptsUnique = false;
-                state.LocalAttemptsUnique = false;
-            }
-            Requests.GetOrCreateValue(snapshot).RetryOwner = null;
+            var state = TransitionStates.GetOrCreateValue(night);
+            ConsumedRequests.Add(snapshot, new object());
             state.Session = SessionStates.GetValue(session, _ => new SessionCommitState(snapshot, values));
             state.Session.RetryFrom = null;
             state.Pending = pending;
@@ -222,31 +204,6 @@ namespace Sim.Core
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (night == null) throw new ArgumentNullException(nameof(night));
 
-            return CompleteWriteCore(snapshot, night, writeAttempt.Attempt, writeAttempt.OperationId, success);
-        }
-
-        /// <summary>
-        /// Reports the host's write result for the pending attempt on <paramref name="night"/>: success feeds SaveWritten
-        /// (NightWrite -> StageDay, day + 1), failure feeds SaveFailed (same day, retry allowed).
-        /// Late or unmatched attempt IDs leave the flow and the save untouched.
-        /// Pending day must equal <c>snapshot.Day + 1</c> and <c>night.Day</c> must match <c>snapshot.Day</c>.
-        /// Local attempt numbers are valid only on the original transition maintained since day one.
-        /// After replacing the transition (including on retry), pass
-        /// <see cref="SleepFlowCommitResult.WriteAttempt"/> to
-        /// <see cref="CompleteWrite(RunFlowSnapshot, NightSaveTransition, SleepWriteAttempt, bool)"/>.
-        /// </summary>
-        public static SleepFlowCommitResult CompleteWrite(RunFlowSnapshot snapshot, NightSaveTransition night,
-            long attempt, bool success)
-        {
-            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            if (night == null) throw new ArgumentNullException(nameof(night));
-
-            return CompleteWriteCore(snapshot, night, attempt, operationId: null, success);
-        }
-
-        private static SleepFlowCommitResult CompleteWriteCore(RunFlowSnapshot snapshot, NightSaveTransition night,
-            long attempt, long? operationId, bool success)
-        {
             var input = success ? RunFlowInput.SaveWritten() : RunFlowInput.SaveFailed();
             if (snapshot.State != RunFlowState.NightWrite)
             {
@@ -255,7 +212,7 @@ namespace Sim.Core
             }
 
             NightSave? pending = night.Pending;
-            if (pending == null || pending.Attempt != attempt)
+            if (pending == null || pending.Attempt != writeAttempt.Attempt)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
 
             if (snapshot.Day == int.MaxValue || night.Day != snapshot.Day || pending.Day != snapshot.Day + 1)
@@ -263,18 +220,15 @@ namespace Sim.Core
 
             if (!TransitionStates.TryGetValue(night, out var state) || state.Session == null ||
                 !ReferenceEquals(state.Pending, pending) || !ReferenceEquals(state.Writing, snapshot) ||
-                (operationId.HasValue ? operationId.Value != state.OperationId : !state.LocalAttemptsUnique))
+                writeAttempt.OperationId != state.OperationId)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
 
             var step = RunFlow.Apply(snapshot, input);
-            if (!step.Accepted || !night.CompleteWrite(attempt, success))
+            if (!step.Accepted || !night.CompleteWrite(writeAttempt.Attempt, success))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, step, null);
 
             if (!success)
-            {
                 state.Session.RetryFrom = step.Snapshot;
-                Requests.Add(step.Snapshot, new SleepRequest { RetryOwner = state });
-            }
             state.Session = null;
             state.Pending = null;
             state.Writing = null;
