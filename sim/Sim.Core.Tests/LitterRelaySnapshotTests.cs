@@ -66,17 +66,19 @@ public class LitterRelaySnapshotTests
         SaveEnvelope saved = JsonSerializer.Deserialize<SaveEnvelope>(JsonSerializer.SerializeToUtf8Bytes(envelope))!;
 
         var targetWorld = CreateWorld(runSeed, tick: 0);
-        SaveOperationResult<string> result = RunSaveSnapshot.Restore(saved, targetWorld);
+        var target = CreateState(siblingCount: 1);
+        SaveOperationResult<string> result = LitterRelaySnapshot.RestoreRunSave(saved, targetWorld, target);
         Assert.True(result.IsSuccess, result.ErrorMessage);
         Assert.Equal(Layout, result.Value);
-        return LitterRelaySnapshot.Restore(targetWorld.Capture());
+        Assert.Equal(sourceWorld.Capture().ComputeWorldHash(), targetWorld.Capture().ComputeWorldHash());
+        return target;
     }
 
     /// <summary>
     /// Feeding crosses the first threshold for free NPC siblings, then a controlled pig dies,
     /// the owner selects another sibling and the litter grows halfway to the next threshold.
     /// </summary>
-    private static LitterRelayState BuildLitterAtSavePoint(Action? beforeSave = null)
+    private static LitterRelayState BuildLitterAtSavePoint()
     {
         LitterRelayState state = CreateState();
         Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(10, 0).Outcome);
@@ -86,7 +88,6 @@ public class LitterRelaySnapshotTests
 
         // Feeding: free NPC siblings 3, 4, 5 go 1.5 -> 2.0 and unlock one skill at threshold 1.
         state.ApplyOffscreenGrowthFromPlayerGain(1f);
-        beforeSave?.Invoke();
 
         // Death of peer 20's pig and subsequent sibling choice.
         Assert.Equal(DeathOutcome.AwaitingSiblingChoice, state.ReportPigDeath(2, 10).Outcome);
@@ -286,6 +287,86 @@ public class LitterRelaySnapshotTests
     }
 
     [Fact]
+    public void RunSaveSnapshot_PreviousPigBecomesFreeWhileReconnectingPeerIsChoosing()
+    {
+        var relay = CreateState(siblingCount: 2);
+        relay.JoinPlayer(10, 0);
+        Assert.True(relay.TrySelectSibling(10, 1));
+        Assert.True(relay.DisconnectPlayer(10));
+        relay.JoinPlayer(20, 1);
+        Assert.True(relay.TrySelectSibling(20, 1));
+        Assert.Equal(JoinOutcome.AwaitingChoice, relay.JoinPlayer(10, 2).Outcome);
+        Assert.True(relay.DisconnectPlayer(20));
+
+        var restored = RoundTripThroughRunSave(relay);
+        AssertSameSnapshot(relay, restored);
+        Assert.Equal(JoinOutcome.AlreadyActive, restored.JoinPlayer(10, 99).Outcome);
+        Assert.Null(restored.GetControlledPigId(10));
+        Assert.True(restored.TrySelectSibling(10, 1));
+        Assert.False(restored.TrySelectSibling(10, 2));
+        Assert.Equal(JoinOutcome.AwaitingChoice, restored.JoinPlayer(20, 100).Outcome);
+    }
+
+    [Fact]
+    public void Restore_RejectsLitterFromAnotherRunBeforeAdoption()
+    {
+        var live = BuildLitterAtSavePoint();
+        var before = LitterRelaySnapshot.Capture(live);
+        var world = CreateWorld();
+        Store(CreateState(runSeed: RunSeed + 1), world);
+        Assert.Throws<FormatException>(() => LitterRelaySnapshot.RestoreInto(world.Capture(), live));
+        Assert.Equal(before.Bytes.ToArray(), LitterRelaySnapshot.Capture(live).Bytes.ToArray());
+    }
+
+    [Fact]
+    public void RestoreRunSave_DuplicatePendingPeerLeavesWorldAndRelayUntouched()
+    {
+        var source = CreateState();
+        source.JoinPlayer(10, 1);
+        source.JoinPlayer(20, 2);
+        byte[] data = LitterRelaySnapshot.Capture(source).Bytes.ToArray();
+        // v1 ends with two (peer, deadline) pairs followed by the empty eliminated count.
+        const int pair = sizeof(ulong) + sizeof(long);
+        int second = data.Length - sizeof(int) - pair;
+        data.AsSpan(second - pair, sizeof(ulong)).CopyTo(data.AsSpan(second));
+        var savedWorld = CreateWorld(tick: 25);
+        savedWorld.SetPrivateState(LitterRelaySnapshot.SectionKey, data);
+        var save = RunSaveSnapshot.Create(savedWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(save.Validate().IsSuccess);
+
+        var world = CreateWorld(tick: 7);
+        world.Rng!.Get("herd").NextUInt();
+        var live = BuildLitterAtSavePoint();
+        byte[] before = Store(live, world);
+        var hash = world.Capture().ComputeWorldHash();
+        var pig = live.GetSibling(1);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var result = LitterRelaySnapshot.RestoreRunSave(save, world, live);
+            Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+            Assert.Equal(hash, world.Capture().ComputeWorldHash());
+            Assert.Same(pig, live.GetSibling(1));
+            Assert.Equal(before, LitterRelaySnapshot.Capture(live).Bytes.ToArray());
+        }
+    }
+
+    [Fact]
+    public void RunSaveSnapshot_SpendingWeightDoesNotGrantTheSameThresholdTwice()
+    {
+        var state = CreateState(siblingCount: 1);
+        state.ApplyOffscreenGrowthFromPlayerGain(1f);
+        state.JoinPlayer(10, 1);
+        Assert.True(state.TrySelectSibling(10, 1));
+        Assert.True(state.TrySpendControlledPigWeight(1, 1f));
+        Assert.True(state.DisconnectPlayer(10));
+        var restored = RoundTripThroughRunSave(state);
+        restored.ApplyOffscreenGrowthFromPlayerGain(2f);
+        Assert.Single(restored.GetSibling(1)!.Skills);
+        state.ApplyOffscreenGrowthFromPlayerGain(2f);
+        AssertSameSnapshot(state, restored);
+    }
+
+    [Fact]
     public void Restore_RejectsMissingTruncatedAndMalformedSections()
     {
         LitterRelayState source = BuildLitterAtSavePoint();
@@ -353,9 +434,9 @@ public class LitterRelaySnapshotTests
         Reject(Craft(new[] { Alive(1) }, new[] { Last(10UL, 1) }, eliminated: new[] { 10UL }));
         // Owner awaiting choice (or eliminated) cannot also own a pig.
         Reject(Craft(new[] { Alive(1, 10UL) }, new[] { Last(10UL, 1) }, new[] { Pending(10UL, 100L) }));
-        Reject(Craft(new[] { Alive(1) }, new[] { Last(10UL, 1) }, new[] { Pending(10UL, 100L) }, new[] { 20UL }));
-        // Peer awaiting choice cannot be eliminated or keep a previous pig binding.
-        Reject(Craft(new[] { Alive(1) }, new[] { Last(20UL, 1) }, new[] { Pending(20UL, 100L) }));
+        Reject(Craft(new[] { Alive(1, 10UL) }, new[] { Last(10UL, 1) }, eliminated: new[] { 10UL }));
+        // Peer awaiting choice cannot be eliminated or have an invalid deadline.
+        Reject(Craft(new[] { Alive(1) }, pending: new[] { Pending(20UL, 0L) }));
         Reject(Craft(new[] { Alive(1) }, pending: new[] { Pending(20UL, 100L) }, eliminated: new[] { 20UL }));
         // Dead siblings must not keep controller, weight or skills.
         Reject(Craft(new[] { Dead(1, owner: 10UL) }));
@@ -402,7 +483,7 @@ public class LitterRelaySnapshotTests
         Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinPlayer(20, 5).Outcome);
         Assert.True(state.TrySelectSibling(20, 1));
 
-        // Peer 10 reconnects and must enter AwaitingChoice without keeping its stale binding to pig 1.
+        // Peer 10 reconnects and must enter AwaitingChoice without reclaiming pig 1.
         JoinResult reconnect = state.JoinPlayer(10, 10);
         Assert.Equal(JoinOutcome.AwaitingChoice, reconnect.Outcome);
         Assert.Equal(1, reconnect.FreeSiblingCount);

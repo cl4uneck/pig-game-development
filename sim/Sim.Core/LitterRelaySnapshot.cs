@@ -64,16 +64,50 @@ namespace Sim.Core
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
 
-            IReadOnlyList<SimStateSection> sections = snapshot.PrivateState;
-            for (int i = 0; i < sections.Count; i++)
+            LitterRelayState? relay = null;
+            SimStateSection? sharedRng = null;
+            foreach (SimStateSection section in snapshot.PrivateState)
             {
-                SimStateSection section = sections[i];
-                if (string.Equals(section.Key, SectionKey, StringComparison.Ordinal))
-                {
-                    return Decode(section.Data.Span);
-                }
+                if (section.Key == SectionKey) relay = Decode(section.Data.Span);
+                if (section.Key == SimWorldState.RngSectionKey) sharedRng = section;
             }
-            throw new FormatException("Missing litter relay snapshot section.");
+            if (relay == null) throw new FormatException("Missing litter relay snapshot section.");
+
+            // LitterSpawn derives the relay stream from the world's run seed. Validate the
+            // shared section on a scratch generator without advancing any live streams.
+            if (sharedRng.HasValue)
+                new RngStreams(relay.RunSeed).RestoreState(sharedRng.Value.Data.Span);
+            return relay;
+        }
+
+        /// <summary>
+        /// Restores a RunSave with its litter. RunSaveSnapshot treats private sections as opaque,
+        /// so stage the world until the relay has also passed validation.
+        /// </summary>
+        public static SaveOperationResult<string> RestoreRunSave(
+            SaveEnvelope envelope, SimWorldState world, LitterRelayState target)
+        {
+            if (world == null) throw new ArgumentNullException(nameof(world));
+            if (target == null) throw new ArgumentNullException(nameof(target));
+
+            var staged = new SimWorldState(rng: world.Rng == null ? null : new RngStreams(world.Rng.RunSeed));
+            var result = RunSaveSnapshot.Restore(envelope, staged);
+            if (!result.IsSuccess) return result;
+
+            SimSnapshot snapshot = staged.Capture();
+            LitterRelayState restored;
+            try
+            {
+                restored = Restore(snapshot);
+            }
+            catch (FormatException error)
+            {
+                return SaveOperationResult<string>.Failure(SaveErrorCode.InvariantViolation, error.Message);
+            }
+
+            world.Apply(snapshot);
+            target.Adopt(restored);
+            return result;
         }
 
         /// <summary>
@@ -195,7 +229,7 @@ namespace Sim.Core
                 ulong runSeed = reader.ReadUInt64();
                 ulong rngState = reader.ReadUInt64();
                 float offscreenFactor = reader.ReadSingle();
-                if (!IsFinite(offscreenFactor) || offscreenFactor < 0f)
+                if (!SnapshotRules.IsFinite(offscreenFactor) || offscreenFactor < 0f)
                 {
                     throw new FormatException("Invalid offscreen growth factor in litter relay snapshot.");
                 }
@@ -211,7 +245,7 @@ namespace Sim.Core
                 for (int i = 0; i < thresholdCount; i++)
                 {
                     float threshold = reader.ReadSingle();
-                    if (!IsFinite(threshold) || threshold <= 0f)
+                    if (!SnapshotRules.IsFinite(threshold) || threshold <= 0f)
                     {
                         throw new FormatException("Invalid weight threshold in litter relay snapshot.");
                     }
@@ -241,7 +275,7 @@ namespace Sim.Core
                     bool isAlive = reader.ReadBoolean();
                     ulong controllerPeerId = reader.ReadUInt64();
                     float weightKg = reader.ReadSingle();
-                    if (!IsFinite(weightKg) || weightKg < 0f)
+                    if (!SnapshotRules.IsFinite(weightKg) || weightKg < 0f)
                     {
                         throw new FormatException("Invalid sibling weight in litter relay snapshot.");
                     }
@@ -323,7 +357,7 @@ namespace Sim.Core
                     eliminatedPeers.Add(peerId);
                 }
 
-                ValidateRelationships(siblings, controlledPigs, lastPigByPeer, pendingPeers, eliminatedSet);
+                ValidateRelationships(controlledPigs, lastPigByPeer, pendingPeers, eliminatedSet);
 
                 var restored = new LitterRelayState(
                     runSeed, rngState, offscreenFactor, choiceTimeoutTicks,
@@ -341,10 +375,6 @@ namespace Sim.Core
                 }
                 return restored;
             }
-            catch (FormatException)
-            {
-                throw;
-            }
             catch (Exception error) when (error is ArgumentException || error is IOException)
             {
                 throw new FormatException("Invalid litter relay snapshot.", error);
@@ -352,30 +382,19 @@ namespace Sim.Core
         }
 
         private static void ValidateRelationships(
-            List<SiblingState> siblings,
             Dictionary<ulong, int> controlledPigs,
             List<KeyValuePair<ulong, int>> lastPigByPeer,
             HashSet<ulong> pendingPeers,
             HashSet<ulong> eliminatedPeers)
         {
-            var siblingsById = new Dictionary<int, SiblingState>(siblings.Count);
-            for (int i = 0; i < siblings.Count; i++)
-            {
-                siblingsById.Add(siblings[i].Id, siblings[i]);
-            }
-
+            // Last-pig bindings are history, not reservations. A previous pig may become
+            // free while its former owner is already choosing a sibling.
             var lastByPeer = new Dictionary<ulong, int>(lastPigByPeer.Count);
             for (int i = 0; i < lastPigByPeer.Count; i++)
             {
                 KeyValuePair<ulong, int> binding = lastPigByPeer[i];
                 if (eliminatedPeers.Contains(binding.Key))
                     throw new FormatException($"Eliminated peer {binding.Key} cannot keep a last-pig binding.");
-                if (pendingPeers.Contains(binding.Key))
-                {
-                    SiblingState lastPig = siblingsById[binding.Value];
-                    if (lastPig.IsAlive && lastPig.ControllerPeerId == 0)
-                        throw new FormatException($"Peer {binding.Key} awaiting choice cannot keep a binding to free sibling {binding.Value}.");
-                }
                 lastByPeer.Add(binding.Key, binding.Value);
             }
 
@@ -444,7 +463,5 @@ namespace Sim.Core
                 throw new FormatException("Invalid UTF-8 text in litter relay snapshot.", error);
             }
         }
-
-        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     }
 }
