@@ -1,0 +1,394 @@
+using System;
+using System.Buffers.Binary;
+using System.Linq;
+using Sim.Core.Snapshot;
+using Xunit;
+
+namespace Sim.Core.Tests;
+
+public sealed class EscapeRunSnapshotTests
+{
+    // Stage 1 seed 4: wariness 0 returns, wariness 1 escapes (same seed as EscapeAttemptCommitTests).
+    private const ulong Seed = 4;
+    private const string Layout = "{\"version\":1,\"modules\":[]}";
+    private static readonly string ContentVersion = new('d', 64);
+    private const string GameVersion = "0.3.0";
+    private const string CreatedUtc = "2026-12-16T00:00:00Z";
+
+    private readonly RunScoringCalculator _scoring = new RunScoringCalculator();
+
+    [Fact]
+    public void PrivateSectionRoundTripsRunFlowFieldsAndCanonicalAttemptIds()
+    {
+        var world = NewWorld();
+        var flow = StartDay(generation: 2, killTestNotCounted: true);
+        flow = AtFreedom(flow);
+        var commit = new EscapeAttemptCommit(world.Rng!, _scoring);
+        var returned = commit.Commit(flow, attemptId: 17);
+        Assert.Equal(EscapeAttemptOutcome.Returned, returned.Attempt?.Outcome);
+        flow = returned.Snapshot;
+
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Cleaning));
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.FreeTime));
+        flow = Apply(flow, RunFlowInput.SleepAccepted());
+        flow = Apply(flow, RunFlowInput.SaveWritten());
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Inspection));
+        Assert.Equal((RunFlowState.StageDay, 2, 1, 2, DayPhase.Inspection, 1, true, false),
+            (flow.State, flow.Generation, flow.Stage, flow.Day, flow.Phase, flow.Wariness,
+                flow.KillTestNotCounted, flow.GroupEnding));
+
+        new EscapeRunSnapshot(flow, commit.CommittedAttemptIds).StoreIn(world);
+        var envelope = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var target = NewWorld();
+        var result = RunSaveSnapshot.Restore(envelope, target);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(Layout, result.Value);
+        Assert.Equal(world.Capture().ComputeWorldHash(), target.Capture().ComputeWorldHash());
+
+        var restored = EscapeRunSnapshot.Restore(target.Capture());
+        Assert.Equal((RunFlowState.StageDay, 2, 1, 2, DayPhase.Inspection, 1, true, false, (RunEndReason?)null),
+            (restored.Flow.State, restored.Flow.Generation, restored.Flow.Stage, restored.Flow.Day,
+                restored.Flow.Phase, restored.Flow.Wariness, restored.Flow.KillTestNotCounted,
+                restored.Flow.GroupEnding, restored.Flow.EndReason));
+        Assert.Equal(flow.Serialize(), restored.Flow.Serialize());
+        Assert.Equal(flow.ComputeHash(), restored.Flow.ComputeHash());
+        Assert.Equal(new long[] { 17 }, restored.CommittedAttemptIds);
+    }
+
+    [Fact]
+    public void CommittedAttemptIdsAreStoredCanonically()
+    {
+        var world = NewWorld();
+        var flow = StartDay();
+        var snapshot = new EscapeRunSnapshot(flow, new long[] { 30, -5, 10, 20 });
+
+        snapshot.StoreIn(world);
+        var restored = EscapeRunSnapshot.Restore(world.Capture());
+
+        Assert.Equal(new long[] { -5, 10, 20, 30 }, restored.CommittedAttemptIds);
+        Assert.Equal(flow.Serialize(), restored.Flow.Serialize());
+    }
+
+    [Fact]
+    public void ResumedRunAfterReturnedMatchesContinuousPlayAndReplayIsIdempotent()
+    {
+        var day = StartDay();
+
+        var continuousWorld = NewWorld();
+        var continuousCommit = new EscapeAttemptCommit(continuousWorld.Rng!, _scoring);
+        var continuousReturn = continuousCommit.Commit(day, attemptId: 101);
+        Assert.Equal(EscapeAttemptOutcome.Returned, continuousReturn.Attempt?.Outcome);
+        var continuousFlow = continuousReturn.Snapshot;
+        Assert.Equal(1, continuousFlow.Wariness);
+        new EscapeRunSnapshot(continuousFlow, continuousCommit.CommittedAttemptIds).StoreIn(continuousWorld);
+
+        var savedWorld = NewWorld();
+        var savedCommit = new EscapeAttemptCommit(savedWorld.Rng!, _scoring);
+        var savedReturn = savedCommit.Commit(day, attemptId: 101);
+        Assert.Equal(EscapeAttemptOutcome.Returned, savedReturn.Attempt?.Outcome);
+        new EscapeRunSnapshot(savedReturn.Snapshot, savedCommit.CommittedAttemptIds).StoreIn(savedWorld);
+
+        var envelope = RunSaveSnapshot.Create(savedWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var restoredWorld = NewWorld();
+        Assert.True(RunSaveSnapshot.Restore(envelope, restoredWorld).IsSuccess);
+
+        var restoredState = EscapeRunSnapshot.Restore(restoredWorld.Capture());
+        var restoredFlow = restoredState.Flow;
+        Assert.Equal(continuousFlow.Serialize(), restoredFlow.Serialize());
+        Assert.Equal(continuousFlow.ComputeHash(), restoredFlow.ComputeHash());
+        Assert.Equal(new long[] { 101 }, restoredState.CommittedAttemptIds);
+        var restoredCommit = EscapeAttemptCommit.Restore(restoredWorld, restoredState, _scoring);
+
+        ulong worldHashBefore = restoredWorld.Capture().ComputeWorldHash();
+        ulong flowHashBefore = restoredFlow.ComputeHash();
+        byte[] rngBefore = restoredWorld.Rng!.ExportState();
+
+        var replay = restoredCommit.Commit(restoredFlow, attemptId: 101);
+
+        Assert.True(replay.IsDuplicate);
+        Assert.Same(restoredFlow, replay.Snapshot);
+        Assert.Null(replay.BoundaryStep);
+        Assert.Null(replay.ResolutionStep);
+        Assert.Null(replay.Attempt);
+        Assert.Equal(flowHashBefore, restoredFlow.ComputeHash());
+        Assert.Equal(worldHashBefore, restoredWorld.Capture().ComputeWorldHash());
+        Assert.Equal(rngBefore, restoredWorld.Rng!.ExportState());
+
+        var continuousNext = continuousCommit.Commit(continuousFlow, attemptId: 102);
+        var restoredNext = restoredCommit.Commit(restoredFlow, attemptId: 102);
+
+        Assert.Equal(EscapeAttemptOutcome.Escaped, continuousNext.Attempt?.Outcome);
+        Assert.Equal(continuousNext.Attempt, restoredNext.Attempt);
+        Assert.Equal(1, restoredNext.Attempt?.PreviousAlertLevel);
+        Assert.Equal(_scoring.ComputeEscapeSuccessProbability(1, 1), restoredNext.Attempt?.SuccessProbability);
+        Assert.Equal(continuousNext.Attempt?.EscapeRoll, restoredNext.Attempt?.EscapeRoll);
+        Assert.Equal(continuousNext.Attempt?.FailRoll, restoredNext.Attempt?.FailRoll);
+        Assert.Equal(continuousNext.Snapshot.Serialize(), restoredNext.Snapshot.Serialize());
+        Assert.Equal(continuousWorld.Rng!.ExportState(), restoredWorld.Rng!.ExportState());
+        Assert.Equal(new long[] { 101, 102 }, restoredCommit.CommittedAttemptIds);
+
+        new EscapeRunSnapshot(restoredNext.Snapshot, restoredCommit.CommittedAttemptIds).StoreIn(restoredWorld);
+        var afterSecondLoad = EscapeRunSnapshot.Restore(restoredWorld.Capture());
+        Assert.Equal(new long[] { 101, 102 }, afterSecondLoad.CommittedAttemptIds);
+        Assert.Equal(restoredNext.Snapshot.Serialize(), afterSecondLoad.Flow.Serialize());
+    }
+
+    [Fact]
+    public void ResumedAfterReturnedMatchesContinuousOutcomeAndRollsAcrossSeeds()
+    {
+        int resumed = 0;
+        for (ulong seed = 1; seed <= 200; seed++)
+        {
+            var day = StartDay();
+
+            var continuousWorld = NewWorld(seed);
+            var continuousCommit = new EscapeAttemptCommit(continuousWorld.Rng!, _scoring);
+            var first = continuousCommit.Commit(day, attemptId: 1);
+            if (first.Attempt?.Outcome != EscapeAttemptOutcome.Returned) continue;
+            resumed++;
+
+            new EscapeRunSnapshot(first.Snapshot, continuousCommit.CommittedAttemptIds).StoreIn(continuousWorld);
+            var envelope = RunSaveSnapshot.Create(continuousWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
+            var restoredWorld = NewWorld(seed);
+            Assert.True(RunSaveSnapshot.Restore(envelope, restoredWorld).IsSuccess);
+
+            var restoredState = EscapeRunSnapshot.Restore(restoredWorld.Capture());
+            var restoredCommit = EscapeAttemptCommit.Restore(restoredWorld, restoredState, _scoring);
+            Assert.Equal(first.Snapshot.Serialize(), restoredState.Flow.Serialize());
+            Assert.Equal(1, restoredState.Flow.Wariness);
+
+            var continuousNext = continuousCommit.Commit(first.Snapshot, attemptId: 2);
+            var restoredNext = restoredCommit.Commit(restoredState.Flow, attemptId: 2);
+
+            Assert.Equal(continuousNext.Attempt?.Outcome, restoredNext.Attempt?.Outcome);
+            Assert.Equal(continuousNext.Attempt?.PreviousAlertLevel, restoredNext.Attempt?.PreviousAlertLevel);
+            Assert.Equal(continuousNext.Attempt?.SuccessProbability, restoredNext.Attempt?.SuccessProbability);
+            Assert.Equal(continuousNext.Attempt?.EscapeRoll, restoredNext.Attempt?.EscapeRoll);
+            Assert.Equal(continuousNext.Attempt?.FailRoll, restoredNext.Attempt?.FailRoll);
+            Assert.Equal(continuousNext.Snapshot.Serialize(), restoredNext.Snapshot.Serialize());
+            Assert.Equal(continuousWorld.Rng!.ExportState(), restoredWorld.Rng!.ExportState());
+        }
+
+        Assert.True(resumed >= 5, $"Only {resumed} seeds returned at wariness 0.");
+    }
+
+    [Fact]
+    public void RunFlowDeserializeRejectsTruncatedAndMalformedBytes()
+    {
+        var flow = StartDay();
+        byte[] valid = flow.Serialize();
+
+        Assert.Equal(valid, RunFlowSnapshot.Deserialize(valid).Serialize());
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(ReadOnlySpan<byte>.Empty));
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(valid.AsSpan(0, valid.Length - 1)));
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize([.. valid, 0]));
+
+        void RejectField(int offset, int value)
+        {
+            byte[] bad = (byte[])valid.Clone();
+            BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(offset), value);
+            Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(bad));
+        }
+
+        RejectField(0, 99);   // undefined state
+        RejectField(4, 0);    // generation 0
+        RejectField(8, -1);   // negative stage
+        RejectField(12, -1);  // negative day
+        RejectField(16, 9);   // undefined phase
+        RejectField(20, -1);  // negative wariness
+        RejectField(24, 3);   // undefined end reason
+
+        byte[] badLayout = (byte[])valid.Clone();
+        badLayout[30] = 2;
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(badLayout));
+
+        byte[] badKillTestFlag = (byte[])valid.Clone();
+        badKillTestFlag[28] = 2;
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(badKillTestFlag));
+
+        byte[] badGroupEndingFlag = (byte[])valid.Clone();
+        badGroupEndingFlag[29] = 2;
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(badGroupEndingFlag));
+    }
+
+    [Theory]
+    [InlineData(true, RunEndReason.Abandoned)]
+    [InlineData(true, RunEndReason.AllDead)]
+    [InlineData(false, RunEndReason.Abandoned)]
+    [InlineData(false, RunEndReason.AllDead)]
+    public void InterruptedRunRoundTripsBeforeAndAfterClosure(bool groupEnding, RunEndReason reason)
+    {
+        RunFlowSnapshot origin = groupEnding
+            ? Apply(StartDay(), RunFlowInput.GroupEndingAccepted())
+            : Apply(RunFlow.Start(1), RunFlowInput.LayoutAccepted());
+        RunFlowSnapshot ended = Apply(origin, reason == RunEndReason.Abandoned
+            ? RunFlowInput.AbandonRunAccepted()
+            : RunFlowInput.AllPigsDeadPoolEmpty());
+
+        void Check(RunFlowSnapshot snapshot, RunFlowState state)
+        {
+            byte[] bytes = snapshot.Serialize();
+            RunFlowSnapshot restored = RunFlowSnapshot.Deserialize(bytes);
+            Assert.Equal(state, restored.State);
+            Assert.Equal(reason, restored.EndReason);
+            Assert.Equal(groupEnding, restored.GroupEnding);
+            Assert.Equal(bytes, restored.Serialize());
+        }
+
+        Check(ended, RunFlowState.RunEnded);
+        Check(Apply(ended, RunFlowInput.LegacyRecorded(false)), RunFlowState.SessionClosed);
+        Check(Apply(ended, RunFlowInput.HostExited()), RunFlowState.SessionClosed);
+    }
+
+    [Fact]
+    public void RunFlowDeserializeRejectsImpossibleStates()
+    {
+        void Reject(byte[] bytes) => Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(bytes));
+
+        Reject(FlowBytes(RunFlowState.StageDay, stage: 0, day: 0));
+        Reject(FlowBytes(RunFlowState.StageDay, stage: 0, day: 1));
+        Reject(FlowBytes(RunFlowState.StageDay, stage: 1, day: 0));
+        Reject(FlowBytes(RunFlowState.StageDay, stage: 5));
+        Reject(FlowBytes(RunFlowState.StageDay, day: 181));
+        Reject(FlowBytes(RunFlowState.StageDay, phase: DayPhase.Freedom, endReason: 0));
+        Reject(FlowBytes(RunFlowState.StageDay, phase: DayPhase.Freedom, groupEnding: 1));
+        Reject(FlowBytes(RunFlowState.NightWrite, phase: DayPhase.FreeTime, groupEnding: 1));
+        foreach (var phase in new[] { DayPhase.Feeding, DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning })
+            Reject(FlowBytes(RunFlowState.NightWrite, phase: phase));
+        Reject(FlowBytes(RunFlowState.Generation, stage: 1));
+        Reject(FlowBytes(RunFlowState.Generation, killTestNotCounted: 1));
+        Reject(FlowBytes(RunFlowState.GenerationError, stage: 2));
+        Reject(FlowBytes(RunFlowState.GenerationError, killTestNotCounted: 1));
+        Reject(FlowBytes(RunFlowState.Prologue, phase: DayPhase.Freedom));
+        Reject(FlowBytes(RunFlowState.Prologue, wariness: 1));
+        Reject(FlowBytes(RunFlowState.RunEnded, endReason: -1));
+        Reject(FlowBytes(RunFlowState.RunEnded, stage: 0, day: 0));
+        Reject(FlowBytes(RunFlowState.Prologue, stage: 0, day: 0, endReason: (int)RunEndReason.Abandoned));
+        foreach (var state in new[] { RunFlowState.RunEnded, RunFlowState.SessionClosed })
+        {
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.Escaped));
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.AllDead, wariness: 1));
+            Reject(FlowBytes(state, stage: 0, day: 0, endReason: (int)RunEndReason.Abandoned, groupEnding: 1));
+        }
+        Reject(FlowBytes(RunFlowState.SessionClosed, stage: 1, day: 0));
+
+        Assert.Equal(RunFlowState.RunEnded,
+            RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.RunEnded, endReason: 0)).State);
+        Assert.True(RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.Ending, groupEnding: 1)).GroupEnding);
+        Assert.Equal(RunFlowState.SessionClosed, RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.SessionClosed,
+            stage: 0, day: 0, phase: DayPhase.Feeding)).State);
+        Assert.True(RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.Prologue, stage: 0, day: 0,
+            killTestNotCounted: 1)).KillTestNotCounted);
+        Assert.Equal(RunFlowState.SessionClosed, RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.SessionClosed,
+            stage: 1, day: 3, phase: DayPhase.Cleaning, wariness: 2, groupEnding: 1)).State);
+        byte[] nightWrite = FlowBytes(RunFlowState.NightWrite, phase: DayPhase.FreeTime);
+        var restoredNightWrite = RunFlowSnapshot.Deserialize(nightWrite);
+        Assert.Equal(RunFlowState.NightWrite, restoredNightWrite.State);
+        Assert.Equal(DayPhase.FreeTime, restoredNightWrite.Phase);
+        Assert.Equal(nightWrite, restoredNightWrite.Serialize());
+    }
+
+    [Fact]
+    public void EscapeRunSnapshotRejectsMissingTruncatedAndMalformedSections()
+    {
+        var world = NewWorld();
+        Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(world.Capture()));
+
+        var flow = StartDay();
+        new EscapeRunSnapshot(flow, new long[] { 12, 34 }).StoreIn(world);
+        byte[] valid = world.Capture().PrivateState
+            .Single(section => section.Key == EscapeRunSnapshot.SectionKey).Data.ToArray();
+        int idsOffset = 4 + 1 + RunFlowSnapshot.SerializedSize + 4;
+
+        void Reject(byte[] invalid)
+        {
+            world.SetPrivateState(EscapeRunSnapshot.SectionKey, invalid);
+            var snapshot = world.Capture();
+            ulong before = snapshot.ComputeWorldHash();
+            Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(snapshot));
+            Assert.Equal(before, snapshot.ComputeWorldHash());
+        }
+
+        Reject(valid[..^1]);
+        Reject(valid[..(idsOffset - 2)]);
+        Reject(valid[..5]);
+        Reject([.. valid, 0]);
+
+        byte[] badMagic = (byte[])valid.Clone();
+        badMagic[0] = (byte)'X';
+        Reject(badMagic);
+
+        byte[] badVersion = (byte[])valid.Clone();
+        badVersion[4] = 2;
+        Reject(badVersion);
+
+        byte[] unsorted = (byte[])valid.Clone();
+        BinaryPrimitives.WriteInt64LittleEndian(unsorted.AsSpan(idsOffset), 34);
+        BinaryPrimitives.WriteInt64LittleEndian(unsorted.AsSpan(idsOffset + 8), 12);
+        Reject(unsorted);
+
+        byte[] duplicate = (byte[])valid.Clone();
+        BinaryPrimitives.WriteInt64LittleEndian(duplicate.AsSpan(idsOffset), 34);
+        Reject(duplicate);
+
+        byte[] negativeCount = (byte[])valid.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(negativeCount.AsSpan(idsOffset - 4), -1);
+        Reject(negativeCount);
+
+        byte[] hugeCount = (byte[])valid.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(hugeCount.AsSpan(idsOffset - 4), 1_000_000);
+        Reject(hugeCount);
+
+        byte[] badFlow = (byte[])valid.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(badFlow.AsSpan(5), 99);
+        Reject(badFlow);
+
+        Assert.Throws<ArgumentException>(() =>
+            EscapeAttemptCommit.Restore(new SimWorldState(), new EscapeRunSnapshot(flow), _scoring));
+    }
+
+    private static RunFlowSnapshot StartDay(int generation = 1, bool killTestNotCounted = false)
+    {
+        RunFlowSnapshot flow = RunFlow.Start(generation);
+        flow = Apply(flow, killTestNotCounted
+            ? RunFlowInput.ReserveWithoutCountermeasure()
+            : RunFlowInput.LayoutAccepted());
+        return Apply(flow, RunFlowInput.PrologueCompleted());
+    }
+
+    private static RunFlowSnapshot AtFreedom(RunFlowSnapshot flow)
+    {
+        flow = Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Inspection));
+        return Apply(flow, RunFlowInput.PhaseBoundary(DayPhase.Freedom));
+    }
+
+    private static RunFlowSnapshot Apply(RunFlowSnapshot flow, RunFlowInput input)
+    {
+        RunFlowStep step = RunFlow.Apply(flow, input);
+        Assert.True(step.Accepted, $"{input.Kind} rejected: {step.Rejection}");
+        return step.Snapshot;
+    }
+
+    private static SimWorldState NewWorld(ulong seed = Seed) =>
+        new SimWorldState(tick: 7, rng: new RngStreams(seed));
+
+    private static byte[] FlowBytes(RunFlowState state, int generation = 1, int stage = 1, int day = 1,
+        DayPhase phase = DayPhase.Feeding, int wariness = 0, int endReason = -1, byte killTestNotCounted = 0,
+        byte groupEnding = 0, byte layout = 1)
+    {
+        var bytes = new byte[RunFlowSnapshot.SerializedSize];
+        var span = bytes.AsSpan();
+        BinaryPrimitives.WriteInt32LittleEndian(span, (int)state);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(4), generation);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(8), stage);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(12), day);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(16), (int)phase);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(20), wariness);
+        BinaryPrimitives.WriteInt32LittleEndian(span.Slice(24), endReason);
+        bytes[28] = killTestNotCounted;
+        bytes[29] = groupEnding;
+        bytes[30] = layout;
+        return bytes;
+    }
+}
