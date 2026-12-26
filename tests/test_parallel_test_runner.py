@@ -37,6 +37,10 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.tests = self.root / "tests"
         self.tests.mkdir()
 
+    def test_session_store_is_shared_across_reports_and_guards(self):
+        suites = [dict(name="test_session_store"), dict(name="test_guard_main"), dict(name="test_session_usage")]
+        self.assertEqual(runner.select_affected_suites(suites, ["tools/session_store.py"], self.tests.resolve()), suites)
+
     def write_suite(self, name, body):
         path = self.tests / f"{name}.py"
         path.write_text(dedent(body).lstrip(), encoding="utf-8")

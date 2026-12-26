@@ -38,16 +38,7 @@ internal static class T0Modes
         var second = catalog.SecondRun(seed, true);
         var control = catalog.SecondRun(seed, false);
 
-        JsonNode Descriptor(LayoutDescriptor layout, string? appliedId)
-        {
-            var descriptor = JsonNode.Parse(layout.CanonicalBytes())!;
-            if (appliedId != null)
-            {
-                var slot = ((T0LevelValidator)stage.Validator).ContextFor(layout).CountermeasureSlots.Single();
-                descriptor["conditions"]!.AsArray().Add(new { id = appliedId, @params = new { slotId = slot.SlotId } });
-            }
-            return descriptor;
-        }
+        static JsonNode Descriptor(LayoutDescriptor layout) => JsonNode.Parse(layout.CanonicalBytes())!;
 
         bool Route(int players)
         {
@@ -60,9 +51,9 @@ internal static class T0Modes
 
         var report = new
         {
-            descriptors = new[] { Descriptor(first, null), Descriptor(second.Layout, second.AppliedId) },
+            descriptors = new[] { Descriptor(first), Descriptor(second.Layout) },
             memory = new { escape_tag = second.Ledger.Observations.Single().EscapeTag, runNumber = second.Ledger.NextRunOrdinal },
-            controlRun = Descriptor(control.Layout, control.AppliedId),
+            controlRun = Descriptor(control.Layout),
             validators = new { l1 = stage.Validator.Validate(second.Layout) == null, l3_solo = Route(1), l3_coop = Route(2) },
         };
         Program.WriteReport(options.SummaryPath!, JsonSerializer.SerializeToElement(report));

@@ -175,6 +175,15 @@ class TestFixC(unittest.TestCase):
 
 
 class TestCliAndGithub(unittest.TestCase):
+    def test_explicit_directory_has_no_git_fallback(self):
+        from unittest.mock import patch
+        with patch.object(session_stats.session_store, "_run", side_effect=AssertionError):
+            self.assertTrue(session_stats.load_sessions(self.logs))
+        with patch.object(session_stats.session_store, "snapshot",
+                          return_value=session_stats.session_store.snapshot_directory(self.logs)) as lookup:
+            session_stats.build()
+            lookup.assert_called_once_with(Path.cwd(), include_local=True, strict=True)
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_session_stats_"))
         self.logs = self.tmp / "logs" / "sessions"

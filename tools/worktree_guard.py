@@ -17,7 +17,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-PROTECTED_BRANCHES = {"main", "master"}
+PROTECTED_BRANCHES = {"main", "master", "session-logs"}
 
 PRE_PUSH_HOOK = Path(__file__).resolve().parents[1] / ".githooks/pre-push"
 
@@ -58,9 +58,11 @@ def inspect_checkout(cwd: Path) -> dict:
 
 
 def check_push_allowed(target_branch: str, owner_approved: bool) -> tuple[bool, str]:
-    normalized = target_branch.replace("refs/heads/", "").strip()
+    normalized = target_branch.strip().split(":")[-1].lstrip("+").removeprefix("refs/").removeprefix("heads/")
+    if normalized == "session-logs":
+        return False, "BLOCKED: session-logs is reserved for log_session.py publish."
     if normalized in PROTECTED_BRANCHES:
-        if owner_approved or os.environ.get("PIG_ALLOW_MAIN_PUSH") == "1":
+        if normalized == "main" and (owner_approved or os.environ.get("PIG_ALLOW_MAIN_PUSH") == "1"):
             return True, f"Push to {normalized} allowed by explicit owner authorization."
         return False, f"BLOCKED: Direct push to {normalized!r} is forbidden without explicit owner request."
     return True, f"Push to feature branch {normalized!r} is allowed."

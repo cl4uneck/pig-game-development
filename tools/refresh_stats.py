@@ -18,8 +18,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from session_log_validator import DEV_URL, MAX_BYTES, validate_log
+from session_log_validator import DEV_URL, validate_log
 import t3_usage
+import session_store
 
 TOOLS = Path(__file__).resolve().parent
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -68,15 +69,23 @@ def github_env(repo):
 def snapshot(repo, stage, offline):
     if not DEV_URL.fullmatch(git(repo, "remote", "get-url", "origin").decode().strip()):
         raise ValueError("Unexpected development origin")
-    if not offline:
-        try:
-            git(repo, "fetch", "--quiet", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
-        except subprocess.SubprocessError:
-            offline = True
-    sha = git(repo, "rev-parse", "--verify", "origin/main^{commit}").decode().strip()
+    try:
+        records = session_store.snapshot(repo, fetch=not offline, strict=True)
+    except (subprocess.SubprocessError, OSError):
+        if offline:
+            raise
+        offline = True
+        records = session_store.snapshot(repo, strict=True)
+    sha = records.refs.get("main")
+    if not sha:
+        raise ValueError("Missing main snapshot")
+    folder = stage / session_store.DIRECTORY
+    folder.mkdir(parents=True, exist_ok=True)
+    for record in records:
+        (folder / record.name).write_bytes(record.raw)
     # Use only data from the remote snapshot. Executables always come from TOOLS.
     names = ["README.md", "subagents.md", "docs/team/machines.yaml", "tools", ".agents/skills",
-             "logs/sessions", "logs/contributors"]
+             "logs/contributors"]
     for extra in ("logs/usage", GATES.as_posix()):
         if git(repo, "ls-tree", sha, "--", extra):
             names.append(extra)
@@ -87,50 +96,44 @@ def snapshot(repo, stage, offline):
 
 
 def local_dirs(repo, extra):
-    common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
-    yield common.parent / "logs/sessions"
-    records = git(repo, "worktree", "list", "--porcelain", "-z").decode().split("\0\0")
-    for record in records:
-        parts = record.split("\0")
-        if any(field.startswith("branch refs/heads/logs/") for field in parts):
-            yield Path(parts[0].removeprefix("worktree ")) / "logs/sessions"
+    yield from session_store.local_dirs(repo)
     yield from extra
 
 
 def include_local(stage, sources, handle):
-    target = stage / "logs/sessions"
-    published = list(target.glob("*.json"))
-    known = set()
-    for path in published:
-        doc = json.loads(path.read_bytes())
-        if not HANDLE.fullmatch(doc["contributor"]):
-            raise ValueError("Invalid contributor")
-        key = doc.get("session_id") or path.stem
-        if key in known:
-            raise ValueError("Duplicate published session")
-        known.add(key)
+    target = stage / session_store.DIRECTORY
+    records = session_store.snapshot_directory(target, strict=True)
+    published = len(records)
     if not published:
         raise ValueError("Missing published sessions")
-    added = skipped = 0
+    for entry in records:
+        if not HANDLE.fullmatch(entry.decode()["contributor"]):
+            raise ValueError("Invalid contributor")
+    skipped = 0
     for source in sources:
-        for path in source.glob(f"*_{handle}_*.json"):
-            if path.stem in known or path.is_symlink():
+        local = session_store.snapshot_directory(source)
+        skipped += sum(f"_{handle}_" in d["file"] for d in local.diagnostics)
+        for entry in local:
+            if f"_{handle}_" not in entry.name:
+                continue
+            data = entry.decode()
+            known = records.find(entry.name, data.get("session_id") or entry.stem)
+            if known:
+                if not session_store.equivalent(known.raw, entry.raw):
+                    print(f"Local session conflict: {entry.name}", file=sys.stderr)
+                    skipped += 1
                 continue
             try:
-                with path.open("rb") as f:
-                    raw = f.read(MAX_BYTES + 1)
-                validate_log("logs/sessions/" + path.name, raw)
-                data = json.loads(raw)
+                validate_log("logs/sessions/" + entry.name, entry.raw)
                 datetime.fromisoformat(data["finished_at"])
                 if data["contributor"] != handle:
                     continue
             except (ValueError, TypeError, KeyError, OSError):
                 skipped += 1
                 continue
-            (target / path.name).write_bytes(raw)
-            known.add(path.stem)
-            added += 1
-    return len(published), added, skipped
+            (target / entry.name).write_bytes(entry.raw)
+            records.add(entry)
+    return published, len(records) - published, skipped
 
 
 def replace_changed(path, raw):
@@ -159,8 +162,7 @@ def seed_cache(stage, out, rel, *, source=None):
             older, newer = (t3_usage.summarize(doc, allow_empty=True) for doc in (previous, remote))
             if (newer["turns"] >= older["turns"] and newer["complete"] >= older["complete"]
                     and newer["input"] + newer["output"] >= older["input"] + older["output"]
-                    and max((r["day"] for r in remote["daily"]), default="") >=
-                        max((r["day"] for r in previous["daily"]), default="")):
+                    and t3_usage.report_end(remote) >= t3_usage.report_end(previous)):
                 return
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
@@ -209,11 +211,11 @@ def refresh(args, stage):
     if json.loads(result.stdout)["sessions_processed"] != published + added:
         raise ValueError("Unexpected session count")
     section = readme.read_text(encoding="utf-8").split("<!-- STATS:START -->", 1)[1].split("<!-- STATS:END -->")[0]
-    latest = max(json.loads(p.read_bytes())["date"] for p in (stage / "logs/sessions").glob("*.json"))
-    info = (f"> Журналы за период по {latest} включительно. В origin/main — {published}, "
-            f"локально завершено ещё {added}. Источник — `{sha[:10]}`.")
+    latest = max(entry.decode()["date"] for entry in session_store.snapshot_directory(stage / session_store.DIRECTORY))
+    info = (f"> Журналы за период по {latest} включительно. В session-logs и main — {published}, "
+            f"локально завершено ещё {added}. main — `{sha[:10]}`.")
     if offline:
-        info += " **Без обновления из сети. Использована локальная копия origin/main.**"
+        info += " **Без обновления из сети. Использованы локальные копии веток.**"
     if usage in ("cached", "missing"):
         info += " **T3 Code не обновился.**"
     if result.stderr and not offline:

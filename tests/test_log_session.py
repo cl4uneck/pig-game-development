@@ -19,6 +19,15 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+class TestCompactLog(unittest.TestCase):
+    def test_compact_write_preserves_daily_objects(self):
+        data = {"t3": {"snapshot": {"daily": [{"day": "2026-01-01", "through": "2026-01-31", "turns": 3}]}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.json"
+            log_session.atomic_write_json(path, data, compact=True)
+            self.assertEqual(path.read_bytes(), (json.dumps(data, separators=(",", ":")) + "\n").encode())
+
+
 class TestInitWorktree(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_logwt_")).resolve()
@@ -41,7 +50,10 @@ class TestInitWorktree(unittest.TestCase):
         log = self.tmp / "logs/sessions" / (sid + ".json")
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_bytes(json.dumps(dict(schema_version=2, session_id=sid, date="2026-12-13",
-                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"})).encode())
+                                        contributor="c", milestone="M1", swarm={"stop_reason": "done"},
+                                        started_at="2026-12-13T00:00:00+00:00",
+                                        finished_at="2026-12-13T01:00:00+00:00",
+                                        t3={"status": "not_installed"})).encode())
         return log
 
     @patch.object(log_session, "check_origin")  # local bare fixture, URLs tested in test_guard_main
@@ -53,6 +65,9 @@ class TestInitWorktree(unittest.TestCase):
 
         def race(cmd, *args, **kwargs):
             if cmd[:2] == ["git", "push"]:
+                self.assertNotIn("GIT_INDEX_FILE", kwargs["env"])
+                self.assertNotIn("PIG_ALLOW_MAIN_PUSH", kwargs["env"])
+                self.assertEqual(kwargs["cwd"], self.clone)
                 pushes.append(cmd)
                 if len(pushes) == 1:
                     log_session.publish(self.clone, other)
@@ -61,8 +76,12 @@ class TestInitWorktree(unittest.TestCase):
         with patch.object(subprocess, "run", race):
             self.assertFalse(log_session.publish(self.clone, first)["already_published"])
             self.assertTrue(log_session.publish(self.clone, first)["already_published"])
-        self.assertEqual(pushes, [["git", "push", "origin", "HEAD:refs/heads/main"]] * 3)
-        self.assertEqual(git(self.clone, "rev-list", "--count", "HEAD..origin/main"), "2")
+        self.assertEqual(len(pushes), 3)
+        for cmd in pushes:
+            self.assertRegex(cmd[-1], r"^[0-9a-f]{40}:refs/heads/session-logs$")
+        self.assertEqual(git(self.clone, "rev-list", "--count", "origin/session-logs"), "2")
+        self.assertEqual(git(self.clone, "rev-parse", "origin/main"), original)
+        self.assertEqual(len(git(self.clone, "ls-tree", "-r", "origin/session-logs").splitlines()), 2)
         self.assertEqual(git(self.clone, "rev-parse", "HEAD"), original)
         self.assertEqual(git(self.clone, "status", "--porcelain"), "")
         self.assertEqual(len(git(self.clone, "worktree", "list").splitlines()), 1)
@@ -77,6 +96,74 @@ class TestInitWorktree(unittest.TestCase):
         self.assertEqual(log.read_bytes(), raw)
         self.assertEqual(len(git(self.clone, "worktree", "list").splitlines()), 1)
         self.assertEqual(git(self.clone, "status", "--porcelain"), "")
+
+    def historical_log(self):
+        log = self.finished("existing")
+        dest = self.clone / "logs/sessions" / log.name
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(log.read_bytes() + b"\n")
+        log.write_bytes(log.read_bytes() + b"\r\n")
+        git(self.clone, "add", ".")
+        git(self.clone, "commit", "-qm", "legacy")
+        git(self.clone, "push", "-q", "origin", "main")
+        return log, git(self.clone, "rev-parse", "origin/main")
+
+    @patch.object(log_session, "check_origin")
+    def test_main_history_is_idempotent_or_conflicting(self, _origin):
+        log, main = self.historical_log()
+        with patch.object(log_session.http.client, "HTTPSConnection", side_effect=AssertionError):
+            result = log_session.publish(self.clone, log)
+            self.assertTrue(result["already_published"])
+            self.assertEqual((result["branch"], result["sha"]), ("main", main))
+            log.write_bytes(log.read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "different log"):
+                log_session.publish(self.clone, log)
+        self.assertFalse(git(self.clone, "ls-remote", "origin", "refs/heads/session-logs"))
+
+    @patch.object(log_session, "check_origin")
+    def test_main_only_log_with_existing_session_branch(self, _origin):
+        log, main = self.historical_log()
+        other = log_session.publish(self.clone, self.finished("other"))
+        with patch.object(log_session, "_dispatch", side_effect=AssertionError):
+            result = log_session.publish(self.clone, log)
+        self.assertTrue(result["already_published"])
+        self.assertEqual((result["branch"], result["sha"]), ("main", main))
+        self.assertEqual(git(self.clone, "rev-parse", "origin/session-logs"), other["sha"])
+
+    @patch.object(log_session, "check_origin")
+    def test_auth_failure_is_not_bootstrap(self, _origin):
+        git(self.clone, "remote", "set-url", "origin", str(self.tmp / "unreachable"))
+        with patch.object(log_session.session_store, "fetch_branch", return_value=git(self.clone, "rev-parse", "HEAD")), \
+                patch.object(log_session, "_commit_log", side_effect=AssertionError), self.assertRaises(ConnectionError):
+            log_session.publish(self.clone, self.finished("auth"))
+
+    @patch.object(log_session, "check_origin")
+    def test_disappeared_branch_cannot_be_recreated(self, _origin):
+        log = self.finished("original")
+        with patch.object(log_session.http.client, "HTTPSConnection") as network:
+            result = log_session.publish(self.clone, log)
+            self.assertEqual(result["recheck"], "pending")
+            network.assert_not_called()
+        log.write_bytes(log.read_bytes() + b" ")
+        with self.assertRaisesRegex(ValueError, "different log"):
+            log_session.publish(self.clone, log)
+        git(self.tmp / "remote.git", "update-ref", "-d", "refs/heads/session-logs")
+        with self.assertRaisesRegex(ValueError, "disappeared"):
+            log_session.publish(self.clone, self.finished("again"))
+
+    def test_dispatch_minimal_and_nonfatal(self):
+        url = "https://github.com/cl4uneck/pig-game-development.git"
+        with patch.dict(log_session.os.environ, GH_TOKEN="only-in-memory"), \
+                patch.object(log_session.http.client, "HTTPSConnection") as connection:
+            conn = connection.return_value
+            conn.getresponse.return_value.status = 204
+            self.assertEqual(log_session._dispatch(self.clone, url, "a" * 40, "sid"), "requested")
+            args = conn.request.call_args.args
+            self.assertEqual(args[:2], ("POST", "/repos/cl4uneck/pig-game-development/dispatches"))
+            self.assertEqual(json.loads(args[2]), {"event_type": "session-log-published",
+                             "client_payload": {"sha": "a" * 40, "session_id": "sid"}})
+            conn.request.side_effect = OSError("offline")
+            self.assertEqual(log_session._dispatch(self.clone, url, "a" * 40, "sid"), "pending")
 
     def test_canonical_paths_and_mixed_case_contributor(self):
         from session_log_validator import validate_log

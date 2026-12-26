@@ -11,7 +11,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from review_policy import glob_re
+if __package__:
+    from .review_policy import glob_re
+else:
+    from review_policy import glob_re
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent / "team_config.json"
 

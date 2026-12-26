@@ -59,7 +59,7 @@ Keep [the participant guide](docs/flow/README.md) current in the same change whe
 ## 3. Git-дисциплина: обязательный `worktree` и запрет пуша в `main`
 
 1. After assignment, work in a dedicated Git worktree on a task branch `task/<N>-<slug>`. Check the pinned base and branch before any edits. Never edit a primary checkout on `main`.
-2. No manual push to `main`, force push, history rewrite, bypassed hooks, dismissed reviews or direct merge API calls. The sole log publication exception is §7. Keep legacy lock references untouched. Verify `tools/install-agent-guards --check` at startup and stop if installation and recheck cannot restore the guards.
+2. No manual push to `main`, force push, history rewrite, bypassed hooks, dismissed reviews or direct merge API calls. Reserve `session-logs` for the publisher in §7. Never update or delete it manually. Keep legacy lock references untouched. Verify `tools/install-agent-guards --check` at startup and stop if installation and recheck cannot restore the guards.
 3. Keep one writer per Unity scene, prefab, asset or ProjectSettings file. Declare exact paths or narrow globs. Stop on conflicting assignments. Disjoint textual edits may proceed together. Resolve integration conflicts only on the assigned branch and repeat checks and review on the new head.
 
 ---
@@ -112,9 +112,9 @@ Keep [the participant guide](docs/flow/README.md) current in the same change whe
 Каждая сессия агента имеет один лог v2. Для совместной работы оркестратор передаёт субагентам единые `<S>` и `<LOG>`.
 
 1. After identification and before taking work, initialize one session with `python3 tools/log_session.py init --contributor <handle> --milestone <milestone> --branch <branch> --orchestrator-model <model> --orchestrator-effort <effort> --machine <machine> --vendor <vendor>`. Keep the returned `session_id` and absolute log path as `<S>` and `<LOG>`. Share them across authorized workers. Use `python3 tools/log_session.py add-task --session <LOG> --help` for the record format. Keep historical v2 event fields readable. The Flow journal is separate.
-2. При любом завершении запиши причину через `tools/log_session.py finish --session <LOG> --stop-reason <reason>`. Затем выполни `tools/log_session.py publish --session <LOG>`. Команда добавляет один проверенный лог напрямую в `main` без PR. При ошибке сохрани оригинал и повтори публикацию после исправления причины. Секреты в лог не записывай.
+2. После открытия PR или при остановке без PR выполни `python3 tools/log_session.py finish --session <LOG> --stop-reason <reason>`. Проверь журнал локально через `python3 tools/log_session.py publish --session <LOG> --check`. При разрешённой публикации отправь его через `python3 tools/log_session.py publish --session <LOG>`. Команда добавляет один проверенный лог в отдельную ветку `session-logs` без PR. При первой публикации она создаёт ветку без родителя. Историю и публикации прежних клиентов в `main` продолжаем читать вместе с `session-logs`. При сетевой ошибке сохрани файл и повтори только отправку тех же байтов. Не записывай в журнал секреты, приватные пути и тексты диалогов.
 3. `README.md` и профили `logs/contributors/**` пересобирает `library-supervisor` (`tools/supervisor_sync.py`) отдельным PR, когда кто-то хочет обновить сводку. В PR задач `README.md` и чужие профили не правим (чтобы параллельные PR не конфликтовали).
-4. **У всех участников на каждой машине** проверяй поле `t3` в ответах `init` и `finish`. При доступной базе обязательный сбор агрегатов Pig Game включается автоматически для всех провайдеров, включая отключённые. Ожидаемые статусы — `ready` и `collected`. Если T3 установлен, но недоступен, проверь [подключение](docs/stats.md) и повтори `finish` до публикации. Если источник остался недоступен, сообщи о пропуске и сохрани лог. Работа без T3 продолжается штатно. Запрещено включать провайдеры ради измерений, собирать чужие проекты или включать историю до подключения без разрешения владельца данных.
+4. На каждой машине проверь `t3` в ответах `init` и `finish`. Сборщик читает агрегаты Pig Game по всем провайдерам, включая отключённые. Публикация допускает только `collected` или автоматически определённый `not_installed` при отсутствии T3. Если `finish` вернул код 2, сохрани лог и повтори команду по [инструкции восстановления](docs/stats.md#восстановление-сбора). При `oversize` добавь `--compact`. Не включай провайдеры ради измерений, не собирай данные других проектов и историю до подключения без разрешения владельца.
 
 ---
 
@@ -131,7 +131,7 @@ Keep [the participant guide](docs/flow/README.md) current in the same change whe
 
 Flow records task decisions. Publication rights and branch protection remain independent. A successful local transition grants no permission to change GitHub.
 
-1. Use the [PR template](.github/pull_request_template.md). Supply the public task reference, tested SHA, checks and evidence. Use `Closes cl4uneck/pig-game-development#N` only for complete delivery, otherwise use `Refs` and describe the remaining criteria and blockers in a checkpoint. Milestone closure requires a separate gate task.
+1. Use the [PR template](.github/pull_request_template.md). Supply the public task reference, tested SHA, checks and evidence. Include one standalone `Session-ID: <S>` line using the author's project log ID from §7. When work resumes after publication, start a new session and update this line. Leave published logs unchanged. Use `Closes cl4uneck/pig-game-development#N` only for complete delivery, otherwise use `Refs` and describe the remaining criteria and blockers in a checkpoint. Milestone closure requires a separate gate task.
 2. **Проверки автора до PR** (по категориям диффа):
    - код, тулзы, тесты, файлы Unity — `tools/parallel_test_runner.py` без `fail-fast`;
    - файлы Unity (`Assets/**`, `*.meta`, `ProjectSettings/**`) — ещё `tools/unity_meta_check.py`;
@@ -149,7 +149,7 @@ Flow records task decisions. Publication rights and branch protection remain ind
    - База — `gh pr merge <PR> --repo cl4uneck/pig-game-base --squash --delete-branch --match-head-commit <SHA головы>`.
 
    Условия:
-   - The PR targets `main`, has no conflicts and passes every required check on this SHA, including development `checks / diff`, `checks / python` and `checks / dotnet`. No other check is failing or pending.
+   - The PR targets `main`, has no conflicts and passes every required check on this SHA, including development `checks / diff`, `checks / python` and `checks / dotnet`. For development PRs opened since the publication policy took effect, verify a successful `session publication` status for the current head and body before merging (see [session logs](docs/stats.md#журнал-для-pr)). No other check is failing or pending.
    - для `game/**` или `sim/**` менеджер сверил отчёт автора по п. 2: `head` совпадает с текущим SHA, `dirty: false` на старте, все четыре шага пройдены, `status: pass`, `exit_code: 0`. Без этого слияние запрещено: `skipped`, `blocked`, `needs-human`, неполный прогон и зелёный CI не заменяют `pass`;
    - нет метки `human-gate`;
    - нет `REQUEST_CHANGES` на текущей голове;

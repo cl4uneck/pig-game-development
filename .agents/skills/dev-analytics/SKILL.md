@@ -5,7 +5,7 @@ description: Collect, verify and report development analytics, coverage gaps, in
 
 # Skill: `dev-analytics`
 
-Проектная аналитика — слой **чтения** метрик разработки. Первичные источники (`logs/sessions/`, Git, GitHub, `Reports/`) не переписываются; хуки пополняют локальную очередь, а сборщик обновляет кеш SQLite.
+Проектная аналитика — слой **чтения** метрик разработки. Журналы объединяются из `session-logs`, `main` и локальных рабочих деревьев. Перед сбором актуальных публикаций при доступной сети выполни `git fetch origin`. Первичные источники (`logs/sessions/`, Git, GitHub, `Reports/`) не переписываются; хуки пополняют локальную очередь, а сборщик обновляет кеш SQLite.
 
 Документация: [`docs/analytics/README.md`](../../../docs/analytics/README.md) — точка входа; дальше по надобности `architecture.md`, `metric-registry.md`, `events-and-schemas.md`, `game-analytics-contract.md`, `operations-and-onboarding.md`.
 

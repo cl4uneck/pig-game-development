@@ -51,6 +51,28 @@ class CollectorTests(Sandbox):
                                "-c", "commit.gpgsign=false", *args], cwd=self.root,
                               capture_output=True, text=True, check=True).stdout.strip()
 
+    def test_session_branch_without_checkout_feeds_all_readers(self):
+        from tools.dev_analytics.collectors.pipeline import run_collection
+        from tools.dev_analytics.metrics.coverage_doctor import _evidence
+        from tools.dev_analytics.metrics.engine import _session_versions
+        self.git("init", "-b", "main")
+        self.git("commit", "--allow-empty", "-m", "init")
+        self.git("switch", "--orphan", "session-logs")
+        write_json(self.logs / "remote.json", dict(session_id="remote", schema_version=1,
+                   contributor="tester", date="2026-12-10"))
+        self.git("add", "logs/sessions")
+        self.git("commit", "-m", "session")
+        self.git("switch", "main")
+        self.assertFalse((self.logs / "remote.json").exists())
+        with AnalyticsStore(self.paths) as store:
+            summary = run_collection(self.paths, store, offline=True, include_github=False, include_git=False,
+                                     include_quality=False, include_reports=False, include_t3=False)
+            self.assertEqual(summary["collectors"]["sessions"]["count"], 1, summary["errors"])
+        self.assertEqual(_session_versions(self.paths), {("tester", "remote"): 1})
+        evidence, errors = _evidence(self.paths)
+        self.assertFalse(errors)
+        self.assertIn(("session_id", "remote"), evidence["tester", "session_logs"])
+
     def test_sync_requires_published_shard_and_confirms_only_published_ids(self):
         self.git("init", "-b", "main")
         first = self.queue.enqueue(event())

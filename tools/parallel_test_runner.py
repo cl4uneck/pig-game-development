@@ -187,7 +187,7 @@ def select_affected_suites(suites: list[dict], files: list[str], test_dir: Path)
         if path.parent == test_dir and path.suffix == ".py" and stem.startswith("test_"):
             stem = stem.removeprefix("test_")
         elif path.parent == repo_dir / "tools" and path.suffix == ".py":
-            if stem in {"team_data", "review_policy", "session_events", "github_reader", "flow", "card_validation"}:
+            if stem in {"team_data", "review_policy", "session_events", "session_store", "github_reader", "flow", "card_validation"}:
                 return suites
         else:
             return suites

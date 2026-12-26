@@ -341,6 +341,18 @@ def iso_day(value):
     return value
 
 
+def report_rows(report):
+    return report["daily"]
+
+
+def row_end(row):
+    return row.get("through", row["day"])
+
+
+def report_end(report):
+    return max(map(row_end, report_rows(report)), default="")
+
+
 def summarize(report, *, allow_empty=False):
     stats = Counter()
     keys = set()
@@ -351,7 +363,7 @@ def summarize(report, *, allow_empty=False):
     if v2:
         fields.update(("machine", "providers"))
     if (set(report) != fields or not isinstance(report["handle"], str) or not HANDLE.fullmatch(report["handle"])
-            or not isinstance(report["daily"], list) or not isinstance(report["fallback_models"], list)
+            or not isinstance(report_rows(report), list) or not isinstance(report["fallback_models"], list)
             or any(not isinstance(model, str) or not MODEL.fullmatch(model) for model in report["fallback_models"])):
         raise ValueError("Invalid usage report")
     if v2 and (not isinstance(report["machine"], str) or not MACHINE.fullmatch(report["machine"])
@@ -363,11 +375,16 @@ def summarize(report, *, allow_empty=False):
     if report["rates_date"] is not None:
         iso_day(report["rates_date"])
     iso_day(report["fallback_date"])
-    for row in report["daily"]:
+    for row in report_rows(report):
         if not isinstance(row, dict):
             raise ValueError("Invalid usage row")
         counters = [*FIELDS, "opencode_log"] if v2 and "opencode_log" in row else FIELDS
-        if (set(row) != {"day", "model", *counters, *(["provider"] if v2 else [])}
+        expected = {"day", "model", *counters}
+        if v2:
+            expected.add("provider")
+        if v2 and "through" in row:
+            expected.add("through")
+        if (set(row) != expected
                 or v2 and (not isinstance(row["provider"], str) or row["provider"] not in report["providers"])
                 or not isinstance(row["model"], str)
                 or row["model"] not in ("unknown", "mixed") and not MODEL.fullmatch(row["model"])
@@ -375,7 +392,10 @@ def summarize(report, *, allow_empty=False):
             raise ValueError("Invalid usage fields")
         key = iso_day(row["day"]), row.get("provider"), row["model"]
         known = row["complete"] + row["partial"]
-        if (key in keys or not row["priced"] <= known <= row["turns"] or row["cached"] > row["input"]
+        if iso_day(row_end(row)) < row["day"]:
+            raise ValueError("Invalid usage period")
+        if (key in keys or (v2 and not row["turns"])
+                or not row["priced"] <= known <= row["turns"] or row["cached"] > row["input"]
                 or not row["priced"] and row["micro_usd"] or not known and (row["input"] or row["output"])
                 or row["codex_log"] + row["pi_log"] + row.get("opencode_log", 0) > known):
             raise ValueError("Invalid usage bucket")
@@ -441,13 +461,13 @@ def render_usage(root, manual_rows, manual_totals_for, snapshots=None):
             label = f"`{handle}` · `{machine}`" if doc["version"] == 2 else f"`{handle}` · снимок v1"
             counters = defaultdict(Counter)
             dates = defaultdict(list)
-            for r in doc["daily"]:
+            for r in report_rows(doc):
                 values = {k: r[k] for k in FIELDS}
                 models[r["model"]].update(values)
                 provider = r.get("provider", "Без разбивки")
                 counters[provider].update(values)
                 if r["complete"] + r["partial"]:
-                    dates[provider].append(r["day"])
+                    dates[provider].extend((r["day"], row_end(r)))
             for name, state in sorted(doc.get("providers", {"Без разбивки": "unknown"}).items()):
                 first = min(dates[name], default="н/д")
                 providers.append((label, name, STATES[state], first, *t3_row("", counters[name])[1:]))
@@ -509,9 +529,11 @@ def find_workspace():
 def find_data_dir():
     for var in ("PIG_T3_DATA_DIR", "T3_USERDATA", "T3CODE_HOME", "T3_HOME"):
         if os.getenv(var):
-            root = Path(os.environ[var])
-            return root / "userdata" if (root / "userdata/statev2.sqlite").is_file() else root
-    return Path.home() / ".t3"
+            root = Path(os.environ[var]).expanduser()
+            break
+    else:
+        root = Path.home() / ".t3"
+    return root / "userdata" if (root / "userdata/statev2.sqlite").is_file() else root
 
 
 def output_path(root, handle, machine):

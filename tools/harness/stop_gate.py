@@ -140,8 +140,8 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
         definitions.append(definition)
     checks = {c["id"]: c for c in m["checks"]}
     declared = {c["id"]: c for d in definitions for c in d["checks"]}
-    if set(checks) != {"gate.scope", *declared} or checks["gate.scope"]["status"] != "pass":
-        return False, "bad_manifest", "Список проверок или результат gate.scope не соответствует DoD."
+    if set(checks) != {"gate.scope", *declared}:
+        return False, "bad_manifest", "Список проверок не соответствует DoD."
     # A shortened manifest must not hide a matching input, including a deletion.
     input_paths = set(changed).union(m["repo"]["changed_files"])
     reports = {}
@@ -151,16 +151,20 @@ def evaluate(repo, task, accept_incomplete, require_task_json=False, check_issue
                 or (check["status"] == "planned") != (spec["impl"] == "planned")
                 or (check["status"] == "pass" and check.get("evidence", []) != spec.get("evidence", []))):
             return False, "bad_manifest", "Проверка %s не соответствует DoD." % cid
-        if "report_attachments" not in spec or spec["impl"] != "ready":
-            continue
-        # Even an optional failure produces required attachments. Only a command
-        # skipped by run_gate for empty inputs may omit its report in a full run.
-        if check["status"] == "skipped":
+        if check["status"] == "pass":
+            ok_exits = [0] if "builtin" in spec else spec.get("ok_exits", [0])
+            if check["exit"] not in ok_exits:
+                return False, "bad_manifest", f"{cid}: exit {check['exit']} не входит в {ok_exits}."
+        reported = "report_attachments" in spec and spec["impl"] == "ready"
+        # Only a command skipped by run_gate for empty inputs may omit its result in a full run.
+        if check["status"] == "skipped" and (check["required"] or reported):
             inputs = spec.get("inputs")
             if "builtin" in spec or not inputs or inputs.get("if_empty", "skip") != "skip":
                 return False, "bad_manifest", f"{cid}: DoD не разрешает пропуск проверки."
             if matching_inputs(repo, inputs, input_paths):
                 return False, "bad_manifest", f"{cid}: проверка пропущена при наличии подходящих входов."
+        # Even an optional failure produces required attachments.
+        if not reported or check["status"] == "skipped":
             continue
         if check["status"] not in ("pass", "fail"):
             return False, "bad_manifest", f"{cid}: недопустимый статус источника отчёта: {check['status']}."
