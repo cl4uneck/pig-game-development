@@ -267,6 +267,8 @@ public sealed class SaveLineagePipelineTests
     [InlineData("missing")]
     [InlineData("wrong run")]
     [InlineData("narrowed wildcard")]
+    [InlineData("extra wildcard")]
+    [InlineData("duplicate")]
     public void UnresolvedHistoryMustStillBlockRetryBeforeReplacingAnyFile(string damage)
     {
         var migrated = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1");
@@ -284,22 +286,93 @@ public sealed class SaveLineagePipelineTests
             case "missing": blockers.Clear(); break;
             case "wrong run": blockers[0]!["runId"] = "run-999"; break;
             case "narrowed wildcard": blockers[0]!["pigId"] = "pig-999"; break;
+            case "extra wildcard": blockers.Add(new JsonObject { ["sourceEntryId"] = "orphan" }); break;
+            case "duplicate": blockers.Add(blockers[0]!.DeepClone()); break;
+            default: throw new ArgumentOutOfRangeException(nameof(damage));
         }
+        AssertRejectedBeforeWrite(healthy, payload, "retry blocker");
+    }
+
+    [Fact]
+    public void RepeatedUnresolvedRecordsRequireOneBlockerPerOccurrence()
+    {
+        var record = Record("h-1", "run-003", null!, "death", 0);
+        var migrated = SaveLineagePipeline.Migrate(Envelope(Profile(record, record)), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        SaveEnvelope healthy = migrated.Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonArray blockers = payload["unresolvedBlockers"]!.AsArray();
+        Assert.Equal(2, blockers.Count);
+        blockers.RemoveAt(0);
+        AssertRejectedBeforeWrite(healthy, payload, "retry blocker");
+    }
+
+    [Fact]
+    public void UnsupportedCommittedEventKeyVersionCannotBypassAlreadyCommitted()
+    {
+        var migrated = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        Assert.Equal(OutcomeRetryDecision.AlreadyCommitted,
+            migrated.Value.Profile!.EvaluateOutcome("farm-alpha", "run-001", "pig-001", "escape").Decision);
+        SaveEnvelope healthy = migrated.Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        payload["history"]![0]!["eventKeyVersion"] = MigrationEventKey.CurrentVersion + 1;
+        AssertRejectedBeforeWrite(healthy, payload, "event key version");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void ActiveRunRetryFlagMustAgreeWithHistory(bool unreconciled, bool matchingBlocker)
+    {
+        SaveEnvelope legacy = Envelope(ValidProfile());
+        JsonNode source = JsonNode.Parse(legacy.Payload)!;
+        source["activeRun"]!["hasUnreconciledHistory"] = unreconciled;
+        if (matchingBlocker)
+        {
+            // A different outcome in this run blocks the run even without a direct match on escape.
+            source["history"]![2]!["runId"] = "run-004";
+            source["history"]![2]!["runOrdinal"] = 4;
+        }
+        var migrated = SaveLineagePipeline.Migrate(legacy.WithUpdatedState(1, "c1", source.ToJsonString()), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        var profile = migrated.Value.Profile!;
+        var run = profile.ActiveRun!;
+        bool blocked = unreconciled || matchingBlocker;
+        Assert.Equal(blocked ? OutcomeRetryDecision.BlockedByLegacyUnresolved : OutcomeRetryDecision.Allowed,
+            profile.EvaluateOutcome(run.FarmId, run.RunId, run.PrimaryPigId, "escape", run.RunOrdinal).Decision);
+
+        SaveEnvelope healthy = migrated.Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        payload["activeRun"]!["blocksAmbiguousRetry"] = !blocked;
+        AssertRejectedBeforeWrite(healthy, payload, "active run");
+    }
+
+    private static void AssertRejectedBeforeWrite(SaveEnvelope healthy, JsonNode payload, string reason)
+    {
         SaveEnvelope broken = healthy.WithUpdatedState(2, "c1", payload.ToJsonString());
         Assert.True(broken.Validate().IsSuccess);
 
         using var slot = new TemporarySaveSlot();
         string path = WriteFile(slot, broken);
         byte[] before = File.ReadAllBytes(path);
-        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.Read(path, "c1").ErrorCode);
-        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.MigrateFile(path, "c1").ErrorCode);
+        AssertRejected(SaveLineagePipeline.Read(path, "c1"));
+        Assert.Equal(before, File.ReadAllBytes(path));
+        AssertRejected(SaveLineagePipeline.MigrateFile(path, "c1"));
         Assert.Equal(before, File.ReadAllBytes(path));
 
         WriteFile(slot, healthy);
         byte[] original = File.ReadAllBytes(path);
-        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.Write(path, broken).ErrorCode);
+        AssertRejected(SaveLineagePipeline.Write(path, broken));
         Assert.Equal(original, File.ReadAllBytes(path));
         Assert.Equal(new[] { path }, Directory.GetFiles(slot.Directory.FullName));
+
+        void AssertRejected(SaveOperationResult<SaveLineageMigration> result)
+        {
+            Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+            Assert.Contains(reason, result.ErrorMessage);
+        }
     }
 
     [Fact]

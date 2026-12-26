@@ -131,7 +131,7 @@ namespace Sim.Core
 
                 string? problem = FindHistoryStatusProblem(profile)
                     ?? FindCommittedConflict(profile)
-                    ?? FindActiveRunFarmMismatch(profile)
+                    ?? FindActiveRunProblem(profile)
                     ?? (legacy != null ? FindLoss(legacy, profile, migrated.Logs) : null);
                 if (problem != null)
                     return Fail(SaveErrorCode.InvariantViolation, problem, migrated.Logs);
@@ -280,10 +280,15 @@ namespace Sim.Core
         {
             // EvaluateOutcome consults blockers, not unresolved history. Match the fields copied by
             // LineageMigrationV2, including missing fields that must stay wildcards on retry.
-            var blockers = new HashSet<(string Id, string? Farm, string? Run, string? Pig, string? Outcome, int? Ordinal, string? Breed)>();
+            // Each unresolved occurrence produces one blocker, even for identical legacy records.
+            var blockers = new Dictionary<(string Id, string? Farm, string? Run, string? Pig, string? Outcome, int? Ordinal, string? Breed), int>();
             foreach (UnresolvedOutcomeBlocker blocker in profile.UnresolvedBlockers)
-                blockers.Add((blocker.SourceEntryId, blocker.FarmId, blocker.RunId, blocker.PigId,
-                    blocker.OutcomeKind, blocker.RunOrdinal, blocker.BreedId));
+            {
+                var key = (blocker.SourceEntryId, blocker.FarmId, blocker.RunId, blocker.PigId,
+                    blocker.OutcomeKind, blocker.RunOrdinal, blocker.BreedId);
+                blockers.TryGetValue(key, out int count);
+                blockers[key] = count + 1;
+            }
 
             foreach (MigratedHistoryEntryV2 entry in profile.History)
             {
@@ -291,22 +296,32 @@ namespace Sim.Core
                     continue;
                 if (entry.Status != MigrationRecordStatus.LegacyUnresolved)
                     return "Incompatible history entry '" + entry.EntryId + "': unknown status " + (int)entry.Status + ".";
-                if (!blockers.Contains((entry.EntryId, Field(entry.FarmId), Field(entry.RunId), Field(entry.PigId),
-                    Field(entry.OutcomeKind), entry.RunOrdinal, Field(entry.BreedId))))
+                var key = (entry.EntryId, Field(entry.FarmId), Field(entry.RunId), Field(entry.PigId),
+                    Field(entry.OutcomeKind), entry.RunOrdinal, Field(entry.BreedId));
+                if (!blockers.TryGetValue(key, out int count))
                     return "Incompatible history entry '" + entry.EntryId + "': missing matching retry blocker.";
+                if (count == 1)
+                    blockers.Remove(key);
+                else
+                    blockers[key] = count - 1;
             }
-            return null;
+            return blockers.Count == 0 ? null : "Unexpected retry blocker without matching unresolved history.";
 
             // UnresolvedOutcomeBlocker normalizes blank fields to null.
             static string? Field(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
-        private static string? FindActiveRunFarmMismatch(MigratedProfileV2 profile)
+        private static string? FindActiveRunProblem(MigratedProfileV2 profile)
         {
-            if (profile.ActiveRun != null &&
-                !string.Equals(profile.ActiveRun.FarmId, profile.FarmId, StringComparison.Ordinal))
-                return "Incompatible active run '" + profile.ActiveRun.RunId + "': farm " + profile.ActiveRun.FarmId +
+            MigratedActiveRunV2? run = profile.ActiveRun;
+            if (run == null)
+                return null;
+            if (!string.Equals(run.FarmId, profile.FarmId, StringComparison.Ordinal))
+                return "Incompatible active run '" + run.RunId + "': farm " + run.FarmId +
                     " does not match profile farm " + profile.FarmId + " (ADR-006 P-1).";
+            if (run.BlocksAmbiguousRetry != LineageMigrationV2.ShouldBlockActiveRun(
+                run.HasUnreconciledHistory, run.FarmId, run.RunId, run.RunOrdinal, profile.UnresolvedBlockers))
+                return "Incompatible active run '" + run.RunId + "': retry flag does not match history.";
             return null;
         }
 
@@ -321,8 +336,12 @@ namespace Sim.Core
                     return "Incompatible history entry '" + entry.EntryId + "': farm " + entry.FarmId +
                         " does not match profile farm " + profile.FarmId + " (ADR-006 P-1).";
                 }
-                if (entry.IsCommitted && entry.EventKey.HasValue)
-                    events.Add((entry.EntryId, entry.EventKey.Value, entry.ScoreTag.SavedScore));
+                if (!entry.IsCommitted)
+                    continue;
+                // EvaluateOutcome compares candidates only against keys of the current version.
+                if (entry.EventKey is not MigrationEventKey key || key.Version != MigrationEventKey.CurrentVersion)
+                    return "Incompatible history entry '" + entry.EntryId + "': missing or unsupported event key version.";
+                events.Add((entry.EntryId, key, entry.ScoreTag.SavedScore));
             }
             return FindEventConflict(events);
         }
