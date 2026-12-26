@@ -254,6 +254,65 @@ public class LitterStartCommitTests
             commit.RequestLobbyJoin(gate, 4, 4, returningToLiveNpc: true).Reason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoReturningGuestsCannotBothTakeTheLastSeatBeforeJoinGuest(bool guestChoseSibling)
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 4, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.True(relay.DisconnectPlayer(4));
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(5, 1).Outcome);
+        if (guestChoseSibling)
+            Assert.True(relay.TrySelectSibling(5, start.FreePigIds[0]));
+        Assert.Equal(3, commit.OccupiedSeats);
+        Assert.Equal(1, commit.JoinableSlots);
+
+        SafeJoinDecision first = commit.RequestLobbyJoin(gate, 3, 2, returningToLiveNpc: true);
+        SafeJoinDecision second = commit.RequestLobbyJoin(gate, 4, 2, returningToLiveNpc: true);
+
+        Assert.Equal(SafeJoinStatus.Admitted, first.Status);
+        Assert.False(first.RequiresSiblingChoice);
+        Assert.Equal(SafeJoinStatus.Rejected, second.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, second.Reason);
+        Assert.Equal(0, gate.PendingCount);
+        Assert.Equal(LitterSpawn.MaxPlayers, commit.OccupiedSeats);
+        Assert.Equal(0, commit.JoinableSlots);
+        Assert.Equal(start.ActivePigIds[2], relay.GetControlledPigId(3));
+        Assert.Null(relay.GetControlledPigId(4));
+
+        // Retrying or confirming the immediate admission must not consume another seat.
+        Assert.Equal(SafeJoinStatus.Admitted, commit.RequestLobbyJoin(gate, 3, 2, true).Status);
+        Assert.Equal(JoinOutcome.AlreadyActive, commit.JoinGuest(3, 2).Outcome);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, commit.JoinGuest(4, 2).Outcome);
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.Equal(SafeJoinStatus.Admitted, commit.RequestLobbyJoin(gate, 4, 3, true).Status);
+        Assert.Equal(start.ActivePigIds[3], relay.GetControlledPigId(4));
+    }
+
+    [Fact]
+    public void StaleReturnHintWaitsForSafeMomentWithoutReservingAChoice()
+    {
+        var commit = new LitterStartCommit();
+        var gate = new SafeJoinGate();
+        var start = commit.Commit(new RngStreams(Seed), Breeds, 3, StartWeightKg, 8);
+        LitterRelayState relay = start.Relay!;
+        Assert.True(relay.DisconnectPlayer(3));
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(4, 1).Outcome);
+        Assert.True(relay.TrySelectSibling(4, start.ActivePigIds[2]));
+
+        SafeJoinDecision decision = commit.RequestLobbyJoin(gate, 3, 2, returningToLiveNpc: true);
+        Assert.Equal(SafeJoinStatus.Waiting, decision.Status);
+        Assert.False(relay.IsAwaitingChoice(3));
+        Assert.Equal(1, commit.JoinableSlots);
+        Assert.Empty(gate.Tick(3, JoinUnsafeFlags.Chase, commit.JoinableSlots));
+        Assert.True(Assert.Single(gate.Tick(4, JoinUnsafeFlags.None, commit.JoinableSlots)).Decision.RequiresSiblingChoice);
+        Assert.Equal(JoinOutcome.AwaitingChoice, commit.JoinGuest(3, 4).Outcome);
+    }
+
     [Fact]
     public void PendingChoiceReservesLastFreeSibling()
     {

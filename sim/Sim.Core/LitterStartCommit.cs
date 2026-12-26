@@ -338,7 +338,8 @@ namespace Sim.Core
         /// Forwards a lobby guest join request to <paramref name="gate"/> using <see cref="JoinableSlots"/>
         /// (free siblings capped by the coop limit, R21 / ADR-002). Pass <see cref="JoinableSlots"/> to
         /// <see cref="SafeJoinGate.Tick"/> as well so concurrent requests cannot exceed the limit.
-        /// A returning player skips the wait only if a seat is free or already theirs.
+        /// An immediate return reclaims the NPC before reporting admission. A subsequent
+        /// <see cref="JoinGuest"/> confirms the seat with <see cref="JoinOutcome.AlreadyActive"/>.
         /// </summary>
         public SafeJoinDecision RequestLobbyJoin(
             SafeJoinGate gate,
@@ -348,12 +349,26 @@ namespace Sim.Core
         {
             if (gate == null) throw new ArgumentNullException(nameof(gate));
             // R21: a later disconnect can free a sibling, but an eliminated peer stays out for this run.
-            if (Relay?.IsPlayerEliminated(peerId) == true)
+            LitterRelayState? relay = Relay;
+            if (relay == null || relay.IsPlayerEliminated(peerId))
                 return gate.Request(peerId, requestTick, 0);
 
             int slots = JoinableSlots;
-            bool hasSeat = slots > 0 || (Relay != null && IsSeated(Relay, peerId));
-            return gate.Request(peerId, requestTick, slots, returningToLiveNpc && hasSeat);
+            bool seated = IsSeated(relay, peerId);
+            SafeJoinDecision decision = gate.Request(peerId, requestTick, slots, returningToLiveNpc && (seated || slots > 0));
+            if (decision.Status != SafeJoinStatus.Admitted || seated)
+                return decision;
+
+            // The gate keeps no record of instant admissions. Claim the seat now so another
+            // request in the same tick sees the updated capacity, even before JoinGuest.
+            JoinResult join = relay.JoinPlayer(peerId, requestTick);
+            if (join.Outcome == JoinOutcome.ReconnectedToPrevious)
+                return decision;
+
+            // The return hint may be stale. Undo the provisional choice and wait like a new guest.
+            if (join.Outcome == JoinOutcome.AwaitingChoice)
+                relay.DisconnectPlayer(peerId);
+            return gate.Request(peerId, requestTick, JoinableSlots);
         }
 
         public bool TryGetAssignedPigId(ulong peerId, out int pigId)
