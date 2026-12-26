@@ -132,6 +132,7 @@ Keep [the participant guide](docs/flow/README.md) current in the same change whe
 Flow records task decisions. Publication rights and branch protection remain independent. A successful local transition grants no permission to change GitHub.
 
 1. Use the [PR template](.github/pull_request_template.md). Supply the public task reference, tested SHA, checks and evidence. Include one standalone `Session-ID: <S>` line using the author's project log ID from §7. When work resumes after publication, start a new session and update this line. Leave published logs unchanged. Use `Closes cl4uneck/pig-game-development#N` only for complete delivery, otherwise use `Refs` and describe the remaining criteria and blockers in a checkpoint. Milestone closure requires a separate gate task.
+   **Временная передача PR через pig-vps.** Если участник из [списка команды](docs/team/humans.txt) временно лишён доступа к GitHub, он готовит ветку через `tools/stage_relay.py`. Другой участник из списка открывает PR через `tools/relay_pr.py`, сохраняя авторство коммитов. В описании PR отдельными строками укажи `Relay-Author: <handle>` и `Session-ID: <S>` автора работы. Третий участник из списка проводит независимое ревью и при успешной проверке ставит `APPROVE` на текущем SHA.
 2. **Проверки автора до PR** (по категориям диффа):
    - код, тулзы, тесты, файлы Unity — `tools/parallel_test_runner.py` без `fail-fast`;
    - файлы Unity (`Assets/**`, `*.meta`, `ProjectSettings/**`) — ещё `tools/unity_meta_check.py`;

@@ -39,6 +39,18 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
+    def test_dispatch_selects_relay_and_invalid_author_fails_status(self):
+        gh = Fake()
+        sid = "2026-01-03_other_M1_abcdef"
+        gh.pr["body"] = f"Session-ID: {sid}\nRelay-Author: Other"
+        event = {"action": "session-log-published", "client_payload": {"session_id": sid}}
+        self.assertEqual(ci.discover(gh, "repository_dispatch", event), [{"number": 7, "sha": "a" * 40}])
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "load_humans", return_value={"alice"}):
+            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "invalid_relay_author")
+        self.assertEqual(gh.updates[-1][1]["state"], "failure")
+        self.assertIn("distinct team members", gh.updates[-1][1]["description"])
+
     def test_workflow_run_uses_current_pr_and_deduplicates_numbers(self):
         gh = Fake()
         run = {"event": "pull_request", "head_sha": "a" * 40,

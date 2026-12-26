@@ -1,5 +1,6 @@
 import base64
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -39,8 +40,58 @@ class GateTests(unittest.TestCase):
                    "body": 'Session-ID: 2026-01-03_person_M1_abcdef'}
         self.log = {"contributor": "person", "finished_at": "2026-01-03T01:00:00Z"}
 
-    def check(self):
-        return gate.check(self.gh, "o/r", "a" * 40, "2026-01-02T00:00:00Z", self.pr)
+    def check(self, **kwargs):
+        return gate.check(self.gh, "o/r", "a" * 40, "2026-01-02T00:00:00Z", self.pr, **kwargs)
+
+    def test_relay_field_ignores_examples_and_detects_ambiguity(self):
+        examples = "> Relay-Author: quoted\n````md\n```\nRelay-Author: x\n````\n  ~~~\nRelay-Author: y\n~~~\n"
+        self.assertIsNone(gate.relay_author(examples))
+        self.assertEqual(gate.relay_author(examples + "Relay-Author:  Foo-Bar  \r\n"), "Foo-Bar")
+        for field in ("Relay-Author: ", "Relay-Author: x\nRelay-Author: x", "Relay-Author:\nRelay-Author: y"):
+            self.assertEqual(gate.relay_author(field), "")
+
+    def test_humans_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "team"
+            path.write_text(" # comment\n\n Alice  # lead\n Bob\nalice\n", encoding="utf-8")
+            self.assertEqual(gate.load_humans(path), {"alice", "bob"})
+
+    def test_relay_requires_distinct_team_members(self):
+        for author, field in (("person", "PERSON"), ("other", "outsider"), ("outsider", "person"),
+                              ("other", ""), ("other", "person\nRelay-Author: person")):
+            self.pr.update(author=author, body=f"Relay-Author: {field}")
+            with self.subTest(author=author, field=field):
+                self.assertEqual(self.check(humans={"person", "other"}), "invalid_relay_author")
+        self.assertFalse(self.gh.calls)
+
+    def test_relay_author_and_inclusive_window(self):
+        self.pr["author"] = "Publisher"
+        self.pr["body"] += "\nRelay-Author: PERSON"
+        with patch.object(gate, "load_humans", return_value={"publisher", "person"}), \
+                patch.object(gate.validator, "validate_publication", return_value=self.log):
+            for stamp in ("2025-12-31T02:00:00+02:00", "2026-01-02T23:00:00Z", "2026-01-04T00:00:00Z"):
+                self.log["finished_at"] = stamp
+                self.assertEqual(self.check(), "accepted")
+            self.log["contributor"] = "Publisher"
+            self.assertEqual(self.check(), "author_mismatch")
+            self.log["contributor"] = "person"
+            for stamp in ("2025-12-30T23:59:59Z", None, "invalid", "2026-01-03"):
+                self.log["finished_at"] = stamp
+                self.assertEqual(self.check(), "old_publication")
+
+    def test_real_validator_rejects_missing_or_invalid_finish(self):
+        self.pr["body"] += "\nRelay-Author: other"
+        for raw in (b'{}', b'{"finished_at":"invalid"}'):
+            with patch.object(gate, "_publication", return_value=raw):
+                self.assertEqual(self.check(humans={"other", "person"}), "old_publication")
+
+    def test_plain_pr_never_needs_team_or_receives_relay_grace(self):
+        self.pr["body"] += "\n~~~\nRelay-Author: someone\n~~~"
+        with patch.object(gate, "load_humans", side_effect=AssertionError), \
+                patch.object(gate.validator, "validate_publication", return_value=self.log):
+            self.assertEqual(self.check(), "accepted")
+            self.log["finished_at"] = "2026-01-02T23:59:59Z"
+            self.assertEqual(self.check(), "old_publication")
 
     def test_flow_template_has_one_unambiguous_session_field(self):
         template = Path(__file__).resolve().parents[1] / ".github/pull_request_template.md"

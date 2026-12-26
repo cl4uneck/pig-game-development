@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Verify a mirror submission, review its contents, then publish it with confirmation."""
+from __future__ import annotations
+
+import sys
+sys.dont_write_bytecode = True
+
+import json
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
+import shlex
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+import relay_common as relay
+import session_pr_gate as gate
+
+
+def unpack(stream, directory):
+    # Copy only regular submission files. Never restore links, modes or ownership.
+    with tarfile.open(fileobj=stream, mode="r|") as archive:
+        for entry in archive:
+            path = PurePosixPath(entry.name)
+            if (path.is_absolute() or ".." in path.parts or "\\" in entry.name or ":" in entry.name
+                    or any(part.endswith((".", " ")) or PureWindowsPath(part).is_reserved() for part in path.parts)):
+                raise ValueError("Unsafe submission path")
+            if entry.isdir():
+                continue
+            allowed = (str(path) in {"manifest.json", "PR_BODY.md", "analytics.bundle"}
+                       or gate.validator.PATH.fullmatch(str(path))
+                       or (path.parts[:1] == ("unity_gate",) and path.suffix.lower() in relay.REPORT_TYPES))
+            if not entry.isfile() or not allowed:
+                raise ValueError("Unexpected submission entry")
+            dest = directory / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(entry) as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out)
+
+
+def download(args, directory):
+    with tempfile.TemporaryFile() as stream:
+        subprocess.run([*args.ssh, args.vps_host, f"tar -cf - -C {args.target} ."],
+                       stdout=stream, check=True)
+        stream.seek(0)
+        unpack(stream, directory)
+
+
+def read_submission(args, directory, team):
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"),
+                          object_pairs_hook=gate.validator.unique_fields)
+    if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
+            or manifest.get("branch") != args.branch or manifest.get("repo") != args.repo
+            or manifest.get("slug") != args.slug or not isinstance(manifest.get("author_handle"), str)
+            or not isinstance(manifest.get("pr_title"), str) or not manifest["pr_title"].strip()
+            or not re.fullmatch("[0-9a-f]{40}", str(manifest.get("head_sha")))):
+        raise ValueError("Invalid or mismatched relay manifest")
+    body = (directory / "PR_BODY.md").read_text(encoding="utf-8")
+    relay.author_from_body(body, manifest["author_handle"], team)
+    return manifest, body
+
+
+def participants(team, author, reviewer):
+    integrator = relay.run(["gh", "api", "user", "--jq", ".login"]).lower()
+    if integrator not in team or integrator == author.lower():
+        raise ValueError("Integrator must be a team member other than the relay author")
+    remaining = team - {integrator, author.lower()}
+    if reviewer is None:
+        if len(remaining) != 1:
+            raise ValueError("Cannot infer a unique reviewer. Specify --reviewer")
+        reviewer = next(iter(remaining))
+    if reviewer.lower() not in remaining:
+        raise ValueError("Reviewer must be a third team member")
+    return integrator, reviewer
+
+
+def publish(args, directory, manifest, body, ref, integrator, reviewer):
+    root = args.repo_root
+    commands = [["git", "push", args.github_remote, f"{ref}:refs/heads/{args.branch}"]]
+    if args.repo == "dev":
+        sid = gate.session_id(body)
+        log = directory / relay.session_path(sid, manifest["author_handle"])
+        if sid != manifest.get("session_id") or not log.is_file():
+            raise ValueError("Missing session log or Session-ID mismatch")
+        relay.run(relay.log_command(log, root, check=True), root)
+        commands.append(relay.log_command(log, root, check=False))
+    if (directory / "analytics.bundle").is_file():
+        commands.append(relay.analytics("import", directory))
+    repo = "cl4uneck/" + relay.REPOS[args.repo]
+    commands.append(["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", args.branch,
+                     "--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md"),
+                     "--reviewer", reviewer])
+    print(json.dumps(manifest, indent=2))
+    print(relay.run(["git", "log", "--stat", f"origin/main..{ref}"], root))
+    print("PR_BODY.md\n" + body)
+    print(f"Integrator: {integrator}\nRelay author: {manifest['author_handle']}\nReviewer: {reviewer}")
+    for command in commands:
+        print(shlex.join(command))
+    if args.dry_run:
+        print("Dry run: no GitHub writes.")
+        return
+    prompt = "Publish branch, session log, and open PR on GitHub? [y/N]: "
+    if not args.yes and input(prompt).strip().lower() not in {"y", "yes"}:
+        print("Cancelled.")
+        return
+    if relay.run(["git", "rev-parse", ref], root) != manifest["head_sha"]:
+        raise ValueError("Relay ref changed during review")
+    for command in commands[:-1]:
+        relay.run(command, root)
+    url = relay.run(commands[-1], root)
+    print("PR URL:", url)
+    match = re.fullmatch(rf"https://github\.com/{repo}/pull/([1-9][0-9]*)/?", url)
+    if not match:
+        raise ValueError("Unexpected gh response. Verify the PR before retrying")
+    print(f"PR #{match[1]}\nHEAD SHA: {manifest['head_sha']}")
+    print(f"{manifest['author_handle']}: use this PR and SHA with the current fence for "
+          f"{manifest.get('flow_task_id') or 'your Flow task'} in the private request:")
+    print('python3 tools/flow.py submit --input "$SUBMIT_REQUEST" --worktree "$TASK_WORKTREE"')
+
+
+def main(argv=None):
+    p = relay.parser(__doc__, staging=False)
+    p.add_argument("--github-remote", default="origin")
+    p.add_argument("--reviewer")
+    p.add_argument("--yes", action="store_true")
+    args = p.parse_args(argv)
+    relay.prepare(args, args.github_remote, staging=False)
+    root = args.repo_root
+    with tempfile.TemporaryDirectory(prefix="pig-relay-") as tmp:
+        directory = Path(tmp)
+        download(args, directory)
+        team = gate.load_humans()
+        manifest, body = read_submission(args, directory, team)
+        integrator, reviewer = participants(team, manifest["author_handle"], args.reviewer)
+        ref = f"refs/relay/{args.branch}"
+        if relay.run(["git", "for-each-ref", "--format=%(refname)", ref], root):
+            raise ValueError("Relay ref already in use")
+        url = f"ssh://{args.vps_host}/srv/pig-mirror/repos/{relay.REPOS[args.repo]}.git"
+        relay.run(["git", "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                   url, f"refs/heads/{args.branch}:{ref}"], root, env=args.git_env)
+        head = None
+        try:
+            head = relay.run(["git", "rev-parse", ref], root)
+            if head != manifest["head_sha"]:
+                raise ValueError("Mirror HEAD does not match manifest")
+            publish(args, directory, manifest, body, ref, integrator, reviewer)
+        finally:
+            relay.run(["git", "update-ref", "-d", ref, *([head] if head else [])], root)
+
+
+if __name__ == "__main__":
+    relay.cli(main)

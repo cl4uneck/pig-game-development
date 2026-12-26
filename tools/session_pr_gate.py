@@ -6,11 +6,14 @@ sys.dont_write_bytecode = True
 
 import base64
 import binascii
+import json
 import re
+from datetime import timedelta
+from pathlib import Path
 
 import session_log_validator as validator
 import session_store
-from review_policy import ts
+from review_policy import HUMANS_PATH, parse_humans, ts
 
 POLICY_PATH = "tools/session_pr_gate.py"
 
@@ -50,9 +53,7 @@ def activation(gh, repo):
     return sha, matches[0]["merged_at"]
 
 
-def session_id(body):
-    """One standalone field in the PR template. Ignore quoted or fenced examples."""
-    found = None
+def unfenced_lines(body):
     fence = None
     for line in (body or "").splitlines():
         if fence:
@@ -63,11 +64,31 @@ def session_id(body):
         if opening:
             marker = opening[1]
             fence = marker[0] + "{" + str(len(marker)) + ",}"
-        elif line.startswith("Session-ID:"):
+        else:
+            yield line
+
+
+def _field(body, prefix):
+    """One standalone field in the PR template. Ignore quoted or fenced examples."""
+    found = None
+    for line in unfenced_lines(body):
+        if line.startswith(prefix):
             if found is not None:
                 return ""  # ambiguous
-            found = line.removeprefix("Session-ID:").strip()
+            found = line.removeprefix(prefix).strip()
     return found
+
+
+def session_id(body):
+    return _field(body, "Session-ID:")
+
+
+def relay_author(body: str) -> str | None:
+    return _field(body, "Relay-Author:")
+
+
+def load_humans(path: Path | None = None) -> set[str]:
+    return parse_humans((path or HUMANS_PATH).read_text(encoding="utf-8"))
 
 
 def _session_head(gh, repo):
@@ -119,7 +140,7 @@ def _publication(gh, repo, sha, sid):
     return raw
 
 
-def check(gh, repo, main_sha, activated, pr):
+def check(gh, repo, main_sha, activated, pr, humans: set[str] | None = None):
     if pr.get("author_type") == "Bot":
         return "exempt_bot"
     created, cutoff = ts(pr.get("created_at")), ts(activated)
@@ -127,6 +148,16 @@ def check(gh, repo, main_sha, activated, pr):
         return "invalid_pr_time"
     if created < cutoff:
         return "exempt_existing"
+    author = str(pr.get("author") or "")
+    relay = relay_author(pr.get("body"))
+    if relay is not None:
+        # A relay requires one explicit author and a different team member as publisher.
+        if not relay:
+            return "invalid_relay_author"
+        team = load_humans() if humans is None else {name.lower() for name in humans}
+        if author.lower() == relay.lower() or not {author.lower(), relay.lower()} <= team:
+            return "invalid_relay_author"
+        author = relay
     sid = session_id(pr.get("body"))
     if not isinstance(sid, str):
         return "missing_session"
@@ -142,11 +173,20 @@ def check(gh, repo, main_sha, activated, pr):
         raw = current if current is not None else published
         if raw is None:
             return "missing_publication"
-        log = validator.validate_publication(path, raw)
-        if str(log["contributor"]).casefold() != str(pr.get("author") or "").casefold():
+        try:
+            log = validator.validate_publication(path, raw)
+        except ValueError:
+            # The strict validator also rejects absent or malformed timestamps.
+            if relay:
+                data = json.loads(raw.decode("utf-8"), object_pairs_hook=validator.unique_fields)
+                if isinstance(data, dict) and not ts(data.get("finished_at")):
+                    return "old_publication"
+            raise
+        if str(log["contributor"]).casefold() != author.casefold():
             return "author_mismatch"
         finished = ts(log.get("finished_at"))
-        if not finished or finished < created:
+        earliest = created - timedelta(hours=72) if relay else created
+        if not finished or finished < earliest:
             return "old_publication"
     except GateUnavailable:
         return "publication_unavailable"
