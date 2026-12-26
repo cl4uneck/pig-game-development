@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from session_events import utc_now, iso
+if __package__:
+    from .session_events import utc_now, iso
+else:
+    from session_events import utc_now, iso
 
 class GitHubError(RuntimeError):
     """Сбой вызова gh (нет gh, сеть, неразобранный ответ)."""

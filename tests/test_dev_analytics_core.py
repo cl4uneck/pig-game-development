@@ -90,7 +90,9 @@ class CoreTests(Sandbox):
             self.assertEqual(log_session.main(["add-event", "--session", str(path), "--type", "claim"]), 0)
             self.assertTrue(session_events.emit_event(dict(type="friction", details=dict(
                 kind="tool", where="test", what="delay")), path))
-            self.assertEqual(log_session.main(["finish", "--session", str(path), "--stop-reason", "done"]), 0)
+            with patch("session_usage.bind", return_value=("not_installed", None)):
+                self.assertEqual(log_session.main(["finish", "--session", str(path), "--stop-reason", "done"]), 0)
+            self.assertEqual(json.loads(path.read_bytes())["t3"], {"status": "not_installed"})
             log_session.validate_log("logs/sessions/" + path.name, path.read_bytes())
         live = self.queue.pending()
         self.assertEqual(len(live), 5)
@@ -192,6 +194,14 @@ class CoreTests(Sandbox):
             store.upsert_events([event(task_id=99)])
             self.assertEqual(store.rebuild_from_sources(fresh)["inserted"], 6)
             self.assertEqual({e["event_id"] for e in normalize(store)}, ids)
+
+    def test_local_session_ids_are_case_insensitive(self):
+        for sid in ("a", "A"):
+            write_json(self.logs / ("first.json" if sid == "a" else "second.json"),
+                       dict(session_id=sid, date="2026-12-11"))
+        rows, diagnostics = collect_session_logs(root=self.root)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("conflict", diagnostics[0]["error"])
 
     def test_real_sessions_read_only(self):
         logs = ROOT / "logs/sessions"
