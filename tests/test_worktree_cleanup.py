@@ -452,24 +452,73 @@ class TestProtections(Base):
                 self.assertIn("не удалось обойти", self.reasons(v))
                 self.assertEqual(report.read_text(encoding="utf-8"), "keep")
 
-    def test_package_changelog_allowed_but_logs_still_block_both_modes(self):
+    def test_unity_package_dry_run_then_apply_in_both_modes(self):
+        for library_only in (False, True):
+            with self.subTest(library_only=library_only):
+                number = 1401 + int(library_only)
+                path = self.make(name=f"wt-{number}", n=number)
+                package = path / wc.LIBRARY_REL / "PackageCache/com.unity.addressables@c0978d16db5d"
+                files = [package / "Editor/BuildReportVisualizer.meta"]
+                for rel in ("CHANGELOG.md", "Runtime/ResourceLocators/ContentCatalogData.cs",
+                            "Editor/BuildReportVisualizer/BuildReportWindow.cs",
+                            "Editor/BuildReportVisualizer/BuildReport Resources/Icons/File.png",
+                            "Runtime/AnalyzeResultData.cs",
+                            "Runtime/Initialization/PackedPlayModeBuildLogs.cs",
+                            "Documentation~/BuildProfileLog.md", "Documentation~/images/build-profile-log.png",
+                            "Documentation~/images/addressables-report-window.png"):
+                    files.extend([package / rel, package / (rel + ".meta")])
+                for file in files:
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("package", encoding="utf-8")
+                cleaner = self.cleaner(library_only=library_only)
+                plan, = cleaner.run([path], apply=False)
+                self.assertEqual(plan.result, "dry-run", plan.reasons)
+                self.assertEqual(plan.action, "remove-library" if library_only else "remove-worktree")
+                self.assertTrue(all(file.is_file() for file in files))
+                result, = cleaner.run([path], apply=True)
+                self.assertEqual(result.result, "removed", (result.reasons, result.detail))
+                self.assertFalse((path / wc.LIBRARY_REL).exists())
+                self.assertEqual(path.exists(), library_only)
+                if library_only:
+                    self.assertEqual((path / "README.md").read_text(encoding="utf-8"), "x\n")
+
+    def test_sensitive_files_inside_package_block_both_modes(self):
         path = self.make()
         package = path / wc.LIBRARY_REL / "PackageCache/com.unity.addressables@c0978d16db5d"
-        package.mkdir()
-        (package / "CHANGELOG.md").write_text("changes", encoding="utf-8")
-        for lib_only in (False, True):
-            v, = self.cleaner(library_only=lib_only).run([path], apply=False)
-            self.assertEqual(v.result, "dry-run", v.reasons)
-        for rel in ("Editor.log", "Player.log.1", "Logs/output.txt", "BuildLog.txt"):
-            log = package / rel
-            log.parent.mkdir(exist_ok=True)
-            log.write_text("keep", encoding="utf-8")
-            for lib_only in (False, True):
-                v, = self.cleaner(library_only=lib_only).run([path], apply=True)
-                self.assertEqual(v.result, "skipped", rel)
-                self.assertIn(rel, self.reasons(v))
-                self.assertTrue(log.is_file())
-            log.unlink()
+        for rel in ("Editor.log", "Player.log.1", "Logs/output.txt", "BuildLog.txt",
+                    "Editor/BuildReportVisualizer/Logs/ContentCatalogData.cs",
+                    "Documentation~/Editor.log.meta", "Reports/data.png", "TestResults/run.xml",
+                    "Runtime/.env.local", "private.key", "UserSettings/prefs.asset", "savegame.sav"):
+            file = package / rel
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("keep", encoding="utf-8")
+            for library_only in (False, True):
+                with self.subTest(rel=rel, library_only=library_only):
+                    cleaner = self.cleaner(library_only=library_only)
+                    for apply in (False, True):
+                        v, = cleaner.run([path], apply=apply)
+                        self.assertEqual(v.result, "skipped")
+                        self.assertIn(rel, self.reasons(v))
+                        self.assertEqual(file.read_text(encoding="utf-8"), "keep")
+            file.unlink()
+
+    def test_cache_path_components_distinguish_logs_from_words(self):
+        root = self.tmp
+        prefix = "game/Library/PackageCache/pkg/"
+        for rel in ("catalog.bin", "Dialog.cs", "TopologyUtil.cs.meta", "Logic/node.bin",
+                    "CHANGELOG.md.meta", "Runtime/ContentCatalogData.cs.meta"):
+            self.assertEqual(wc.ignored_blockers(root, [prefix + rel]), [], rel)
+        for rel in ("Log/output", "EditorLogs/output", "player-prev.LOG.gz", "worker_log_1.txt",
+                    "buildlog.txt", "syslog", "LogFile.txt", "debug-log.json", "editor.log1",
+                    "sessionlog.txt", "LogOutput.txt", "BuildLogs/ContentCatalogData.cs", "Editor.log.1.gz",
+                    "Editor/Reports/Test.cs", "Runtime/Log/CHANGELOG.md", "Editor/run_log/Worker.cs",
+                    "Editor/BuildReportVisualizer/run.log", "Documentation~/screenshot.png",
+                    "CHANGELOG.md.log", "ContentCatalogData.cs.log", "backup/CHANGELOG.md.meta",
+                    "Runtime/secrets.json", "credentials.json", "id_ed25519", "config.vdf", "notes.txt",
+                    "Unity.ulf", "Unity.alf", "auth-token.txt", "UserData/world.dat", "save.bak",
+                    "Checkpoints/state", "Screenshots/frame.png", "Evidence/notes.txt",
+                    "Documentation~/report.json", "Editor/BuildReportVisualizer/BuildReport.txt"):
+            self.assertEqual(wc.ignored_blockers(root, [prefix + rel]), [prefix + rel], rel)
 
     def test_windows_path_normalization(self):
         self.assertTrue(wc._same_path(r"D:\Worktrees\Task", "d:/worktrees/task/", case_insensitive=True))

@@ -52,8 +52,20 @@ CACHE_ROOTS = (
     ("game", "Library"), ("game", "Temp"), ("game", "obj"), ("game", "Obj"),
     (".pytest_cache",), (".mypy_cache",), (".ruff_cache",),
 )
-# Отчёты, логи, резервные копии и результаты тестов защищены всегда, даже внутри кешей.
-PROTECTED_WORDS = ("backup", "report", "result", "log", "checkpoint", "screenshot", "evidence")
+# Явные признаки пользовательских данных имеют приоритет над типом ресурса UPM.
+SENSITIVE_RE = re.compile(
+    r"^(?:\.env(?:\.|$)|config\.vdf$|id_(?:rsa|ed25519|ecdsa)$|\.ssh$|\.aws$|\.npmrc$|\.netrc$)"
+    r"|(?:^|[^a-z])(?:secrets?|credentials?|passwords?|tokens?|user[-_ ]?(?:data|settings)|saves?|savegames?)(?:[^a-z]|$)"
+    r"|\.(?:ulf|alf|key|pem|pfx|p12|keystore|bak|sav|swp|user)$"
+    r"|backup|checkpoint|screenshot|evidence|^(?:personal|notes)(?:\.|$)"
+)
+# Расширения с ротацией и самостоятельные имена каталогов и файлов.
+OUTPUT_RE = re.compile(r"(?:^|\.)(?:logs?|logfiles?|reports?|results?|testresults)(?:\d+)?(?:\.|$)")
+# Составные имена журналов. Catalog, Dialog и Logic не журналы.
+LOG_RE = re.compile(
+    r"(?:^|[^a-z]|build|debug|editor|error|player|sys|unity|session|crash|access|audit|server|client)"
+    r"(?:logs?|logfiles?|logging|logcat|logoutput|logbook)(?:\d+)?(?:[^a-z0-9]|$)")
+CAMEL_LOG_RE = re.compile(r"(?<=[a-z0-9])Log(?:s|File)?(?:[^a-z]|$)")
 IGNORED_WALK_LIMIT = 20000
 LOCKFILE_REL = Path("game") / "Temp" / "UnityLockfile"
 
@@ -300,12 +312,36 @@ def _parts(rel: str) -> tuple[str, ...]:
     return tuple(x for x in rel.replace("\\", "/").split("/") if x)
 
 
+def _package_resource(parts: tuple[str, ...]) -> bool:
+    """Типовые исходники, UI и иллюстрации внутри пакета, включая их .meta."""
+    if len(parts) < 6 or parts[:3] != ("game", "Library", "PackageCache"):
+        return False
+    name = parts[-1].lower().removesuffix(".meta")
+    if parts[-1].endswith(".meta") and "." not in name:  # метаданные каталога
+        return True
+    if parts[4] == "Documentation~":
+        return name.endswith((".md", ".png", ".svg"))
+    return name.endswith((".cs", ".asmdef", ".uxml", ".uss", ".shader")) or (
+        parts[4] == "Editor" and name.endswith(".png") and "Icons" in parts
+    )
+
+
 def _protected_part(parts: tuple[str, ...]) -> bool:
-    # CHANGELOG.md в корне пакета Unity — документация. Проверяем и само имя пакета.
-    if (len(parts) == 5 and parts[:3] == ("game", "Library", "PackageCache")
-            and parts[-1].lower() == "changelog.md"):
-        parts = parts[:-1]
-    return any(w in part.lower() for part in parts for w in PROTECTED_WORDS)
+    resource = _package_resource(parts)
+    for i, raw in enumerate(parts):
+        name = raw.lower().removesuffix(".meta")
+        if SENSITIVE_RE.search(name) or OUTPUT_RE.search(name):
+            return True
+        # Классы BuildLog, AnalyzeResultData и UI BuildReportVisualizer сами по себе
+        # не результаты выполнения. Явные логи и защищённые каталоги проверены выше.
+        if resource and i >= 4 and (i == len(parts) - 1 or name == "logging"):
+            continue
+        if LOG_RE.search(name) or CAMEL_LOG_RE.search(raw):
+            return True
+        if "report" in name or "result" in name:
+            if not resource or i < 4 or name.endswith(("reports", "results")):
+                return True
+    return False
 
 
 def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
