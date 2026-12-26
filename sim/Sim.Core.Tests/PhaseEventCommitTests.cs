@@ -377,6 +377,7 @@ public class PhaseEventCommitTests
     {
         static List<string> Run(ulong seed, int players, StageEventPlayMode mode)
         {
+            var clockMode = mode == StageEventPlayMode.Coop ? PlayMode.OnlineHost : PlayMode.Solo;
             var hostClock = new HostDayClock(CanonicalClock(), new SimTick(start: 12));
             hostClock.Apply(RunFlowInput.LayoutAccepted());
             hostClock.Apply(RunFlowInput.PrologueCompleted());
@@ -389,11 +390,13 @@ public class PhaseEventCommitTests
                 PhaseEventStart feeding = commit.BeginDay(hostClock.Flow.Day, hostClock.TotalTicks, Stage, players, mode)!.Value;
                 log.Add(feeding.ToString());
                 if (feeding.Event != null) scheduler.CompleteEvent(feeding.Event.Id);
-                // Uneven steps, a repeated step result, and a pause in the middle of the day.
+                // Uneven steps, a repeated step result, and an overlay that pauses only solo.
                 var stepSizes = new long[] { 1, 2699, 1, 900, 2000, 3600, 7199, 1, 2700, 2700, 500 };
                 foreach (long size in stepSizes)
                 {
-                    var step = hostClock.Step(PlayMode.Solo, overlayOpen: size == 900 && day % 2 == 0, ticks: size);
+                    bool overlayOpen = size == 900 && day % 2 == 0;
+                    var step = hostClock.Step(clockMode, overlayOpen, ticks: size);
+                    Assert.Equal(overlayOpen && mode == StageEventPlayMode.Solo ? 0 : size, step.AdvancedTicks);
                     foreach (var s in commit.Commit(step, Stage, players, mode))
                     {
                         log.Add(s.ToString());
@@ -418,6 +421,31 @@ public class PhaseEventCommitTests
         Assert.DoesNotContain(first, line => line.Contains("stage1.never", StringComparison.Ordinal));
         string excluded = mode == StageEventPlayMode.Solo ? "stage1.coop_crowd" : "stage1.solo_whisper";
         Assert.DoesNotContain(first, line => line.Contains(excluded, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(5)]
+    public void InvalidDestination_RejectsTheWholeStepBeforeSelection(int destination)
+    {
+        var rng = new Pcg32(23, 1);
+        var scheduler = new StageEventScheduler(rng);
+        scheduler.Register(Weighted("stage1.call", 1, "inspection"));
+        var commit = new PhaseEventCommit(scheduler);
+        commit.BeginDay(1, 0, Stage, 1, StageEventPlayMode.Solo);
+        ulong before = rng.State;
+        var inspection = new DayPhaseEdge(10, DayPhase.Feeding, DayPhase.Inspection);
+        var invalid = new DayPhaseEdge(20, DayPhase.Inspection, (DayPhase)destination);
+
+        Assert.Throws<ArgumentOutOfRangeException>("edges", () =>
+            commit.Commit(new[] { inspection, invalid }, 20, 20, Stage, 1, StageEventPlayMode.Solo));
+        Assert.Single(commit.DayLog);
+        Assert.False(commit.IsCommitted(DayPhase.Inspection));
+        Assert.Equal(0, scheduler.GetDayCount("stage1.call"));
+        Assert.Equal(before, rng.State);
+
+        var retry = commit.Commit(DayPhaseEdges.Collect(ShortClock(), 0, 20), 20, 20, Stage, 1, StageEventPlayMode.Solo);
+        Assert.Equal(new string?[] { "stage1.call", null }, retry.Select(Id));
     }
 
     [Fact]

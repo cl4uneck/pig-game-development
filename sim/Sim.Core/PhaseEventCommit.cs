@@ -151,7 +151,7 @@ namespace Sim.Core
         /// <param name="totalTicks">Absolute simulation tick at the end of the step.</param>
         /// <returns>Newly committed boundaries only; an empty list when every boundary repeats.</returns>
         /// <exception cref="InvalidOperationException">No day is open.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">An edge lies after the step end or before tick 0.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">An edge has an unknown destination phase or a tick outside (0, elapsedDayTicks].</exception>
         public IReadOnlyList<PhaseEventStart> Commit(
             IReadOnlyList<DayPhaseEdge> edges,
             long elapsedDayTicks,
@@ -170,7 +170,13 @@ namespace Sim.Core
             // Validate the whole step first so a bad edge leaves the ledger untouched.
             for (int i = 0; i < edges.Count; i++)
             {
-                long edgeTick = edges[i].Tick;
+                DayPhaseEdge edge = edges[i];
+                int destination = (int)edge.To;
+                if (destination < 0 || destination >= PhaseCount)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(edges), $"Unknown destination phase {destination} at edge {i}.");
+                }
+                long edgeTick = edge.Tick;
                 if (edgeTick <= 0 || edgeTick > elapsedDayTicks)
                 {
                     throw new ArgumentOutOfRangeException(nameof(edges), $"Edge tick {edgeTick} is outside (0, {elapsedDayTicks}].");
