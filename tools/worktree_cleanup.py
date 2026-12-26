@@ -32,6 +32,7 @@ import argparse
 import json
 import ntpath
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -63,8 +64,10 @@ SENSITIVE_RE = re.compile(
 OUTPUT_RE = re.compile(r"(?:^|\.)(?:logs?|logfiles?|reports?|results?|testresults)(?:\d+)?(?:\.|$)")
 # Составные имена журналов. Catalog, Dialog и Logic не журналы.
 LOG_RE = re.compile(
-    r"(?:^|[^a-z]|build|debug|editor|error|player|sys|unity|session|crash|access|audit|server|client)"
+    r"(?:^|[^a-z]|build|debug|editor|error|player|sys|unity|session|crash|access|audit|server|client|console|output|test)"
     r"(?:logs?|logfiles?|logging|logcat|logoutput|logbook)(?:\d+)?(?:[^a-z0-9]|$)")
+# Для файлов данных учитываем и произвольный префикс без границы CamelCase.
+DATA_LOG_RE = re.compile(r"(?<!cata)(?<!dia)(?<!change)logs?\d*\.(?:txt|jsonl?|csv|xml|gz|zip|out)(?:\.|$)")
 CAMEL_LOG_RE = re.compile(r"(?<=[a-z0-9])Log(?:s|File)?(?:[^a-z]|$)")
 IGNORED_WALK_LIMIT = 20000
 LOCKFILE_REL = Path("game") / "Temp" / "UnityLockfile"
@@ -137,6 +140,29 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
+def _process_output(args: list[str]) -> list[str] | None:
+    try:
+        rc, out, err = run(args, timeout=60)
+    except UnicodeError:
+        return None
+    if rc != 0 or err or not out.endswith("\n"):
+        return None
+    return out[:-1].split("\n")
+
+
+def _valid_cwd(cwd: str) -> bool:
+    # lsof может экранировать спецсимволы. Не сравниваем неоднозначный путь с worktree.
+    return (cwd.startswith("/") and not cwd.startswith("//") and posixpath.normpath(cwd) == cwd
+            and "\\" not in cwd and cwd.isprintable())
+
+
+def _parse_pid(raw: str) -> int | None:
+    if not re.fullmatch(r"[0-9]{1,10}", raw):
+        return None
+    pid = int(raw)
+    return pid if pid <= 2**31 - 1 else None
+
+
 def process_snapshot() -> list[dict] | None:
     """Список процессов `{pid, cmd, cwd|None}`; `None`, если надёжно перечислить нельзя."""
     procs: list[dict] = []
@@ -144,28 +170,35 @@ def process_snapshot() -> list[dict] | None:
         # Win32_Process не предоставляет рабочий каталог (cwd) процессов; без проверки cwd
         # возможен пропуск терминалов и утилит внутри worktree — безопасный отказ (fail-closed).
         return None
-    rc, out, _ = run(["ps", "-axo", "pid=,command="], timeout=60)
-    if rc != 0 or not out.strip():
+    lines = _process_output(["ps", "-axww", "-o", "pid=,stat=,command="])
+    if not lines:
         return None
+    # Сам очиститель должен быть в полном списке. -ww исключает обрезку по ширине терминала.
+    own_pid = os.getpid()
+    commands: dict[int, str] = {}
+    for line in lines:
+        parts = line.split(None, 2)
+        if len(parts) != 3 or not re.fullmatch(r"[A-Z][+<NslLWEV>AX-]*", parts[1]) or not parts[2].strip():
+            return None
+        pid = _parse_pid(parts[0])
+        if pid is None or pid in commands:
+            return None
+        commands[pid] = parts[2]
+    if own_pid not in commands or len(commands) < 2:
+        return None
+    del commands[own_pid]
     procfs = Path("/proc/self/cwd").exists()
     cwds = {} if procfs else lsof_cwds()
     if cwds is None:
         return None
-    own_pid = os.getpid()
-    for line in out.splitlines():
-        parts = line.strip().split(None, 1)
-        if not parts or not parts[0].isdigit():
-            return None
-        pid = int(parts[0])
-        if pid == own_pid:
-            continue
+    for pid, cmd in commands.items():
         cwd = cwds.get(pid)
         if procfs:
             try:
                 cwd = os.readlink(f"/proc/{pid}/cwd")
             except OSError:
                 cwd = None
-        if not cwd or not os.path.isabs(cwd):
+        if not cwd or not _valid_cwd(cwd):
             # Между ps и чтением cwd процесс мог завершиться (включая сам ps).
             # Сигнал 0 только проверяет PID. Отказ в доступе не доказывает выход.
             cwd = None
@@ -176,22 +209,27 @@ def process_snapshot() -> list[dict] | None:
                     continue
                 except OSError:
                     pass
-        procs.append({"pid": pid, "cmd": parts[1] if len(parts) > 1 else "", "cwd": cwd})
-    return procs
+        procs.append({"pid": pid, "cmd": cmd, "cwd": cwd})
+    return procs or None
 
 
 def lsof_cwds() -> dict[int, str] | None:
     """Рабочие каталоги процессов через `lsof`; `None` — снимок недостоверен."""
-    rc, out, _ = run(["lsof", "-a", "-d", "cwd", "-Fpn"], timeout=60)
-    if rc not in (0, 1) or not out.strip():
-        return None  # lsof нет, упал или ничего не вернул: рабочие каталоги неизвестны
+    lines = _process_output(["lsof", "-a", "-d", "cwd", "-Fpn"])
+    if not lines:
+        return None
     cwds: dict[int, str] = {}
-    pid = 0
-    for line in out.splitlines():
-        if line.startswith("p") and line[1:].isdigit():
-            pid = int(line[1:])
-        elif line.startswith("n") and pid:
-            cwds[pid] = line[1:]
+    records = iter(lines)
+    for header in records:
+        pid = _parse_pid(header[1:]) if header.startswith("p") else None
+        if pid is None or pid in cwds:
+            return None
+        field = next(records, "")
+        if field == "fcwd":  # некоторые версии lsof включают дескриптор и без -Ff
+            field = next(records, "")
+        if not field.startswith("n") or not _valid_cwd(field[1:]):
+            return None
+        cwds[pid] = field[1:]
     return cwds
 
 
@@ -237,17 +275,21 @@ def processes_using(path: Path, snapshot: list[dict] | None = None, *,
     patterns = [_cmdline_pattern(v, case_insensitive=case_insensitive) for v in variants]
     found = []
     incomplete = False
+    seen = set()
     for p in procs:
         if p["pid"] == os.getpid():
             continue
         cwd = p.get("cwd")
-        if not cwd:
+        cmd = p.get("cmd") or ""
+        if (p["pid"] in seen or not cmd.strip() or not cwd
+                or not (_valid_cwd(cwd) or (case_insensitive and ntpath.isabs(cwd)))):
             incomplete = True
+        seen.add(p["pid"])
         in_cwd = bool(cwd) and any(_is_same_or_parent(v, cwd, case_insensitive=case_insensitive) for v in variants)
-        if in_cwd or any(pt.search(p["cmd"]) for pt in patterns):
+        if in_cwd or any(pt.search(cmd) for pt in patterns):
             # Аргументы процесса не выводим: в них могут быть токены. Только PID и тип совпадения.
             found.append(f"pid {p['pid']} ({'cwd' if in_cwd else 'командная строка'})")
-    if not found and incomplete:
+    if not found and (incomplete or not seen):
         return None
     return found
 
@@ -312,6 +354,65 @@ def _parts(rel: str) -> tuple[str, ...]:
     return tuple(x for x in rel.replace("\\", "/").split("/") if x)
 
 
+def _known_package_files() -> frozenset[str]:
+    """Штатные файлы с неоднозначными именами в версиях из game/Packages/packages-lock.json.
+
+    Сверять при обновлении зависимостей. Исключения только для полных путей, без
+    масок на каталог, расширение или версию. Соседние файлы проверяются как обычно.
+    """
+    files: set[str] = set()
+
+    def add(package: str, *paths: str, meta: bool = True) -> None:
+        for path in paths:
+            files.add(f"{package}/{path}")
+            if meta:
+                files.add(f"{package}/{path}.meta")
+
+    add("com.unity.pipeline@5d81101b7228", "Runtime/Common/RotatingFileBackup.cs")
+    add("com.rlabrecque.steamworks.net@f995a13a7c90", "Runtime/autogen/isteamscreenshots.cs",
+        "Runtime/types/SteamScreenshots/ScreenshotHandle.cs")
+    add("com.rlabrecque.steamworks.net@f995a13a7c90", "Runtime/types/SteamScreenshots.meta", meta=False)
+    add("com.unity.shadergraph@d526115bb944", "Documentation~/images/sg-save-icon.png", meta=False)
+    add("com.unity.localization@5ae578344e19",
+        *(f"Documentation~/images/GoogleAuth_Credentials{i}.png" for i in (1, 2, 3)), meta=False)
+
+    inputs = "com.unity.inputsystem@9d7289d89f9f"
+    theme = "InputSystem/Editor/AssetEditor/PackageResources/personal"
+    add(inputs, "Documentation~/save-load-rebinds.md", theme + ".meta", meta=False)
+    add(inputs, *(f"{theme}/{name}.png" for name in (
+        "actionTreeBackground", "actionTreeBackgroundWithoutBorder", "foldoutBackground", "propertiesBackground")))
+
+    scripting = "com.unity.visualscripting@f7fc8a0b602c"
+    add(scripting, "Documentation~/snippets/vs-save-script.md", "Documentation~/vs-create-restore-backups.md",
+        "Editor/VisualScripting.Core/Windows/BackupWindow.meta", meta=False)
+    add(scripting, "Editor/SettingsProvider/ProjectSettings/BackupSettings.cs",
+        "Editor/VisualScripting.Core/Utilities/BackupUtility.cs",
+        "Editor/VisualScripting.Core/Utilities/VSBackupUtility.cs",
+        "Editor/VisualScripting.Core/Windows/BackupWindow/BackupPage.cs",
+        "Editor/VisualScripting.Core/Windows/UpdateWizard/UpdateBackupPage.cs")
+
+    pipeline = "com.unity.render-pipelines.core@cdeabe1348fc"
+    add(pipeline, "Tests/Editor/ShaderStripping/Results.meta", meta=False)
+    add(pipeline, *(f"Tests/Editor/ShaderStripping/Results/{name}.json" for name in (
+        "UI_Default_0_0", "UI_Default_Sprites_Default_5_0", "UI_Default_Sprites_Default_5_0.5")))
+    add(pipeline, *(f"Tests/Editor/RenderPipeline/SettingsStrippingResults/{name}.json" for name in (
+        "KeepAStripper_RemoveAStripper_A_B_C", "PrivateCtorAStripper_A_B_C", "RemoveAStripper_A_B_C",
+        "WrongStripper_A_B_C", "no_strippers_active_A_B_C", "no_strippers_active_no_settings")))
+
+    framework = "com.unity.test-framework@bd7f943e9647"
+    for suffix, index in (("", "5"), ("_Solution", "5s")):
+        sample = f"Samples~/5_AssertingLogs{suffix}"
+        add(framework, f"{sample}/.sample.json", meta=False)
+        for folder, source in (("MyExercise_", "MyLoggingClass"), ("Tests_", "MyLoggingClassTests")):
+            name = folder + index
+            add(framework, f"{sample}/{name}.meta", meta=False)
+            add(framework, f"{sample}/{name}/{name}.asmdef", f"{sample}/{name}/{source}.cs")
+    return frozenset(files)
+
+
+KNOWN_PACKAGE_FILES = _known_package_files()
+
+
 def _package_resource(parts: tuple[str, ...]) -> bool:
     """Типовые исходники, UI и иллюстрации внутри пакета, включая их .meta."""
     if len(parts) < 6 or parts[:3] != ("game", "Library", "PackageCache"):
@@ -327,10 +428,12 @@ def _package_resource(parts: tuple[str, ...]) -> bool:
 
 
 def _protected_part(parts: tuple[str, ...]) -> bool:
+    if parts[:3] == ("game", "Library", "PackageCache") and "/".join(parts[3:]) in KNOWN_PACKAGE_FILES:
+        return False
     resource = _package_resource(parts)
     for i, raw in enumerate(parts):
         name = raw.lower().removesuffix(".meta")
-        if SENSITIVE_RE.search(name) or OUTPUT_RE.search(name):
+        if SENSITIVE_RE.search(name) or OUTPUT_RE.search(name) or DATA_LOG_RE.search(name):
             return True
         # Классы BuildLog, AnalyzeResultData и UI BuildReportVisualizer сами по себе
         # не результаты выполнения. Явные логи и защищённые каталоги проверены выше.

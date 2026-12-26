@@ -69,7 +69,7 @@ class Base(unittest.TestCase):
         g(self.repo, "push", "-u", "origin", "main")
         self.gh = FakeGh()
         self.flow = FakeFlow()
-        self.procs = []
+        self.procs = [{"pid": os.getpid() + 1, "cmd": "sh", "cwd": str(self.tmp)}]
         self.cwd = self.tmp
 
     def tearDown(self):
@@ -119,7 +119,7 @@ class Base(unittest.TestCase):
 class TestProcessSnapshot(unittest.TestCase):
     @mock.patch.object(wc, "_is_windows", return_value=False)
     @mock.patch.object(wc.os, "getpid", return_value=10)
-    @mock.patch.object(wc, "run", return_value=(0, "10 cleanup\n11 zsh\n12 ps\n13 sh\n", ""))
+    @mock.patch.object(wc, "run", return_value=(0, "10 S cleanup\n11 S zsh\n12 R ps\n13 S sh\n", ""))
     def test_missing_cwd_requires_confirmed_exit(self, _run, _pid, _windows):
         for procfs in (True, False):
             with (
@@ -138,7 +138,33 @@ class TestProcessSnapshot(unittest.TestCase):
     def test_own_pid_is_ignored_even_when_its_cwd_is_missing(self):
         path = Path.cwd()
         own = {"pid": os.getpid(), "cmd": str(path), "cwd": None}
-        self.assertEqual(wc.processes_using(path, [own]), [])
+        other = {"pid": os.getpid() + 1, "cmd": "sh", "cwd": "/elsewhere"}
+        self.assertEqual(wc.processes_using(path, [own, other]), [])
+        self.assertIsNone(wc.processes_using(path, [own]))
+        self.assertIsNone(wc.processes_using(path, []))
+
+    @mock.patch.object(wc, "_is_windows", return_value=False)
+    @mock.patch.object(wc.os, "getpid", return_value=10)
+    @mock.patch.object(Path, "exists", return_value=False)
+    def test_process_sources_must_be_complete_and_unambiguous(self, *_):
+        ps = "10 S cleanup\n11 Ss shell\n"
+        cwd = "p11\nfcwd\nn/elsewhere\n"
+        with mock.patch.object(wc, "run", side_effect=[(0, ps, ""), (0, cwd, "")]) as run:
+            self.assertEqual(wc.process_snapshot(), [{"pid": 11, "cmd": "shell", "cwd": "/elsewhere"}])
+            self.assertIn("-axww", run.call_args_list[0].args[0])
+        for broken in ("11 S shell\n", "10 S cleanup\n", "10 S cleanup\n11 S\n",
+                       ps + "12 Zsh name\n", ps + "11 S duplicate\n", ps + "9999999999 S shell\n", ps + "bad row\n"):
+            with self.subTest(ps=broken), mock.patch.object(wc, "run", side_effect=[(0, broken, ""), (0, cwd, "")]):
+                self.assertIsNone(wc.process_snapshot())
+        for broken in (cwd + cwd, cwd + "n/other\n", cwd + "p12\n", "n/orphan\n", "p11\nf1\nn/other\n",
+                       "p11\nnpermission denied\n", "p11\nn/other/../target\n", "p11\nn//target\n",
+                       "p11\nn/escaped\\012name\n", "p11\nn/path\x00\n"):
+            with self.subTest(cwd=broken), mock.patch.object(wc, "run", return_value=(0, broken, "")):
+                self.assertIsNone(wc.lsof_cwds())
+        error = UnicodeDecodeError("utf8", b"\xff", 0, 1, "invalid")
+        for rows in ([(0, ps, "partial")], [(0, ps, ""), (0, cwd, "warning")], [error], [(0, ps, ""), error]):
+            with self.subTest(rows=rows), mock.patch.object(wc, "run", side_effect=rows):
+                self.assertIsNone(wc.process_snapshot())
 
 
 class TestProtections(Base):
@@ -241,7 +267,7 @@ class TestProtections(Base):
 
     def test_missing_slug_skips(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: None, cwd=self.cwd, flow=self.flow)
+        c = wc.Cleaner(self.gh, snapshot=lambda: list(self.procs), slug_of=lambda _c: None, cwd=self.cwd, flow=self.flow)
         self.assertIn("GitHub-репозиторий", self.reasons(c.evaluate(path)))
 
     def test_dirty_tracked_and_untracked_block(self):
@@ -386,7 +412,7 @@ class TestProtections(Base):
 
     def test_foreign_origin_repository_skips_before_fetch(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "someone/else", cwd=self.cwd, flow=self.flow)
+        c = wc.Cleaner(self.gh, snapshot=lambda: list(self.procs), slug_of=lambda _c: "someone/else", cwd=self.cwd, flow=self.flow)
         v = c.evaluate(path, fresh=True)
         self.assertIn("не репозиторий очереди", self.reasons(v))
         self.assertEqual(c._fetched, {})  # fetch не выполнялся
@@ -452,6 +478,47 @@ class TestProtections(Base):
                 self.assertIn("не удалось обойти", self.reasons(v))
                 self.assertEqual(report.read_text(encoding="utf-8"), "keep")
 
+    def test_unreliable_process_sources_preserve_cache_in_both_modes(self):
+        path = self.make()
+        own = os.getpid()
+        peer = own + 1
+        ps = f"{own} S cleanup\n{peer} S shell\n"
+        cwd = f"p{peer}\nn/elsewhere\n"
+        for listing, dirs in ((f"{peer} S shell\n", cwd), (ps, f"p{peer}\nn{path}\n" + cwd)):
+            def source(args, **kwargs):
+                return 0, {"ps": listing, "lsof": dirs}[args[0]], ""
+
+            def snapshot():
+                with (mock.patch.object(wc, "_is_windows", return_value=False),
+                      mock.patch.object(Path, "exists", return_value=False),
+                      mock.patch.object(wc, "run", side_effect=source)):
+                    return wc.process_snapshot()
+
+            for library_only in (False, True):
+                cleaner = self.cleaner(library_only)
+                cleaner.snapshot = snapshot
+                for apply in (False, True):
+                    v, = cleaner.run([path], apply=apply)
+                    self.assertEqual(v.result, "skipped")
+                    self.assertIn("проверить процессы", self.reasons(v))
+                    self.assertTrue((path / wc.LIBRARY_REL / "PackageCache/a.bin").is_file())
+
+    def test_compound_logs_preserved_in_library_and_package(self):
+        path = self.make()
+        for prefix in ("", "PackageCache/com.unity.addressables@c0978d16db5d/"):
+            for name in ("outputlog.txt", "consolelog.txt", "OUTPUTLOG.TXT", "cOnSoLeLoG.txt.1"):
+                file = path / wc.LIBRARY_REL / (prefix + name)
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"keep")
+                for library_only in (False, True):
+                    for apply in (False, True):
+                        with self.subTest(file=file, library_only=library_only, apply=apply):
+                            v, = self.cleaner(library_only).run([path], apply=apply)
+                            self.assertEqual(v.result, "skipped")
+                            self.assertIn(name, self.reasons(v))
+                            self.assertEqual(file.read_bytes(), b"keep")
+                file.unlink()
+
     def test_unity_package_dry_run_then_apply_in_both_modes(self):
         for library_only in (False, True):
             with self.subTest(library_only=library_only):
@@ -467,6 +534,19 @@ class TestProtections(Base):
                             "Documentation~/BuildProfileLog.md", "Documentation~/images/build-profile-log.png",
                             "Documentation~/images/addressables-report-window.png"):
                     files.extend([package / rel, package / (rel + ".meta")])
+                for rel in (
+                    "com.unity.test-framework@bd7f943e9647/Samples~/5_AssertingLogs/.sample.json",
+                    "com.unity.test-framework@bd7f943e9647/Samples~/5_AssertingLogs_Solution/Tests_5s.meta",
+                    "com.unity.pipeline@5d81101b7228/Runtime/Common/RotatingFileBackup.cs.meta",
+                    "com.unity.inputsystem@9d7289d89f9f/Documentation~/save-load-rebinds.md",
+                    "com.unity.inputsystem@9d7289d89f9f/InputSystem/Editor/AssetEditor/PackageResources/personal.meta",
+                    "com.unity.localization@5ae578344e19/Documentation~/images/GoogleAuth_Credentials1.png",
+                    "com.unity.shadergraph@d526115bb944/Documentation~/images/sg-save-icon.png",
+                    "com.unity.visualscripting@f7fc8a0b602c/Documentation~/vs-create-restore-backups.md",
+                    "com.rlabrecque.steamworks.net@f995a13a7c90/Runtime/types/SteamScreenshots/ScreenshotHandle.cs",
+                    "com.unity.render-pipelines.core@cdeabe1348fc/Tests/Editor/ShaderStripping/Results/UI_Default_0_0.json",
+                ):
+                    files.append(package.parent / rel)
                 for file in files:
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_text("package", encoding="utf-8")
@@ -502,14 +582,28 @@ class TestProtections(Base):
                         self.assertEqual(file.read_text(encoding="utf-8"), "keep")
             file.unlink()
 
+    def test_package_exceptions_do_not_cover_other_paths_or_revisions(self):
+        prefix = "game/Library/PackageCache/"
+        for rel in (
+            "com.unity.test-framework@bd7f943e9647/Samples~/5_AssertingLogs/outputlog.txt",
+            "com.unity.test-framework@bd7f943e9647/Samples~/5_AssertingLogs/other.json",
+            "com.unity.pipeline@other/Runtime/Common/RotatingFileBackup.cs",
+            "com.unity.pipeline@5d81101b7228/Runtime/Common/RotatingFileBackup.cs.bak",
+            "com.unity.inputsystem@9d7289d89f9f/InputSystem/Editor/AssetEditor/PackageResources/personal/photo.png",
+            "com.unity.localization@5ae578344e19/Documentation~/images/GoogleAuth_Credentials4.png",
+            "com.unity.render-pipelines.core@cdeabe1348fc/Tests/Editor/ShaderStripping/Results/run.json",
+            "com.unity.shadergraph@d526115bb944/Documentation~/backup/sg-save-icon.png",
+        ):
+            self.assertEqual(wc.ignored_blockers(self.tmp, [prefix + rel]), [prefix + rel], rel)
+
     def test_cache_path_components_distinguish_logs_from_words(self):
         root = self.tmp
         prefix = "game/Library/PackageCache/pkg/"
-        for rel in ("catalog.bin", "Dialog.cs", "TopologyUtil.cs.meta", "Logic/node.bin",
+        for rel in ("catalog.bin", "Dialog.cs", "DIALOG.TXT", "ContentCatalog.json", "CHANGELOG.txt", "TopologyUtil.cs.meta", "Logic/node.bin",
                     "CHANGELOG.md.meta", "Runtime/ContentCatalogData.cs.meta"):
             self.assertEqual(wc.ignored_blockers(root, [prefix + rel]), [], rel)
         for rel in ("Log/output", "EditorLogs/output", "player-prev.LOG.gz", "worker_log_1.txt",
-                    "buildlog.txt", "syslog", "LogFile.txt", "debug-log.json", "editor.log1",
+                    "buildlog.txt", "streamlog.jsonl", "WORKERLOG.TXT", "syslog", "LogFile.txt", "debug-log.json", "editor.log1",
                     "sessionlog.txt", "LogOutput.txt", "BuildLogs/ContentCatalogData.cs", "Editor.log.1.gz",
                     "Editor/Reports/Test.cs", "Runtime/Log/CHANGELOG.md", "Editor/run_log/Worker.cs",
                     "Editor/BuildReportVisualizer/run.log", "Documentation~/screenshot.png",
@@ -568,15 +662,9 @@ class TestProtections(Base):
         self.assertNotIn("FAKE_VALUE", json.dumps(v.to_json(), ensure_ascii=False))
 
     def test_lsof_failure_or_empty_output_is_unreliable(self):
-        real = wc.run
-        try:
-            for rc, out in ((1, ""), (2, "p1\nn/x\n"), (127, "")):
-                wc.run = lambda *_a, _rc=rc, _out=out, **_k: (_rc, _out, "")
+        for rc, out in ((0, ""), (1, "p7\nn/some/dir\n"), (2, "p1\nn/x\n"), (127, "")):
+            with mock.patch.object(wc, "run", return_value=(rc, out, "")):
                 self.assertIsNone(wc.lsof_cwds())
-            wc.run = lambda *_a, **_k: (1, "p7\nn/some/dir\n", "")  # частичный вывод при коде 1 допустим
-            self.assertEqual(wc.lsof_cwds(), {7: "/some/dir"})
-        finally:
-            wc.run = real
 
     @unittest.skipIf(os.name == "nt", "символические ссылки")
     def test_symlink_to_protected_or_other_worktree_blocked(self):
@@ -608,7 +696,7 @@ class TestProtections(Base):
 
     def test_path_outside_base_is_blocked(self):
         path = self.make()
-        c = wc.Cleaner(self.gh, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.cwd, base=self.tmp / "elsewhere", flow=self.flow)
+        c = wc.Cleaner(self.gh, snapshot=lambda: list(self.procs), slug_of=lambda _c: "o/r", cwd=self.cwd, base=self.tmp / "elsewhere", flow=self.flow)
         self.assertIn("вне каталога worktree", self.reasons(c.evaluate(path)))
 
     def test_process_started_after_network_checks_blocks_removal(self):
@@ -736,7 +824,7 @@ class TestCli(Base):
         real_init = wc.Cleaner.__init__
 
         def init(s, gh=None, library_only=False, base=None, **_kw):
-            real_init(s, gh, library_only, snapshot=lambda: [], slug_of=lambda _c: "o/r", cwd=self.tmp, base=base, flow=self.flow)
+            real_init(s, gh, library_only, snapshot=lambda: list(self.procs), slug_of=lambda _c: "o/r", cwd=self.tmp, base=base, flow=self.flow)
 
         wc.Cleaner.__init__ = init
         try:
