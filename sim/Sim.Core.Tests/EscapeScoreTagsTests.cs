@@ -423,6 +423,69 @@ public class EscapeScoreTagsTests
         Assert.Single(journal.Entries);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecreatedTags_SameWriterAndRunNumber_DoNotAwardScoreAgain(bool replayLostLife)
+    {
+        var journal = new PartyJournal();
+        var writer = new RunEndJournalWriter(journal);
+        var original = new EscapeScoreTags(writer, 1, "breed.large_white", 1.0);
+        var commit = new EscapeAttemptCommit(new RngStreams(12));
+        var died = commit.Commit(StartDay(), attemptId: 1);
+        original.Process(died, freeSiblingCount: 1);
+        var resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+        var escaped = commit.Commit(resumed, attemptId: 2);
+        var first = original.Process(escaped, freeSiblingCount: 0);
+        Assert.True(first.JournalRecorded);
+
+        var restored = new EscapeScoreTags(writer, 1, "breed.large_white", 1.0);
+        var repeat = restored.Process(replayLostLife ? died : escaped, freeSiblingCount: 1);
+
+        Assert.True(repeat.IsDuplicate);
+        Assert.True(repeat.Ignored);
+        Assert.True(repeat.RunEnded);
+        Assert.False(repeat.JournalRecorded);
+        Assert.Same(first.JournalEntry, repeat.JournalEntry);
+        Assert.Equal(0, repeat.Points);
+        Assert.Empty(restored.Tags);
+        Assert.Single(journal.Entries);
+    }
+
+    [Fact]
+    public void ReplayWithRedelivery_PreservesTagsJournalAndRandomStreams()
+    {
+        static (EscapeScoreTags Tags, byte[] State) Play(bool redeliver)
+        {
+            var streams = new RngStreams(12);
+            var commit = new EscapeAttemptCommit(streams);
+            var journal = new PartyJournal();
+            var tags = NewTags(journal, "breed.large_white", 1.0, out _);
+            var died = commit.Commit(StartDay(), attemptId: 1);
+            tags.Process(died, freeSiblingCount: 1);
+            var resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+            if (redeliver)
+            {
+                // The sibling has already taken over and the free pool is now empty.
+                Assert.Equal(0, tags.Process(died, freeSiblingCount: 0).Points);
+                Assert.Equal(0, tags.Process(commit.Commit(resumed, attemptId: 1), freeSiblingCount: 0).Points);
+                Assert.True(journal.IsEmpty);
+            }
+
+            var escaped = commit.Commit(resumed, attemptId: 2);
+            tags.Process(escaped, freeSiblingCount: 0);
+            Assert.Equal(RunOutcome.Escape, Assert.Single(journal.Entries).Outcome);
+            return (tags, streams.ExportState());
+        }
+
+        var baseline = Play(false);
+        var replay = Play(true);
+        Assert.Equal(baseline.State, replay.State);
+        Assert.Equal(baseline.Tags.Tags.Select(t => (t.Kind, t.Breakdown)),
+            replay.Tags.Tags.Select(t => (t.Kind, t.Breakdown)));
+        Assert.Equal(baseline.Tags.JournalEntry!.Score, replay.Tags.JournalEntry!.Score);
+    }
+
     [Fact]
     public void RejectedCrossing_CreatesNoPointsOrTag()
     {

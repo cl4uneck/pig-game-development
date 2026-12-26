@@ -51,7 +51,7 @@ namespace Sim.Core
         /// <summary>Tag created by this event; null for duplicate and ignored events.</summary>
         public EscapeScoreTag? Tag { get; }
 
-        /// <summary>Final tag of the run once it has ended; null while the run is still open.</summary>
+        /// <summary>Final tag created here, if any. Replaying a run already in the journal creates none.</summary>
         public EscapeScoreTag? FinalTag { get; }
 
         /// <summary>Single journal entry of the ended run; null until TryRecord records the run end.</summary>
@@ -91,6 +91,8 @@ namespace Sim.Core
         public const double M3GenerationMultiplier = 1.0;
         public const double M3TraitMultiplier = 1.0;
 
+        // Only Died needs a roster in solo play. Escape takes priority in RunEndEvaluator.
+        private static readonly RunParticipant[] SoloDeath = { RunParticipant.Dead };
         private readonly RunEndJournalWriter _writer;
         private readonly RunScoringCalculator _calculator;
         private readonly string _breedId;
@@ -104,7 +106,7 @@ namespace Sim.Core
         public int RunNumber { get; }
         public string BreedId => _breedId;
         public double BreedScoreMult => _breedScoreMult;
-        public bool RunEnded => _finalTag != null;
+        public bool RunEnded => _entry != null;
         public EscapeScoreTag? FinalTag => _finalTag;
         public PartyJournalEntry? JournalEntry => _entry;
 
@@ -136,17 +138,7 @@ namespace Sim.Core
         /// the final Escape tag.
         /// </summary>
         public EscapeScoreTagUpdate Process(EscapeAttemptCommitResult commitResult, int freeSiblingCount)
-        {
-            if (commitResult == null) throw new ArgumentNullException(nameof(commitResult));
-            if (freeSiblingCount < 0) throw new ArgumentOutOfRangeException(nameof(freeSiblingCount));
-
-            IReadOnlyList<RunParticipant> participants = commitResult.Attempt.HasValue
-                ? new[] { commitResult.Attempt.Value.Outcome == EscapeAttemptOutcome.Escaped
-                    ? RunParticipant.Alive
-                    : RunParticipant.Dead }
-                : Array.Empty<RunParticipant>();
-            return Process(commitResult, freeSiblingCount, participants);
-        }
+            => Process(commitResult, freeSiblingCount, SoloDeath);
 
         /// <summary>
         /// Processes the actual result of <see cref="EscapeAttemptCommit.Commit"/> using the
@@ -166,7 +158,7 @@ namespace Sim.Core
             if (commitResult.IsDuplicate)
                 return Snapshot(isDuplicate: true, ignored: true, tag: null);
 
-            if (_finalTag != null)
+            if (RunEnded)
                 return Snapshot(isDuplicate: false, ignored: true, tag: null);
 
             if (!commitResult.Attempt.HasValue)
@@ -196,22 +188,23 @@ namespace Sim.Core
                 freeSiblingCount,
                 escaped: escaped);
 
-            _processedResults.Add(commitResult);
+            // TryRecord leaves an open run untouched. For a replay after recreating this
+            // handler it returns the existing entry, even for an earlier lost-life attempt.
+            bool recorded = _writer.TryRecord(RunNumber, end, attempt.Stage, _breedId,
+                out _entry, _breedScoreMult, M3GenerationMultiplier, M3TraitMultiplier);
+            if (!recorded && _entry != null)
+                return Snapshot(isDuplicate: true, ignored: true, tag: null);
 
             if (!end.RunEnded)
             {
-                // Died with a free sibling or another living player: show the death tag, keep the run open.
+                _processedResults.Add(commitResult);
                 EscapeScoreTag attemptTag = CreateTag(EscapeScoreTagKind.AttemptDeath, attempt.Stage);
                 return Snapshot(isDuplicate: false, ignored: false, tag: attemptTag);
             }
 
             EscapeScoreTagKind kind = escaped ? EscapeScoreTagKind.FinalEscape : EscapeScoreTagKind.FinalDeath;
-            EscapeScoreTag finalTag = CreateTag(kind, attempt.Stage);
-            _finalTag = finalTag;
-            bool recorded = _writer.TryRecord(RunNumber, end, attempt.Stage, _breedId,
-                out PartyJournalEntry? entry, _breedScoreMult, M3GenerationMultiplier, M3TraitMultiplier);
-            _entry = entry;
-            return new EscapeScoreTagUpdate(false, false, finalTag, finalTag, entry, true, recorded);
+            _finalTag = CreateTag(kind, attempt.Stage);
+            return new EscapeScoreTagUpdate(false, false, _finalTag, _finalTag, _entry, true, recorded);
         }
 
         private EscapeScoreTag CreateTag(EscapeScoreTagKind kind, int stage)
