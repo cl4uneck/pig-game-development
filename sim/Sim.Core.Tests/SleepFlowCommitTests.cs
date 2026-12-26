@@ -11,9 +11,9 @@ public class SleepFlowCommitTests
 {
     private const long UnlockTicks = 15300;
 
-    private static RunFlowSnapshot StageDayAt(DayPhase target)
+    private static RunFlowSnapshot StageDayAt(DayPhase target, int generation = 1)
     {
-        var s = RunFlow.Start();
+        var s = RunFlow.Start(generation);
         s = RunFlow.Apply(s, RunFlowInput.LayoutAccepted()).Snapshot;
         s = RunFlow.Apply(s, RunFlowInput.PrologueCompleted()).Snapshot;
         foreach (DayPhase phase in new[] { DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning, DayPhase.FreeTime })
@@ -613,6 +613,53 @@ public class SleepFlowCommitTests
         Assert.Equal(RunFlowState.StageDay, current.State);
         Assert.Equal(DayPhase.FreeTime, current.Phase);
         return current;
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SameDayForeignFlow_CannotCompleteWriteOrReuseFailedSession(int generation)
+    {
+        var night = new NightSaveTransition(1, false);
+        var session = AsleepSolo();
+        var fatigue = new[] { 75.0 };
+        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
+        var token = first.WriteAttempt!.Value;
+        var foreign = StageDayAt(DayPhase.FreeTime, generation);
+        var writing = RunFlow.Apply(foreign, RunFlowInput.SleepAccepted()).Snapshot;
+        Assert.Equal(RunFlowState.NightWrite, writing.State);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            SleepFlowCommit.CompleteWrite(writing, night, token, true).Status);
+        Assert.Same(first.Save, night.Pending);
+
+        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, token, false);
+        var replacement = new NightSaveTransition(1, false);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            SleepFlowCommit.AcceptSleep(foreign, replacement, session, fatigue).Status);
+        Assert.Null(replacement.Pending);
+        Assert.True(SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, fatigue).Changed);
+    }
+
+    [Fact]
+    public void RetryRequiresOriginalFatigueValuesEvenIfCallerMutatedArray()
+    {
+        var night = new NightSaveTransition(1, false);
+        var session = AsleepSolo();
+        var fatigue = new[] { 75.0 };
+        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
+        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, first.WriteAttempt!.Value, false);
+        var replacement = new NightSaveTransition(1, false);
+        fatigue[0] = 74.0;
+        foreach (var changed in new[] { fatigue, new[] { 75.0, 0.0 } })
+        {
+            var refused = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, changed);
+            Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+            Assert.Same(failed.Snapshot, refused.Snapshot);
+            Assert.Null(replacement.Pending);
+        }
+
+        var retry = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        Assert.Equal(first.Save!.ComputeHash(), retry.Save!.ComputeHash());
     }
 
     [Fact]

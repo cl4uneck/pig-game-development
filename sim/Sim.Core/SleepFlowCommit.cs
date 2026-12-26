@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -93,11 +94,16 @@ namespace Sim.Core
     {
         private sealed class SessionCommitState
         {
-            public readonly int OriginDay;
+            public readonly (int Generation, int Stage, int Day) Origin;
+            public readonly double[] Fatigue;
             // Only a failed write opens another attempt, on its returned FreeTime snapshot.
             public RunFlowSnapshot? RetryFrom;
 
-            public SessionCommitState(int originDay) => OriginDay = originDay;
+            public SessionCommitState(RunFlowSnapshot snapshot, double[] fatigue)
+            {
+                Origin = (snapshot.Generation, snapshot.Stage, snapshot.Day);
+                Fatigue = fatigue;
+            }
         }
 
         private sealed class TransitionCommitState
@@ -141,8 +147,8 @@ namespace Sim.Core
         /// In coop pass the passed sleep vote; solo ignores it.
         /// When <see cref="NightSaveTransition.TrySleep"/> refuses after <see cref="RunFlow"/> allows the transition,
         /// <see cref="SleepFlowCommitResult.Step"/> is null because no flow transition was committed.
-        /// Each accepted session is permanently bound to its origin day across all <see cref="NightSaveTransition"/>
-        /// instances: after a failed write it may be retried only on that same day, and once confirmed it cannot be
+        /// Each accepted session is permanently bound to its generation, stage and day across all <see cref="NightSaveTransition"/>
+        /// instances: after a failed write it may be retried only from the returned snapshot with identical fatigue, and once confirmed it cannot be
         /// accepted again on any day.
         /// </summary>
         public static SleepFlowCommitResult AcceptSleep(RunFlowSnapshot snapshot, NightSaveTransition night,
@@ -162,8 +168,12 @@ namespace Sim.Core
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
             if (SessionStates.TryGetValue(session, out SessionCommitState? existingSession) &&
-                (existingSession.OriginDay != snapshot.Day || !ReferenceEquals(existingSession.RetryFrom, snapshot)))
+                (existingSession.Origin != (snapshot.Generation, snapshot.Stage, snapshot.Day) ||
+                 !ReferenceEquals(existingSession.RetryFrom, snapshot)))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
+
+            if (existingSession != null && !existingSession.Fatigue.SequenceEqual(fatigue))
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
             if (Requests.TryGetValue(snapshot, out SleepRequest? request) && request.RetryOwner == null)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Duplicate, snapshot, null, null);
@@ -173,7 +183,9 @@ namespace Sim.Core
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, step, null);
 
             // Commit the save only after RunFlow allowed the transition; a refusal stages nothing.
-            if (!night.TrySleep(session.ElapsedDayTicks, fatigue, vote))
+            // Stage from the same private copy used to validate future retries.
+            var values = existingSession?.Fatigue ?? fatigue.ToArray();
+            if (!night.TrySleep(session.ElapsedDayTicks, values, vote))
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, null, null);
 
             NightSave pending = night.Pending!;
@@ -190,7 +202,7 @@ namespace Sim.Core
                 state.LocalAttemptsUnique = false;
             }
             Requests.GetOrCreateValue(snapshot).RetryOwner = null;
-            state.Session = SessionStates.GetValue(session, _ => new SessionCommitState(snapshot.Day));
+            state.Session = SessionStates.GetValue(session, _ => new SessionCommitState(snapshot, values));
             state.Session.RetryFrom = null;
             state.Pending = pending;
             state.Writing = step.Snapshot;
