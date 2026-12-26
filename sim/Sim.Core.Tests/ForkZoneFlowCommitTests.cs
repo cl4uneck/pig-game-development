@@ -10,6 +10,30 @@ public class ForkZoneFlowCommitTests
     private const string Yard = "yard";
 
     [Fact]
+    public void PublicApi_DoesNotExposeMutableForkState()
+    {
+        var api = typeof(ForkZoneFlowCommit);
+        Assert.DoesNotContain(api.GetMethods(), method => method.ReturnType == typeof(IrreversibleForkState));
+        Assert.DoesNotContain(api.GetFields(), field => field.FieldType == typeof(IrreversibleForkState));
+    }
+
+    [Fact]
+    public void DisconnectedPlayer_CannotSetProposalBeforeConnectedPlayerChooses()
+    {
+        var commit = CoopCommit(2, out _);
+        Assert.True(commit.Step(0).Opened);
+        Assert.True(commit.VoteSession.DisconnectParticipant(1));
+        Assert.True(commit.VoteSession.IsEligibleVoter(1));
+
+        Assert.False(commit.ChooseBranch(1, Service));
+        Assert.Equal(VoteStatus.Idle, commit.VoteSession.Status);
+
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.Equal(ForkZoneFlowCommit.YardTargetId, commit.VoteSession.CurrentProposal.TargetId);
+        Assert.Equal(VoteChoice.Yes, commit.VoteSession.GetVote(0));
+    }
+
+    [Fact]
     public void Solo_NotInZone_DoesNotOpenForkOrStartVote()
     {
         var commit = SoloCommit(out _);

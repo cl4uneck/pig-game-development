@@ -58,7 +58,6 @@ namespace Sim.Core
         private bool _gathered;
 
         public RunFlowSnapshot Flow { get; private set; }
-        public IrreversibleForkState Fork => _fork;
         public CoopVoteSession VoteSession => _vote;
         public string LockedBranchId => _fork.LockedBranchId;
         public bool IsOpened => _fork.IsOpened;
