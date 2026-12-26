@@ -94,27 +94,23 @@ namespace Sim.Core
         // Only Died needs a roster in solo play. Escape takes priority in RunEndEvaluator.
         private static readonly RunParticipant[] SoloDeath = { RunParticipant.Dead };
         private readonly RunEndJournalWriter _writer;
-        private readonly RunScoringCalculator _calculator;
         private readonly string _breedId;
         private readonly double _breedScoreMult;
         private readonly List<EscapeScoreTag> _tags = new List<EscapeScoreTag>();
-        private readonly HashSet<EscapeAttemptCommitResult> _processedResults =
-            new HashSet<EscapeAttemptCommitResult>();
         private EscapeScoreTag? _finalTag;
-        private PartyJournalEntry? _entry;
 
         public int RunNumber { get; }
         public string BreedId => _breedId;
         public double BreedScoreMult => _breedScoreMult;
-        public bool RunEnded => _entry != null;
+        public bool RunEnded => JournalEntry != null;
         public EscapeScoreTag? FinalTag => _finalTag;
-        public PartyJournalEntry? JournalEntry => _entry;
+        public PartyJournalEntry? JournalEntry => _writer.RecordedRun(RunNumber);
 
-        /// <summary>All tags shown in this run, oldest first: lost-life tags, then the final tag.</summary>
+        /// <summary>Tags shown by this handler, oldest first: lost-life tags, then the final tag.</summary>
         public IReadOnlyList<EscapeScoreTag> Tags => _tags.AsReadOnly();
 
         public EscapeScoreTags(RunEndJournalWriter writer, int runNumber, string breedId,
-            double breedScoreMult, RunScoringCalculator? calculator = null)
+            double breedScoreMult)
         {
             if (writer == null) throw new ArgumentNullException(nameof(writer));
             if (runNumber < 1) throw new ArgumentOutOfRangeException(nameof(runNumber));
@@ -127,7 +123,6 @@ namespace Sim.Core
             RunNumber = runNumber;
             _breedId = breedId;
             _breedScoreMult = breedScoreMult;
-            _calculator = calculator ?? new RunScoringCalculator();
         }
 
         /// <summary>
@@ -155,17 +150,16 @@ namespace Sim.Core
             if (freeSiblingCount < 0) throw new ArgumentOutOfRangeException(nameof(freeSiblingCount));
             if (participants == null) throw new ArgumentNullException(nameof(participants));
 
-            if (commitResult.IsDuplicate)
+            // Check the original attempt before evaluating the new sibling's roster.
+            if (commitResult.IsDuplicate || _writer.HasScoredLoss(RunNumber, commitResult.AttemptId))
                 return Snapshot(isDuplicate: true, ignored: true, tag: null);
-
-            if (RunEnded)
-                return Snapshot(isDuplicate: false, ignored: true, tag: null);
 
             if (!commitResult.Attempt.HasValue)
                 return Snapshot(isDuplicate: false, ignored: true, tag: null);
 
-            if (_processedResults.Contains(commitResult))
-                return Snapshot(isDuplicate: true, ignored: true, tag: null);
+            // A different handler may already have recorded the final tag.
+            if (RunEnded)
+                return Snapshot(isDuplicate: _finalTag == null, ignored: true, tag: null);
 
             EscapeAttemptResult attempt = commitResult.Attempt.Value;
             bool escaped;
@@ -188,23 +182,20 @@ namespace Sim.Core
                 freeSiblingCount,
                 escaped: escaped);
 
-            // TryRecord leaves an open run untouched. For a replay after recreating this
-            // handler it returns the existing entry, even for an earlier lost-life attempt.
-            bool recorded = _writer.TryRecord(RunNumber, end, attempt.Stage, _breedId,
-                out _entry, _breedScoreMult, M3GenerationMultiplier, M3TraitMultiplier);
-            if (!recorded && _entry != null)
-                return Snapshot(isDuplicate: true, ignored: true, tag: null);
-
             if (!end.RunEnded)
             {
-                _processedResults.Add(commitResult);
                 EscapeScoreTag attemptTag = CreateTag(EscapeScoreTagKind.AttemptDeath, attempt.Stage);
+                _writer.MarkScoredLoss(RunNumber, commitResult.AttemptId);
                 return Snapshot(isDuplicate: false, ignored: false, tag: attemptTag);
             }
 
+            if (!_writer.TryRecord(RunNumber, end, attempt.Stage, _breedId,
+                out var entry, _breedScoreMult, M3GenerationMultiplier, M3TraitMultiplier))
+                return Snapshot(isDuplicate: true, ignored: true, tag: null);
+
             EscapeScoreTagKind kind = escaped ? EscapeScoreTagKind.FinalEscape : EscapeScoreTagKind.FinalDeath;
             _finalTag = CreateTag(kind, attempt.Stage);
-            return new EscapeScoreTagUpdate(false, false, _finalTag, _finalTag, _entry, true, recorded);
+            return new EscapeScoreTagUpdate(false, false, _finalTag, _finalTag, entry, true, true);
         }
 
         private EscapeScoreTag CreateTag(EscapeScoreTagKind kind, int stage)
@@ -213,7 +204,7 @@ namespace Sim.Core
                 kind == EscapeScoreTagKind.AttemptDeath || kind == EscapeScoreTagKind.FinalDeath
                     ? RunOutcome.Death
                     : RunOutcome.Escape;
-            RunScoreBreakdown breakdown = _calculator.CalculateScore(
+            RunScoreBreakdown breakdown = _writer.Calculator.CalculateScore(
                 outcome, stage, _breedScoreMult, M3GenerationMultiplier, M3TraitMultiplier);
             var tag = new EscapeScoreTag(kind, _breedId, breakdown);
             _tags.Add(tag);
@@ -221,6 +212,6 @@ namespace Sim.Core
         }
 
         private EscapeScoreTagUpdate Snapshot(bool isDuplicate, bool ignored, EscapeScoreTag? tag) =>
-            new EscapeScoreTagUpdate(isDuplicate, ignored, tag, _finalTag, _entry, RunEnded, false);
+            new EscapeScoreTagUpdate(isDuplicate, ignored, tag, _finalTag, JournalEntry, RunEnded, false);
     }
 }

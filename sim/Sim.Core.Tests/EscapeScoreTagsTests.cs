@@ -346,7 +346,7 @@ public class EscapeScoreTagsTests
         double scoreMult = BreedScoreMult(breed);
 
         var journal = new PartyJournal();
-        EscapeScoreTags tags = NewTags(journal, breedId, scoreMult, out _);
+        EscapeScoreTags tags = NewTags(journal, breedId, scoreMult, out var writer);
         var commit = new EscapeAttemptCommit(new RngStreams(12), new RunScoringCalculator());
 
         var died = commit.Commit(StartDay(), attemptId: 1);
@@ -371,6 +371,13 @@ public class EscapeScoreTagsTests
         Assert.Single(tags.Tags);
 
         RunFlowSnapshot resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+        var recreated = new EscapeScoreTags(writer, 1, breedId, scoreMult);
+        var replay = recreated.Process(died, 0, new[] { RunParticipant.Eliminated, RunParticipant.Dead });
+        Assert.True(replay.IsDuplicate);
+        Assert.Equal(0, replay.Points);
+        Assert.False(replay.RunEnded);
+        Assert.True(journal.IsEmpty);
+
         var escaped = commit.Commit(resumed, attemptId: 2);
         Assert.Equal(EscapeAttemptOutcome.Escaped, escaped.Attempt?.Outcome);
 
@@ -450,6 +457,93 @@ public class EscapeScoreTagsTests
         Assert.Equal(0, repeat.Points);
         Assert.Empty(restored.Tags);
         Assert.Single(journal.Entries);
+    }
+
+    [Theory]
+    [InlineData(12UL, 1, RunOutcome.Escape)]
+    [InlineData(12UL, 0, RunOutcome.Escape)]
+    [InlineData(3UL, 0, RunOutcome.Death)]
+    public void RecreatedBeforeFinal_RedeliveredLossCannotScoreOrEndTheNextLife(
+        ulong seed, int remaining, RunOutcome expected)
+    {
+        var writer = new RunEndJournalWriter(new PartyJournal());
+        EscapeScoreTags NewHandler() => new EscapeScoreTags(writer, 1, "breed.large_white", 1.0);
+        var commit = new EscapeAttemptCommit(new RngStreams(seed));
+        var died = commit.Commit(StartDay(), attemptId: 1);
+        Assert.Equal(EscapeAttemptOutcome.Died, died.Attempt?.Outcome);
+        Assert.Equal(63, NewHandler().Process(died, freeSiblingCount: 1).Points);
+        var resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+        Assert.Equal(RunFlowState.StageDay, resumed.State);
+
+        var current = NewHandler();
+        var replay = current.Process(died, remaining);
+        Assert.False(replay.RunEnded);
+        Assert.Equal(0, replay.Points);
+        Assert.True(replay.IsDuplicate);
+        Assert.True(replay.Ignored);
+        Assert.False(replay.JournalRecorded);
+        Assert.Null(replay.Tag);
+        Assert.Null(replay.FinalTag);
+        Assert.Null(replay.JournalEntry);
+        Assert.Empty(current.Tags);
+        Assert.True(writer.Journal.IsEmpty);
+
+        var last = commit.Commit(resumed, attemptId: 2);
+        var final = current.Process(last, freeSiblingCount: 0);
+        Assert.True(final.JournalRecorded);
+        Assert.Equal(expected, final.FinalTag!.Outcome);
+        Assert.Equal(expected == RunOutcome.Escape ? 140 : 63, final.Points);
+        Assert.Same(final.FinalTag, Assert.Single(current.Tags));
+        foreach (var result in new[] { died, last, commit.Commit(last.Snapshot, attemptId: 2) })
+        {
+            var repeat = NewHandler().Process(result, 0);
+            Assert.True(repeat.IsDuplicate);
+            Assert.True(repeat.RunEnded);
+            Assert.False(repeat.JournalRecorded);
+            Assert.Null(repeat.Tag);
+            Assert.Equal(0, repeat.Points);
+            Assert.Same(final.JournalEntry, repeat.JournalEntry);
+        }
+        Assert.Equal(expected, Assert.Single(writer.Journal.Entries).Outcome);
+    }
+
+    [Fact]
+    public void ReplayingCommit_UsesAttemptIdScopedToRunAndWriter()
+    {
+        var writer = new RunEndJournalWriter(new PartyJournal());
+        EscapeScoreTagUpdate Play(RunEndJournalWriter target, int run)
+        {
+            var attempt = new EscapeAttemptCommit(new RngStreams(12)).Commit(StartDay(), attemptId: 7);
+            return new EscapeScoreTags(target, run, "breed.large_white", 1.0).Process(attempt, 1);
+        }
+
+        Assert.Equal(63, Play(writer, 1).Points);
+        Assert.Equal(0, Play(writer, 1).Points);
+        Assert.Equal(63, Play(writer, 2).Points);
+        Assert.Equal(63, Play(new RunEndJournalWriter(new PartyJournal()), 1).Points);
+        Assert.Equal(0, Play(writer, 1).Points);
+        Assert.True(writer.Journal.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData(12UL, 200)]
+    [InlineData(3UL, 90)]
+    public void WriterScoringConfig_AppliesToBothLivesAndJournal(ulong seed, int expected)
+    {
+        var calculator = new RunScoringCalculator(new ScoringConfig(baseEscapeScore: 200));
+        var writer = new RunEndJournalWriter(new PartyJournal(), calculator);
+        var tags = new EscapeScoreTags(writer, 1, "breed.large_white", 1.0);
+        var commit = new EscapeAttemptCommit(new RngStreams(seed), calculator);
+        var died = commit.Commit(StartDay(), attemptId: 1);
+        var loss = tags.Process(died, 1);
+        var resumed = RunFlow.Apply(died.Snapshot, RunFlowInput.DeathResolved()).Snapshot;
+        var final = tags.Process(commit.Commit(resumed, attemptId: 2), 0);
+
+        Assert.Equal(expected, Assert.Single(writer.Journal.Entries).Score);
+        Assert.Equal(final.JournalEntry!.Score, final.Tag!.Score);
+        Assert.Equal(200, final.Tag.Breakdown.BaseScore);
+        Assert.Equal(90, loss.Points);
+        Assert.Equal(200, loss.Tag!.Breakdown.BaseScore);
     }
 
     [Fact]
