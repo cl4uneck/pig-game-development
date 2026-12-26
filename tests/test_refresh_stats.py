@@ -33,6 +33,44 @@ class RefreshStats(unittest.TestCase):
         p.write_text(json.dumps(data), encoding="utf-8")
         return p
 
+    def test_refresh_fetches_both_refs_without_checkout(self):
+        source, clone = self.root / "origin", self.root / "single-branch"
+        source.mkdir()
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=Tester", "-c", "user.email=t@example.org",
+                                   "-c", "commit.gpgsign=false", *args], cwd=source, check=True,
+                                  capture_output=True).stdout.decode().strip()
+
+        git("init", "-b", "main")
+        for name in ("README.md", "subagents.md", "docs/team/machines.yaml", "tools/example.py",
+                     ".agents/skills/example.md", "logs/contributors/alice.json"):
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+        folder = source / "logs/sessions"
+        folder.mkdir()
+        first = self.session(folder, "first")
+        git("add", ".")
+        git("commit", "-qm", "history")
+        sha = git("rev-parse", "HEAD")
+        git("clone", "-q", "--single-branch", "--branch", "main", source.as_uri(), str(clone))
+        with patch.object(rs, "DEV_URL") as dev:
+            dev.fullmatch.return_value = True
+            self.assertEqual(rs.snapshot(clone, self.out, False), (sha, False))
+            self.assertEqual(len(list((self.out / "logs/sessions").glob("*.json"))), 1)
+            git("switch", "--orphan", "session-logs")
+            folder.mkdir(parents=True, exist_ok=True)
+            second = self.session(folder, "second")
+            git("add", ".")
+            git("commit", "-qm", "publication")
+            for offline in (False, True):
+                stage = self.root / str(offline)
+                self.assertEqual(rs.snapshot(clone, stage, offline), (sha, offline))
+                self.assertEqual({p.name for p in (stage / "logs/sessions").glob("*.json")},
+                                 {first.name, second.name})
+                self.assertFalse((clone / "logs/sessions" / second.name).exists())
+
     def test_only_finished_local_once_and_no_edits(self):
         self.session(self.out, "published")
         local = self.session(self.out, "local")
@@ -97,8 +135,20 @@ class RefreshStats(unittest.TestCase):
                     archive.writestr("README.md", "text")
                 return buf.getvalue()
             return b""
-        with patch.object(rs, "git", git):
+        records = rs.session_store.Snapshot(refs={"main": "abc"})
+        records.add(rs.session_store.Record("remote.json", b'{"session_id":"remote"}', "session-logs"))
+        with patch.object(rs, "git", git), patch.object(rs.session_store, "snapshot",
+                side_effect=[subprocess.TimeoutExpired("git", 90), records]) as lookup:
             self.assertEqual(rs.snapshot(self.root, self.stage, False), ("abc", True))
+        self.assertEqual([call.kwargs.get("fetch", False) for call in lookup.call_args_list], [True, False])
+        self.assertEqual((self.logs / "remote.json").read_bytes(), b'{"session_id":"remote"}')
+
+    def test_local_session_cannot_shadow_published_id(self):
+        local = self.session(self.out, "PUBLISHED")
+        original = next(self.logs.glob("*.json")).read_bytes()
+        self.assertEqual(rs.include_local(self.stage, [self.out], "alice"), (1, 0, 1))
+        self.assertEqual(next(self.logs.glob("*.json")).read_bytes(), original)
+        self.assertNotEqual(local.read_bytes(), original)
 
     def test_second_machine_and_enrollment_cutoff(self):
         args = SimpleNamespace(output=self.out, repo=self.root, contributor="alice", offline=True,

@@ -38,7 +38,7 @@ $sessions = Join-Path $homeDir 'sessions'
 $profiles = Join-Path $homeDir 'logs\contributors'
 New-Item -ItemType Directory -Force -Path $tools, $profiles, $sessions | Out-Null
 $files = 'refresh_stats.py','supervisor_sync.py','stats_roadmap.py','t3_usage.py','session_usage.py',
-    'session_stats.py','team_config.json','contributor.py','log_session.py','session_log_validator.py','model_check.py','pricing.json','model_matrix.json'
+    'session_store.py','session_stats.py','team_config.json','contributor.py','log_session.py','session_log_validator.py','model_check.py','pricing.json','model_matrix.json'
 foreach ($file in $files) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $tools
 }

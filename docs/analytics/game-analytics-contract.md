@@ -14,7 +14,7 @@
 | | Аналитика разработки | Игровая аналитика M2/M3 |
 |---|---|---|
 | Что считает | Стоимость и длительность работы: задачи, PR, ревью, проверки, токены, ожидания | Поведение игры: прогоны, подключения, производительность, сбои |
-| Первичные источники | `logs/sessions/`, Git, GitHub, `Reports/` | `--report`, локальный JSONL-журнал, сетевые события |
+| Первичные источники | `logs/sessions/` из `session-logs` и `main`, Git, GitHub, `Reports/` | `--report`, локальный JSONL-журнал, сетевые события |
 | Владелец схемы | [ADR-018](../../../../pig-game-base/decisions/adr/ADR-018-development-analytics.md) и [`logs/analytics/metric-registry.json`](../../logs/analytics/metric-registry.json) | `m2-telemetry-crash-schema.md` и `К-отчёт` (метка `contract-change`) |
 | Отказ системы | Разработка идёт, метрики помечаются `unavailable` | Игра идёт, экспорт блокируется без потери геймплея |
 
