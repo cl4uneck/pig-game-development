@@ -94,8 +94,8 @@ namespace Sim.Core
     /// <item>A returning guest whose own pig is alive as an NPC passes at once, without a choice.</item>
     /// <item>Waiting guests are served in request order; a repeated request is idempotent.</item>
     /// </list>
-    /// The gate only decides admission. Sibling choice (R19) and the pool itself stay in
-    /// <see cref="LitterRelayState"/>; the caller passes the current free sibling count.
+    /// Standalone requests only decide admission. Lobby requests can bind a seat claim
+    /// to their queue entry so Tick commits it before publishing an admission.
     /// All times are in <see cref="SimTick.Hz"/> ticks.
     /// </summary>
     public sealed class SafeJoinGate
@@ -150,7 +150,11 @@ namespace Sim.Core
         /// otherwise <see cref="SafeJoinStatus.Waiting"/>; the guest is then resolved by <see cref="Tick"/>.
         /// A repeated request from a waiting guest keeps its original place and start tick.
         /// </summary>
-        public SafeJoinDecision Request(ulong peerId, long requestTick, int freeSiblingCount, bool returningToLiveNpc = false)
+        public SafeJoinDecision Request(ulong peerId, long requestTick, int freeSiblingCount, bool returningToLiveNpc = false) =>
+            Request(peerId, requestTick, freeSiblingCount, returningToLiveNpc, null);
+
+        internal SafeJoinDecision Request(ulong peerId, long requestTick, int freeSiblingCount,
+            bool returningToLiveNpc, Func<ulong, long, JoinResult>? claimOnAdmission)
         {
             int freeSlots = FreeSlots(freeSiblingCount);
             AdvanceClock(requestTick, nameof(requestTick));
@@ -158,7 +162,10 @@ namespace Sim.Core
             int index = IndexOf(peerId);
             if (index >= 0)
             {
-                long waited = requestTick - _queue[index].RequestTick;
+                PendingJoin pending = _queue[index];
+                if (pending.ClaimOnAdmission == null && claimOnAdmission != null)
+                    _queue[index] = new PendingJoin(peerId, pending.RequestTick, claimOnAdmission);
+                long waited = requestTick - pending.RequestTick;
                 return new SafeJoinDecision(SafeJoinStatus.Waiting, SafeJoinReason.None, freeSlots, waited, false);
             }
 
@@ -168,7 +175,7 @@ namespace Sim.Core
             if (freeSlots == 0)
                 return new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.NoFreeSiblings, 0, 0, false);
 
-            _queue.Add(new PendingJoin(peerId, requestTick));
+            _queue.Add(new PendingJoin(peerId, requestTick, claimOnAdmission));
             return new SafeJoinDecision(SafeJoinStatus.Waiting, SafeJoinReason.None, freeSlots, 0, false);
         }
 
@@ -214,8 +221,20 @@ namespace Sim.Core
                 else
                 {
                     SafeJoinReason reason = timedOut ? SafeJoinReason.Timeout : SafeJoinReason.SafeMoment;
-                    decision = new SafeJoinDecision(SafeJoinStatus.Admitted, reason, freeSlots, waited, true);
-                    freeSlots--;
+                    // Recheck the live pool at resolution. A previous pig may be free again,
+                    // or the last seat may have gone to a return since the caller counted it.
+                    JoinResult? claim = pending.ClaimOnAdmission?.Invoke(pending.PeerId, currentTick);
+                    if (claim?.Outcome == JoinOutcome.RejectedPoolEmpty)
+                    {
+                        decision = new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.NoFreeSiblings, 0, waited, false);
+                    }
+                    else
+                    {
+                        bool needsChoice = claim?.AssignedPigId == null;
+                        if (!needsChoice) reason = SafeJoinReason.ReturningToOwnPig;
+                        decision = new SafeJoinDecision(SafeJoinStatus.Admitted, reason, freeSlots, waited, needsChoice);
+                        if (claim?.Outcome != JoinOutcome.AlreadyActive) freeSlots--;
+                    }
                 }
 
                 resolved ??= new List<SafeJoinResolution>();
@@ -246,11 +265,13 @@ namespace Sim.Core
         {
             public readonly ulong PeerId;
             public readonly long RequestTick;
+            public readonly Func<ulong, long, JoinResult>? ClaimOnAdmission;
 
-            public PendingJoin(ulong peerId, long requestTick)
+            public PendingJoin(ulong peerId, long requestTick, Func<ulong, long, JoinResult>? claimOnAdmission)
             {
                 PeerId = peerId;
                 RequestTick = requestTick;
+                ClaimOnAdmission = claimOnAdmission;
             }
         }
     }
