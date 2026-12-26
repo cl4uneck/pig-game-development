@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Sim.Core.Snapshot;
 using Xunit;
 
@@ -244,6 +245,61 @@ public sealed class SaveLineagePipelineTests
             Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
             Assert.Contains("unknown status " + status, result.ErrorMessage);
         }
+    }
+
+    [Fact]
+    public void BlankLegacyPigIdRemainsAWildcardAfterWriteAndRead()
+    {
+        using var slot = new TemporarySaveSlot();
+        var source = Profile(Record("h-1", "run-003", "  ", "death", 40));
+        var written = SaveLineagePipeline.Write(slot.Path, Envelope(source));
+        Assert.True(written.IsSuccess, written.ErrorMessage);
+        var read = SaveLineagePipeline.Read(slot.Path, "c1");
+        Assert.True(read.IsSuccess, read.ErrorMessage);
+        var profile = read.Value.Profile!;
+        Assert.Equal(MigrationRecordStatus.LegacyUnresolved, Assert.Single(profile.History).Status);
+        Assert.Null(Assert.Single(profile.UnresolvedBlockers).PigId);
+        Assert.Equal(OutcomeRetryDecision.BlockedByLegacyUnresolved,
+            profile.EvaluateOutcome("farm-alpha", "run-003", "pig-001", "death").Decision);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("wrong run")]
+    [InlineData("narrowed wildcard")]
+    public void UnresolvedHistoryMustStillBlockRetryBeforeReplacingAnyFile(string damage)
+    {
+        var migrated = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        SaveEnvelope healthy = migrated.Value.Envelope;
+        Assert.Equal(OutcomeRetryDecision.BlockedByLegacyUnresolved,
+            migrated.Value.Profile!.EvaluateOutcome("farm-alpha", "run-003", "pig-001", "death").Decision);
+
+        // The last history entry lacks a pig id. Its blocker must cover every pig in run-003.
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonArray blockers = payload["unresolvedBlockers"]!.AsArray();
+        Assert.Single(blockers);
+        switch (damage)
+        {
+            case "missing": blockers.Clear(); break;
+            case "wrong run": blockers[0]!["runId"] = "run-999"; break;
+            case "narrowed wildcard": blockers[0]!["pigId"] = "pig-999"; break;
+        }
+        SaveEnvelope broken = healthy.WithUpdatedState(2, "c1", payload.ToJsonString());
+        Assert.True(broken.Validate().IsSuccess);
+
+        using var slot = new TemporarySaveSlot();
+        string path = WriteFile(slot, broken);
+        byte[] before = File.ReadAllBytes(path);
+        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.Read(path, "c1").ErrorCode);
+        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.MigrateFile(path, "c1").ErrorCode);
+        Assert.Equal(before, File.ReadAllBytes(path));
+
+        WriteFile(slot, healthy);
+        byte[] original = File.ReadAllBytes(path);
+        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.Write(path, broken).ErrorCode);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal(new[] { path }, Directory.GetFiles(slot.Directory.FullName));
     }
 
     [Fact]

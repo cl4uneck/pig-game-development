@@ -129,7 +129,7 @@ namespace Sim.Core
                 if (!lineage.IsSuccess)
                     return Fail(lineage.ErrorCode, lineage.ErrorMessage, migrated.Logs);
 
-                string? problem = FindUnknownStatus(profile)
+                string? problem = FindHistoryStatusProblem(profile)
                     ?? FindCommittedConflict(profile)
                     ?? FindActiveRunFarmMismatch(profile)
                     ?? (legacy != null ? FindLoss(legacy, profile, migrated.Logs) : null);
@@ -276,15 +276,29 @@ namespace Sim.Core
 
         // DeserializeV2 keeps any stored integer as the status; an unknown one would carry no event key
         // and slip past the conflict check, so the same outcome could be paid again.
-        private static string? FindUnknownStatus(MigratedProfileV2 profile)
+        private static string? FindHistoryStatusProblem(MigratedProfileV2 profile)
         {
+            // EvaluateOutcome consults blockers, not unresolved history. Match the fields copied by
+            // LineageMigrationV2, including missing fields that must stay wildcards on retry.
+            var blockers = new HashSet<(string Id, string? Farm, string? Run, string? Pig, string? Outcome, int? Ordinal, string? Breed)>();
+            foreach (UnresolvedOutcomeBlocker blocker in profile.UnresolvedBlockers)
+                blockers.Add((blocker.SourceEntryId, blocker.FarmId, blocker.RunId, blocker.PigId,
+                    blocker.OutcomeKind, blocker.RunOrdinal, blocker.BreedId));
+
             foreach (MigratedHistoryEntryV2 entry in profile.History)
             {
-                if (entry.Status != MigrationRecordStatus.CommittedLegacy &&
-                    entry.Status != MigrationRecordStatus.LegacyUnresolved)
+                if (entry.Status == MigrationRecordStatus.CommittedLegacy)
+                    continue;
+                if (entry.Status != MigrationRecordStatus.LegacyUnresolved)
                     return "Incompatible history entry '" + entry.EntryId + "': unknown status " + (int)entry.Status + ".";
+                if (!blockers.Contains((entry.EntryId, Field(entry.FarmId), Field(entry.RunId), Field(entry.PigId),
+                    Field(entry.OutcomeKind), entry.RunOrdinal, Field(entry.BreedId))))
+                    return "Incompatible history entry '" + entry.EntryId + "': missing matching retry blocker.";
             }
             return null;
+
+            // UnresolvedOutcomeBlocker normalizes blank fields to null.
+            static string? Field(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
         private static string? FindActiveRunFarmMismatch(MigratedProfileV2 profile)
