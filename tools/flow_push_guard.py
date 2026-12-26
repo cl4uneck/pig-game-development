@@ -49,7 +49,75 @@ def receipt():
     return path, data
 
 
-def validate(lines):
+def coordinate(op, *args):
+    adapter = Path(__file__).with_name("flow.py")
+    result = subprocess.run(
+        [sys.executable, "-I", str(adapter), op, *args],
+        stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=80,
+    )
+    response = json.loads(result.stdout, object_pairs_hook=unique_fields)
+    require(response["ok"] is True and response["project"] == "pig-game-development")
+    require(response["op"] == op and response["command"] == "coordinate")
+    return response
+
+
+def validate_relay(lines, remote, url):
+    # The hook materializes only trusted main modules beside this script.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from relay_fields import relay_author
+
+    require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", remote) and re.fullmatch(
+        r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+        r"cl4uneck/pig-game-development(?:\.git)?", url))
+    require(git("remote", "get-url", "--push", "--all", remote) == url)
+    line, = lines
+    source, head, target, old = line.split()
+    match = BRANCH.fullmatch(target)
+    branch = target.removeprefix("refs/heads/")
+    require(match and source == "refs/relay/" + branch)
+    require(re.fullmatch("[0-9a-f]{40}", head) and int(head, 16) and re.fullmatch("[0-9a-f]{40}", old))
+    require(git("rev-parse", "--verify", source) == head and git("cat-file", "-t", head) == "commit")
+
+    if int(old, 16):
+        git("merge-base", "--is-ancestor", old, head)
+
+    directory = Path(os.environ["PIG_RELAY_PUBLISH_DIR"])
+    require(directory.is_absolute() and directory.is_dir() and not directory.is_symlink())
+    manifest = json.loads((directory / "manifest.json").read_bytes(), object_pairs_hook=unique_fields)
+    require(manifest["repo"] == "dev" and manifest["branch"] == branch and manifest["head_sha"] == head)
+    author = manifest["author_handle"]
+    require(isinstance(author, str) and author)
+    author = author.lower()
+    body = (directory / "PR_BODY.md").read_text(encoding="utf-8")
+    require((relay_author(body) or "").lower() == author)
+    main = git("rev-parse", "--verify", f"refs/remotes/{remote}/main^{{commit}}")
+    team = {line.partition("#")[0].strip().lstrip("@").lower()
+            for line in git("cat-file", "blob", main + ":docs/team/humans.txt").splitlines()}
+    require(author in team)
+
+    response = coordinate("list")
+    actor = response["actor"]
+    require(response["active"] is True and isinstance(actor, str) and actor
+            and actor.lower() in team and actor.lower() != author)
+    task, = (row for row in response["tasks"] if type(row["number"]) is int and row["number"] == int(match[1]))
+    if manifest.get("flow_task_id") is not None:
+        require(isinstance(task["id"], str) and task["id"] and task["id"] == manifest["flow_task_id"])
+    require(isinstance(task["owner"], str) and task["owner"].lower() == author and task["branch"] == branch)
+    require(task["handoffRequired"] is False)
+    if task["status"] in {"working", "rework"}:
+        require(type(task["expiresAt"]) is int and task["expiresAt"] > time.time_ns() // 1_000_000)
+    else:
+        # Flow moves a submitted task to review. Never replace the submitted head.
+        require(task["status"] in {"submitted", "review"} and task["sha"] == head)
+    base = task.get("baseSha") or main
+    require(re.fullmatch("[0-9a-f]{40}", base))
+    git("merge-base", "--is-ancestor", base, head)
+    require(git("rev-parse", "--verify", source) == head)
+
+
+def validate(lines, remote=None, url=None):
+    if "PIG_RELAY_PUBLISH_DIR" in os.environ:
+        return validate_relay(lines, remote, url)
     require(Path(".git").is_file() and not Path(".git").is_symlink())
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     require(Path(git("rev-parse", "--absolute-git-dir")).resolve().parent == common / "worktrees")
@@ -57,24 +125,15 @@ def validate(lines):
     match = BRANCH.fullmatch(ref)
     require(match)
     head = git("rev-parse", "--verify", "HEAD^{commit}")
-    updates = []
-    for line in lines:
-        source, oid, target, old = line.split()
-        if target.startswith("refs/heads/task/"):
-            require(source in {ref, "HEAD"} and target == ref and oid == head)
-            require(len(old) == len(head) and re.fullmatch("[0-9a-f]+", old))
-            updates.append(target)
-    require(updates == [ref])
+    line, = lines
+    source, oid, target, old = line.split()
+    require(source in {ref, "HEAD"} and target == ref and oid == head)
+    require(len(old) == len(head) and re.fullmatch("[0-9a-f]+", old))
+    if int(old, 16):
+        git("merge-base", "--is-ancestor", old, head)
 
     path, data = receipt()
-    adapter = Path(__file__).with_name("flow.py")
-    result = subprocess.run(
-        [sys.executable, "-I", str(adapter), "renew", "--input", str(path)],
-        stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=80,
-    )
-    response = json.loads(result.stdout, object_pairs_hook=unique_fields)
-    require(response["ok"] is True and response["project"] == "pig-game-development")
-    require(response["op"] == "renew" and response["command"] == "coordinate")
+    response = coordinate("renew", "--input", str(path))
     task = response["task"]
     require(isinstance(response["actor"], str) and response["actor"] and task["owner"] == response["actor"])
     require(task["id"] == data["id"] and type(task["fence"]) is int and task["fence"] == data["fence"])
@@ -89,7 +148,7 @@ def validate(lines):
 
 if __name__ == "__main__":
     try:
-        validate(sys.stdin)
+        validate(sys.stdin, *sys.argv[1:])
     except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
         sys.exit("pre-push: Flow refused the task update. Verify origin, linked worktree, HEAD, "
                  "FLOW_LEASE_FILE and current ownership with tools/flow.py list.")

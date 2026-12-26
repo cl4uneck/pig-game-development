@@ -39,6 +39,14 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
+    def test_unreadable_team_finishes_pending_status(self):
+        gh = Fake()
+        gh.pr["body"] = "Relay-Author: Other"
+        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
+                patch.object(ci.gate, "load_humans", side_effect=OSError):
+            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "publication_unavailable")
+        self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "failure"])
+
     def test_dispatch_selects_relay_and_invalid_author_fails_status(self):
         gh = Fake()
         sid = "2026-01-03_other_M1_abcdef"

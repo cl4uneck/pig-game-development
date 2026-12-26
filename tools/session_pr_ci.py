@@ -66,7 +66,7 @@ def evaluate(gh, number, expected_head, *, reconcile=False):
             else:
                 sha, activated = gate.activation(gh, REPO)
                 result = gate.check(gh, REPO, sha, activated, pr) if activated else "publication_unavailable"
-        except (ValueError, lib.GitHubError):
+        except (ValueError, OSError, lib.GitHubError):
             result = "publication_unavailable"
         current = pull(gh, number)
         if current is None:

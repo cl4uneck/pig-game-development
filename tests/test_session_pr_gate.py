@@ -1,4 +1,5 @@
 import base64
+import json
 import sys
 import tempfile
 import unittest
@@ -51,6 +52,8 @@ class GateTests(unittest.TestCase):
             self.assertEqual(gate.relay_author(field), "")
 
     def test_humans_file(self):
+        with patch.object(gate.review_policy, "load_humans", return_value={"trusted"}):
+            self.assertEqual(gate.load_humans(), {"trusted"})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "team"
             path.write_text(" # comment\n\n Alice  # lead\n Bob\nalice\n", encoding="utf-8")
@@ -79,11 +82,22 @@ class GateTests(unittest.TestCase):
                 self.log["finished_at"] = stamp
                 self.assertEqual(self.check(), "old_publication")
 
-    def test_real_validator_rejects_missing_or_invalid_finish(self):
+    def test_inline_code_does_not_hide_relay_fields(self):
+        body = "```inline```\nRelay-Author: person\nSession-ID: abc"
+        self.assertEqual(gate.relay_author(body), "person")
+        self.assertEqual(gate.session_id(body), "abc")
+
+    def test_invalid_finish_does_not_mask_schema_or_credentials(self):
         self.pr["body"] += "\nRelay-Author: other"
-        for raw in (b'{}', b'{"finished_at":"invalid"}'):
-            with patch.object(gate, "_publication", return_value=raw):
+        valid = dict(schema_version=2, date="2026-01-03", contributor="person", milestone="M1",
+                     session_id="2026-01-03_person_M1_abcdef", swarm={"stop_reason": "done"},
+                     started_at="2026-01-03T00:00:00Z", t3={"status": "not_installed"})
+        for data in (valid, dict(valid, finished_at="invalid")):
+            with patch.object(gate, "_publication", return_value=json.dumps(data).encode()):
                 self.assertEqual(self.check(humans={"other", "person"}), "old_publication")
+            for change in (dict(schema_version=1), dict(note="token=placeholder"), dict(t3={})):
+                with patch.object(gate, "_publication", return_value=json.dumps({**data, **change}).encode()):
+                    self.assertEqual(self.check(humans={"other", "person"}), "invalid_publication")
 
     def test_plain_pr_never_needs_team_or_receives_relay_grace(self):
         self.pr["body"] += "\n~~~\nRelay-Author: someone\n~~~"

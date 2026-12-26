@@ -1,6 +1,7 @@
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -52,6 +53,8 @@ class StageTests(unittest.TestCase):
                 return ("a" if cmd[2] == "HEAD" else "b") * 40
             return {"branch": self.branch, "status": self.dirty, "log": self.commits, "push": ""}[cmd[1]]
         if "--export-bundle" in cmd:
+            self.assertIn(str(self.root / "logs/analytics"), cmd)
+            self.assertIn(str(self.root / ".analytics-local"), cmd)
             Path(cmd[-1]).write_bytes(b"bundle")
             return ""
         self.assertIn("--check", cmd)
@@ -65,6 +68,17 @@ class StageTests(unittest.TestCase):
         self.assertIn(["publish", "--session", str(self.log), "--check"], [c[-4:] for c in self.calls])
         self.assertIn('"slug": "task__42-fix"', self.output.getvalue())
         self.assertIn(f"python3 tools/relay_pr.py --repo dev --branch {BRANCH}", self.output.getvalue())
+
+    def test_stage_without_path_is_junction(self):
+        reports = self.root / "reports"
+        reports.mkdir()
+        (reports / "gate.json").write_text("{}")
+        # Simulate pre-3.12 pathlib for the session, its parents and Unity reports.
+        if hasattr(Path, "is_junction"):
+            self.addCleanup(setattr, Path, "is_junction", Path.is_junction)
+            del Path.is_junction
+        stage.main(self.dev + ["--dry-run", "--unity-report", str(reports)])
+        self.assertIn('"has_unity_report": true', self.output.getvalue())
 
     def test_staged_layout_and_push(self):
         reports = self.root / "reports"
@@ -95,6 +109,32 @@ class StageTests(unittest.TestCase):
         self.body.write_text("Closes #42\nRelay-Author: Serafym-lab", encoding="utf-8")
         stage.main(self.args + ["--repo", "base", "--dry-run"])
         self.assertIn('"session_id": null', self.output.getvalue())
+
+    def test_base_checks_optional_session_parent_and_content(self):
+        misplaced = self.root / self.log.name
+        misplaced.write_bytes(self.log.read_bytes())
+        args = self.args + ["--repo", "base", "--dry-run", "--session"]
+        with self.assertRaisesRegex(ValueError, "logs/sessions"):
+            stage.main(args + [str(misplaced)])
+        self.log.write_text("{}")
+        with self.assertRaises(subprocess.CalledProcessError):
+            stage.main(args + [str(self.log)])
+
+    def test_windows_home_variants(self):
+        home = PureWindowsPath(r"C:\Users\Test")
+        self.assertEqual(stage.redact_home(r"c:\users\TEST C:\\Users\\Test C:/users/test", home), "~ ~ ~")
+
+    def test_ssh_config_and_git_use_same_command(self):
+        parser = relay.parser("test", staging=True)
+        args = parser.parse_args(["--repo", "dev", "--repo-root", str(self.root),
+                                  "--ssh-config", str(self.body), "--ssh-key", str(self.log)])
+        with patch.object(relay, "ssh_binary", return_value=("native ssh.exe", "NUL")):
+            relay.prepare(args, "pig-vps", staging=True)
+            self.assertEqual(shlex.split(args.git_env["GIT_SSH_COMMAND"]), args.ssh)
+            self.assertEqual(args.ssh[args.ssh.index("-F") + 1], self.body.as_posix())
+            args.ssh_config = None
+            relay.prepare(args, "pig-vps", staging=True)
+            self.assertEqual(args.ssh[args.ssh.index("-F") + 1], "NUL")
 
     def test_reject_dirty_wrong_branch_and_unsafe_input(self):
         for extra in (["--branch", "task/other"], ["--vps-host=-oProxyCommand=x"],
@@ -142,8 +182,13 @@ class StageTests(unittest.TestCase):
 
     def test_tar_upload_uses_binary_stdin_and_explicit_key(self):
         def inspect(command, stdin, check):
-            self.assertEqual(command[:4], ["ssh", "-i", self.body.as_posix(), "pig-git@51.170.177.224"])
+            executable, null = relay.ssh_binary()
+            self.assertEqual(command[:-1], [executable, "-o", "BatchMode=yes", "-F", null, "-o",
+                                            "IdentitiesOnly=yes", "-i", self.body.as_posix(),
+                                            "--", "pig-git@51.170.177.224"])
             self.assertIn("tar -xf -", command[-1])
+            self.assertIn("trap cleanup EXIT", command[-1])
+            self.assertIn('mv -T -- "$old" "$target"', command[-1])
             with tarfile.open(fileobj=stdin) as archive:
                 self.assertIn("./manifest.json", archive.getnames())
 

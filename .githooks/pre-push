@@ -2,17 +2,28 @@
 # Preserve even empty input and trailing newlines for Git LFS.
 scratch=$(mktemp -d) || exit 1
 input=$scratch/refs
-trap 'rm -f "$input" "$scratch/flow_push_guard.py" "$scratch/flow.py"; rmdir "$scratch"' EXIT
+trap 'rm -f "$input" "$scratch/flow_push_guard.py" "$scratch/flow.py" "$scratch/relay_fields.py"; rmdir "$scratch"' EXIT
 cat >"$input" || exit 1
-development_remote() {
-    test "$1" = origin || return 1
-    case "${2%.git}" in
-        https://github.com/cl4uneck/pig-game-development|git@github.com:cl4uneck/pig-game-development|ssh://git@github.com/cl4uneck/pig-game-development) ;;
+github_url() {
+    case "${1%.git}" in
+        "https://github.com/cl4uneck/$2"|"git@github.com:cl4uneck/$2"|"ssh://git@github.com/cl4uneck/$2") ;;
+        *) return 1 ;;
+    esac
+}
+mirror_repo() {
+    case "${1%.git}" in
+        pig-git@51.170.177.224:/srv/pig-mirror/repos/*|pig-git@pig-vps:/srv/pig-mirror/repos/*|\
+        ssh://pig-git@51.170.177.224/srv/pig-mirror/repos/*|ssh://pig-git@pig-vps/srv/pig-mirror/repos/*) ;;
+        *) return 1 ;;
+    esac
+    repo=${1#*/srv/pig-mirror/repos/}
+    case "${repo%.git}" in
+        pig-game-development|pig-game-base) echo "${repo%.git}" ;;
         *) return 1 ;;
     esac
 }
 validate_log() {
-    development_remote "$@" && test -s tools/session_log_validator.py || return 1
+    github_url "$2" pig-game-development && test -s tools/session_log_validator.py || return 1
     if command -v py >/dev/null 2>&1; then
         py -3 -I tools/session_log_validator.py "$@"
     else
@@ -47,32 +58,64 @@ MSG
     fi
 fi
 
+# The SSH mirror accepts only a single, non-deleting, fast-forward task update.
+mirror=$(mirror_repo "$2") || mirror=
+if [ "$1" = pig-vps ] || [ -n "$mirror" ]; then
+    test "$1" = pig-vps && test -n "$mirror" && test -z "${PIG_RELAY_PUBLISH_DIR+x}" || exit 1
+    test "$(git remote get-url --push --all pig-vps)" = "$2" || exit 1
+    fetch_url=$(git remote get-url --all origin) || exit 1
+    github_url "$fetch_url" "$mirror" || test "$(mirror_repo "$fetch_url")" = "$mirror" || exit 1
+    awk 'NF != 4 || $3 !~ /^refs\/heads\/task\/[^/]+$/ || ($1 != "HEAD" && $1 != $3) ||
+         $2 !~ /^[0-9a-f]+$/ || $2 ~ /^0+$/ || $4 !~ /^[0-9a-f]+$/ || length($4) != length($2) {exit 1}
+         END {if (NR != 1) exit 1}' "$input" || exit 1
+    read -r source head target old <"$input" || exit 1
+    test "$(git symbolic-ref -q HEAD)" = "$target" && test "$(git rev-parse HEAD)" = "$head" || exit 1
+    case "$old" in
+        *[!0]*) git --no-replace-objects merge-base --is-ancestor "$old" "$head" || exit 1 ;;
+    esac
+fi
+
 # Use the adopted main revision, never a task branch's copy of the client.
 tasks=$(awk '$3 ~ /^refs\/heads\/task\// {print "yes"}' "$input") || exit 1
-if [ -n "$tasks" ]; then
-    baseline=$(git --no-replace-objects rev-parse --verify 'refs/remotes/origin/main^{commit}') || {
-        echo "pre-push: fetch origin/main before pushing a task branch." >&2
+if [ -n "$tasks" ] || [ "${PIG_RELAY_PUBLISH_DIR+x}" = x ]; then
+    tracking=origin
+    if [ "${PIG_RELAY_PUBLISH_DIR+x}" = x ]; then
+        case "$1" in ''|-*|*[!a-zA-Z0-9_.-]*) exit 1 ;; esac
+        tracking=$1
+    fi
+    baseline=$(git --no-replace-objects rev-parse --verify "refs/remotes/$tracking/main^{commit}") || {
+        echo "pre-push: fetch $tracking/main before pushing a task branch." >&2
         exit 1
     }
     declaration=$(git --no-replace-objects ls-tree "$baseline" -- .orchestration/team.json) || exit 1
-    if [ -n "$declaration" ]; then
-        fetch_url=$(git remote get-url --all origin) || exit 1
-        push_url=$(git remote get-url --push --all origin) || exit 1
-        if ! development_remote "$@" || ! development_remote origin "$fetch_url" || [ "$push_url" != "$2" ]; then
-            echo "pre-push: a Flow task requires the development origin." >&2
+    if [ -n "$declaration" ] || [ "$mirror" = pig-game-development ] || [ "${PIG_RELAY_PUBLISH_DIR+x}" = x ]; then
+        test -n "$declaration" || exit 1
+        scripts="flow_push_guard.py flow.py"
+        if [ -z "$mirror" ]; then
+            test "$1" = "$tracking" && github_url "$2" pig-game-development || exit 1
+            fetch_url=$(git remote get-url --all "$tracking") || exit 1
+            github_url "$fetch_url" pig-game-development || exit 1
+            test "$(git remote get-url --push --all "$tracking")" = "$2" || exit 1
+        elif [ "$mirror" != pig-game-development ]; then
             exit 1
         fi
-        for script in flow_push_guard.py flow.py; do
+        if [ "${PIG_RELAY_PUBLISH_DIR+x}" = x ]; then
+            scripts="$scripts relay_fields.py"
+        fi
+        for script in $scripts; do
             git --no-replace-objects cat-file blob "$baseline:tools/$script" >"$scratch/$script" || exit 1
             test -s "$scratch/$script" || exit 1
         done
         if command -v py >/dev/null 2>&1; then
-            py -3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
+            py -3 -I "$scratch/flow_push_guard.py" "$@" <"$input" || exit 1
         else
-            python3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
+            python3 -I "$scratch/flow_push_guard.py" "$@" <"$input" || exit 1
         fi
     fi
 fi
+
+# The mirror has no LFS endpoint. Never skip the Flow checks above.
+if [ -n "$mirror" ]; then exit 0; fi
 
 # Hand the same ref list to Git LFS, whose own pre-push hook is bypassed by
 # core.hooksPath. Without it LFS objects would never reach the remote.

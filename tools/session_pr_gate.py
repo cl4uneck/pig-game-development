@@ -6,14 +6,15 @@ sys.dont_write_bytecode = True
 
 import base64
 import binascii
-import json
 import re
 from datetime import timedelta
 from pathlib import Path
 
 import session_log_validator as validator
 import session_store
-from review_policy import HUMANS_PATH, parse_humans, ts
+import review_policy
+from review_policy import ts
+from relay_fields import relay_author, session_id, unfenced_lines
 
 POLICY_PATH = "tools/session_pr_gate.py"
 
@@ -53,42 +54,10 @@ def activation(gh, repo):
     return sha, matches[0]["merged_at"]
 
 
-def unfenced_lines(body):
-    fence = None
-    for line in (body or "").splitlines():
-        if fence:
-            if re.fullmatch(r" {0,3}" + fence + r"[ \t]*", line):
-                fence = None
-            continue
-        opening = re.match(r" {0,3}(`{3,}|~{3,})", line)
-        if opening:
-            marker = opening[1]
-            fence = marker[0] + "{" + str(len(marker)) + ",}"
-        else:
-            yield line
-
-
-def _field(body, prefix):
-    """One standalone field in the PR template. Ignore quoted or fenced examples."""
-    found = None
-    for line in unfenced_lines(body):
-        if line.startswith(prefix):
-            if found is not None:
-                return ""  # ambiguous
-            found = line.removeprefix(prefix).strip()
-    return found
-
-
-def session_id(body):
-    return _field(body, "Session-ID:")
-
-
-def relay_author(body: str) -> str | None:
-    return _field(body, "Relay-Author:")
-
-
 def load_humans(path: Path | None = None) -> set[str]:
-    return parse_humans((path or HUMANS_PATH).read_text(encoding="utf-8"))
+    if path is None:
+        return set(review_policy.load_humans())
+    return review_policy.parse_humans(path.read_text(encoding="utf-8"))
 
 
 def _session_head(gh, repo):
@@ -175,13 +144,8 @@ def check(gh, repo, main_sha, activated, pr, humans: set[str] | None = None):
             return "missing_publication"
         try:
             log = validator.validate_publication(path, raw)
-        except ValueError:
-            # The strict validator also rejects absent or malformed timestamps.
-            if relay:
-                data = json.loads(raw.decode("utf-8"), object_pairs_hook=validator.unique_fields)
-                if isinstance(data, dict) and not ts(data.get("finished_at")):
-                    return "old_publication"
-            raise
+        except validator.InvalidFinish:
+            return "old_publication" if relay else "invalid_publication"
         if str(log["contributor"]).casefold() != author.casefold():
             return "author_mismatch"
         finished = ts(log.get("finished_at"))

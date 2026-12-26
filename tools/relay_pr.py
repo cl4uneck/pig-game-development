@@ -6,7 +6,8 @@ import sys
 sys.dont_write_bytecode = True
 
 import json
-from pathlib import Path, PurePosixPath, PureWindowsPath
+import os
+from pathlib import Path, PurePosixPath
 import re
 import shlex
 import shutil
@@ -17,14 +18,23 @@ import tempfile
 import relay_common as relay
 import session_pr_gate as gate
 
+MAX_ENTRIES = 200
+MAX_FILE = 20 * 1024 * 1024
+MAX_TOTAL = 50 * 1024 * 1024
+RESERVED = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)", re.I)
+
 
 def unpack(stream, directory):
     # Copy only regular submission files. Never restore links, modes or ownership.
     with tarfile.open(fileobj=stream, mode="r|") as archive:
-        for entry in archive:
+        total = 0
+        for count, entry in enumerate(archive, 1):
+            total += entry.size
+            if count > MAX_ENTRIES or not 0 <= entry.size <= MAX_FILE or total > MAX_TOTAL:
+                raise ValueError("Submission exceeds archive limits")
             path = PurePosixPath(entry.name)
             if (path.is_absolute() or ".." in path.parts or "\\" in entry.name or ":" in entry.name
-                    or any(part.endswith((".", " ")) or PureWindowsPath(part).is_reserved() for part in path.parts)):
+                    or any(part.endswith((".", " ")) or RESERVED.match(part) for part in path.parts)):
                 raise ValueError("Unsafe submission path")
             if entry.isdir():
                 continue
@@ -41,7 +51,7 @@ def unpack(stream, directory):
 
 def download(args, directory):
     with tempfile.TemporaryFile() as stream:
-        subprocess.run([*args.ssh, args.vps_host, f"tar -cf - -C {args.target} ."],
+        subprocess.run([*args.ssh, "--", args.vps_host, f"tar -cf - -C {shlex.quote(str(args.target))} ."],
                        stdout=stream, check=True)
         stream.seek(0)
         unpack(stream, directory)
@@ -56,6 +66,8 @@ def read_submission(args, directory, team):
             or not isinstance(manifest.get("pr_title"), str) or not manifest["pr_title"].strip()
             or not re.fullmatch("[0-9a-f]{40}", str(manifest.get("head_sha")))):
         raise ValueError("Invalid or mismatched relay manifest")
+    if bool(manifest.get("has_analytics_bundle")) != (directory / "analytics.bundle").is_file():
+        raise ValueError("Analytics bundle does not match manifest")
     body = (directory / "PR_BODY.md").read_text(encoding="utf-8")
     relay.author_from_body(body, manifest["author_handle"], team)
     return manifest, body
@@ -75,24 +87,52 @@ def participants(team, author, reviewer):
     return integrator, reviewer
 
 
+def github_remote(args):
+    repo = "cl4uneck/" + relay.REPOS[args.repo]
+    remote = args.github_remote
+    url = relay.run(["git", "remote", "get-url", "--push", "--all", remote], args.repo_root)
+    if not re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                        + re.escape(repo) + r"(?:\.git)?", url):
+        raise ValueError(f"Expected one GitHub push URL for {repo} on {remote}")
+    return remote
+
+
+def review_log(root, ref, manifest, remote):
+    base = manifest.get("base_sha")
+    start = f"{remote}/main"
+    if base is not None:
+        if not isinstance(base, str) or not re.fullmatch("[0-9a-f]{40}", base):
+            raise ValueError("Invalid manifest base SHA")
+        try:
+            current = relay.run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/main"], root)
+        except subprocess.CalledProcessError:
+            current = None
+        if current != base:
+            print(f"{remote}/main differs or is missing. Staged base: {base}")
+            relay.run(["git", "merge-base", "--is-ancestor", base, ref], root)
+            start = base
+    print(relay.run(["git", "log", "--stat", f"{start}..{ref}"], root))
+
+
 def publish(args, directory, manifest, body, ref, integrator, reviewer):
     root = args.repo_root
-    commands = [["git", "push", args.github_remote, f"{ref}:refs/heads/{args.branch}"]]
+    remote = github_remote(args)
+    commands = [["git", "push", remote, f"{ref}:refs/heads/{args.branch}"]]
     if args.repo == "dev":
         sid = gate.session_id(body)
         log = directory / relay.session_path(sid, manifest["author_handle"])
         if sid != manifest.get("session_id") or not log.is_file():
             raise ValueError("Missing session log or Session-ID mismatch")
         relay.run(relay.log_command(log, root, check=True), root)
-        commands.append(relay.log_command(log, root, check=False))
+        commands.append(relay.log_command(log, root, check=False) + ["--github-remote", remote])
     if (directory / "analytics.bundle").is_file():
-        commands.append(relay.analytics("import", directory))
+        commands.append(relay.analytics("import", directory, args.dev_root))
     repo = "cl4uneck/" + relay.REPOS[args.repo]
     commands.append(["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", args.branch,
                      "--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md"),
                      "--reviewer", reviewer])
     print(json.dumps(manifest, indent=2))
-    print(relay.run(["git", "log", "--stat", f"origin/main..{ref}"], root))
+    review_log(root, ref, manifest, remote)
     print("PR_BODY.md\n" + body)
     print(f"Integrator: {integrator}\nRelay author: {manifest['author_handle']}\nReviewer: {reviewer}")
     for command in commands:
@@ -106,8 +146,14 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
         return
     if relay.run(["git", "rev-parse", ref], root) != manifest["head_sha"]:
         raise ValueError("Relay ref changed during review")
-    for command in commands[:-1]:
+    if args.repo == "dev":
+        relay.run(commands[0], root, env=dict(os.environ, PIG_RELAY_PUBLISH_DIR=str(directory)))
+    else:
+        relay.run(commands[0], root)
+    for command in commands[1:-1]:
         relay.run(command, root)
+        if "--import-bundle" in command:
+            print("Analytics imported into", args.dev_root / "logs/analytics/events")
     url = relay.run(commands[-1], root)
     print("PR URL:", url)
     match = re.fullmatch(rf"https://github\.com/{repo}/pull/([1-9][0-9]*)/?", url)

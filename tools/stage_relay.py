@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -30,11 +31,23 @@ def check_commits(root, author, team):
             raise ValueError("Commit author matches a different team member")
 
 
+def redact_home(text, home):
+    prefixes = {str(home), home.as_posix()}
+    prefixes.update(json.dumps(str(home), ensure_ascii=ascii_only)[1:-1] for ascii_only in (False, True))
+    pattern = "|".join(map(re.escape, sorted(prefixes, key=len, reverse=True)))
+    return re.sub(pattern, "~", text, flags=re.I if home.drive else 0)
+
+
+def is_link(path):
+    # pathlib gained is_junction in Python 3.12.
+    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
+
 def copy_reports(source, target):
-    if not source.is_dir() or source.is_symlink() or getattr(source, "is_junction", lambda: False)():
+    if not source.is_dir() or is_link(source):
         raise ValueError("Expected a Unity report directory")
     for path in source.rglob("*"):
-        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+        if is_link(path):
             raise ValueError("Links are not allowed in Unity reports")
         if not path.is_file() or path.suffix.lower() not in relay.REPORT_TYPES:
             continue
@@ -46,9 +59,7 @@ def copy_reports(source, target):
             raise ValueError("Unity report contains binary data or possible credentials")
         dest = target / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
-        for prefix in {str(Path.home()), Path.home().as_posix()}:
-            text = text.replace(prefix, "~")
-        dest.write_text(text, encoding="utf-8")
+        dest.write_text(redact_home(text, Path.home()), encoding="utf-8")
     if not target.is_dir():
         raise ValueError("No supported Unity reports")
 
@@ -73,18 +84,22 @@ def stage(args, directory):
         if args.repo == "base" and sid is None:
             sid = args.session.stem
         relative = relay.session_path(sid, author)
-        if args.session.is_symlink() or not args.session.is_file() or args.session.name != relative.name:
-            raise ValueError("Expected a session log named <Session-ID>.json")
-        if args.repo == "dev":
-            relay.run(relay.log_command(args.session.absolute(), root, check=True), root)
+        session = args.session.expanduser().absolute()
+        for entry in (session, session.parent, session.parent.parent):
+            if is_link(entry):
+                raise ValueError("Links are not allowed in session paths")
+        session = session.resolve()
+        if not session.is_file() or session.parts[-3:] != relative.parts:
+            raise ValueError("Expected logs/sessions/<Session-ID>.json")
+        relay.run(relay.log_command(session, args.dev_root, check=True), root)
         dest = directory / relative
         dest.parent.mkdir(parents=True)
-        shutil.copyfile(args.session, dest)
+        shutil.copyfile(session, dest)
     (directory / "PR_BODY.md").write_bytes(body)
     if args.unity_report:
         copy_reports(args.unity_report, directory / "unity_gate")
     if args.export_analytics:
-        relay.run(relay.analytics("export", directory), root)
+        relay.run(relay.analytics("export", directory, args.dev_root), root)
         if not (directory / "analytics.bundle").is_file():
             raise ValueError("Missing analytics export")
     manifest = dict(schema_version=1, repo=args.repo, branch=args.branch, slug=args.slug,
@@ -97,15 +112,29 @@ def stage(args, directory):
 
 def upload(args, directory):
     # Keep the incoming directory outside task__* so a branch ending in .new is safe.
-    parent, target = args.target.parent, args.target
-    command = (f"set -e; mkdir -p {parent}; incoming=$(mktemp -d {parent}/.new.XXXXXXXX); "
-               "trap 'rm -rf \"$incoming\"' EXIT; tar -xf - -C \"$incoming\"; "
-               f"rm -rf {target}; mv -T \"$incoming\" {target}")
+    command = f"""set -e
+parent={shlex.quote(str(args.target.parent))}
+target={shlex.quote(str(args.target))}
+mkdir -p -- "$parent"
+old="$target.old.$$"
+test ! -e "$old" && test ! -L "$old" || exit 1
+incoming=$(mktemp -d "$parent/.new.XXXXXXXX")
+cleanup() {{
+    if [ -d "$old" ] && [ ! -e "$target" ]; then mv -T -- "$old" "$target"; fi
+    rm -rf -- "$incoming"
+}}
+trap cleanup EXIT
+tar -xf - -C "$incoming"
+if [ -d "$target" ]; then mv -T -- "$target" "$old"; fi
+mv -T -- "$incoming" "$target"
+trap - EXIT
+rm -rf -- "$old"
+"""
     with tempfile.TemporaryFile() as stream:
         with tarfile.open(fileobj=stream, mode="w") as archive:
             archive.add(directory, arcname=".")
         stream.seek(0)
-        subprocess.run([*args.ssh, args.vps_host, command], stdin=stream, check=True)
+        subprocess.run([*args.ssh, "--", args.vps_host, command], stdin=stream, check=True)
 
 
 def main(argv=None):

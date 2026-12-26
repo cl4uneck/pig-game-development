@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shlex
+import shutil
 import subprocess
 import tarfile
 
@@ -27,6 +28,7 @@ def parser(description, *, staging):
     p.add_argument("--vps-host", default="pig-git@51.170.177.224")
     p.add_argument("--submissions-root", default="/srv/pig-mirror/submissions")
     p.add_argument("--ssh-key", type=Path)
+    p.add_argument("--ssh-config", type=Path, help="SSH config to use instead of the key-only defaults")
     p.add_argument("--dry-run", action="store_true")
     return p
 
@@ -34,6 +36,21 @@ def parser(description, *, staging):
 def run(cmd, root=None, **kwargs):
     return subprocess.run(cmd, cwd=root, check=True, stdout=subprocess.PIPE,
                           encoding="utf-8", **kwargs).stdout.strip()
+
+
+def ssh_binary():
+    if os.name != "nt":
+        return "ssh", "/dev/null"
+    git = shutil.which("git")
+    if git:
+        for parent in Path(git).resolve().parents:
+            bundled = parent / "usr/bin/ssh.exe"
+            if bundled.is_file():
+                return bundled.as_posix(), "/dev/null"
+            if parent.name.lower() == "git":
+                break
+    native = Path(shutil.which("ssh") or "ssh.exe")
+    return native.as_posix(), "/dev/null" if native.parent.as_posix().lower().endswith("/usr/bin") else "NUL"
 
 
 def prepare(args, remote, *, staging):
@@ -60,17 +77,25 @@ def prepare(args, remote, *, staging):
         raise ValueError("Expected a safe task/<name> branch")
     args.slug = args.branch.replace("/", "__")
     args.target = base / args.repo / args.slug
-    args.ssh = ["ssh"]
+    executable, null_config = ssh_binary()
+    args.ssh = [executable, "-o", "BatchMode=yes"]
     key = Path.home() / ".ssh/pig_external_ed25519"
     if not staging and args.ssh_key is None and key.is_file():
         args.ssh_key = key
-    args.git_env = os.environ.copy()
+    if args.ssh_config:
+        config = args.ssh_config.expanduser().resolve()
+        if not config.is_file():
+            raise ValueError("SSH config does not exist")
+        args.ssh += ["-F", config.as_posix()]
+    elif args.ssh_key:
+        args.ssh += ["-F", null_config]
     if args.ssh_key:
         key = args.ssh_key.expanduser().resolve()
         if not key.is_file():
             raise ValueError("SSH key does not exist")
-        args.ssh += ["-i", key.as_posix()]
-        args.git_env["GIT_SSH_COMMAND"] = shlex.join(args.ssh)
+        args.ssh += ["-o", "IdentitiesOnly=yes", "-i", key.as_posix()]
+    args.git_env = dict(os.environ, GIT_SSH_COMMAND=shlex.join(args.ssh))
+    args.dev_root = args.repo_root if args.repo == "dev" else args.repo_root.parent / REPOS["dev"]
 
 
 def author_from_body(body, expected, team):
@@ -98,8 +123,9 @@ def log_command(path, root, *, check):
     return cmd + ["publish", "--session", str(path)] + (["--check"] if check else [])
 
 
-def analytics(action, directory):
+def analytics(action, directory, dev_root):
     return [sys.executable, str(TOOLS / "dev_analytics.py"), "sync",
+            "--state-dir", str(dev_root / "logs/analytics"), "--local-dir", str(dev_root / ".analytics-local"),
             f"--{action}-bundle", str(directory / "analytics.bundle")]
 
 
