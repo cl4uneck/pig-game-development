@@ -184,10 +184,29 @@ public class WorkerRuntimeStepTests
     [Fact]
     public void NearestVisiblePigIsTheContact()
     {
-        var pigs = new[] { new WorkerPigSample(9, FarPig), new WorkerPigSample(3, NearPig) };
+        var pigs = new[] { new WorkerPigSample(1, FarPig), new WorkerPigSample(3, NearPig) };
         var r = Create(Settings(catchRadius: 0)).Step(default, At(1, 1), Open(), Pose, pigs, Quiet);
         Assert.Equal(3, r.SeenPigId);
         Assert.Equal(NearPig, r.ReactionTarget);
+    }
+
+    [Fact]
+    public void EquidistantVisiblePigsUseLowerIdRegardlessOfInputOrder()
+    {
+        var lower = new WorkerPigSample(3, new Vector3(1.5f, .5f, .25f));
+        var higher = new WorkerPigSample(9, new Vector3(1.5f, .5f, .75f));
+        var step = Create();
+
+        var a = step.Step(default, At(1, 1), Open(), Pose, new[] { higher, lower }, Quiet);
+        var b = step.Step(default, At(1, 1), Open(), Pose, new[] { lower, higher }, Quiet);
+
+        Assert.Equal(lower.PigId, a.SeenPigId);
+        Assert.Equal(lower.PigId, a.CaughtPigId);
+        Assert.Equal(lower.Position, a.ReactionTarget);
+        Assert.Equal(a.SeenPigId, b.SeenPigId);
+        Assert.Equal(a.CaughtPigId, b.CaughtPigId);
+        Assert.Equal(a.State, b.State);
+        Assert.Equal(a.Hash, b.Hash);
     }
 
     [Fact]
