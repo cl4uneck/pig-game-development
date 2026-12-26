@@ -50,7 +50,15 @@ namespace Sim.Core.Validator
     {
         public string Id { get; }
         public string? SocketId { get; }
-        public NodeDef(string id, string? socketId = null) => (Id, SocketId) = (id, socketId);
+        public MmPoint Position { get; }
+
+        public NodeDef(string id, string? socketId = null)
+            : this(id, socketId, default)
+        {
+        }
+
+        public NodeDef(string id, string? socketId, MmPoint position) =>
+            (Id, SocketId, Position) = (id, socketId, position);
     }
 
     /// <summary>Directed edge. A two-way passage is two edges (ADR-004).</summary>
