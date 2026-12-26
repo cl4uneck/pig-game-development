@@ -212,6 +212,55 @@ def exercise(report, repo):
     expect(report, "red_removed_evidence", invoke(*verify, cwd=repo), 1, "code", "evidence_changed", "proof.txt")
     proof.write_text("test proof\n", encoding="utf-8")
     expect(report, "green_restored_manifest", invoke(*verify, cwd=repo), 0, "code", "green")
+
+    # Keep all result mutations on the same clean HEAD, including a committed deletion.
+    command = {"title": "Check inputs", "impl": "ready", "lane": "any",
+               "cmd": ["{python}", "-c", "pass"], "red_test": "unexpected exit"}
+    result_checks = [
+        {**definition["checks"][0], "ok_exits": [0, 1]},
+        {**command, "id": "fixture.empty", "inputs": {"globs": ["missing.txt"], "if_empty": "skip"}},
+        {**command, "id": "fixture.always", "inputs": {"globs": ["missing.txt"], "if_empty": "run"},
+         "cmd": ["{python}", "-c", "raise SystemExit(7)"], "ok_exits": [7]},
+        {**command, "id": "fixture.deleted", "inputs": {"globs": ["deleted.txt"], "if_empty": "skip"}},
+        {**command, "id": "fixture.existing", "inputs": {"globs": ["fixture.txt"], "changed_only": False}},
+    ]
+    result_dod = repo / "result-dod/tooling.yaml"
+    result_dod.parent.mkdir()
+    write_json(result_dod, {**definition, "checks": result_checks, "applies_to": ["deleted.txt"]})
+    (repo / "deleted.txt").write_text("input", encoding="utf-8")
+    git("add", "result-dod", "deleted.txt")
+    commit("Add input checks")
+    git("branch", "main")
+    git("rm", "deleted.txt")
+    commit("Delete matching input")
+    expect(report, "green_results", invoke("run_gate.py", "--type", "tooling", "--task", "fixture",
+           "--dod-dir", result_dod.parent, "--base", "main", cwd=repo), 0, "overall", "green")
+    clean = read_manifest()
+    report["results_repo"] = clean["repo"]
+    checks = {c["id"]: c for c in clean["checks"]}
+    if (clean["repo"]["dirty"] or checks["fixture.empty"]["status"] != "skipped"
+            or checks["fixture.always"]["exit"] != 7 or checks["fixture.deleted"]["status"] != "pass"):
+        raise ValueError("expected a clean run with a valid skip, exit 7 and a checked deletion")
+
+    for cid, field, value in [
+        ("fixture.present", "status", "skipped"),
+        ("fixture.present", "exit", 1),
+        ("gate.scope", "exit", 1),
+        ("fixture.always", "exit", 0),
+        ("fixture.always", "status", "skipped"),
+        ("fixture.deleted", "exit", 1),
+        ("fixture.deleted", "status", "skipped"),
+        ("fixture.existing", "status", "skipped"),
+    ]:
+        name = f"red_{cid}_{field}"
+        modified = [{**c, field: value} if c["id"] == cid else c for c in clean["checks"]]
+        write_json(manifest, {**clean, "checks": modified})
+        expect(report, name + "_verify", invoke(*verify, cwd=repo), 1, "code", "bad_manifest", cid)
+        expect(report, name + "_hook", invoke(*hook, cwd=repo), 0, "decision", "block")
+    write_json(manifest, clean)
+    expect(report, "green_results_verify", invoke(*verify, cwd=repo), 0, "code", "green")
+    expect(report, "green_results_hook", invoke(*hook, cwd=repo), 0, "decision", None)
+
     git("-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
         "-c", "core.hooksPath=" + str(repo / "no-hooks"), "-c", "commit.gpgsign=false",
         "commit", "--quiet", "--allow-empty", "-m", "New HEAD, same tree")
@@ -434,6 +483,77 @@ def exercise_acceptance(report, repo):
     expect(report, "green_current_approval", invoke(*args, cwd=repo), 0, "status", "pass")
 
 
+def exercise_run_inputs(report, repo):
+    """Reject a run whose HEAD, tree or DoD changes while its checks are running."""
+    # A separate repository: other scenarios may extend the tail of exercise() independently.
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Harness test", "-c", "user.email=harness@example.invalid",
+                        "-c", "core.hooksPath=no-hooks", "-c", "commit.gpgsign=false", *args],
+                       cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    repo.mkdir()
+    git("init", "--quiet")
+    git("symbolic-ref", "HEAD", "refs/heads/main")
+    (repo / ".gitignore").write_text(".evidence/\n", encoding="utf-8")
+    (repo / "fixture.txt").write_text("fixture\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "--quiet", "-m", "Fixture")
+    git("checkout", "--quiet", "-b", "ветка")  # main stays the comparison point for Stop.
+    present = {"id": "fixture.present", "title": "Fixture exists", "impl": "ready", "lane": "any",
+               "builtin": {"kind": "files_exist", "paths": ["fixture.txt"]}, "red_test": "missing fixture"}
+    definition = {"type": "tooling", "version": 1, "title": "Harness fixture", "dod_owner": "C",
+                  "applies_to": ["fixture.txt"], "checks": [present], "attachments": [],
+                  "human_acceptance": {"who": ["none"], "checklist": []}}
+    # Keep both DoDs outside Git so their hashes are tested independently of the tree.
+    dod_dir = repo.parent / (repo.name + "-dod")
+    dod_dir.mkdir()
+    primary, extra = dod_dir / "tooling.yaml", dod_dir / "design-data.yaml"
+    stub = """
+import os, subprocess, sys
+from pathlib import Path
+action = os.environ['GATE_TEST_ACTION']
+if action == 'head':
+    subprocess.run(['git', '-c', 'user.name=Harness test', '-c', 'user.email=harness@example.invalid',
+                    '-c', 'core.hooksPath=no-hooks', '-c', 'commit.gpgsign=false',
+                    'commit', '--quiet', '--allow-empty', '-m', 'New HEAD'], check=True)
+elif action == 'input':
+    Path(sys.argv[1]).write_text('changed', encoding='utf-8')
+elif action == 'evidence':
+    Path(sys.argv[2], 'result.txt').write_text('proof', encoding='utf-8')
+elif action == 'remove':
+    Path(sys.argv[3], 'design-data.yaml').unlink()
+else:
+    path = Path(sys.argv[3], action + '.yaml')
+    path.write_bytes(path.read_bytes() + b' ')
+"""
+    check = {"id": "fixture.mutate", "title": "Change gate inputs", "impl": "ready", "lane": "any",
+             "inputs": {"globs": ["fixture.txt"], "changed_only": False},
+             "cmd": ["{python}", "-c", stub, "{inputs}", "{evidence}", str(dod_dir)],
+             "red_test": "inputs changed during checks"}
+    run = ("run_gate.py", "--type", "tooling,design-data", "--task", "fixture", "--dod-dir", dod_dir, "--base", "HEAD")
+    verify = ("stop_gate.py", "--task", "fixture", "--verify")
+    for action in ("head", "evidence", "tooling", "design-data", "remove", "input"):
+        write_json(primary, {**definition, "checks": [check]})
+        write_json(extra, {**definition, "type": "design-data"})
+        before = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        hashes = [gl.sha256_file(p) for p in (primary, extra)]
+        result = invoke(*run, cwd=repo, env=dict(os.environ, GATE_TEST_ACTION=action))
+        after = (gl.head_commit(repo), gl.worktree_fingerprint(repo))
+        manifest = gl.load_json(repo / ".evidence/fixture/manifest.json")
+        recorded = manifest["repo"]
+        report.setdefault("input_changes", {})[action] = {"before": before, "after": after, "manifest": manifest}
+        stable = action == "evidence"
+        rc, status = (0, "green") if stable else (1, "red")
+        expect(report, f"run_during_{action}", result, rc, "overall", status, "" if stable else "gate.inputs")
+        expect(report, f"verify_during_{action}", invoke(*verify, cwd=repo), rc, "code", status)
+        if (contract.manifest_errors(manifest) or any(c["status"] != "pass" for c in manifest["checks"])
+                or recorded["dirty"] or (recorded["commit"], recorded["worktree_tree"]) != before
+                or [ref["sha256"] for ref in [manifest["dod"], *manifest["extra_dods"]]] != hashes):
+            raise ValueError(f"{action}: expected successful command and original manifest inputs")
+        if (before[0] != after[0], before[1] != after[1]) != (action == "head", action == "input"):
+            raise ValueError(f"{action}: unexpected change of HEAD or tree")
+
+
 def exercise_code_scope(report, repo):
     def git(*args):
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -532,6 +652,7 @@ def main():
             repo = Path(directory) / "Кириллица"
             repo.mkdir()
             exercise(report, repo)
+            exercise_run_inputs(report, Path(directory) / "run-inputs")
             exercise_acceptance(report, repo)
             comparison = Path(directory) / "comparison"
             comparison.mkdir()
