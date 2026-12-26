@@ -226,6 +226,7 @@ namespace Sim.Core
         public VoteCountdownMode CountdownMode { get; private set; } = VoteCountdownMode.None;
         public int RemainingCountdownTicks { get; private set; }
         public long OpenedAtTick { get; private set; }
+        public long OpenedRevision { get; private set; }
 
         public CoopVoteSession(long initialTick = 0)
         {
@@ -491,6 +492,7 @@ namespace Sim.Core
             Status = VoteStatus.Active;
             CurrentProposal = proposal;
             OpenedAtTick = _currentTick;
+            OpenedRevision++;
             CountdownMode = VoteCountdownMode.None;
             RemainingCountdownTicks = 0;
             _queuedVotes.Clear();
