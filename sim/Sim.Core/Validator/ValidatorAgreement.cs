@@ -81,6 +81,8 @@ namespace Sim.Core.Validator
         public ValidatorVerdict? Verdict { get; }
         public IReadOnlyList<string> FailureReasons { get; }
         public string? ReportRef { get; }
+        public bool ChecksComplete => ExecutionStatus == ValidatorExecutionStatus.Completed
+            && ExitCode == 0 && Input != null && Verdict.HasValue;
 
         public SideExecutionResult(ValidationPairInput? input, ValidatorExecutionStatus executionStatus,
             int? exitCode, ValidatorVerdict? verdict, IEnumerable<string>? failureReasons = null, string? reportRef = null)
@@ -104,10 +106,10 @@ namespace Sim.Core.Validator
                 report.RunSeed,
                 report.LayoutHash,
                 input.SizeClass,
-                input.SchemaVersion,
-                input.GeneratorVersion,
-                input.ContentVersion,
-                input.GenerationContextHash,
+                1,
+                Sim.Core.LevelGen.LayoutDescriptor.GeneratorVersion,
+                report.ContentVersion,
+                report.GenerationContextHash,
                 report.StageId);
             var verdict = report.Passed ? ValidatorVerdict.Pass : ValidatorVerdict.Fail;
             var reasons = report.Issues.Select(i => i.Code + ":" + i.Subject).ToArray();
@@ -191,7 +193,7 @@ namespace Sim.Core.Validator
             var sb = new StringBuilder();
             sb.Append('{');
             Field(sb, "agreedSeeds").Append(AgreedSeeds.ToString(CultureInfo.InvariantCulture)).Append(',');
-            Field(sb, "agreementPercent").Append(AgreementPercent.ToString("0.00", CultureInfo.InvariantCulture)).Append(',');
+            Field(sb, "agreementPercent"); Str(sb, AgreementPercent.ToString("0.00", CultureInfo.InvariantCulture)).Append(',');
             Field(sb, "batchId"); Str(sb, BatchId).Append(',');
             Field(sb, "disagreedSeeds").Append(DisagreedSeeds.ToString(CultureInfo.InvariantCulture)).Append(',');
             Field(sb, "expectedSeedCount").Append(ExpectedSeedCount.ToString(CultureInfo.InvariantCulture)).Append(',');
@@ -223,8 +225,8 @@ namespace Sim.Core.Validator
             Field(sb, "divergentChecks"); StrArray(sb, pair.DivergentChecks).Append(',');
             Field(sb, "fixtureId"); Str(sb, pair.FixtureId).Append(',');
             Field(sb, "input"); AppendInput(sb, pair.ExpectedInput).Append(',');
-            Field(sb, "l1"); AppendSide(sb, pair.L1).Append(',');
-            Field(sb, "l2"); AppendSide(sb, pair.L2).Append(',');
+            Field(sb, "L1"); AppendSide(sb, pair.L1).Append(',');
+            Field(sb, "L2"); AppendSide(sb, pair.L2).Append(',');
             Field(sb, "reason"); Str(sb, pair.Reason);
             sb.Append('}');
         }
@@ -247,8 +249,12 @@ namespace Sim.Core.Validator
         {
             sb.Append('{');
             Field(sb, "executionStatus"); Str(sb, StatusName(side.ExecutionStatus)).Append(',');
-            Field(sb, "exitCode");
-            sb.Append(side.ExitCode.HasValue ? side.ExitCode.Value.ToString(CultureInfo.InvariantCulture) : "null").Append(',');
+            Field(sb, "checksComplete").Append(side.ChecksComplete ? "true" : "false").Append(',');
+            Field(sb, "input");
+            if (side.Input == null) sb.Append("null"); else AppendInput(sb, side.Input);
+            sb.Append(',');
+            if (side.ExitCode.HasValue)
+                Field(sb, "exitCode").Append(side.ExitCode.Value.ToString(CultureInfo.InvariantCulture)).Append(',');
             Field(sb, "failureReasons"); StrArray(sb, side.FailureReasons).Append(',');
             Field(sb, "reportRef");
             if (side.ReportRef == null) sb.Append("null"); else Str(sb, side.ReportRef);
@@ -315,7 +321,7 @@ namespace Sim.Core.Validator
             if (l1 == null) throw new ArgumentNullException(nameof(l1));
             if (l2 == null) throw new ArgumentNullException(nameof(l2));
 
-            if (l1.ExecutionStatus != ValidatorExecutionStatus.Completed || !l1.Verdict.HasValue)
+            if (!l1.ChecksComplete)
             {
                 string reason = l1.ExecutionStatus == ValidatorExecutionStatus.MissingReport
                     ? "L1 report missing; agreement threshold unconfirmed"
@@ -324,7 +330,7 @@ namespace Sim.Core.Validator
                     AgreementComparison.NotComparable, reason, Array.Empty<string>());
             }
 
-            if (l2.ExecutionStatus != ValidatorExecutionStatus.Completed || !l2.Verdict.HasValue)
+            if (!l2.ChecksComplete)
             {
                 string reason = l2.ExecutionStatus == ValidatorExecutionStatus.MissingReport
                     ? "L2 report missing; agreement threshold unconfirmed"
@@ -340,14 +346,14 @@ namespace Sim.Core.Validator
             }
 
             var divs = Array.AsReadOnly((divergentChecks ?? Array.Empty<string>()).ToArray());
-            if (l1.Verdict.Value == l2.Verdict.Value)
+            if (l1.Verdict == l2.Verdict)
             {
-                string label = l1.Verdict.Value == ValidatorVerdict.Pass ? "pass/pass" : "fail/fail";
+                string label = l1.Verdict == ValidatorVerdict.Pass ? "pass/pass" : "fail/fail";
                 return new ValidationPairRecord(fixtureId, expectedInput, l1, l2,
                     AgreementComparison.Agree, label, divs);
             }
 
-            string diffLabel = l1.Verdict.Value == ValidatorVerdict.Pass ? "pass/fail" : "fail/pass";
+            string diffLabel = l1.Verdict == ValidatorVerdict.Pass ? "pass/fail" : "fail/pass";
             return new ValidationPairRecord(fixtureId, expectedInput, l1, l2,
                 AgreementComparison.Disagree, diffLabel, divs);
         }
@@ -367,7 +373,7 @@ namespace Sim.Core.Validator
 
             var uniqueSeeds = new HashSet<ulong>(expectedSeeds);
             var uniqueSizes = new HashSet<string>(requiredSizeClasses, StringComparer.Ordinal);
-            bool seedListHasDuplicates = uniqueSeeds.Count != expectedSeeds.Count;
+            bool duplicateInput = uniqueSeeds.Count != expectedSeeds.Count || uniqueSizes.Count != requiredSizeClasses.Count;
 
             int passPass = 0, failFail = 0, passFail = 0, failPass = 0, notComparable = 0;
             var bySeedSize = new Dictionary<(ulong Seed, string Size), List<ValidationPairRecord>>();
@@ -404,6 +410,7 @@ namespace Sim.Core.Validator
                 bool anyMissingOrDuplicate = false;
                 bool anyNotComparable = false;
                 bool anyDisagree = false;
+                ValidationPairInput? first = null;
 
                 foreach (string size in uniqueSizes)
                 {
@@ -416,6 +423,12 @@ namespace Sim.Core.Validator
                     if (list.Count > 1) anyMissingOrDuplicate = true;
                     foreach (var p in list)
                     {
+                        var current = p.ExpectedInput;
+                        first ??= current;
+                        if (first.LayoutHash != current.LayoutHash || first.GenerationContextHash != current.GenerationContextHash
+                            || first.StageId != current.StageId || first.SchemaVersion != current.SchemaVersion
+                            || first.ContentVersion != current.ContentVersion || first.GeneratorVersion != current.GeneratorVersion)
+                            anyNotComparable = true;
                         if (p.Comparison == AgreementComparison.NotComparable) anyNotComparable = true;
                         else if (p.Comparison == AgreementComparison.Disagree) anyDisagree = true;
                     }
@@ -430,7 +443,7 @@ namespace Sim.Core.Validator
             bool extraUnexpected = bySeedSize.Keys.Any(k => !uniqueSeeds.Contains(k.Seed) || !uniqueSizes.Contains(k.Size));
             BatchOutcome outcome;
             string summary;
-            if (seedListHasDuplicates || incompleteSeeds > 0 || evaluatedSeeds != uniqueSeeds.Count || extraUnexpected)
+            if (duplicateInput || incompleteSeeds > 0 || evaluatedSeeds != uniqueSeeds.Count || extraUnexpected)
             {
                 outcome = BatchOutcome.Incomplete;
                 summary = FormattableString.Invariant(

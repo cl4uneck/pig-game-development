@@ -26,6 +26,43 @@ public class ValidatorAgreementTests
     }
 
     [Fact]
+    public void FailedExecutionCannotCountAsMatchingRejection()
+    {
+        var input = Input(0);
+        var pair = ValidatorAgreementEvaluator.ComparePair("failed-run", input,
+            Completed(input, ValidatorVerdict.Fail),
+            new SideExecutionResult(input, ValidatorExecutionStatus.Completed, 1, ValidatorVerdict.Fail));
+        Assert.Equal(AgreementComparison.NotComparable, pair.Comparison);
+    }
+
+    [Fact]
+    public void SizeClassesMustShareOneLayoutPerSeed()
+    {
+        var other = Input(0, "large", "different");
+        var large = ValidatorAgreementEvaluator.ComparePair("large", other,
+            Completed(other, ValidatorVerdict.Pass), Completed(other, ValidatorVerdict.Pass));
+        var small = MakePair(0, "small", ValidatorVerdict.Pass, ValidatorVerdict.Pass);
+        var report = ValidatorAgreementEvaluator.EvaluateBatch("mixed", [0], ["small", "large"], [small, large], 1);
+        Assert.Equal(BatchOutcome.Incomplete, report.Outcome);
+    }
+
+    [Fact]
+    public void RecountCanVerifyActualSideInputsAndMissingInput()
+    {
+        var pair = ValidatorAgreementEvaluator.ComparePair("missing", Input(0),
+            Completed(Input(0), ValidatorVerdict.Pass),
+            new SideExecutionResult(null, ValidatorExecutionStatus.MissingReport, null, null));
+        var report = ValidatorAgreementEvaluator.EvaluateBatch("missing", [0], ["small"], [pair], 1);
+        Assert.Equal(BatchOutcome.Incomplete, report.Outcome);
+        using var doc = JsonDocument.Parse(report.CanonicalBytes());
+        var row = doc.RootElement.GetProperty("pairs")[0];
+        Assert.True(row.GetProperty("L1").GetProperty("checksComplete").GetBoolean());
+        Assert.Equal(Input(0).LayoutHash, row.GetProperty("L1").GetProperty("input").GetProperty("layoutHash").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("L2").GetProperty("input").ValueKind);
+        Assert.False(row.GetProperty("L2").GetProperty("checksComplete").GetBoolean());
+    }
+
+    [Fact]
     public void Boundary198Of200PassesAnd197Of200FailsWithoutRounding()
     {
         var seeds = Enumerable.Range(0, 200).Select(i => (ulong)i).ToArray();

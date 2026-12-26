@@ -64,7 +64,11 @@ namespace Sim.Core.Validator
                 (From, To, Def, Key, Slot) = (from, to, def, key, slot);
         }
 
-        public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context)
+        public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context) =>
+            Validate(layout, context, measureObjective: false);
+
+        // Only the geometry-aware probe supplies node positions. Keep the ordinary generation path unchanged.
+        public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context, bool measureObjective)
         {
             var issues = new List<ValidationIssue>();
             var placed = ResolveSlots(layout, issues);
@@ -121,6 +125,9 @@ namespace Sim.Core.Validator
             var everReached = new bool[n];
             var results = new List<ProfileRoutes>();
 
+            var positions = measureObjective ? placed.SelectMany(p => p.Variation.Nodes).Select(n => n.Position).ToArray() : null;
+            var targets = measureObjective ? placed.SelectMany(p => p.Variation.KeyPoints
+                .Where(k => k.Type == Objective).Select(k => p.Nodes[k.NodeId])).ToArray() : null;
             foreach (var profile in context.Profiles)
             {
                 var tags = new HashSet<string>(profile.PermissionTags, StringComparer.Ordinal);
@@ -144,7 +151,9 @@ namespace Sim.Core.Validator
                 for (int i = 0; i < n; i++) everReached[i] |= optionalRun.Forward[i];
                 bool reachesExit = exits.Any(x => mandatoryRun.Forward[x]);
                 var mandatoryRoutes = mandatoryRun.Routes;
-                results.Add(new ProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRun.Routes));
+                int? distance = positions == null ? null : FirstObjectiveDistance(positions, edges, outgoing, entries, targets!,
+                    e => Passable(e, r => r.Verified && verifiedMandatory.Contains(r.TagId)));
+                results.Add(new ProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRun.Routes, distance));
 
                 if (!reachesExit)
                 {
@@ -428,6 +437,35 @@ namespace Sim.Core.Validator
                 if (!own.Any(r => !others.Contains(r)))
                     issues.Add(new ValidationIssue("sizeclass.no_exclusive_route", null, sizeClass, "every mandatory route is shared with another size class"));
             }
+        }
+
+        // Multi-source Dijkstra. Socket joints coincide. Rotation preserves local edge lengths.
+        private static int? FirstObjectiveDistance(MmPoint[] positions, List<GraphEdge> edges,
+            List<int>[] outgoing, IEnumerable<int> entries, int[] targets, Func<GraphEdge, bool> passable)
+        {
+            var distances = Enumerable.Repeat(double.PositiveInfinity, positions.Length).ToArray();
+            var queue = new SortedSet<(double Distance, int Node)>();
+            foreach (int entry in entries) { distances[entry] = 0; queue.Add((0, entry)); }
+            while (queue.Count > 0)
+            {
+                var current = queue.Min;
+                queue.Remove(current);
+                if (current.Distance > distances[current.Node]) continue;
+                if (targets.Contains(current.Node)) return checked((int)Math.Round(current.Distance));
+                foreach (int index in outgoing[current.Node])
+                {
+                    var edge = edges[index];
+                    if (!passable(edge)) continue;
+                    var a = positions[edge.From];
+                    var b = positions[edge.To];
+                    double x = (double)a.X - b.X, y = (double)a.Y - b.Y, z = (double)a.Z - b.Z;
+                    double next = current.Distance + (edge.Def == null ? 0 : Math.Sqrt(x*x + y*y + z*z));
+                    if (next >= distances[edge.To]) continue;
+                    distances[edge.To] = next;
+                    queue.Add((next, edge.To));
+                }
+            }
+            return null;
         }
 
         private static List<int>[] Adjacency(int n, List<GraphEdge> edges, bool forward)

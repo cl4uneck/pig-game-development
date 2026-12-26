@@ -1,41 +1,28 @@
-# M2 · 2.4 — Валидатор уровня 2 и сходимость L1/L2 (200 сидов)
+# M2 · Проверка валидатора и передачи раскладки
 
-**Задача:** `cl4uneck/pig-game-development#117` (`2.4`, вторая часть — сходимость L1/L2 ≥ 99% из 200 сидов; первая часть слита в PR #1382).
-**Спецификация:** `pig-game-base/architecture/m2-validator-agreement.md` и `ADR-004`.
+Задача [2.4](https://github.com/cl4uneck/pig-game-development/issues/117) следует ADR-004 и спецификации `architecture/m2-validator-agreement.md` в базе знаний. Предыдущая сводка из `91f72233` не подтверждает порог. В ней нет независимого манифеста, входов сторон и сетевых передач. Отчёт конкретного прогона приложен к PR на проверенном SHA.
 
-## Реализация L2 и сравнивателя
+## Воспроизведение
 
-- `sim/Sim.Core/Validator/ValidatorModel.cs` — опциональные 3D-координаты узлов `NodeDef.Position` (обратная совместимость сохранена).
-- `sim/Sim.Core/Validator/ValidationReport.cs` — публичные конструкторы и поле `Version` (`validator_l1_v1` / `validator_l2_v1`).
-- `sim/Sim.Core/Validator/ValidatorAgreement.cs` — строгий сравниватель пар и 200-сидовой выборки (`ValidatorAgreementEvaluator`):
-  - `MissingReport` / `RunError` / несовпадение входов (`input_mismatch`) классифицируются как `not_comparable` и переводят пакет в `incomplete`.
-  - Порог сходимости — целочисленный (`agreedSeeds >= 198` из 200 уникальных сидов, без округления вверх).
-  - Сид согласован, только если все обязательные пары `(seed, sizeClass)` сопоставимы и совпали.
-- `sim/Sim.Core.Tests/ValidatorAgreementTests.cs` — модульные тесты сравнивателя (5/5, Red-then-Green для границы 198/200 vs 197/200, `missing_report`, `input_mismatch`, дубликатов сидов и матрицы размеров).
-- `game/ProjectSettings/NavMeshAreas.asset` — области NavMesh под теги проходов (`narrow_gap`, `soft_ground`, `latch`, `high_threshold`, `crowd`, `electric_fence`, `crowd_conditional`, `electric_fence_conditional`).
-- `game/Assets/Probes/LevelValidation/LevelContentLoader.cs`, `LevelValidatorL2.cs`, `LevelValidationAgreementTests.cs`:
-  - Загружает каталог `stage.farm_1` (`stage1.skeleton.json`, 10 `*.module.json`, контрмеры, `tunables`).
-  - Для каждого класса размера (`large`: `0.30 м`, `small`: `0.15 м`) запекает отдельную навигационную сетку через `NavMeshBuilder.BuildNavMeshData` (`voxelSize = 0.025 м`, без графики), проверяет маршруты через `NavMesh.CalculatePath` с масками областей, проверяет видимость ключевых точек постам охраны через `Physics.Raycast`, а также перекрёстную исключительность маршрутов по классу размера.
+Из корня чистого development worktree с установленным редактором проекта выполните команды по порядку. Каждый повтор сохраняйте в отдельном каталоге вне Git. Перед повтором перенесите туда и предыдущие `Reports/m2-*.json`.
 
-## Контрольные пары (Red-then-Green)
+```sh
+dotnet test sim/Sim.sln --filter 'FullyQualifiedName~ValidatorAgreementTests|FullyQualifiedName~IWorldQueryGridContractTests' --logger trx
+python3 tools/checks/unity_gate.py
+python3 docs/qa/m2-level-validation/collect.py > Reports/agreement.json
+python3 tools/recount/m2_validator_agreement.py Reports/agreement.json
+```
 
-Проверены реальными `LevelValidatorL1` и `LevelValidatorL2` в `LevelValidationAgreementTests.ControlPairs_AgreeAndDiverge_MatchSpecification`:
+Проверяйте код каждой команды и сохраняйте stdout и stderr отдельно. При отсутствии входа или несовпадении SHA сборщик возвращает 1 с `INCOMPLETE`. Независимый пересчёт возвращает 0 для `PASS`, 1 для `FAIL` или `INCOMPLETE`, 2 при нарушении формата. Общий результат требует двух успешных проверок.
 
-| Фикстура | L1 | L2 | Итог сравнения |
-| --- | --- | --- | --- |
-| `agree-pass` | `pass` | `pass` | `agree` (`pass/pass`) |
-| `agree-fail` (закрытый коридор `lane_a`) | `fail` | `fail` | `agree` (`fail/fail`) |
-| `graph-pass-engine-fail` (навигация: блок в `lane_a` и сужение `fence_gap` < 600 мм) | `pass` | `fail` | `disagree` (`pass/fail`) |
-| `graph-pass-engine-fail` (видимость: 3D-коллайдер перекрывает луч `start/watch -> start/spawn`) | `pass` | `fail` | `disagree` (`pass/fail`) |
-| `graph-fail-engine-pass` (навигация: удалённые рёбра в тестовой копии графа) | `fail` | `pass` | `disagree` (`fail/pass`) |
-| `graph-fail-engine-pass` (видимость: удалённая `guardVisibility` в тестовой копии) | `fail` | `pass` | `disagree` (`fail/pass`) |
+## Валидаторы
 
-## Выборка 200 сидов (`0..199`)
+EditMode выполняет `WorldQueryTests.Contract` на UnityWorldQuery и `LevelValidationAgreementTests`. До сравнения тест фиксирует в `m2-manifest.json` 200 дескрипторов для сидов 0–199, число попыток генератора, резервный выбор и полный контекст. Для каждого сида оба валидатора получают один объект. Локальный хеш раскладки — FNV-1a 64 канонических байтов, хеш контекста — SHA-256.
 
-Запуск в Unity EditMode (`LevelValidationAgreementTests.TwoHundredSeeds_L1AndL2ConvergeAtLeast99Percent`) на `stage.farm_1` (`contentVersion: ae61218add4a5a7be205bd3d5f8f890a26cd0f18c12028ffdf0f027d8c2e1540`, `generationContextHash: 27b9e61c3c7ded597d249af3775823e443de991c16ec3677f7ba6de695502f96`):
+Проба охватывает `stage.farm_1`, одного игрока, пустую память фермы и два профиля. L2 собирает процедурную геометрию по узлам, проходам, ширине и поворотам выбранных вариаций. Для каждого размера он отдельно строит и освобождает NavMesh. Права фильтруют области, радиусы агентов зависят от ширины породы. Проверяются полные пути, минимум маршрутов, ловушки, сироты, цели и видимость постам через Physics.Raycast. Расстояние до первой цели записывается в миллиметрах по рёбрам графа и по углам пути NavMesh. Проверяется наличие положительного расстояния на проходимой раскладке. Числовые границы дизайна в tunables отсутствуют. Это проба greybox, без утверждения о готовых коллизионных ассетах, остальных породах или балансировке дистанции.
 
-- **Матрица классов размера:** `large` (`breed.large_white`, радиус `0.30 м`) и `small` (`breed.pot_bellied`, радиус `0.15 м`) — `400` пар на `200` уникальных сидах (`200` уникальных раскладок).
-- **Итог:** `Outcome = Pass`, `AgreedSeeds = 200 / 200 (100.00%)`, `DisagreedSeeds = 0`, `IncompleteSeeds = 0`.
-- **Счётчики пар:** `pass/pass = 400`, `fail/fail = 0`, `pass/fail = 0`, `fail/pass = 0`, `not_comparable = 0`.
-- **Совпадение маршрутов по профилям:** `RouteMismatches = 0` (`MandatoryRoutes` и `OptionalRoutes` идентичны у L1 и L2 для всех 200 сидов).
-- **Сырой JSON-отчёт:** [`docs/qa/m2-level-validation/agreement-200-seeds.json`](m2-level-validation/agreement-200-seeds.json).
+`m2-raw.json` содержит отчёты сторон и трассы. `m2-pairs.json` содержит 400 пар с наблюдаемыми входами. Для согласия нужны оба размера, `large` и `small`. Совпадение отказов засчитывается. Ошибка запуска, пропуск профиля и разные входы не засчитываются. Порог равен 198 согласованным сидам из 200. В `m2-controls.json` отдельно сохраняются допуск, общий отказ, блокировка и сужение коридора, перекрытый луч и обратные случаи потери рёбер или видимости в копии графа. Односторонние закрытия проверяются в обоих направлениях.
+
+## Сеть
+
+PlayMode выполняет `LoopbackGateTests.HostPlacementsReachGuest` на синтетическом каталоге P0. Хост передаёт 20 дескрипторов, включая дождь и условия контрмер. Гость читает размещения и условия через `FromPlacements` без вызова генератора. `m2-transfers.json` сохраняет обе канонические строки и SHA-256 каждой стороны. Сборщик пересчитывает хеши. Независимый сетевой порог равен 20 совпадениям из 20 передач.

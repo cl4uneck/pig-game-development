@@ -5,6 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Sim.Core;
 using Sim.Core.LevelGen;
 using Sim.Core.Validator;
 using UnityEngine;
@@ -17,12 +20,29 @@ namespace Pig.LevelValidation
             new(layout.RunSeed, layoutHash, sizeClass, 1, LayoutDescriptor.GeneratorVersion,
                 layout.ContentVersion, layout.GenerationContextHash, layout.StageId);
 
+        private static string Reports => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Reports"));
+
+        private static void Save(string file, object data)
+        {
+            Directory.CreateDirectory(Reports);
+            File.WriteAllText(Path.Combine(Reports, file), JsonConvert.SerializeObject(data));
+        }
+
+        private static JObject Raw(ValidationReport report) =>
+            JObject.Parse(Encoding.UTF8.GetString(report.CanonicalBytes()));
+
         [Test]
         public void ControlPairs_AgreeAndDiverge_MatchSpecification()
         {
             var fixture = LevelContentLoader.LoadStageOne();
             var layout = fixture.Generator.Generate(0, fixture.GenerationContextHash, fixture.T0Validator.Validate).Layout;
             var l2 = new LevelValidatorL2(fixture.Skeleton, fixture.Modules, fixture.Rules);
+
+            var controls = new List<object>();
+            void Record(ValidationPairRecord pair, ValidationReport graph, ValidationReport engine, string[] trace)
+            {
+                controls.Add(new { pair.FixtureId, pair.Reason, L1 = Raw(graph), L2 = Raw(engine), trace });
+            }
 
             // 1. agree-pass
             var l1Pass = fixture.L1.Validate(layout, fixture.Context);
@@ -33,6 +53,8 @@ namespace Pig.LevelValidation
             Assert.IsTrue(l2Pass.Passed, "agree-pass L2: " + Encoding.UTF8.GetString(l2Pass.CanonicalBytes()));
             var agreePass = CompareSidePair("agree-pass", layout, "large", l1Pass, l2Pass);
             Assert.AreEqual(AgreementComparison.Agree, agreePass.Comparison);
+            var passTrace = l2.Trace.ToArray();
+            Record(agreePass, l1Pass, l2Pass, passTrace);
 
             // 2. agree-fail (closed corridor in both graph and engine)
             var closedCtx = new ValidationContext(fixture.Context.Profiles, closedEdges: new[] { "lane_a/west_to_east", "lane_a/east_to_west" });
@@ -43,6 +65,7 @@ namespace Pig.LevelValidation
             var agreeFail = CompareSidePair("agree-fail", layout, "large", l1Fail, l2Fail);
             Assert.AreEqual(AgreementComparison.Agree, agreeFail.Comparison);
             Assert.AreEqual("fail/fail", agreeFail.Reason);
+            Record(agreeFail, l1Fail, l2Fail, l2.Trace.ToArray());
 
             // 3a. graph-pass-engine-fail (navigation subcase: NavMesh obstacle / blocked edge in L2 only)
             var navOverrides = new L2GeometryOverrides();
@@ -53,6 +76,7 @@ namespace Pig.LevelValidation
             var gpefNav = CompareSidePair("graph-pass-engine-fail-nav", layout, "large", l1Pass, l2Blocked);
             Assert.AreEqual(AgreementComparison.Disagree, gpefNav.Comparison);
             Assert.AreEqual("pass/fail", gpefNav.Reason);
+            Record(gpefNav, l1Pass, l2Blocked, l2.Trace.ToArray());
 
             // 3b. graph-pass-engine-fail (navigation subcase 2: corridor narrowed below large agentRadius in L2 only)
             var narrowOverrides = new L2GeometryOverrides();
@@ -61,6 +85,8 @@ namespace Pig.LevelValidation
             var l2Narrowed = l2.Validate(layout, fixture.Context, narrowOverrides);
             Assert.IsFalse(l2Narrowed.Passed, "graph-pass-engine-fail (narrowed clearance) L2 must fail");
             Assert.IsTrue(l2Narrowed.Issues.Any(i => i.Code == "profile.no_exit" && i.Subject == "breed.large_white"));
+
+            Record(CompareSidePair("narrowed-gap", layout, "large", l1Pass, l2Narrowed), l1Pass, l2Narrowed, l2.Trace.ToArray());
 
             // 3c. graph-pass-engine-fail (visibility subcase: 3D BoxCollider occludes raycast between watch and spawn)
             var visOverrides = new L2GeometryOverrides();
@@ -71,6 +97,7 @@ namespace Pig.LevelValidation
             var gpefVis = CompareSidePair("graph-pass-engine-fail-vis", layout, "large", l1Pass, l2Occluded);
             Assert.AreEqual(AgreementComparison.Disagree, gpefVis.Comparison);
             Assert.AreEqual("pass/fail", gpefVis.Reason);
+            Record(gpefVis, l1Pass, l2Occluded, l2.Trace.ToArray());
 
             // 4a. graph-fail-engine-pass (navigation subcase: test copy of graph drops lane_a edges, geometry intact)
             var brokenNavModules = CloneWithMutation(fixture.Modules, "module.lane", v =>
@@ -80,6 +107,7 @@ namespace Pig.LevelValidation
             var gfepNav = CompareSidePair("graph-fail-engine-pass-nav", layout, "large", l1BrokenNav, l2Pass);
             Assert.AreEqual(AgreementComparison.Disagree, gfepNav.Comparison);
             Assert.AreEqual("fail/pass", gfepNav.Reason);
+            Record(gfepNav, l1BrokenNav, l2Pass, passTrace);
 
             // 4b. graph-fail-engine-pass (visibility subcase: test copy drops guardVisibility, raycast intact)
             var brokenVisModules = CloneWithMutation(fixture.Modules, "module.start", v =>
@@ -90,7 +118,9 @@ namespace Pig.LevelValidation
             var gfepVis = CompareSidePair("graph-fail-engine-pass-vis", layout, "large", l1BrokenVis, l2Pass);
             Assert.AreEqual(AgreementComparison.Disagree, gfepVis.Comparison);
             Assert.AreEqual("fail/pass", gfepVis.Reason);
+            Record(gfepVis, l1BrokenVis, l2Pass, passTrace);
 
+            Save("m2-controls.json", new { layout = Encoding.UTF8.GetString(layout.CanonicalBytes()), closedCtx, controls });
             TestContext.WriteLine(
                 $"Control pairs: agree-pass={agreePass.Reason}, agree-fail={agreeFail.Reason}, " +
                 $"gpef-nav={gpefNav.Reason}, gpef-vis={gpefVis.Reason}, " +
@@ -179,12 +209,26 @@ namespace Pig.LevelValidation
             var uniqueLayouts = new HashSet<string>(StringComparer.Ordinal);
             int routeMismatchCount = 0;
 
-            foreach (ulong seed in seeds)
+            CollectionAssert.AreEqual(new[] { "large", "small" }, sizeClasses);
+            var fixedInputs = seeds.Select(seed => fixture.Generator.Generate(seed, fixture.GenerationContextHash,
+                fixture.T0Validator.Validate)).ToArray();
+            var manifest = fixedInputs.Select(g => new
             {
-                var generated = fixture.Generator.Generate(seed, fixture.GenerationContextHash, fixture.T0Validator.Validate);
+                runSeed = g.Layout.RunSeed,
+                layoutHash = StableHash.Fnv1a64(g.Layout.CanonicalBytes()).ToString("x16"),
+                contexts = sizeClasses.Select(sizeClass => new { sizeClass, generationContextHash = fixture.GenerationContextHash }),
+                descriptor = Encoding.UTF8.GetString(g.Layout.CanonicalBytes()), g.Attempts, g.UsedReserve
+            }).ToArray();
+            Save("m2-manifest.json", new { manifest, context = fixture.GenerationContextJson, unity = Application.unityVersion });
+
+            var reports = new List<object>();
+            foreach (var generated in fixedInputs)
+            {
                 var layout = generated.Layout;
-                var l1Report = fixture.L1.Validate(layout, fixture.Context);
+                ulong seed = layout.RunSeed;
+                var l1Report = fixture.L1.Validate(layout, fixture.Context, measureObjective: true);
                 var l2Report = l2.Validate(layout, fixture.Context);
+                reports.Add(new { runSeed = seed, L1 = Raw(l1Report), L2 = Raw(l2Report), trace = l2.Trace.ToArray() });
 
                 Assert.AreEqual(l1Report.LayoutHash, l2Report.LayoutHash, $"LayoutHash mismatch on seed {seed}");
                 uniqueLayouts.Add(l1Report.LayoutHash);
@@ -209,7 +253,7 @@ namespace Pig.LevelValidation
 
                 foreach (string sizeClass in sizeClasses)
                 {
-                    var input = MakeInput(layout, l1Report.LayoutHash, sizeClass);
+                    var input = MakeInput(layout, manifest[(int)seed].layoutHash, sizeClass);
                     var l1Side = SideResultForSize(input, l1Report, fixture.Context, sizeClass);
                     var l2Side = SideResultForSize(input, l2Report, fixture.Context, sizeClass);
                     pairs.Add(ValidatorAgreementEvaluator.ComparePair(
@@ -221,10 +265,8 @@ namespace Pig.LevelValidation
             var batch = ValidatorAgreementEvaluator.EvaluateBatch(
                 "m2-2.4-200-seeds", seeds, sizeClasses, pairs, minAgreedSeeds: 198);
 
-            string reportsDir = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Reports"));
-            Directory.CreateDirectory(reportsDir);
-            string reportPath = Path.Combine(reportsDir, "m2-level-validation-200-seeds.json");
-            File.WriteAllBytes(reportPath, batch.CanonicalBytes());
+            Save("m2-raw.json", reports);
+            File.WriteAllBytes(Path.Combine(Reports, "m2-pairs.json"), batch.CanonicalBytes());
 
             TestContext.WriteLine(
                 $"Batch={batch.BatchId} Outcome={batch.Outcome} AgreedSeeds={batch.AgreedSeeds}/{batch.ExpectedSeedCount} " +
@@ -262,18 +304,16 @@ namespace Pig.LevelValidation
                  i.Code != "profile.trap" && i.Code != "objective.unreachable" &&
                  i.Code != "sizeclass.no_exclusive_route"));
 
-            var verdict = hasFailure ? ValidatorVerdict.Fail : ValidatorVerdict.Pass;
-            var reasons = report.Issues.Select(i => i.Code + ":" + i.Subject).ToArray();
-            var actualInput = new ValidationPairInput(
-                report.RunSeed,
-                report.LayoutHash,
-                input.SizeClass,
-                input.SchemaVersion,
-                input.GeneratorVersion,
-                input.ContentVersion,
-                input.GenerationContextHash,
-                report.StageId);
-            return new SideExecutionResult(actualInput, ValidatorExecutionStatus.Completed, 0, verdict, reasons);
+            var side = SideExecutionResult.FromReport(input, report);
+            bool complete = profileIds.Count > 0 && profileIds.All(id =>
+                report.Profiles.Count(p => p.ProfileId == id) == 1 &&
+                report.Profiles.Any(p => p.ProfileId == id && (!p.ReachesExit || p.FirstObjectiveMm > 0 ||
+                    report.Issues.Any(i => i.Code == "objective.unreachable" && i.Subject.StartsWith(id + "@", StringComparison.Ordinal)))));
+            if (!complete)
+                return new SideExecutionResult(side.Input, ValidatorExecutionStatus.MissingReport, null, null, new[] { "missing_profile_or_objective" });
+            return new SideExecutionResult(side.Input, ValidatorExecutionStatus.Completed, 0,
+                hasFailure ? ValidatorVerdict.Fail : ValidatorVerdict.Pass, side.FailureReasons,
+                $"m2-raw.json#/{report.RunSeed}/{(report.Version == ValidationReport.ValidatorVersion ? "L1" : "L2")}");
         }
 
         private static ModuleDef[] CloneWithMutation(ModuleDef[] modules, string targetModuleId,

@@ -50,10 +50,16 @@ namespace Pig.Net
                 if (!(root["slots"] is JArray slots) || !(root["conditions"] is JArray conditions)) return;
                 var placements = slots.Select(s => new SlotPlacement((string)s["slotId"], (string)s["moduleId"],
                     (string)s["variationId"], (int)s["rotation"])).ToArray();
-                int? rain = conditions.Count == 0 ? null : (int?)conditions[0]?["params"]?["intensity"];
+                var decoded = conditions.Select(c =>
+                {
+                    string id = (string)c["id"];
+                    return id == LayoutCondition.WeatherRainId
+                        ? LayoutCondition.WeatherRain((int)c["params"]?["intensity"])
+                        : LayoutCondition.Countermeasure(id, (string)c["params"]?["slotId"]);
+                });
                 layout = LayoutDescriptor.FromPlacements(ulong.Parse((string)root["runSeed"], CultureInfo.InvariantCulture),
                     (string)root["stageId"], (string)root["contentVersion"], (string)root["generationContextHash"],
-                    placements, rain);
+                    placements, null, decoded);
                 // Reject unknown versions, extra fields and non-canonical encodings.
                 if (!bytes.SequenceEqual(layout.CanonicalBytes())) return;
             }

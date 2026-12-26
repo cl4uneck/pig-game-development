@@ -57,16 +57,36 @@ namespace Pig.Net.Tests
             using var channel = new LayoutChannel(_guest.Manager, received.Enqueue);
             using var sha = SHA256.Create();
             var placements = new HashSet<string>();
+            var transfers = new List<object>();
+            string reports = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Reports"));
+            Directory.CreateDirectory(reports);
+            string path = Path.Combine(reports, "m2-transfers.json");
+            File.WriteAllText(path, "[]");
             for (ulong seed = 1; seed <= 20; seed++)
             {
                 var layout = generator.Generate(seed, new string('b', 64), _ => null,
                     seed % 2 == 0 ? 1 : (int?)null).Layout;
+                // Synthetic transport fixture covers empty, rain, countermeasure and combined conditions.
+                if (seed % 3 == 0)
+                    layout = LayoutDescriptor.FromPlacements(seed, layout.StageId, layout.ContentVersion,
+                        layout.GenerationContextHash, layout.Slots.ToArray(), layout.RainIntensity,
+                        new[] { LayoutCondition.Countermeasure("countermeasure.test", "lane_00") });
                 placements.Add(string.Join(",", layout.Slots.Select(s => s.VariationId)));
                 LayoutChannel.Send(_host.Manager, _guest.ControllerPeerId, layout);
                 yield return Until(() => received.Count != 0);
                 var guest = received.Dequeue();
-                string expected = BitConverter.ToString(sha.ComputeHash(layout.CanonicalBytes()));
-                string actual = BitConverter.ToString(sha.ComputeHash(guest.CanonicalBytes()));
+                var hostBytes = layout.CanonicalBytes();
+                var guestBytes = guest.CanonicalBytes();
+                string expected = BitConverter.ToString(sha.ComputeHash(hostBytes)).Replace("-", "").ToLowerInvariant();
+                string actual = BitConverter.ToString(sha.ComputeHash(guestBytes)).Replace("-", "").ToLowerInvariant();
+                transfers.Add(new
+                {
+                    transferId = $"P0-{seed:D2}", deliveryStatus = "completed",
+                    hostLayoutHash = expected, guestLayoutHash = actual,
+                    host = Encoding.UTF8.GetString(hostBytes), guest = Encoding.UTF8.GetString(guestBytes)
+                });
+                File.WriteAllText(path, JsonConvert.SerializeObject(transfers));
+                CollectionAssert.AreEqual(hostBytes, guestBytes);
                 TestContext.WriteLine($"seed={seed} host={expected} guest={actual}");
                 Assert.AreEqual(expected, actual, $"seed={seed}");
             }

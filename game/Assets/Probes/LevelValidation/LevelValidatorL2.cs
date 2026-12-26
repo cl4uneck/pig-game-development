@@ -78,9 +78,12 @@ namespace Pig.LevelValidation
             }
         }
 
+        public readonly List<string> Trace = new();
+
         public ValidationReport Validate(LayoutDescriptor layout, ValidationContext context,
             L2GeometryOverrides overrides = null)
         {
+            Trace.Clear();
             var issues = new List<ValidationIssue>();
             var placed = ResolveSlots(layout, issues);
             if (issues.Count > 0) return CreateReport(layout, issues, Array.Empty<ProfileRoutes>());
@@ -107,7 +110,7 @@ namespace Pig.LevelValidation
             var everReachedSlots = new HashSet<string>(StringComparer.Ordinal);
             var reachedExits = new HashSet<string>(StringComparer.Ordinal);
             var results = new List<ProfileRoutes>();
-            bool checkedGuards = false;
+
 
             var sizeGroups = context.Profiles
                 .GroupBy(p => p.SizeClass, StringComparer.Ordinal)
@@ -119,11 +122,8 @@ namespace Pig.LevelValidation
                 float agentRadius = group.Max(p => p.WidthMm) * 0.0005f;
                 using var world = BuildWorldForSizeClass(placed, context, sizeClass, agentRadius, overrides);
 
-                if (!checkedGuards)
-                {
-                    CheckGuardsRaycast(placed, issues);
-                    checkedGuards = true;
-                }
+                Trace.Add($"mesh {sizeClass} radius={agentRadius} height=0.6 voxel={VoxelSizeM}");
+                CheckGuardsRaycast(placed, issues);
 
                 Vector3 origin = world.Origins[sizeClass];
                 var entryPositions = entries.Select(e => e.WorldPos).ToArray();
@@ -164,7 +164,25 @@ namespace Pig.LevelValidation
                         if (CanReachFromEntry(exitKp.WorldPos, optionalMask))
                             reachedExits.Add(exitKp.KeyPointId);
 
-                    results.Add(CreateProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRoutes));
+                    int? firstObjective = null;
+                    foreach (var p in placed)
+                    foreach (var point in p.Variation.KeyPoints.Where(k => k.Type == Objective))
+                    foreach (var entry in entryPositions)
+                    {
+                        var path = new NavMeshPath();
+                        var goal = p.NodeWorld[point.NodeId];
+                        if (!NavMesh.SamplePosition(entry + origin, out var start, 0.35f, mandatoryMask) ||
+                            !NavMesh.SamplePosition(goal + origin, out var end, 0.35f, mandatoryMask) ||
+                            !NavMesh.CalculatePath(start.position, end.position, mandatoryMask, path) ||
+                            path.status != NavMeshPathStatus.PathComplete) continue;
+                        var corners = path.corners;
+                        float length = 0;
+                        for (int i = 1; i < corners.Length; i++)
+                            length += Vector3.Distance(corners[i - 1], corners[i]);
+                        firstObjective = Math.Min(firstObjective ?? int.MaxValue, Mathf.RoundToInt(length * 1000));
+                    }
+                    Trace.Add($"path {profile.Id} masks={mandatoryMask}/{optionalMask} exit={reachesExit} firstObjectiveMm={firstObjective}");
+                    results.Add(new ProfileRoutes(profile.Id, reachesExit, mandatoryRoutes, optionalRoutes, firstObjective));
 
                     if (!reachesExit)
                     {
@@ -228,10 +246,19 @@ namespace Pig.LevelValidation
         private BuiltWorld BuildWorldForSizeClass(List<PlacedSlot> placed, ValidationContext context,
             string sizeClass, float agentRadius, L2GeometryOverrides overrides)
         {
-            var world = new BuiltWorld
+            var world = new BuiltWorld();
+            try
             {
-                ColliderRoot = new GameObject("LevelValidatorL2_Colliders") { hideFlags = HideFlags.HideAndDontSave }
-            };
+                PopulateWorld(world, placed, context, sizeClass, agentRadius, overrides);
+                return world;
+            }
+            catch { world.Dispose(); throw; }
+        }
+
+        private void PopulateWorld(BuiltWorld world, List<PlacedSlot> placed, ValidationContext context,
+            string sizeClass, float agentRadius, L2GeometryOverrides overrides)
+        {
+            world.ColliderRoot = new GameObject("LevelValidatorL2_Colliders") { hideFlags = HideFlags.HideAndDontSave };
 
             var closed = new HashSet<string>(context.ClosedEdges, StringComparer.Ordinal);
             var blocked = new HashSet<string>(context.BlockedTags, StringComparer.Ordinal);
@@ -451,11 +478,12 @@ namespace Pig.LevelValidation
             sources.AddRange(blockerSources);
 
             var data = NavMeshBuilder.BuildNavMeshData(settings, sources, localBounds, Vector3.zero, Quaternion.identity);
+            if (!data) throw new InvalidOperationException("NavMesh bake failed for " + sizeClass);
+            world.Meshes[sizeClass] = data;
             var instance = NavMesh.AddNavMeshData(data, Vector3.zero, Quaternion.identity);
             if (!instance.valid)
                 throw new InvalidOperationException("Failed to add NavMeshData for size class " + sizeClass);
 
-            world.Meshes[sizeClass] = data;
             world.Instances[sizeClass] = instance;
 
             foreach (var link in pendingLinks)
@@ -471,10 +499,9 @@ namespace Pig.LevelValidation
                     agentTypeID = settings.agentTypeID
                 };
                 var linkInstance = NavMesh.AddLink(linkData);
-                if (NavMesh.IsLinkValid(linkInstance)) world.Links.Add(linkInstance);
+                if (!NavMesh.IsLinkValid(linkInstance)) throw new InvalidOperationException("Invalid directed link");
+                world.Links.Add(linkInstance);
             }
-
-            return world;
         }
 
         private static bool DetectParallelDirectEdges(PlacedSlot p)
@@ -707,14 +734,10 @@ namespace Pig.LevelValidation
                 ? tagId.Substring("tag.passage.".Length)
                 : tagId;
 
-            if (unverifiedConditional)
-            {
-                int cond = NavMesh.GetAreaFromName(shortName + "_conditional");
-                if (cond >= 0) return cond;
-            }
-
-            int area = NavMesh.GetAreaFromName(shortName);
-            return area >= 0 ? area : 0;
+            string name = unverifiedConditional ? shortName + "_conditional" : shortName;
+            int area = NavMesh.GetAreaFromName(name);
+            if (area < 0) throw new InvalidOperationException("Missing NavMesh area " + name);
+            return area;
         }
 
         private static int BuildAreaMask(TraversalProfile profile, HashSet<string> blocked,
@@ -749,7 +772,7 @@ namespace Pig.LevelValidation
                    path.status == NavMeshPathStatus.PathComplete;
         }
 
-        private static SortedSet<string> CollectTraversableRoutes(List<PlacedSlot> placed, Vector3 origin, int areaMask,
+        private SortedSet<string> CollectTraversableRoutes(List<PlacedSlot> placed, Vector3 origin, int areaMask,
             Func<Vector3, int, bool> canReachFromEntry, Func<Vector3, int, bool> canReachExit)
         {
             var routeStatus = new Dictionary<(string Slot, string Route), bool>();
@@ -767,6 +790,7 @@ namespace Pig.LevelValidation
                                     && PathComplete(origin, from, mid, areaMask)
                                     && PathComplete(origin, mid, to, areaMask);
 
+                    Trace.Add($"route {p.Slot.SlotId}/{e.Id} mask={areaMask} {from}->{mid}->{to} pass={passable}");
                     foreach (string route in e.RouteIds)
                     {
                         var key = (p.Slot.SlotId, route);
@@ -793,7 +817,7 @@ namespace Pig.LevelValidation
                 foreach (var kp in p.Variation.KeyPoints)
                 {
                     if (!_rules.GuardedKeyPointTypes.Contains(kp.Type)) continue;
-                    if (!p.NodeWorld.TryGetValue(kp.NodeId, out var targetPos)) continue;
+                    var targetPos = p.NodeWorld[kp.NodeId];
 
                     bool visible = false;
                     Vector3 targetEye = targetPos + Vector3.up * EyeHeightM;
@@ -802,14 +826,18 @@ namespace Pig.LevelValidation
                         Vector3 postEye = postPos + Vector3.up * EyeHeightM;
                         Vector3 delta = targetEye - postEye;
                         float dist = delta.magnitude;
-                        if (dist <= 0.02f || !Physics.Raycast(postEye, delta / dist, dist - 0.01f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                        RaycastHit hit = default;
+                        bool clear = dist <= 0.02f || !Physics.Raycast(postEye, delta / dist, out hit, dist - 0.01f,
+                            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                        Trace.Add($"ray {p.Slot.SlotId}/{kp.Id} {postEye}->{targetEye} clear={clear} hit={hit.collider?.name}");
+                        if (clear)
                         {
                             visible = true;
                             break;
                         }
                     }
 
-                    if (!visible)
+                    if (!visible && !issues.Any(i => i.Code == "keypoint.unguarded" && i.Subject == p.Slot.SlotId + "/" + kp.Id))
                         issues.Add(new ValidationIssue("keypoint.unguarded", p.Slot.SlotId,
                             p.Slot.SlotId + "/" + kp.Id, kp.Type + " is occluded from all guard posts in raycast"));
                 }
@@ -1074,10 +1102,6 @@ namespace Pig.LevelValidation
             detail = $"size={profile.SizeClass} r={agentRadius} links={world.Links.Count} from={fromPos}->{ha.position}({sa}) to={toPos}->{hb.position}({sb}) calc={calc} status={path.status}";
             return ok;
         }
-
-        private static ProfileRoutes CreateProfileRoutes(string id, bool reachesExit,
-            IEnumerable<string> mandatory, IEnumerable<string> optional) =>
-            new ProfileRoutes(id, reachesExit, mandatory, optional);
 
         private static ValidationReport CreateReport(LayoutDescriptor layout, IEnumerable<ValidationIssue> issues,
             IEnumerable<ProfileRoutes> profiles) =>

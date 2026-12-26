@@ -18,6 +18,7 @@ namespace Pig.LevelValidation
         public string ContentDir { get; }
         public string ContentVersion { get; }
         public string GenerationContextHash { get; }
+        public string GenerationContextJson { get; }
         public SkeletonDef Skeleton { get; }
         public ModuleDef[] Modules { get; }
         public SlotPlacement[] Reserve { get; }
@@ -28,13 +29,14 @@ namespace Pig.LevelValidation
         public LevelValidatorL1 L1 { get; }
         public T0LevelValidator T0Validator { get; }
 
-        public LevelCatalogFixture(string contentDir, string contentVersion, string generationContextHash,
+        public LevelCatalogFixture(string contentDir, string contentVersion, string generationContextHash, string generationContextJson,
             SkeletonDef skeleton, ModuleDef[] modules, SlotPlacement[] reserve, CountermeasureVariant[] countermeasures,
             ValidatorRules rules, ValidationContext context, LayoutGenerator generator)
         {
             ContentDir = contentDir;
             ContentVersion = contentVersion;
             GenerationContextHash = generationContextHash;
+            GenerationContextJson = generationContextJson;
             Skeleton = skeleton;
             Modules = modules;
             Reserve = reserve;
@@ -77,12 +79,9 @@ namespace Pig.LevelValidation
             var countermeasures = measures.Select(c => new CountermeasureVariant(
                 (string)c["target"]["moduleId"],
                 (string)c["target"]["variationId"],
-                (string)c["effect"]["replacementVariationId"])).ToArray();
+                (string)c["effect"]["replacementVariationId"], (string)c["id"], (string)c["target"]["stageId"])).ToArray();
 
             string version = ComputeContentVersion(content);
-            string contextJson = $"{{\"players\":{players}}}";
-            string contextHash = Sha256Hex(Encoding.UTF8.GetBytes(contextJson));
-
             double Tunable(string group, string name) =>
                 (double)ReadJson(Path.Combine(content, "tunables", group, name + ".json"))["value"];
 
@@ -100,6 +99,12 @@ namespace Pig.LevelValidation
                 new[] { "spawn", "exit" },
                 true);
             var context = new ValidationContext(profiles);
+            string contextJson = Newtonsoft.Json.JsonConvert.SerializeObject(new
+            {
+                players, stageId, skeletonId = (string)skeletonJson["skeletonId"], contentVersion = version,
+                farmMemory = Array.Empty<string>(), conditions = Array.Empty<string>(), context, rules
+            });
+            string contextHash = Sha256Hex(Encoding.UTF8.GetBytes(contextJson));
 
             var skeletonSlots = skeleton.Slots
                 .Select(s => (s.SlotId, s.Rotation, s.AllowedModuleIds.ToArray()))
@@ -111,7 +116,7 @@ namespace Pig.LevelValidation
             var generator = LayoutGenerator.FromSkeleton(stageId, version, skeletonSlots, moduleMap, reserve,
                 excludedFromBasePool: countermeasures.Select(m => (m.ModuleId, m.ReplacementVariationId)));
 
-            return new LevelCatalogFixture(content, version, contextHash, skeleton, modules, reserve,
+            return new LevelCatalogFixture(content, version, contextHash, contextJson, skeleton, modules, reserve,
                 countermeasures, rules, context, generator);
         }
 
