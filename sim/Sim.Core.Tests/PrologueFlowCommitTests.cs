@@ -235,6 +235,32 @@ public class PrologueFlowCommitTests
     }
 
     [Fact]
+    public void LateRetries_OneTickBeforeInspection_PreserveThePhaseBoundary()
+    {
+        var clock = new HostDayClock(new DayPhaseClock(10, 10, 10, 10), initialFlow: Prologue());
+        int[] roster = { Host };
+        _cord.Register(Host, startsTethered: false);
+        ConfirmFedAndTrained(Host);
+        Assert.True(_commit.TryCommit(clock, roster).Committed);
+        clock.Step(PlayMode.Solo, overlayOpen: false, ticks: 9);
+        Assert.Equal(1L, clock.TicksUntilNextBoundary);
+        ulong before = clock.ComputeHash();
+
+        for (int retry = 0; retry < 2; retry++)
+        {
+            var result = _commit.TryCommit(clock, roster);
+            Assert.False(result.Committed);
+            Assert.Null(result.Step);
+            Assert.Equal(before, clock.ComputeHash());
+        }
+
+        var boundary = clock.Step(PlayMode.Solo, overlayOpen: false);
+        Assert.Equal(new DayPhaseEdge(10, DayPhase.Feeding, DayPhase.Inspection), Assert.Single(boundary.Edges));
+        Assert.Equal(DayPhase.Inspection, clock.Flow.Phase);
+        Assert.Equal(10, clock.TotalTicks);
+    }
+
+    [Fact]
     public void NextLitter_RequiresFreshProgressEvenForTheSamePigId()
     {
         var clock = new HostDayClock(new DayPhaseClock(10, 10, 10, 10), initialFlow: Prologue());
