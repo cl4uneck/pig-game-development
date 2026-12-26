@@ -26,7 +26,7 @@ public class HostSessionLoopTests
         var players = new PlayerLifecycle(litter, _gate, new DeathClipTimeline(), assignments,
             (pig, peer) => new Source(this, pig - 1, peer == 1 ? ControllerKind.Local :
                 peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
-        _loop = new HostSessionLoop(_world, assignments, players, command =>
+        _loop = new HostSessionLoop(_world, assignments, players, _peers[0], command =>
         {
             _applied.Add(command);
             _world.ConfirmInput(command.PlayerSlot + 1, command.Tick);
@@ -133,6 +133,90 @@ public class HostSessionLoopTests
         Assert.Null(next.GetConfirmedInputTick(2));
         Assert.Contains(new SimCommand(2, 2, 5, 1), _applied);
         Assert.Equal(RunFlowState.StageDay, _loop.Flow.State);
+    }
+
+    [Fact]
+    public void HostCannotBeReleasedAsAGuest()
+    {
+        Assert.NotNull(_loop.Tick());
+        Assert.False(_loop.DisconnectGuest(_peers[0]));
+        var next = Assert.IsType<SimSnapshot>(_loop.Tick());
+        Assert.Equal(_peers, next.Pigs.Select(p => p.ControllerPeerId));
+        Assert.Equal(2, next.GetConfirmedInputTick(1));
+        Assert.Equal(RunFlowOutput.SessionClosed, Assert.Single(_loop.Apply(RunFlowInput.HostExited()).Outputs));
+        Assert.Null(_loop.Tick());
+    }
+
+    [Fact]
+    public void HostExitBeforeFirstTickLeavesInitialAssignmentsPending()
+    {
+        var initial = _world.Capture();
+        Assert.True(_loop.Apply(RunFlowInput.HostExited()).Accepted);
+        Assert.Null(_loop.Tick());
+        Assert.Equal(0, _world.Tick);
+        Assert.Equal(initial.ComputeWorldHash(), _world.Capture().ComputeWorldHash());
+        Assert.Equal(0, _collections);
+        Assert.Empty(_applied);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HostExitAtJoinDeadlinePreemptsUnresolvedAdmission(bool exitFirst)
+    {
+        Assert.Equal(SafeJoinStatus.Waiting, _loop.RequestJoin(9)!.Value.Status);
+        for (long tick = 1; tick < _gate.MaxWaitTicks; tick++)
+        {
+            Assert.NotNull(_loop.Tick());
+            Assert.Empty(_loop.ResolveJoins(JoinUnsafeFlags.Vote));
+        }
+        Assert.Equal(_gate.MaxWaitTicks - 1, _loop.RequestJoin(9)!.Value.WaitedTicks);
+        var deadline = Assert.IsType<SimSnapshot>(_loop.Tick());
+        Assert.Equal(_gate.MaxWaitTicks, deadline.Tick);
+        if (!exitFirst)
+        {
+            var decision = Assert.Single(_loop.ResolveJoins(JoinUnsafeFlags.Vote)).Decision;
+            Assert.Equal(SafeJoinStatus.Admitted, decision.Status);
+            Assert.Equal(SafeJoinReason.Timeout, decision.Reason);
+            Assert.Equal(_gate.MaxWaitTicks, decision.WaitedTicks);
+        }
+
+        Assert.True(_loop.Apply(RunFlowInput.HostExited()).Accepted);
+        Assert.Empty(_loop.ResolveJoins(JoinUnsafeFlags.Vote));
+        Assert.Null(_loop.Tick());
+        Assert.Equal(exitFirst, _gate.IsPending(9));
+        Assert.Equal(exitFirst ? PlayerLifecycleState.Lobby : PlayerLifecycleState.ChoosingSibling, _waiting.State);
+        Assert.Equal(deadline.ComputeWorldHash(), _world.Capture().ComputeWorldHash());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReturningGuestRegainsControlOnlyIfHostStillTicks(bool exitBeforeBinding)
+    {
+        Assert.NotNull(_loop.Tick());
+        Assert.True(_loop.DisconnectGuest(7));
+        var npc = Assert.IsType<SimSnapshot>(_loop.Tick());
+        Assert.Equal(0UL, npc.Pigs[1].ControllerPeerId);
+        Assert.Null(npc.GetConfirmedInputTick(2));
+        var rejoin = _loop.RequestJoin(7)!.Value;
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig, rejoin.Reason);
+        Assert.False(rejoin.RequiresSiblingChoice);
+        Assert.Null(_loop.RequestJoin(7));
+        if (!exitBeforeBinding)
+        {
+            var returned = Assert.IsType<SimSnapshot>(_loop.Tick());
+            Assert.Equal(_peers, returned.Pigs.Select(p => p.ControllerPeerId));
+            Assert.Equal(3, returned.GetConfirmedInputTick(2));
+        }
+
+        Assert.True(_loop.Apply(RunFlowInput.HostExited()).Accepted);
+        Assert.Null(_loop.RequestJoin(7));
+        Assert.Null(_loop.Tick());
+        var frozen = _world.Capture();
+        Assert.Equal(exitBeforeBinding ? 2 : 3, frozen.Tick);
+        Assert.Equal(exitBeforeBinding ? 0UL : 7UL, frozen.Pigs[1].ControllerPeerId);
+        Assert.Equal(exitBeforeBinding ? null : (long?)3, frozen.GetConfirmedInputTick(2));
     }
 
     private void Trace(string phase, SimSnapshot snapshot) =>

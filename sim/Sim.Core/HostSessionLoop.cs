@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using Sim.Core.Snapshot;
@@ -10,6 +12,7 @@ namespace Sim.Core
     /// </summary>
     public sealed class HostSessionLoop
     {
+        private readonly ulong _hostPeerId;
         private readonly SimWorldState _world;
         private readonly ControllerAssignments _assignments;
         private readonly PlayerLifecycle _players;
@@ -18,8 +21,10 @@ namespace Sim.Core
         private readonly List<SimCommand> _due = new List<SimCommand>();
 
         public HostSessionLoop(SimWorldState world, ControllerAssignments assignments,
-            PlayerLifecycle players, Action<SimCommand> applyCommand, RunFlowSnapshot? initialFlow = null)
+            PlayerLifecycle players, ulong hostPeerId, Action<SimCommand> applyCommand, RunFlowSnapshot? initialFlow = null)
         {
+            if (hostPeerId == 0) throw new ArgumentOutOfRangeException(nameof(hostPeerId));
+            _hostPeerId = hostPeerId;
             _world = world ?? throw new ArgumentNullException(nameof(world));
             _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
             _players = players ?? throw new ArgumentNullException(nameof(players));
@@ -48,7 +53,9 @@ namespace Sim.Core
         public IReadOnlyList<SafeJoinResolution> ResolveJoins(JoinUnsafeFlags unsafeFlags) =>
             Open ? _players.ResolveJoins(_world.Tick, unsafeFlags) : Array.Empty<SafeJoinResolution>();
 
-        public bool DisconnectGuest(ulong peerId) => Open && _players.Disconnect(peerId, _world.Tick);
+        /// <summary>Only a confirmed HostExited flow input can remove the host from the session.</summary>
+        public bool DisconnectGuest(ulong peerId) =>
+            Open && peerId != _hostPeerId && _players.Disconnect(peerId, _world.Tick);
 
         /// <summary>After host exit even queued work stays frozen. No synthetic final tick or snapshot.</summary>
         public SimSnapshot? Tick()
