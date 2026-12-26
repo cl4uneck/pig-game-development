@@ -195,6 +195,14 @@ class CoreTests(Sandbox):
             self.assertEqual(store.rebuild_from_sources(fresh)["inserted"], 6)
             self.assertEqual({e["event_id"] for e in normalize(store)}, ids)
 
+    def test_local_session_ids_are_case_insensitive(self):
+        for sid in ("a", "A"):
+            write_json(self.logs / ("first.json" if sid == "a" else "second.json"),
+                       dict(session_id=sid, date="2026-12-11"))
+        rows, diagnostics = collect_session_logs(root=self.root)
+        self.assertEqual(len(rows), 1)
+        self.assertIn("conflict", diagnostics[0]["error"])
+
     def test_real_sessions_read_only(self):
         logs = ROOT / "logs/sessions"
         original = {f: f.read_bytes() for f in logs.glob("*.json")}

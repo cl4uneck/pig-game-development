@@ -9,7 +9,10 @@ import os
 import re
 from collections import Counter
 from bisect import bisect_right
-from unity_meta_check import _scan_entries
+if __package__.startswith("tools."):
+    from ...unity_meta_check import _scan_entries
+else:
+    from unity_meta_check import _scan_entries
 from pathlib import Path
 from ..constants import DEV_REPO_ID, now_utc
 from ..security import redact_value

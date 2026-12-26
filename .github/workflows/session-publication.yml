@@ -1,19 +1,30 @@
 name: session publication
 
 on:
+  # Use only the PR number. Both jobs check out main and read current PR data via the API.
   pull_request_target:
     branches: [main]
-    types: [opened, edited, reopened, synchronize]
+    types: [edited]
+  workflow_run:
+    workflows: ["checks"]
+    types: [completed]
   push:
     branches: [main]
     paths: ["logs/sessions/**"]
+  repository_dispatch:
+    types: [session-log-published]
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   discover:
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
