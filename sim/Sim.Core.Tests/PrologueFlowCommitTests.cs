@@ -172,6 +172,94 @@ public class PrologueFlowCommitTests
     }
 
     [Fact]
+    public void ControllerChange_CannotMixFeedingAccessAndExerciseResultsFromDifferentPigs()
+    {
+        var snapshot = Prologue();
+        _cord.Register(Host, startsTethered: false);
+        _cord.Register(Guest, startsTethered: true);
+        _readiness.ConfirmFreed(Guest);
+        ConfirmFedAndTrained(Host, skip: PrologueExercise.Dig);
+        ConfirmFedAndTrained(Guest);
+
+        var blocked = _commit.TryCommit(snapshot, new ChangingRoster());
+        Assert.False(blocked.Committed);
+        Assert.Null(blocked.Step);
+        Assert.Same(snapshot, blocked.Snapshot);
+        Assert.False(_commit.TryCommit(snapshot, new[] { Guest }).Committed);
+        Assert.True(_cord.TryRelease(Guest, PrologueCordAction.Tug));
+        Assert.True(_commit.TryCommit(snapshot, new[] { Guest }).Committed);
+    }
+
+    // Models a live controller slot switching pigs between two reads of the same index.
+    private sealed class ChangingRoster : IReadOnlyList<int>
+    {
+        private int _current = Host;
+        public int Count => 1;
+        public int this[int index]
+        {
+            get
+            {
+                if (index != 0) throw new ArgumentOutOfRangeException(nameof(index));
+                int pig = _current;
+                _current = Guest;
+                return pig;
+            }
+        }
+        public IEnumerator<int> GetEnumerator() { yield return this[0]; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void Clock_RechecksAccessForEveryActivePigWhenGuestLeaves()
+    {
+        var clock = new HostDayClock(new DayPhaseClock(10, 10, 10, 10), initialFlow: Prologue(),
+            initialElapsedDayTicks: 5);
+        _cord.Register(Host, startsTethered: false);
+        ConfirmFedAndTrained(Host);
+        _cord.Register(Guest, startsTethered: true);
+        // Even a full set of reported facts cannot grant access to a tethered pig.
+        _readiness.ConfirmFreed(Guest);
+        ConfirmFedAndTrained(Guest);
+        ulong before = clock.ComputeHash();
+
+        Assert.False(_commit.TryCommit(clock, Array.Empty<int>()).Committed);
+        Assert.False(_commit.TryCommit(clock, new[] { Host, Guest }).Committed);
+        Assert.Equal(before, clock.ComputeHash());
+
+        var result = _commit.TryCommit(clock, new[] { Host });
+        Assert.True(result.Committed);
+        Assert.Equal(RunFlowOutput.DayStarted, Assert.Single(result.Step!.Value.Outputs));
+        Assert.Equal(0, clock.TotalTicks);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+        Assert.False(_commit.HasFeedingAccess(Guest));
+    }
+
+    [Fact]
+    public void NextLitter_RequiresFreshProgressEvenForTheSamePigId()
+    {
+        var clock = new HostDayClock(new DayPhaseClock(10, 10, 10, 10), initialFlow: Prologue());
+        _cord.Register(Host, startsTethered: false);
+        ConfirmFedAndTrained(Host);
+        int[] roster = { Host };
+        Assert.True(_commit.TryCommit(clock, roster).Committed);
+        Assert.True(clock.Apply(RunFlowInput.AbandonRunAccepted()).Accepted);
+        Assert.True(clock.Apply(RunFlowInput.LegacyRecorded(continueLineage: true)).Accepted);
+        Assert.True(clock.Apply(RunFlowInput.LayoutAccepted()).Accepted);
+        Assert.False(_commit.TryCommit(clock, roster).Committed);
+
+        var readiness = new PrologueReadiness();
+        var cord = new PrologueCord(Layout, readiness);
+        var next = new PrologueFlowCommit(readiness, cord);
+        cord.Register(Host, startsTethered: false);
+        Assert.False(next.TryCommit(clock, roster).Committed);
+        ConfirmReady(readiness, Host);
+        Assert.True(next.TryCommit(clock, roster).Committed);
+        Assert.Equal((2, 1, 1, DayPhase.Feeding),
+            (clock.Flow.Generation, clock.Flow.Stage, clock.Flow.Day, clock.Phase));
+        Assert.False(next.TryCommit(clock, roster).Committed);
+    }
+
+    [Fact]
     public void GenerationSnapshot_DoesNotConsumeReadinessBeforePrologue()
     {
         _cord.Register(Host, startsTethered: true);
@@ -256,7 +344,6 @@ public class PrologueFlowCommitTests
         if (helpSibling)
         {
             Assert.True(_cord.TryHelpSibling(Host, NpcSibling, PrologueCordAction.Tug));
-            ConfirmFedAndTrained(NpcSibling);
         }
         else
         {
@@ -269,8 +356,8 @@ public class PrologueFlowCommitTests
         Assert.True(_commit.HasFeedingAccess(Host));
         Assert.Equal(helpSibling, _commit.HasFeedingAccess(NpcSibling));
 
-        int[] activePigs = helpSibling ? new[] { Host, NpcSibling } : new[] { Host };
-        var result = _commit.TryCommit(snapshot, activePigs);
+        // An NPC can compete for food, but never participates in the player readiness check.
+        var result = _commit.TryCommit(snapshot, new[] { Host });
         Assert.True(result.Committed);
         Assert.Equal(RunFlowState.StageDay, result.Snapshot.State);
         Assert.Equal(DayPhase.Feeding, result.Snapshot.Phase);
@@ -319,10 +406,9 @@ public class PrologueFlowCommitTests
         cord.TryRelease(host, PrologueCordAction.Bite);
         cord.TryHelpSibling(host, NpcSibling, PrologueCordAction.Tug);
         ConfirmReady(readiness, host);
-        ConfirmReady(readiness, NpcSibling);
 
         var snapshot = Prologue();
-        var result = commit.TryCommit(snapshot, new[] { host, NpcSibling });
+        var result = commit.TryCommit(snapshot, new[] { host });
         string log = $"committed={result.Committed} state={result.Snapshot.State} " +
                      $"day={result.Snapshot.Day} phase={result.Snapshot.Phase}";
         return (result.Snapshot.ComputeHash(), cord.ComputeStateHash(), log);

@@ -30,7 +30,8 @@ namespace Sim.Core
     /// flow is in Prologue applies <see cref="RunFlowInput.PrologueCompleted"/> exactly once, entering
     /// stage 1 day 1 Feeding. Repeated calls are idempotent and never advance the day clock.
     /// Feeding access stays owned by the cord before and after the transition.
-    /// Each instance is scoped to a single run; create a new instance for a new run.
+    /// Create fresh readiness, cord and commit instances for each run. Pass only controlled pigs,
+    /// excluding NPCs. Let this instance consume the one-shot readiness result.
     /// </summary>
     public sealed class PrologueFlowCommit
     {
@@ -53,20 +54,7 @@ namespace Sim.Core
         public PrologueFlowCommitResult TryCommit(RunFlowSnapshot snapshot, IReadOnlyList<int> activePigIds)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            if (activePigIds == null) throw new ArgumentNullException(nameof(activePigIds));
-
-            if (_committed || snapshot.State != RunFlowState.Prologue)
-                return new PrologueFlowCommitResult(snapshot, null, false);
-
-            if (!AllHaveFeedingAccess(activePigIds) || !_readiness.TryComplete(activePigIds))
-                return new PrologueFlowCommitResult(snapshot, null, false);
-
-            var step = RunFlow.Apply(snapshot, RunFlowInput.PrologueCompleted());
-            if (!step.Accepted)
-                return new PrologueFlowCommitResult(snapshot, step, false);
-
-            _committed = true;
-            return new PrologueFlowCommitResult(step.Snapshot, step, true);
+            return TryCommit(snapshot, activePigIds, null);
         }
 
         /// <summary>
@@ -76,30 +64,36 @@ namespace Sim.Core
         public PrologueFlowCommitResult TryCommit(HostDayClock clock, IReadOnlyList<int> activePigIds)
         {
             if (clock == null) throw new ArgumentNullException(nameof(clock));
-            if (activePigIds == null) throw new ArgumentNullException(nameof(activePigIds));
-
-            if (_committed || clock.Flow.State != RunFlowState.Prologue)
-                return new PrologueFlowCommitResult(clock.Flow, null, false);
-
-            if (!AllHaveFeedingAccess(activePigIds) || !_readiness.TryComplete(activePigIds))
-                return new PrologueFlowCommitResult(clock.Flow, null, false);
-
-            var step = clock.Apply(RunFlowInput.PrologueCompleted());
-            if (!step.Accepted)
-                return new PrologueFlowCommitResult(clock.Flow, step, false);
-
-            _committed = true;
-            return new PrologueFlowCommitResult(step.Snapshot, step, true);
+            return TryCommit(clock.Flow, activePigIds, clock);
         }
 
-        private bool AllHaveFeedingAccess(IReadOnlyList<int> activePigIds)
+        private PrologueFlowCommitResult TryCommit(
+            RunFlowSnapshot snapshot, IReadOnlyList<int> activePigIds, HostDayClock? clock)
         {
-            for (int i = 0; i < activePigIds.Count; i++)
+            if (activePigIds == null) throw new ArgumentNullException(nameof(activePigIds));
+            if (_committed || snapshot.State != RunFlowState.Prologue || !TryCompleteRoster(activePigIds))
+                return new PrologueFlowCommitResult(snapshot, null, false);
+
+            var input = RunFlowInput.PrologueCompleted();
+            var step = clock == null ? RunFlow.Apply(snapshot, input) : clock.Apply(input);
+            _committed = step.Accepted;
+            return new PrologueFlowCommitResult(step.Snapshot, step, step.Accepted);
+        }
+
+        private bool TryCompleteRoster(IReadOnlyList<int> activePigIds)
+        {
+            // A live controller list can change between passes. Check both conditions for the
+            // same pigs and consume readiness only after every one has feeding access.
+            int count = activePigIds.Count;
+            if (count == 0) return false;
+            var roster = new int[count];
+            for (int i = 0; i < count; i++)
             {
-                if (!_cord.HasFeedingAccess(activePigIds[i]))
-                    return false;
+                int pigId = activePigIds[i];
+                if (!_cord.HasFeedingAccess(pigId)) return false;
+                roster[i] = pigId;
             }
-            return true;
+            return _readiness.TryComplete(roster);
         }
     }
 }
