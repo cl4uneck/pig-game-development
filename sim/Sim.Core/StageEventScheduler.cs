@@ -358,7 +358,10 @@ namespace Sim.Core
         /// Filters eligible events, prioritizes <see cref="StageEventSelectionMode.Guaranteed"/> over
         /// <see cref="StageEventSelectionMode.Weighted"/>, and starts at most one event per tick.
         /// </summary>
-        public StageEventDefinition? SelectAndStart(StageEventContext context)
+        public StageEventDefinition? SelectAndStart(StageEventContext context) =>
+            SelectAndStart(context, excludePlayedToday: false);
+
+        internal StageEventDefinition? SelectAndStart(StageEventContext context, bool excludePlayedToday)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
 
@@ -384,6 +387,7 @@ namespace Sim.Core
             for (int i = 0; i < _orderedEvents.Count; i++)
             {
                 StageEventDefinition def = _orderedEvents[i];
+                if (excludePlayedToday && GetDayCount(def.Id) > 0) continue;
                 if (!IsEligible(def, context))
                 {
                     continue;
