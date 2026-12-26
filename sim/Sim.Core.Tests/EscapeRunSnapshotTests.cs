@@ -18,6 +18,111 @@ public sealed class EscapeRunSnapshotTests
     private readonly RunScoringCalculator _scoring = new RunScoringCalculator();
 
     [Fact]
+    public void ReturnedAttemptCannotLoseItsIdWithARewrittenCount()
+    {
+        const long attemptId = 101;
+        var world = NewWorld(seed: 4);
+        var commit = new EscapeAttemptCommit(world.Rng!, _scoring);
+        var returned = commit.Commit(StartDay(), attemptId);
+        Assert.Equal(EscapeAttemptOutcome.Returned, returned.Attempt?.Outcome);
+        Assert.Equal(1, returned.Snapshot.Wariness);
+        new EscapeRunSnapshot(returned.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+
+        var saved = world.Capture();
+        var valid = EscapeRunSnapshot.Restore(saved);
+        Assert.Equal(attemptId, Assert.Single(valid.CommittedAttemptIds));
+        byte[] section = saved.PrivateState.Single(s => s.Key == EscapeRunSnapshot.SectionKey).Data.ToArray();
+        // v1 ends with an Int32 count followed by that many Int64 IDs.
+        int countOffset = section.Length - sizeof(long) - sizeof(int);
+        Assert.Equal(1, BinaryPrimitives.ReadInt32LittleEndian(section.AsSpan(countOffset)));
+        Assert.Equal(attemptId, BinaryPrimitives.ReadInt64LittleEndian(section.AsSpan(countOffset + sizeof(int))));
+        BinaryPrimitives.WriteInt32LittleEndian(section.AsSpan(countOffset), 0);
+        world.SetPrivateState(EscapeRunSnapshot.SectionKey, section.AsSpan(0, countOffset + sizeof(int)));
+
+        var corrupted = world.Capture();
+        ulong hash = corrupted.ComputeWorldHash();
+        byte[] rng = world.Rng!.ExportState();
+        Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(corrupted));
+        Assert.Equal(hash, world.Capture().ComputeWorldHash());
+        Assert.Equal(rng, world.Rng.ExportState());
+        Assert.Throws<ArgumentException>(() => new EscapeRunSnapshot(returned.Snapshot));
+
+        // A valid envelope checksum alone cannot establish cross-field consistency.
+        var envelope = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var live = NewWorld();
+        live.BeginTick();
+        ulong before = live.Capture().ComputeWorldHash();
+        byte[] liveRng = live.Rng!.ExportState();
+        var result = EscapeRunSnapshot.RestoreRunSave(envelope, live);
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+        Assert.Equal(before, live.Capture().ComputeWorldHash());
+        Assert.Equal(liveRng, live.Rng.ExportState());
+    }
+
+    [Fact]
+    public void VotedTransitionStopsAtStageFourAndPreservesTheLastSave()
+    {
+        var flow = StartDay();
+        for (int stage = 2; stage <= 4; stage++)
+        {
+            flow = Apply(flow, RunFlowInput.StageTransition(byVote: true));
+            Assert.Equal(stage, flow.Stage);
+            Assert.Equal(flow.Serialize(), RunFlowSnapshot.Deserialize(flow.Serialize()).Serialize());
+        }
+
+        byte[] lastSave = flow.Serialize();
+        var step = RunFlow.Apply(flow, RunFlowInput.StageTransition(byVote: true));
+        Assert.False(step.Accepted, $"Unexpected transition to stage {step.Snapshot.Stage}");
+        Assert.Same(flow, step.Snapshot);
+        Assert.Empty(step.Outputs);
+        Assert.Equal(lastSave, RunFlowSnapshot.Deserialize(step.Snapshot.Serialize()).Serialize());
+        BinaryPrimitives.WriteInt32LittleEndian(lastSave.AsSpan(8), 5);
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(lastSave));
+    }
+
+    [Fact]
+    public void AttemptCountTracksReturnsAndResolvedCrossingsOnly()
+    {
+        Assert.Throws<ArgumentException>(() => new EscapeRunSnapshot(RunFlow.Start(), new long[] { 1 }));
+        var day = StartDay();
+        var group = Apply(day, RunFlowInput.GroupEndingAccepted());
+        var world = NewWorld();
+        new EscapeRunSnapshot(Apply(group, RunFlowInput.EndingCompleted())).StoreIn(world);
+        Assert.Empty(EscapeRunSnapshot.Restore(world.Capture()).CommittedAttemptIds);
+
+        var crossing = Apply(day, RunFlowInput.FarmBoundaryCrossed());
+        var returned = Apply(crossing, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Returned));
+        var next = Apply(returned, RunFlowInput.FarmBoundaryCrossed());
+        foreach (var outcome in new[] { EscapeAttemptOutcome.Returned, EscapeAttemptOutcome.Died,
+                     EscapeAttemptOutcome.Escaped })
+        {
+            var resolved = Apply(next, RunFlowInput.EscapeResolved(outcome));
+            Assert.Throws<ArgumentException>(() => new EscapeRunSnapshot(resolved, new long[] { 1 }));
+            new EscapeRunSnapshot(resolved, new long[] { 1, 2 }).StoreIn(world);
+            Assert.Equal(resolved.Serialize(), EscapeRunSnapshot.Restore(world.Capture()).Flow.Serialize());
+        }
+    }
+
+    [Fact]
+    public void LastMorningRoundTripsButCannotRequestAnOutOfRangeSave()
+    {
+        var previous = RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.StageDay,
+            day: RunScoringCalculator.MaxFarmDays - 1, phase: DayPhase.FreeTime));
+        var last = Apply(Apply(previous, RunFlowInput.SleepAccepted()), RunFlowInput.SaveWritten());
+        Assert.Equal(RunScoringCalculator.MaxFarmDays, last.Day);
+        last = Apply(AtFreedom(last), RunFlowInput.PhaseBoundary(DayPhase.Cleaning));
+        last = Apply(last, RunFlowInput.PhaseBoundary(DayPhase.FreeTime));
+        var rejected = RunFlow.Apply(last, RunFlowInput.SleepAccepted());
+        Assert.False(rejected.Accepted);
+        Assert.Empty(rejected.Outputs);
+        Assert.Same(last, rejected.Snapshot);
+        Assert.Equal(last.Serialize(), RunFlowSnapshot.Deserialize(last.Serialize()).Serialize());
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(FlowBytes(RunFlowState.NightWrite,
+            day: RunScoringCalculator.MaxFarmDays, phase: DayPhase.FreeTime)));
+    }
+
+    [Fact]
     public void PrivateSectionRoundTripsRunFlowFieldsAndCanonicalAttemptIds()
     {
         var world = NewWorld();
@@ -91,9 +196,11 @@ public sealed class EscapeRunSnapshotTests
 
         var envelope = RunSaveSnapshot.Create(savedWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
         var restoredWorld = NewWorld();
-        Assert.True(RunSaveSnapshot.Restore(envelope, restoredWorld).IsSuccess);
-
-        var restoredState = EscapeRunSnapshot.Restore(restoredWorld.Capture());
+        var loaded = EscapeRunSnapshot.RestoreRunSave(envelope, restoredWorld);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(Layout, loaded.Value.Layout);
+        Assert.Equal(continuousWorld.Capture().ComputeWorldHash(), restoredWorld.Capture().ComputeWorldHash());
+        var restoredState = loaded.Value.Run;
         var restoredFlow = restoredState.Flow;
         Assert.Equal(continuousFlow.Serialize(), restoredFlow.Serialize());
         Assert.Equal(continuousFlow.ComputeHash(), restoredFlow.ComputeHash());
@@ -129,9 +236,18 @@ public sealed class EscapeRunSnapshotTests
         Assert.Equal(new long[] { 101, 102 }, restoredCommit.CommittedAttemptIds);
 
         new EscapeRunSnapshot(restoredNext.Snapshot, restoredCommit.CommittedAttemptIds).StoreIn(restoredWorld);
+        new EscapeRunSnapshot(continuousNext.Snapshot, continuousCommit.CommittedAttemptIds).StoreIn(continuousWorld);
+        Assert.Equal(continuousWorld.Capture().ComputeWorldHash(), restoredWorld.Capture().ComputeWorldHash());
         var afterSecondLoad = EscapeRunSnapshot.Restore(restoredWorld.Capture());
         Assert.Equal(new long[] { 101, 102 }, afterSecondLoad.CommittedAttemptIds);
         Assert.Equal(restoredNext.Snapshot.Serialize(), afterSecondLoad.Flow.Serialize());
+        var reloadedCommit = EscapeAttemptCommit.Restore(restoredWorld, afterSecondLoad);
+        var afterSecondHash = restoredWorld.Capture().ComputeWorldHash();
+        var afterSecondRng = restoredWorld.Rng.ExportState();
+        foreach (long id in new long[] { 101, 102 })
+            Assert.True(reloadedCommit.Commit(afterSecondLoad.Flow, id).IsDuplicate);
+        Assert.Equal(afterSecondHash, restoredWorld.Capture().ComputeWorldHash());
+        Assert.Equal(afterSecondRng, restoredWorld.Rng.ExportState());
     }
 
     [Fact]

@@ -281,8 +281,9 @@ namespace Sim.Core
             if (day > RunScoringCalculator.MaxFarmDays)
                 throw new FormatException($"RunFlow day {day} is outside 1..{RunScoringCalculator.MaxFarmDays}.");
 
-            if (state == RunFlowState.NightWrite && phase != DayPhase.FreeTime)
-                throw new FormatException("NightWrite requires FreeTime.");
+            if (state == RunFlowState.NightWrite &&
+                (phase != DayPhase.FreeTime || RunScoringCalculator.IsDayLimitReached(day)))
+                throw new FormatException("NightWrite requires FreeTime and a valid next day.");
 
             switch (state)
             {
@@ -367,7 +368,7 @@ namespace Sim.Core
                 case RunFlowInputKind.StageTransition:
                     // R25: a stage changes only through an accepted stage vote, never by time.
                     if (!input.Flag) return Reject(s, RunFlowRejection.StageTransitionWithoutVote);
-                    return s.State == RunFlowState.StageDay
+                    return s.State == RunFlowState.StageDay && s.Stage < RunScoringCalculator.MaxStage
                         ? Accept(s.With(RunFlowState.StageDay, stage: checked(s.Stage + 1)),
                             RunFlowOutput.StageAdvanced)
                         : Reject(s, RunFlowRejection.NotAllowedInState);
@@ -450,6 +451,8 @@ namespace Sim.Core
                     return NextPhase(s, input.Phase, RunFlowState.StageDay);
                 case RunFlowInputKind.SleepAccepted:
                     // R14: lying down is allowed only after cleaning, i.e. in free time.
+                    if (RunScoringCalculator.IsDayLimitReached(s.Day))
+                        return Reject(s, RunFlowRejection.NotAllowedInState);
                     return s.Phase == DayPhase.FreeTime
                         ? Accept(s.With(RunFlowState.NightWrite), RunFlowOutput.NightSaveRequested)
                         : Reject(s, RunFlowRejection.SleepBeforeCleaningEnds);

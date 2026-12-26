@@ -40,8 +40,20 @@ namespace Sim.Core
                         throw new ArgumentException($"Duplicate escape attempt ID {ids[i]}.", nameof(committedAttemptIds));
                 }
             }
+            if (!IsPossibleCount(flow, ids.Count))
+                throw new ArgumentException("Attempt IDs do not match the run flow.", nameof(committedAttemptIds));
             _committedAttemptIds = ids.ToArray();
             CommittedAttemptIds = Array.AsReadOnly(_committedAttemptIds);
+        }
+
+        private static bool IsPossibleCount(RunFlowSnapshot flow, int count)
+        {
+            if (flow.Stage == 0) return count == 0;
+            // Each return consumes one distinct ID. Death and solo escape consume another
+            // without raising wariness. Earlier deaths may have already resumed the day.
+            bool extraAttempt = flow.State == RunFlowState.DeathTag ||
+                (!flow.GroupEnding && (flow.State == RunFlowState.Ending || flow.EndReason == RunEndReason.Escaped));
+            return extraAttempt ? count > flow.Wariness : count >= flow.Wariness;
         }
 
         public void StoreIn(SimWorldState world)
@@ -60,6 +72,38 @@ namespace Sim.Core
                 return Parse(section.Data.Span);
             }
             throw new FormatException($"Missing private section '{SectionKey}'.");
+        }
+
+        /// <summary>
+        /// RunSave treats private sections as opaque. Stage the load so a malformed escape section
+        /// cannot replace the live world or advance its RNG. Bind a fresh commit only on success.
+        /// </summary>
+        public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
+            SaveEnvelope envelope, SimWorldState world)
+        {
+            if (world == null) throw new ArgumentNullException(nameof(world));
+            if (world.Rng == null)
+                throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
+
+            var candidate = new SimWorldState(rng: new RngStreams(world.Rng.RunSeed));
+            var result = RunSaveSnapshot.Restore(envelope, candidate);
+            if (!result.IsSuccess)
+                return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(result.ErrorCode, result.ErrorMessage);
+
+            var snapshot = candidate.Capture();
+            EscapeRunSnapshot run;
+            try
+            {
+                run = Restore(snapshot);
+            }
+            catch (FormatException error)
+            {
+                return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(
+                    SaveErrorCode.InvariantViolation, error.Message);
+            }
+
+            world.Apply(snapshot);
+            return SaveOperationResult<(string, EscapeRunSnapshot)>.Success((result.Value, run));
         }
 
         private static EscapeRunSnapshot Parse(ReadOnlySpan<byte> data)
@@ -85,7 +129,7 @@ namespace Sim.Core
             int idsOffset = HeaderSize + RunFlowSnapshot.SerializedSize;
             int count = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(idsOffset, 4));
             idsOffset += 4;
-            if (count < 0 || (long)count * sizeof(long) > data.Length - idsOffset)
+            if ((long)count * sizeof(long) != data.Length - idsOffset || !IsPossibleCount(flow, count))
                 throw new FormatException($"Bad escape attempt count {count}.");
 
             var ids = new long[count];
@@ -95,13 +139,7 @@ namespace Sim.Core
                 if (i > 0 && ids[i] <= ids[i - 1])
                     throw new FormatException("Escape attempt IDs must be unique and in ascending order.");
             }
-            if (idsOffset + count * sizeof(long) != data.Length)
-                throw new FormatException("Trailing bytes after escape run snapshot.");
-
-            var restored = new EscapeRunSnapshot(flow, ids);
-            if (!data.SequenceEqual(restored.CanonicalBytes()))
-                throw new FormatException("Escape run snapshot is not canonical.");
-            return restored;
+            return new EscapeRunSnapshot(flow, ids);
         }
 
         private byte[] CanonicalBytes()
