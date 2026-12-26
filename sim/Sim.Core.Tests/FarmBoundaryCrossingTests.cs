@@ -98,6 +98,32 @@ public class FarmBoundaryCrossingTests
         Assert.Equal(before, streams.ExportState());
     }
 
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void SlidingIntoOpeningFromPostOrFenceDoesNotCountAsAnInsideApproach(float z)
+    {
+        var streams = new RngStreams(4);
+        var before = streams.ExportState();
+        var exit = Exit(streams);
+        var pig = Litter().Siblings[0];
+        var day = StartDay();
+        var fence = Point(0, z);
+
+        Assert.Null(exit.Observe(day, pig, 1, Inside, fence));
+        Assert.Null(exit.Observe(day, pig, 2, fence, Vector3.Zero));
+        Assert.Null(exit.Observe(day, pig, 3, Vector3.Zero, Outside));
+        Assert.Equal(before, streams.ExportState());
+
+        Assert.Null(exit.Observe(day, pig, 4, Outside, Inside));
+        Assert.Null(exit.Observe(day, pig, 5, Inside, Point(0, 0.5f)));
+        Assert.Null(exit.Observe(day, pig, 6, Point(0, 0.5f), Vector3.Zero));
+        var crossing = exit.Observe(day, pig, 7, Vector3.Zero, Outside);
+        Assert.Equal(EscapeAttemptOutcome.Returned, crossing?.Attempt?.Outcome);
+    }
+
     [Fact]
     public void NpcAndDeadSiblingDoNotRoll()
     {

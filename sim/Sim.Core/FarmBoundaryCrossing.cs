@@ -6,7 +6,7 @@ using System.Numerics;
 namespace Sim.Core
 {
     /// <summary>
-    /// One oriented exit per run. In the XZ plane the farm is to the left of the segment
+    /// One instance per oriented exit per run. In the XZ plane the farm is to the left of the segment
     /// from start to end. The two posts are excluded. Share the run's commit across exits.
     /// </summary>
     public sealed class FarmBoundaryCrossing
@@ -43,13 +43,14 @@ namespace Sim.Core
 
             double from = Side(_start, _end, before);
             double to = Side(_start, _end, after);
-            // An exact stop on the line carries the approach side across consecutive ticks.
+            // Only contact within the opening carries an inside approach across ticks.
             // A touch from outside (or a spawn on the line) cannot arm another exit.
             bool fromInside = from > 0 || (from == 0 &&
                 _insideContactTick.TryGetValue(pig.Id, out long contact) && contact == tick - 1);
             if (!fromInside) return null;
             if (to == 0)
             {
+                if (!BetweenPosts(after)) return null;
                 if (!_insideContactTick.TryGetValue(pig.Id, out long last) || last < tick)
                     _insideContactTick[pig.Id] = tick;
                 return null;
@@ -66,6 +67,12 @@ namespace Sim.Core
             BinaryPrimitives.WriteInt32LittleEndian(id.Slice(8), pig.Id);
             return _commit.Commit(snapshot, unchecked((long)StableHash.Fnv1a64(id)));
         }
+
+        // On the exit line the vectors to the posts point in opposite directions
+        // only in the open segment. A post or the fence beyond it breaks contact.
+        private bool BetweenPosts(Vector3 point) =>
+            ((double)_start.X - point.X) * ((double)_end.X - point.X) +
+            ((double)_start.Z - point.Z) * ((double)_end.Z - point.Z) < 0;
 
         private static double Side(Vector3 a, Vector3 b, Vector3 p) =>
             ((double)b.X - a.X) * ((double)p.Z - a.Z) -
