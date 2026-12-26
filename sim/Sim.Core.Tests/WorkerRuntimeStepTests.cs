@@ -168,6 +168,25 @@ public class WorkerRuntimeStepTests
     }
 
     [Fact]
+    public void HearingIncludesMinimumNoiseAtHorizontalRadiusRegardlessOfHeight()
+    {
+        var elevated = new WorkerPose(WorkerAt + Vector3.UnitY, Eye + Vector3.UnitY, Vector3.UnitX);
+        var (_, receipt, _) = Noise();
+        receipt.Confirm("just-below", MiddleCell, 7, 9.99m);
+        receipt.Confirm("outside", new NoiseSourceCell(1, 3), 7, 20m);
+        var step = Create();
+        var time = At(7, 7);
+        Assert.Null(step.Step(default, time, Open(), elevated, NoPigs, receipt.Stimuli).HeardEventId);
+
+        receipt.Confirm("at-limit", new NoiseSourceCell(0, 3), 7, 10m);
+        var heard = step.Step(default, time, Open(), elevated, NoPigs, receipt.Stimuli);
+
+        Assert.Equal("at-limit", heard.HeardEventId);
+        Assert.Equal(WorkerAlertPhase.Suspicion, heard.Phase);
+        Assert.Equal(new Vector3(.5f, 0, 3.5f), heard.ReactionTarget);
+    }
+
+    [Fact]
     public void LoudestThenNearestThenOrdinalReceiptIsHeard()
     {
         var (_, receipt, _) = Noise();
