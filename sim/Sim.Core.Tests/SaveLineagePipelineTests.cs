@@ -374,6 +374,143 @@ public sealed class SaveLineagePipelineTests
     }
 
     [Theory]
+    [InlineData(1, 1, 2)]
+    [InlineData(1, 2, 1)]
+    [InlineData(2, 1, 2)]
+    [InlineData(2, 2, 1)]
+    public void ConflictingLevelsForDecodedBreedAreRejectedBeforeWrite(int schema, int first, int second)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonArray upgrades = payload["breedUpgrades"]!.AsArray();
+        upgrades[0]!["level"] = first;
+        upgrades.Add(new JsonObject { ["breedId"] = "hill", ["level"] = second });
+        AssertRejectedBeforeWrite(healthy, payload, "breedUpgrades");
+        upgrades[1]!["breedId"] = "escapedHill";
+        AssertRejectedBeforeWrite(healthy, payload.ToJsonString().Replace("escapedHill", @"h\u0069ll"), "breedUpgrades");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EqualUpgradesAreIdempotentAndCaseRemainsSignificant(int schema)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonArray upgrades = payload["breedUpgrades"]!.AsArray();
+        upgrades.Add(upgrades[0]!.DeepClone());
+        upgrades.Add(new JsonObject { ["breedId"] = "Hill", ["level"] = 1 });
+        using var slot = new TemporarySaveSlot();
+        var write = SaveLineagePipeline.Write(slot.Path, healthy.WithUpdatedState(schema, "c1", payload.ToJsonString()));
+        Assert.True(write.IsSuccess, write.ErrorMessage);
+        var loaded = SaveLineagePipeline.Read(slot.Path, "c1").Value.Profile!.BreedUpgrades;
+        Assert.Equal(2, loaded.Count);
+        Assert.Equal(2, loaded["hill"]);
+        Assert.Equal(1, loaded["Hill"]);
+    }
+
+    [Fact]
+    public void DifferentSourceBreedsCanConvergeThroughAnAlias()
+    {
+        SaveEnvelope healthy = CommittedActiveRun(1);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        payload["breedUpgrades"]!.AsArray().Add(new JsonObject { ["breedId"] = "old_hill", ["level"] = 3 });
+        var catalog = Catalog();
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "old_hill", "hill"));
+        var result = SaveLineagePipeline.Migrate(healthy.WithUpdatedState(1, "c1", payload.ToJsonString()), "c2", catalog);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(3, result.Value.Profile!.BreedUpgrades["hill"]);
+        Assert.Contains(result.Logs, l => l.Outcome == IdResolutionOutcome.Aliased && l.OriginalId == "old_hill");
+    }
+
+    [Theory]
+    [InlineData("run")]
+    [InlineData("pig")]
+    [InlineData("both")]
+    [InlineData("no pigs")]
+    [InlineData("secondary")]
+    [InlineData("secondary run")]
+    [InlineData("unknown")]
+    [InlineData("unknown sibling")]
+    [InlineData("wildcard pig")]
+    [InlineData("missing ordinal")]
+    [InlineData("same run different ordinal")]
+    public void DerivedIdentityCannotReopenAnOutcome(string damage)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(1);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonObject run = payload["activeRun"]!.AsObject();
+        JsonArray pigs = run["pigs"]!.AsArray();
+        JsonObject history = payload["history"]![0]!.AsObject();
+        switch (damage)
+        {
+            case "run": run.Remove("runId"); break;
+            case "pig": pigs[0]!.AsObject().Remove("pigId"); break;
+            case "both": run["runId"] = null; pigs[0]!["pigId"] = " "; break;
+            case "no pigs": pigs.Clear(); break;
+            case "secondary":
+            case "secondary run":
+                pigs.Insert(0, new JsonObject { ["pigId"] = "other" });
+                if (damage == "secondary") pigs[1]!["pigId"] = null;
+                else run.Remove("runId");
+                break;
+            case "unknown": history["awardStatus"] = (int)LegacyAwardStatus.Unknown; run.Remove("runId"); break;
+            case "unknown sibling":
+                history["awardStatus"] = (int)LegacyAwardStatus.Unknown;
+                history["pigId"] = "other";
+                run.Remove("runId");
+                break;
+            case "wildcard pig": history.Remove("pigId"); run.Remove("runId"); break;
+            case "missing ordinal": history.Remove("runOrdinal"); run.Remove("runId"); break;
+            case "same run different ordinal": history["runOrdinal"] = 3; pigs[0]!["pigId"] = null; break;
+            default: throw new ArgumentOutOfRangeException(nameof(damage));
+        }
+        AssertRejectedBeforeWrite(healthy, payload, "active run");
+        using var slot = new TemporarySaveSlot();
+        var profile = SaveLineagePipeline.Read(WriteFile(slot, healthy), "c1").Value.Profile!;
+        var active = profile.ActiveRun!;
+        Assert.Equal(OutcomeRetryDecision.AlreadyCommitted,
+            profile.EvaluateOutcome(active.FarmId, active.RunId, active.PrimaryPigId, "death", active.RunOrdinal).Decision);
+        Assert.Equal(OutcomeRetryDecision.ConflictingOutcome,
+            profile.EvaluateOutcome(active.FarmId, active.RunId, active.PrimaryPigId, "escape").Decision);
+    }
+
+    [Theory]
+    [InlineData("other run", OutcomeRetryDecision.Allowed)]
+    [InlineData("other pig", OutcomeRetryDecision.Allowed)]
+    [InlineData("earlier run", OutcomeRetryDecision.Allowed)]
+    [InlineData("no history", OutcomeRetryDecision.Allowed)]
+    [InlineData("wildcard run", OutcomeRetryDecision.BlockedByLegacyUnresolved)]
+    [InlineData("unknown", OutcomeRetryDecision.BlockedByLegacyUnresolved)]
+    public void LegacyIdsStayStableWhenUnrelatedOrStillBlocked(string scenario, OutcomeRetryDecision expected)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(1);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonObject run = payload["activeRun"]!.AsObject();
+        JsonObject pig = run["pigs"]![0]!.AsObject();
+        JsonObject history = payload["history"]![0]!.AsObject();
+        switch (scenario)
+        {
+            case "other run": run["runId"] = "Run-004"; pig.Remove("pigId"); break;
+            case "other pig": run.Remove("runId"); pig["pigId"] = "Pig-real"; break;
+            case "earlier run": run.Remove("runId"); history["runOrdinal"] = 3; break;
+            case "no history": run.Remove("runId"); pig.Remove("pigId"); payload.AsObject().Remove("history"); break;
+            case "wildcard run": run.Remove("runId"); history.Remove("runId"); break;
+            case "unknown": pig.Remove("pigId"); history["awardStatus"] = (int)LegacyAwardStatus.Unknown; break;
+            default: throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+        var source = healthy.WithUpdatedState(1, "c1", payload.ToJsonString());
+        using var slot = new TemporarySaveSlot();
+        var written = SaveLineagePipeline.MigrateFile(WriteFile(slot, source), "c1");
+        Assert.True(written.IsSuccess, written.ErrorMessage);
+        var read = SaveLineagePipeline.Read(slot.Path, "c1").Value;
+        Assert.Equal(SaveLineagePipeline.Migrate(source, "c1").Value.Checksum, read.Checksum);
+        var active = read.Profile!.ActiveRun!;
+        Assert.Equal(expected, read.Profile.EvaluateOutcome(active.FarmId, active.RunId,
+            active.PrimaryPigId, "death", active.RunOrdinal).Decision);
+    }
+
+    [Theory]
     [InlineData(1, "null entry", "history")]
     [InlineData(2, "null entry", "history")]
     [InlineData(1, "trailing null", "history")]
@@ -665,9 +802,12 @@ public sealed class SaveLineagePipelineTests
             profile.EvaluateOutcome("farm-alpha", "run-001", "pig-001", "escape", 1).Decision);
     }
 
-    private static void AssertRejectedBeforeWrite(SaveEnvelope healthy, JsonNode payload, string reason)
+    private static void AssertRejectedBeforeWrite(SaveEnvelope healthy, JsonNode payload, string reason) =>
+        AssertRejectedBeforeWrite(healthy, payload.ToJsonString(), reason);
+
+    private static void AssertRejectedBeforeWrite(SaveEnvelope healthy, string payload, string reason)
     {
-        SaveEnvelope broken = healthy.WithUpdatedState(healthy.SchemaVersion, healthy.ContentVersion, payload.ToJsonString());
+        SaveEnvelope broken = healthy.WithUpdatedState(healthy.SchemaVersion, healthy.ContentVersion, payload);
         Assert.True(broken.Validate().IsSuccess);
         var stale = new SaveEnvelope(healthy.Format, healthy.Kind, healthy.SchemaVersion, healthy.ContentVersion,
             healthy.GameVersion, healthy.CreatedUtc, broken.Payload, healthy.Checksum);

@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
@@ -330,6 +331,7 @@ namespace Sim.Core
                 : CheckRecords(root, "history", false, "savedScore");
             problem ??= CheckRecords(root, "discoveries", current, "kind", "breedId", "targetId")
                 ?? CheckRecords(root, "breedUpgrades", current, "breedId", "level")
+                ?? CheckUpgradeLevels(Field(root, "breedUpgrades"))
                 ?? (current ? CheckRecords(root, "unresolvedBlockers", false) : null)
                 ?? CheckRecords(lineage, "nodes", current)
                 ?? CheckRecords(lineage, "edges", current)
@@ -381,6 +383,26 @@ namespace Sim.Core
                     if (Missing(record, name))
                         return "Missing " + name + " in " + field + ".";
                 }
+            }
+            return null;
+        }
+
+        // FromUpgradeDtos keeps only the last level. Compare decoded source IDs before
+        // that conversion, leaving distinct IDs for the catalog's alias resolution.
+        private static string? CheckUpgradeLevels(XElement? upgrades)
+        {
+            if (upgrades == null)
+                return null;
+
+            var levels = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (XElement upgrade in upgrades.Elements())
+            {
+                string breed = Field(upgrade, "breedId")!.Value;
+                if (!int.TryParse(Field(upgrade, "level")!.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out int level))
+                    return "Invalid level in breedUpgrades.";
+                if (levels.TryGetValue(breed, out int previous) && previous != level)
+                    return "Conflicting levels in breedUpgrades for '" + breed + "'.";
+                levels[breed] = level;
             }
             return null;
         }
@@ -494,6 +516,52 @@ namespace Sim.Core
             return null;
         }
 
+        // A synthetic ID is stable but cannot prove that this is a new outcome.
+        // Match the original identities, before the missing fields were filled in.
+        private static string? FindAmbiguousRetry(LegacyActiveRunV1 source, MigratedProfileV2 profile)
+        {
+            MigratedActiveRunV2 run = profile.ActiveRun!;
+            bool missingRun = string.IsNullOrWhiteSpace(source.RunId);
+            bool missingPig = source.Pigs.Count == 0;
+            var knownPigs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (LegacyActivePigV1 pig in source.Pigs)
+            {
+                if (string.IsNullOrWhiteSpace(pig.PigId))
+                    missingPig = true;
+                else
+                    knownPigs.Add(pig.PigId!);
+            }
+            if (!missingRun && !missingPig)
+                return null;
+
+            foreach (MigratedHistoryEntryV2 entry in profile.History)
+            {
+                // A known run ID is part of the event key even if ordinal metadata differs.
+                // Only use the assigned ordinal to disambiguate a missing run ID.
+                if (missingRun)
+                {
+                    if (entry.RunOrdinal.HasValue && entry.RunOrdinal != run.RunOrdinal)
+                        continue;
+                }
+                else if (!string.IsNullOrWhiteSpace(entry.RunId) &&
+                    !string.Equals(source.RunId, entry.RunId, StringComparison.Ordinal))
+                    continue;
+
+                // Unresolved history blocks the entire run, including siblings
+                // (ShouldBlockActiveRun). Committed keys are specific to one pig.
+                if (entry.IsCommitted)
+                {
+                    if (!missingPig && !knownPigs.Contains(entry.PigId!))
+                        continue;
+                }
+                else if (run.BlocksAmbiguousRetry)
+                    continue;
+
+                return "Incompatible active run: derived identity could reopen history entry '" + entry.EntryId + "'.";
+            }
+            return null;
+        }
+
         private static string? FindLoss(LegacyProfileV1 source, MigratedProfileV2 result, IReadOnlyList<MigrationLogEntry> logs)
         {
             if (result.History.Count != source.History.Count)
@@ -515,6 +583,8 @@ namespace Sim.Core
                 return "FarmId changed during migration.";
             if ((source.ActiveRun == null) != (result.ActiveRun == null))
                 return "Active run lost during migration.";
+            if (source.ActiveRun != null && FindAmbiguousRetry(source.ActiveRun, result) is string retryProblem)
+                return retryProblem;
             if (source.FarmMemory?.LastCompletedRunOrdinal is int last && result.FarmMemory.LastCompletedRunOrdinal != last)
                 return "Farm memory run ordinal changed during migration.";
 
