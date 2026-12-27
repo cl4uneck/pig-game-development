@@ -38,11 +38,237 @@ public class LitterRelaySnapshotTests
             offscreenGrowthFactor, choiceTimeoutTicks);
     }
 
-    private static SimWorldState CreateWorld(ulong runSeed = RunSeed, long tick = 0)
+    private static SimWorldState CreateWorld(ulong runSeed = RunSeed, long tick = 0, LitterRelayState? litter = null)
     {
         var world = new SimWorldState(tick, new RngStreams(runSeed));
-        world.AddPig(new PigSnapshot(1, Vector3.Zero, Vector3.Zero, 0));
+        if (litter == null)
+            world.AddPig(new PigSnapshot(1, Vector3.Zero, Vector3.Zero, 0));
+        else
+            foreach (var pig in litter.Siblings)
+                world.AddPig(new PigSnapshot(pig.Id, default, default, pig.ControllerPeerId));
         return world;
+    }
+
+    private sealed record Npc(int PlayerSlot) : IController
+    {
+        public ControllerKind Kind => ControllerKind.Ai;
+        public void CollectCommands(long tick, CommandQueue queue) { }
+    }
+
+    [Fact]
+    public void SaveBetweenChoiceAndBeginTickRestoresGuestInput()
+    {
+        var world = CreateWorld();
+        var relay = CreateState(siblingCount: 1);
+        var assignments = new LitterControllerAssignments(world);
+        assignments.Bind(1, new Npc(7));
+        IController Controller(int pig, ulong peer) => peer == 0
+            ? new Npc(7) : new RemoteInputController(world, assignments, pig, 7);
+        var lifecycle = new PlayerLifecycle(relay, new SafeJoinGate(), new DeathClipTimeline(), assignments, Controller);
+        lifecycle.Register(4, 7);
+        lifecycle.RequestJoin(4, 0);
+        lifecycle.ResolveJoins(0, JoinUnsafeFlags.None);
+        assignments.BeginTick();
+        world.ConfirmInput(1, 1);
+        lifecycle.QueueChoice(4, 1, 1);
+        lifecycle.AdvanceChoices(1, new Dictionary<int, Vector3>());
+        Assert.Equal(1, relay.GetControlledPigId(4));
+        Assert.Equal(0UL, world.Capture().Pigs[0].ControllerPeerId);
+
+        new EscapeRunSnapshot(RunFlow.Start(1)).StoreIn(world);
+        LitterRelaySnapshot.Capture(relay).StoreIn(world, assignments);
+        var save = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        int Run()
+        {
+            int accepted = 0;
+            var queue = new CommandQueue();
+            var output = new List<SimCommand>();
+            for (int i = 0; i < 600; i++)
+            {
+                long tick = assignments.BeginTick();
+                Assert.Equal(i + 2, tick);
+                var remote = Assert.IsType<RemoteInputController>(assignments.GetController(1));
+                var command = new SimCommand(tick + 1, 7, 0, 1);
+                Assert.False(remote.TryReceive(5, command));
+                if (remote.TryReceive(4, command)) accepted++;
+                assignments.CollectCommands(queue);
+                output.Clear();
+                Assert.Equal(i == 0 ? 0 : 1, queue.DrainThrough(tick, output));
+                if (i == 0) Assert.Null(world.Capture().GetConfirmedInputTick(1));
+                else Assert.True(remote.TryConfirmApplied(Assert.Single(output)));
+            }
+            return accepted;
+        }
+        Assert.Equal(600, Run());
+        var continuous = world.Capture().ComputeWorldHash();
+        for (int i = 0; i < 2; i++)
+        {
+            var stale = Assert.IsType<RemoteInputController>(assignments.GetController(1));
+            var result = LitterRelaySnapshot.RestoreRunSave(save, world, relay, assignments, Controller);
+            Assert.True(result.IsSuccess, result.ErrorMessage);
+            Assert.Equal(1, world.Tick);
+            Assert.Equal(1, EscapeRunSnapshot.Restore(world.Capture()).Flow.Generation);
+            Assert.Equal(0UL, world.Capture().Pigs[0].ControllerPeerId);
+            Assert.Equal(1, world.Capture().GetConfirmedInputTick(1));
+            Assert.IsType<Npc>(assignments.GetController(1));
+            Assert.False(stale.TryReceive(4, new SimCommand(2, 7, 0, 1)));
+            LitterRelaySnapshot.Capture(relay).StoreIn(world, assignments);
+            Assert.Equal(save.Payload, RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc).Payload);
+            Assert.Equal(600, Run());
+            Assert.Equal(601, world.Capture().GetConfirmedInputTick(1));
+            Assert.Equal(continuous, world.Capture().ComputeWorldHash());
+        }
+    }
+
+    [Fact]
+    public void ColdLoadRestoresSimultaneousChoicesInPigOrder()
+    {
+        var relay = CreateState(siblingCount: 2);
+        var source = CreateWorld(tick: 8, litter: relay);
+        var schedule = new LitterControllerAssignments(source);
+        foreach (int pig in new[] { 2, 1 })
+        {
+            ulong peer = (ulong)(pig + 3);
+            schedule.Bind(pig, new Npc(pig));
+            Assert.True(schedule.TryScheduleControllerChange(9, pig, peer,
+                new RemoteInputController(source, schedule, pig, pig)));
+            relay.JoinPlayer(peer, 8);
+            Assert.True(relay.TrySelectSibling(peer, pig));
+        }
+        var capture = LitterRelaySnapshot.Capture(relay);
+        capture.StoreIn(source, schedule);
+        var save = RunSaveSnapshot.Create(source, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var target = CreateState(siblingCount: 1);
+        var world = new SimWorldState(rng: new RngStreams(RunSeed));
+        var bindings = new LitterControllerAssignments(world);
+        var result = LitterRelaySnapshot.RestoreRunSave(save, world, target, bindings,
+            (pig, peer) => peer == 0 ? new Npc(pig) : new RemoteInputController(world, bindings, pig, pig));
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(source.Capture().ComputeWorldHash(), world.Capture().ComputeWorldHash());
+        AssertSameSnapshot(relay, target);
+        Assert.Equal(9, bindings.BeginTick());
+        schedule.BeginTick();
+        Assert.Equal(source.Capture().ComputeWorldHash(), world.Capture().ComputeWorldHash());
+        foreach (int pig in new[] { 1, 2 })
+        {
+            var remote = Assert.IsType<RemoteInputController>(bindings.GetController(pig));
+            var command = new SimCommand(10, pig, 1, 1);
+            Assert.False(remote.TryReceive((ulong)(6 - pig), command));
+            Assert.True(remote.TryReceive((ulong)(pig + 3), command));
+        }
+    }
+
+    [Fact]
+    public void UnconfirmedChoiceCannotBeStoredOrAdopted()
+    {
+        var world = CreateWorld(tick: 1);
+        var relay = CreateState(siblingCount: 1);
+        relay.JoinPlayer(4, 0);
+        Assert.True(relay.TrySelectSibling(4, 1));
+        var assignments = new LitterControllerAssignments(world);
+        assignments.Bind(1, new Npc(7));
+        var capture = LitterRelaySnapshot.Capture(relay);
+        var before = world.Capture().ComputeWorldHash();
+        Assert.Throws<InvalidOperationException>(() => capture.StoreIn(world));
+        Assert.False(assignments.TryScheduleControllerChange(2, 1, 4, new Npc(8)));
+        Assert.Throws<InvalidOperationException>(() => capture.StoreIn(world, assignments));
+        Assert.True(assignments.TryScheduleControllerChange(2, 1, 5, new Npc(7)));
+        Assert.Throws<InvalidOperationException>(() => capture.StoreIn(world, assignments));
+        Assert.Equal(before, world.Capture().ComputeWorldHash());
+
+        // Replacing the world invalidates the pending queue, even at the same tick.
+        var fresh = new LitterControllerAssignments(world);
+        fresh.Bind(1, new Npc(7));
+        Assert.True(fresh.TryScheduleControllerChange(2, 1, 4, new RemoteInputController(world, fresh, 1, 7)));
+        world.Apply(world.Capture());
+        Assert.Throws<InvalidOperationException>(() => capture.StoreIn(world, fresh));
+
+        // A save from the old path has no record of an accepted transition.
+        world.SetPrivateState(LitterRelaySnapshot.SectionKey, capture.Bytes.Span);
+        Assert.Throws<FormatException>(() => LitterRelaySnapshot.Restore(world.Capture()));
+        world.ChangeController(1, 5);
+        Assert.Throws<FormatException>(() => LitterRelaySnapshot.Restore(world.Capture()));
+    }
+
+    [Fact]
+    public void DisconnectReturnsToNpcOnlyOnNextTickAndDoesNotReviveTheOldOwner()
+    {
+        var relay = CreateState(siblingCount: 1);
+        relay.JoinPlayer(4, 0);
+        Assert.True(relay.TrySelectSibling(4, 1));
+        var world = CreateWorld(tick: 12, litter: relay);
+        var assignments = new LitterControllerAssignments(world);
+        IController Controller(int pig, ulong peer) => peer == 0
+            ? new Npc(7) : new RemoteInputController(world, assignments, pig, 7);
+        assignments.Bind(1, Controller(1, 4));
+        world.ConfirmInput(1, 12);
+        Assert.True(assignments.TryScheduleControllerChange(13, 1, 0, new Npc(7)));
+        Assert.True(relay.DisconnectPlayer(4));
+        LitterRelaySnapshot.Capture(relay).StoreIn(world, assignments);
+        var save = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(LitterRelaySnapshot.RestoreRunSave(save, world, relay, assignments, Controller).IsSuccess);
+        var old = Assert.IsType<RemoteInputController>(assignments.GetController(1));
+        Assert.Equal(4UL, world.Capture().Pigs[0].ControllerPeerId);
+        Assert.Equal(12, world.Capture().GetConfirmedInputTick(1));
+        Assert.Equal(13, assignments.BeginTick());
+        Assert.IsType<Npc>(assignments.GetController(1));
+        Assert.False(old.TryReceive(4, new SimCommand(14, 7, 1, 1)));
+        Assert.Equal(0UL, world.Capture().Pigs[0].ControllerPeerId);
+        Assert.Null(world.Capture().GetConfirmedInputTick(1));
+        LitterRelaySnapshot.Capture(relay).StoreIn(world);
+        var stable = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.True(LitterRelaySnapshot.RestoreRunSave(stable, world, relay).IsSuccess);
+        Assert.Equal(0UL, world.Capture().Pigs[0].ControllerPeerId);
+    }
+
+    [Theory]
+    [InlineData("tick")]
+    [InlineData("owner")]
+    [InlineData("missing")]
+    [InlineData("escape")]
+    [InlineData("slot")]
+    [InlineData("unbound")]
+    public void FailedCombinedRestorePreservesWorldLitterAndPendingChange(string fault)
+    {
+        var source = CreateWorld(tick: 1);
+        var relay = CreateState(siblingCount: 1);
+        var schedule = new LitterControllerAssignments(source);
+        schedule.Bind(1, new Npc(7));
+        Assert.True(schedule.TryScheduleControllerChange(2, 1, 4, new RemoteInputController(source, schedule, 1, 7)));
+        relay.JoinPlayer(4, 0);
+        Assert.True(relay.TrySelectSibling(4, 1));
+        LitterRelaySnapshot.Capture(relay).StoreIn(source, schedule);
+        new EscapeRunSnapshot(RunFlow.Start(1)).StoreIn(source);
+        string key = LitterRelaySnapshot.ChangesKey;
+        var data = source.Capture().PrivateState.Single(s => s.Key == key).Data.ToArray();
+        if (fault == "tick" || fault == "owner")
+        {
+            data[fault == "tick" ? 0 : data.Length - 1] ^= 1;
+            source.SetPrivateState(key, data);
+        }
+        if (fault == "missing") source.RemovePrivateState(key);
+        if (fault == "escape") source.SetPrivateState(EscapeRunSnapshot.SectionKey, new byte[] { 0 });
+        var save = RunSaveSnapshot.Create(source, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var live = CreateWorld(tick: 17);
+        live.Rng!.Get("herd").NextUInt();
+        var target = CreateState();
+        var original = target.GetSibling(1);
+        var hash = live.Capture().ComputeWorldHash();
+        var assignments = new LitterControllerAssignments(live);
+        var npc = new Npc(2);
+        assignments.Bind(1, npc);
+        var pending = new RemoteInputController(live, assignments, 1, 2);
+        Assert.True(assignments.TryScheduleControllerChange(18, 1, 9, pending));
+        var result = fault == "unbound" ? LitterRelaySnapshot.RestoreRunSave(save, live, target)
+            : LitterRelaySnapshot.RestoreRunSave(save, live, target, assignments,
+                (pig, peer) => peer == 0 ? new Npc(2) : new RemoteInputController(live, assignments, pig, fault == "slot" ? 3 : 2));
+        Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+        Assert.Equal(hash, live.Capture().ComputeWorldHash());
+        Assert.Same(original, target.GetSibling(1));
+        Assert.Same(npc, assignments.GetController(1));
+        Assert.Equal(18, assignments.BeginTick());
+        Assert.Same(pending, assignments.GetController(1));
+        Assert.True(pending.TryReceive(9, new SimCommand(19, 2, 0, 1)));
     }
 
     private static byte[] Store(LitterRelayState state, SimWorldState world)
@@ -53,14 +279,14 @@ public class LitterRelaySnapshotTests
 
     private static LitterRelayState RoundTrip(LitterRelayState state, ulong runSeed = RunSeed)
     {
-        var world = CreateWorld(runSeed);
+        var world = CreateWorld(runSeed, litter: state);
         Store(state, world);
         return LitterRelaySnapshot.Restore(world.Capture());
     }
 
     private static LitterRelayState RoundTripThroughRunSave(LitterRelayState state, ulong runSeed = RunSeed)
     {
-        var sourceWorld = CreateWorld(runSeed, tick: 25);
+        var sourceWorld = CreateWorld(runSeed, tick: 25, litter: state);
         Store(state, sourceWorld);
         SaveEnvelope envelope = RunSaveSnapshot.Create(sourceWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
         SaveEnvelope saved = JsonSerializer.Deserialize<SaveEnvelope>(JsonSerializer.SerializeToUtf8Bytes(envelope))!;
@@ -107,7 +333,7 @@ public class LitterRelaySnapshotTests
         Assert.True(state.TryAddControlledPigSkill(1, "personal_dash"));
         Assert.Equal(DeathOutcome.NpcDied, state.ReportPigDeath(4, 21).Outcome); // dead NPC pig
 
-        var world = CreateWorld(tick: 25);
+        var world = CreateWorld(tick: 25, litter: state);
         byte[] bytes = Store(state, world);
         Assert.NotEmpty(bytes);
 
@@ -274,8 +500,8 @@ public class LitterRelaySnapshotTests
             SiblingCardProjection.Capture(continuous, positions),
             SiblingCardProjection.Capture(restored, positions));
 
-        var worldContinuous = CreateWorld(tick: 30);
-        var worldRestored = CreateWorld(tick: 30);
+        var worldContinuous = CreateWorld(tick: 30, litter: continuous);
+        var worldRestored = CreateWorld(tick: 30, litter: restored);
         Store(continuous, worldContinuous);
         Store(restored, worldRestored);
         Assert.Equal(
@@ -371,9 +597,9 @@ public class LitterRelaySnapshotTests
         var save = RunSaveSnapshot.Create(savedWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
         Assert.True(save.Validate().IsSuccess);
 
-        var world = CreateWorld(tick: 7);
-        world.Rng!.Get("herd").NextUInt();
         var live = BuildLitterAtSavePoint();
+        var world = CreateWorld(tick: 7, litter: live);
+        world.Rng!.Get("herd").NextUInt();
         byte[] before = Store(live, world);
         var hash = world.Capture().ComputeWorldHash();
         var pig = live.GetSibling(1);
@@ -407,14 +633,14 @@ public class LitterRelaySnapshotTests
     public void Restore_RejectsMissingTruncatedAndMalformedSections()
     {
         LitterRelayState source = BuildLitterAtSavePoint();
-        var world = CreateWorld();
+        var world = CreateWorld(litter: source);
         byte[] valid = Store(source, world);
 
         Assert.Throws<FormatException>(() => LitterRelaySnapshot.Restore(CreateWorld().Capture()));
 
         void Reject(byte[] invalid)
         {
-            var badWorld = CreateWorld();
+            var badWorld = CreateWorld(litter: source);
             badWorld.SetPrivateState(LitterRelaySnapshot.SectionKey, invalid);
             Assert.Throws<FormatException>(() => LitterRelaySnapshot.Restore(badWorld.Capture()));
         }
@@ -474,6 +700,7 @@ public class LitterRelaySnapshotTests
         Reject(Craft(new[] { Alive(1, 10UL) }, new[] { Last(10UL, 1) }, eliminated: new[] { 10UL }));
         // Peer awaiting choice cannot be eliminated or have an invalid deadline.
         Reject(Craft(new[] { Alive(1) }, pending: new[] { Pending(20UL, 0L) }));
+        Reject(Craft(new[] { Alive(1) }, pending: new[] { Pending(20UL, 99L) }));
         Reject(Craft(new[] { Alive(1) }, pending: new[] { Pending(20UL, 100L) }, eliminated: new[] { 20UL }));
         // Dead siblings must not keep controller, weight or skills.
         Reject(Craft(new[] { Dead(1, owner: 10UL) }));
@@ -493,7 +720,7 @@ public class LitterRelaySnapshotTests
     public void RestoreInto_ReplacesLiveStateOnlyAfterSuccessfulValidation()
     {
         LitterRelayState source = BuildLitterAtSavePoint();
-        var world = CreateWorld();
+        var world = CreateWorld(litter: source);
         Store(source, world);
 
         LitterRelayState target = CreateState(siblingCount: 2, birthWeightKg: 9f, offscreenGrowthFactor: 0.7f,

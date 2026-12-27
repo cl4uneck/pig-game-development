@@ -9,6 +9,97 @@ using Sim.Core.Snapshot;
 namespace Sim.Core
 {
     /// <summary>
+    /// Host assignments for a resumable litter. Pass this instance to PlayerLifecycle
+    /// and drive ticks through BeginTick. Only accepted next-tick changes can be saved.
+    /// </summary>
+    public sealed class LitterControllerAssignments : IControllerAssignments
+    {
+        private readonly SimWorldState _world;
+        private readonly ControllerAssignments _inner;
+        private readonly Dictionary<int, (ulong From, ulong To)> _pending = new Dictionary<int, (ulong, ulong)>();
+        private int _generation;
+        private long _scheduledTick;
+
+        public LitterControllerAssignments(SimWorldState world)
+        {
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+            _inner = new ControllerAssignments(world);
+            _generation = world.ApplyGeneration;
+        }
+
+        public void Bind(int pigId, IController controller) => _inner.Bind(pigId, controller);
+        public IController GetController(int pigId) => _inner.GetController(pigId);
+        public void CollectCommands(CommandQueue queue) => _inner.CollectCommands(queue);
+
+        public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
+        {
+            if (tick <= _world.Tick || tick - _world.Tick != 1 || !_world.TryGetPig(pigId, out var pig))
+                return false;
+            if (!_inner.TryScheduleControllerChange(tick, pigId, controllerPeerId, controller)) return false;
+            if (_generation != _world.ApplyGeneration || tick != _scheduledTick) _pending.Clear();
+            _generation = _world.ApplyGeneration;
+            _scheduledTick = tick;
+            _pending.Add(pigId, (pig.ControllerPeerId, controllerPeerId));
+            return true;
+        }
+
+        public long BeginTick()
+        {
+            long tick = _inner.BeginTick();
+            _pending.Clear();
+            _world.RemovePrivateState(LitterRelaySnapshot.ChangesKey);
+            return tick;
+        }
+
+        internal void Validate(SimWorldState world, SimSnapshot snapshot, LitterRelayState relay)
+        {
+            if (world != _world) throw new ArgumentException("Assignments belong to a different world.");
+            int count = 0;
+            foreach (var pig in snapshot.Pigs)
+            {
+                var sibling = relay.GetSibling(pig.Id);
+                if (sibling == null || pig.ControllerPeerId == sibling.ControllerPeerId) continue;
+                if (_generation != world.ApplyGeneration || _scheduledTick != snapshot.Tick + 1 ||
+                    !_pending.TryGetValue(pig.Id, out var change) ||
+                    change != (pig.ControllerPeerId, sibling.ControllerPeerId))
+                    throw new InvalidOperationException("Unconfirmed litter controller change.");
+                count++;
+            }
+            if (_generation == world.ApplyGeneration && count != _pending.Count)
+                throw new InvalidOperationException("Pending changes do not match the litter.");
+        }
+
+        // Prepare every runtime binding before Apply invalidates the old world and queue.
+        internal Action Prepare(SimWorldState world, SimSnapshot snapshot, LitterRelayState relay,
+            Func<int, ulong, IController> create)
+        {
+            if (world != _world) throw new ArgumentException("Assignments belong to a different world.");
+            var bindings = new List<(int Id, IController Current, ulong Peer, IController? Next)>();
+            foreach (var pig in snapshot.Pigs)
+            {
+                ulong peer = relay.GetSibling(pig.Id)?.ControllerPeerId ?? pig.ControllerPeerId;
+                var current = create(pig.Id, pig.ControllerPeerId);
+                var next = peer == pig.ControllerPeerId ? null : create(pig.Id, peer);
+                if (current == null || (peer != pig.ControllerPeerId && next?.PlayerSlot != current.PlayerSlot))
+                    throw new FormatException("Missing controller or incompatible player slot.");
+                bindings.Add((pig.Id, current, peer, next));
+            }
+            return () =>
+            {
+                _pending.Clear();
+                _generation = world.ApplyGeneration;
+                foreach (var binding in bindings)
+                {
+                    Bind(binding.Id, binding.Current);
+                    if (binding.Next != null &&
+                        !TryScheduleControllerChange(snapshot.Tick + 1, binding.Id, binding.Peer, binding.Next))
+                        throw new InvalidOperationException("Could not replay validated litter change.");
+                }
+            };
+        }
+    }
+
+    /// <summary>
     /// Host-only snapshot section for <see cref="LitterRelayState"/> (R16, R18-R23, ADR-006).
     /// The canonical byte layout carries living and dead siblings, weights, skills, threshold
     /// indices, litter traits, growth/selection configuration, owner and choice bindings by peer
@@ -19,6 +110,7 @@ namespace Sim.Core
     public sealed class LitterRelaySnapshot
     {
         public const string SectionKey = "litter.relay.v1";
+        internal const string ChangesKey = "litter.controllers.v1";
         public const byte FormatVersion = 1;
 
         private const int ThresholdMinBytes = 4;
@@ -48,11 +140,50 @@ namespace Sim.Core
             return new LitterRelaySnapshot(stream.ToArray());
         }
 
-        /// <summary>Stores this snapshot as the private section <see cref="SectionKey"/> of the world.</summary>
-        public void StoreIn(SimWorldState world)
+        /// <summary>
+        /// Stores the private litter section. Between choice and BeginTick supply the same
+        /// assignments used by PlayerLifecycle. An unconfirmed mismatch leaves the world untouched.
+        /// </summary>
+        public void StoreIn(SimWorldState world, LitterControllerAssignments? assignments = null)
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
+            var snapshot = world.Capture();
+            var relay = Decode(_bytes);
+            byte[] changes = ControllerChanges(snapshot, relay);
+            if (changes.Length != 0 && assignments == null)
+                throw new InvalidOperationException("Save with the lifecycle assignments or wait for BeginTick.");
+            assignments?.Validate(world, snapshot, relay);
             world.SetPrivateState(SectionKey, _bytes);
+            if (changes.Length == 0) world.RemovePrivateState(ChangesKey);
+            else world.SetPrivateState(ChangesKey, changes);
+        }
+
+        // The private record must exactly describe the difference, in ascending pig ID
+        // order. No other tick, owner, extra entry or missing transition is accepted.
+        private static byte[] ControllerChanges(SimSnapshot snapshot, LitterRelayState relay)
+        {
+            foreach (var sibling in relay.Siblings)
+                if (sibling.ControllerPeerId != 0 && snapshot.IndexOf(sibling.Id) < 0)
+                    throw new FormatException("Owned sibling missing from world.");
+
+            var owners = new HashSet<ulong>();
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream, SnapshotRules.Utf8, leaveOpen: true);
+            foreach (var pig in snapshot.Pigs)
+            {
+                ulong before = pig.ControllerPeerId;
+                var sibling = relay.GetSibling(pig.Id);
+                if (before != 0 && (sibling == null || !owners.Add(before)))
+                    throw new FormatException("Unknown or duplicate world owner.");
+                if (sibling == null || sibling.ControllerPeerId == before) continue;
+                if (snapshot.Tick == long.MaxValue || (before != 0 && sibling.ControllerPeerId != 0))
+                    throw new FormatException("Invalid litter controller transition.");
+                if (stream.Length == 0) writer.Write(snapshot.Tick + 1);
+                writer.Write(pig.Id);
+                writer.Write(before);
+                writer.Write(sibling.ControllerPeerId);
+            }
+            return stream.ToArray();
         }
 
         /// <summary>
@@ -66,12 +197,18 @@ namespace Sim.Core
 
             LitterRelayState? relay = null;
             SimStateSection? sharedRng = null;
+            SimStateSection? changes = null;
             foreach (SimStateSection section in snapshot.PrivateState)
             {
                 if (section.Key == SectionKey) relay = Decode(section.Data.Span);
                 if (section.Key == SimWorldState.RngSectionKey) sharedRng = section;
+                if (section.Key == ChangesKey) changes = section;
             }
             if (relay == null) throw new FormatException("Missing litter relay snapshot section.");
+            byte[] expected = ControllerChanges(snapshot, relay);
+            if (changes.HasValue != (expected.Length != 0) ||
+                (changes.HasValue && !changes.Value.Data.Span.SequenceEqual(expected)))
+                throw new FormatException("Controller changes do not match the world and litter.");
 
             // LitterSpawn derives the relay stream from the world's run seed. Validate the
             // shared section on a scratch generator without advancing any live streams.
@@ -82,10 +219,13 @@ namespace Sim.Core
 
         /// <summary>
         /// Restores a RunSave with its litter. RunSaveSnapshot treats private sections as opaque,
-        /// so stage the world until the relay has also passed validation.
+        /// so stage the world until the relay and any escape run have passed validation.
+        /// With pending changes supply the target world's assignments and a factory for
+        /// fresh controllers (pig ID, peer ID). The factory must not mutate the live world.
         /// </summary>
         public static SaveOperationResult<string> RestoreRunSave(
-            SaveEnvelope envelope, SimWorldState world, LitterRelayState target)
+            SaveEnvelope envelope, SimWorldState world, LitterRelayState target,
+            LitterControllerAssignments? assignments = null, Func<int, ulong, IController>? createController = null)
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
             if (target == null) throw new ArgumentNullException(nameof(target));
@@ -96,9 +236,22 @@ namespace Sim.Core
 
             SimSnapshot snapshot = staged.Capture();
             LitterRelayState restored;
+            Action? bind = null;
             try
             {
                 restored = Restore(snapshot);
+                foreach (var section in snapshot.PrivateState)
+                {
+                    if (section.Key == ChangesKey && assignments == null)
+                        throw new FormatException("Pending changes require lifecycle assignments.");
+                    if (section.Key != EscapeRunSnapshot.SectionKey) continue;
+                    if (staged.Rng == null) throw new FormatException("Escape run requires shared RNG.");
+                    var escape = EscapeRunSnapshot.RestoreRunSave(envelope, staged);
+                    if (!escape.IsSuccess) return SaveOperationResult<string>.Failure(escape.ErrorCode, escape.ErrorMessage);
+                }
+                if (assignments != null)
+                    bind = assignments.Prepare(world, snapshot, restored,
+                        createController ?? throw new ArgumentNullException(nameof(createController)));
             }
             catch (FormatException error)
             {
@@ -106,6 +259,7 @@ namespace Sim.Core
             }
 
             world.Apply(snapshot);
+            bind?.Invoke();
             target.Adopt(restored);
             return result;
         }
@@ -333,7 +487,7 @@ namespace Sim.Core
                     ulong peerId = reader.ReadUInt64();
                     long deadline = reader.ReadInt64();
                     if (peerId == 0) throw new FormatException("Pending choice peer must be non-zero.");
-                    if (deadline <= 0) throw new FormatException("Pending choice deadline must be positive.");
+                    if (deadline < choiceTimeoutTicks) throw new FormatException("Choice deadline precedes the earliest possible timeout.");
                     if (i > 0 && peerId <= previousPeer)
                         throw new FormatException("Pending choices must be unique and in ascending peer order.");
                     previousPeer = peerId;
