@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
+using Sim.Core.Snapshot;
 
 namespace Sim.Core
 {
@@ -14,11 +15,18 @@ namespace Sim.Core
         private readonly EscapeAttemptCommit _commit;
         private readonly Vector3 _start;
         private readonly Vector3 _end;
-        private readonly Dictionary<int, long> _insideContactTick = new Dictionary<int, long>();
+        private readonly SimWorldState _world;
+        private readonly IControllerAssignments _assignments;
+        private readonly Dictionary<int, (long Tick, ulong Peer, int Generation)> _insideContact =
+            new Dictionary<int, (long, ulong, int)>();
 
-        public FarmBoundaryCrossing(EscapeAttemptCommit commit, Vector3 start, Vector3 end)
+        /// <summary>Bind to the host world and its controller assignments for this run.</summary>
+        public FarmBoundaryCrossing(EscapeAttemptCommit commit, Vector3 start, Vector3 end,
+            SimWorldState world, IControllerAssignments assignments)
         {
             _commit = commit ?? throw new ArgumentNullException(nameof(commit));
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+            _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
             Validate(start, nameof(start));
             Validate(end, nameof(end));
             if (start.X == end.X && start.Z == end.Z)
@@ -28,7 +36,8 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Supply consecutive confirmed host positions in tick order and the latest run snapshot.
+        /// Supply consecutive confirmed host positions during the movement tick after controller
+        /// changes have been applied. A restored world requires a new approach from inside.
         /// Returns null for no crossing. Commit reports duplicates and RunFlow rejections.
         /// </summary>
         public EscapeAttemptCommitResult? Observe(RunFlowSnapshot snapshot, SiblingState pig,
@@ -39,20 +48,20 @@ namespace Sim.Core
             if (tick < 0) throw new ArgumentOutOfRangeException(nameof(tick));
             Validate(before, nameof(before));
             Validate(after, nameof(after));
-            if (!pig.IsAlive || pig.ControllerPeerId == 0) return null;
+            if (!HasAppliedControl(pig, tick)) return null;
 
             double from = Side(_start, _end, before);
             double to = Side(_start, _end, after);
             // Only contact within the opening carries an inside approach across ticks.
             // A touch from outside (or a spawn on the line) cannot arm another exit.
             bool fromInside = from > 0 || (from == 0 &&
-                _insideContactTick.TryGetValue(pig.Id, out long contact) && contact == tick - 1);
+                _insideContact.TryGetValue(pig.Id, out var contact) && contact.Tick == tick - 1 &&
+                contact.Peer == pig.ControllerPeerId && contact.Generation == _world.ApplyGeneration);
             if (!fromInside) return null;
             if (to == 0)
             {
                 if (!BetweenPosts(after)) return null;
-                if (!_insideContactTick.TryGetValue(pig.Id, out long last) || last < tick)
-                    _insideContactTick[pig.Id] = tick;
+                _insideContact[pig.Id] = (tick, pig.ControllerPeerId, _world.ApplyGeneration);
                 return null;
             }
 
@@ -66,6 +75,25 @@ namespace Sim.Core
             BinaryPrimitives.WriteInt64LittleEndian(id, tick);
             BinaryPrimitives.WriteInt32LittleEndian(id.Slice(8), pig.Id);
             return _commit.Commit(snapshot, unchecked((long)StableHash.Fnv1a64(id)));
+        }
+
+        private bool HasAppliedControl(SiblingState pig, long tick)
+        {
+            // The litter reserves a sibling before the host can schedule (and apply) a handoff.
+            if (tick != _world.Tick || !pig.IsAlive || pig.ControllerPeerId == 0 ||
+                !_world.TryGetPig(pig.Id, out var current) || current.ControllerPeerId != pig.ControllerPeerId)
+                return false;
+
+            try
+            {
+                var kind = _assignments.GetController(pig.Id).Kind;
+                return kind == ControllerKind.Local || kind == ControllerKind.Remote || kind == ControllerKind.Bot;
+            }
+            catch (KeyNotFoundException)
+            {
+                // Bindings are dropped on restore, even if the saved peer is still present.
+                return false;
+            }
         }
 
         // On the exit line the vectors to the posts point in opposite directions
