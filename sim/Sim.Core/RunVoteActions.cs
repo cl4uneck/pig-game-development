@@ -4,8 +4,8 @@ namespace Sim.Core
 {
     /// <summary>
     /// Host-side, single-use binding between a run snapshot and a live vote (R24–R26).
-    /// Poll with the current snapshot. Only forward phase boundaries preserve the binding;
-    /// starting or restoring a run invalidates it even when the serialized state is identical.
+    /// Poll with the current snapshot. Abandonment can follow gameplay transitions, while
+    /// a group ending requires uninterrupted StageDay. Restoring a run invalidates both.
     /// </summary>
     public sealed class RunVoteActions
     {
@@ -50,10 +50,13 @@ namespace Sim.Core
         public RunFlowStep Apply(RunFlowSnapshot current)
         {
             if (current == null) throw new ArgumentNullException(nameof(current));
-            bool matches = !_closed && _session.OpenedRevision == _openedRevision
-                && current.IsPhaseContinuationOf(_lastObserved);
+            bool ownsVote = !_closed && _session.OpenedRevision == _openedRevision;
+            bool matches = ownsVote && current.IsVoteContinuationOf(_lastObserved, _input.Kind);
             _closed = !matches || _session.Status != VoteStatus.Active;
 
+            // A tie has no deadline. Release the slot only for our own invalidated vote.
+            if (ownsVote && !matches && _session.Status == VoteStatus.Active)
+                _session.CancelVote();
             if (matches && _session.Status == VoteStatus.Passed)
                 return RunFlow.Apply(current, _input);
 

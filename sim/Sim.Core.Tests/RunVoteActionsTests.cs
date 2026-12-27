@@ -98,9 +98,7 @@ public class RunVoteActionsTests
         var inspection = host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz).Flow;
         var sibling = RunFlow.Apply(start, RunFlowInput.PhaseBoundary(DayPhase.Inspection)).Snapshot;
         var foreign = Host(Voters()).Step(PlayMode.OnlineHost, false, 180 * SimTick.Hz).Flow;
-        var reloaded = new RunFlowSnapshot(inspection.State, inspection.Generation, inspection.Stage,
-            inspection.Day, inspection.Phase, inspection.Wariness, inspection.KillTestNotCounted,
-            inspection.GroupEnding, inspection.EndReason);
+        var reloaded = RunFlowSnapshot.Deserialize(inspection.Serialize());
         Assert.Equal(inspection.Serialize(), reloaded.Serialize());
         Assert.Equal(inspection.ComputeHash(), reloaded.ComputeHash());
         var future = host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz).Flow;
@@ -151,6 +149,144 @@ public class RunVoteActionsTests
         Assert.True(result.Accepted);
         Assert.Equal(DayPhase.FreeTime, result.Snapshot.Phase);
         Reject(action, batch.Flow);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, Timeout)]
+    [InlineData(true, 1)]
+    public void AbandonInDeathTag_ResumesDayAndEndsOnce(bool tie, int resolveTick)
+    {
+        var session = Voters(2);
+        var host = Host(session);
+        Assert.True(host.Apply(RunFlowInput.FarmBoundaryCrossed()).Accepted);
+        var death = host.Apply(RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Died)).Snapshot;
+        Assert.Equal(RunFlowState.DeathTag, death.State);
+        Assert.True(RunVoteActions.TryStart(death, session, Abandon, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, tie ? VoteChoice.No : VoteChoice.Yes));
+
+        host.Step(PlayMode.OnlineHost, false, resolveTick);
+        Assert.True(host.Apply(RunFlowInput.DeathResolved()).Accepted);
+        Assert.Equal(RunFlowState.StageDay, host.Flow.State);
+        if (resolveTick < Timeout)
+        {
+            Reject(action, host.Flow);
+            if (tie)
+            {
+                host.Step(PlayMode.OnlineHost, false, 1800 - resolveTick);
+                Assert.Equal(VoteStatus.Active, session.Status);
+                Assert.Equal(VoteCountdownMode.None, session.CountdownMode);
+                Assert.True(session.CastVote(1, VoteChoice.Yes));
+            }
+            host.Step(PlayMode.OnlineHost, false, tie ? Timeout : Timeout - resolveTick);
+        }
+
+        Assert.Equal(tie ? 1800 + Timeout : Timeout, host.TotalTicks);
+        Assert.Equal(VoteStatus.Passed, session.Status);
+        var step = action.Apply(host.Flow);
+        Assert.Equal(RunEndReason.Abandoned, step.Snapshot.EndReason);
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, step.Outputs);
+        Reject(action, host.Flow);
+        Reject(action, death);
+        Reject(action, step.Snapshot);
+    }
+
+    [Fact]
+    public void Abandon_WithdrawalOnDeadlineAndPhaseBoundarySurvivesEscapeAndDeath()
+    {
+        var session = Voters(2);
+        var host = Host(session);
+        host.Step(PlayMode.OnlineHost, false, 90 * SimTick.Hz - Timeout);
+        Assert.True(RunVoteActions.TryStart(host.Flow, session, Abandon, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, VoteChoice.Yes));
+        Assert.True(session.QueueVote(1, VoteChoice.None, host.TotalTicks + Timeout));
+        Assert.True(host.Apply(RunFlowInput.FarmBoundaryCrossed()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Died)).Accepted);
+        host.Step(PlayMode.OnlineHost, false, Timeout);
+        Assert.Equal(DayPhase.Inspection, host.Flow.Phase);
+        Assert.True(host.Apply(RunFlowInput.DeathResolved()).Accepted);
+        Reject(action, host.Flow);
+        Assert.Equal(VoteStatus.Active, session.Status);
+        Assert.Equal(VoteCountdownMode.None, session.CountdownMode);
+        Assert.True(session.CastVote(1, VoteChoice.Yes));
+        host.Step(PlayMode.OnlineHost, false, Timeout);
+        Assert.Equal(RunEndReason.Abandoned, action.Apply(host.Flow).Snapshot.EndReason);
+    }
+
+    [Fact]
+    public void Abandon_FollowsPrologueForkAndReturnButCannotJumpBetweenBranches()
+    {
+        var session = Voters();
+        var prologue = RunFlow.Apply(RunFlow.Start(), RunFlowInput.LayoutAccepted()).Snapshot;
+        Assert.True(RunVoteActions.TryStart(prologue, session, Abandon, out var action));
+        var day = RunFlow.Apply(prologue, RunFlowInput.PrologueCompleted()).Snapshot;
+        var fork = RunFlow.Apply(day, RunFlowInput.ForkZoneGathered()).Snapshot;
+        var resumed = RunFlow.Apply(fork, RunFlowInput.VoteResolved(false)).Snapshot;
+        var attempt = RunFlow.Apply(resumed, RunFlowInput.FarmBoundaryCrossed()).Snapshot;
+        var returned = RunFlow.Apply(attempt, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Returned)).Snapshot;
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+        var end = action.Apply(returned);
+        Assert.Equal(RunEndReason.Abandoned, end.Snapshot.EndReason);
+        Assert.Equal(1, end.Snapshot.Wariness);
+
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var second));
+        Reject(second, resumed);
+        Assert.Equal(VoteStatus.Active, session.Status);
+        var sibling = RunFlow.Apply(fork, RunFlowInput.VoteResolved(true)).Snapshot;
+        Assert.Equal(resumed.Serialize(), sibling.Serialize());
+        Reject(second, sibling);
+        Assert.Equal(VoteStatus.Cancelled, session.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Abandon_CannotOverwriteTerminalResultOnDeadline(bool hostExited)
+    {
+        var session = Voters();
+        var day = Day();
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var action));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+        var terminal = RunFlow.Apply(day, hostExited ? RunFlowInput.HostExited() : RunFlowInput.AllPigsDeadPoolEmpty());
+        Assert.True(terminal.Accepted);
+        Reject(action, terminal.Snapshot);
+        Reject(action, day);
+    }
+
+    [Fact]
+    public void InvalidatedTie_ReleasesOnlyItsOwnVote()
+    {
+        var session = Voters(2);
+        var day = Day();
+        Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var old));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, VoteChoice.No));
+        var restored = RunFlowSnapshot.Deserialize(day.Serialize());
+        Reject(old, restored);
+        Assert.Equal(VoteStatus.Cancelled, session.Status);
+        Assert.True(RunVoteActions.TryStart(restored, session, Abandon, out var fresh));
+        Reject(old, day);
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
+        Assert.True(session.CastVote(1, VoteChoice.Yes));
+        Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
+        Assert.Equal(RunEndReason.Abandoned, fresh.Apply(restored).Snapshot.EndReason);
+    }
+
+    [Fact]
+    public void GroupEnding_CannotCrossAnEscapeAndReturnToStageDayBetweenPolls()
+    {
+        var session = Voters();
+        var start = Day();
+        Assert.True(RunVoteActions.TryStart(start, session, Ending, out var action));
+        var attempt = RunFlow.Apply(start, RunFlowInput.FarmBoundaryCrossed()).Snapshot;
+        var returned = RunFlow.Apply(attempt, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Returned)).Snapshot;
+        Reject(action, returned);
+        Assert.Equal(VoteStatus.Cancelled, session.Status);
+        Assert.True(RunVoteActions.TryStart(returned, session, Ending, out _));
     }
 
     [Fact]
@@ -320,7 +456,8 @@ public class RunVoteActionsTests
         var session = Voters();
         Assert.True(RunVoteActions.TryStart(day, session, Abandon, out var old));
         Assert.True(RunVoteActions.TryStart(day, session, Ending, out var replacement));
-        session.CastVote(0, VoteChoice.Yes);
+        Reject(old, Day(2));
+        Assert.True(session.CastVote(0, VoteChoice.Yes));
         Assert.Equal(VoteStatus.Passed, session.Step(Timeout).Status);
         Reject(old, day);
         Assert.Equal(RunFlowState.Ending, replacement.Apply(day).Snapshot.State);
