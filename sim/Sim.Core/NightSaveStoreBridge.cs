@@ -4,7 +4,6 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.CompilerServices;
 using Sim.Core.Snapshot;
 
 namespace Sim.Core
@@ -232,11 +231,6 @@ namespace Sim.Core
     {
         public const string SectionKey = NightSaveStateSnapshot.SectionKey;
 
-        // A replacement bridge for the same run must still recognize a redelivered vote.
-        // The host clock supplies run-relative OpenedAtTick. A failed write consumes no vote.
-        private static readonly ConditionalWeakTable<NightSaveTransition, HashSet<VoteSnapshot>> ConsumedVotes =
-            new ConditionalWeakTable<NightSaveTransition, HashSet<VoteSnapshot>>();
-        private readonly HashSet<VoteSnapshot> _consumedVotes;
         private long _lastProcessedAttempt;
         private readonly Func<SimSnapshot, bool>? _validateRunState;
 
@@ -264,7 +258,6 @@ namespace Sim.Core
                     "Sleep recovery must be finite and non-negative.");
             }
             SleepRecovery = sleepRecovery;
-            _consumedVotes = ConsumedVotes.GetOrCreateValue(transition);
             _validateRunState = validateRunState;
         }
 
@@ -277,13 +270,13 @@ namespace Sim.Core
         {
             ValidateWriteInputs(participantFatigue, context);
 
-            if (CannotStartNight(vote)) return RejectedSleep();
+            if (RunScoringCalculator.IsDayLimitReached(Transition.Day)) return RejectedSleep();
             double[] snapshot = CopyFatigue(participantFatigue);
             if (!Transition.TrySleep(elapsedTicks, snapshot, vote, wantsSleep))
                 return RejectedSleep();
 
             long attempt = Transition.Pending!.Attempt;
-            return CommitPendingCore(attempt, participantFatigue, null, context, vote);
+            return CommitPendingCore(attempt, participantFatigue, null, context);
         }
 
         public NightSaveStoreResult TrySleepAndStore(
@@ -297,18 +290,14 @@ namespace Sim.Core
             if (context == null) throw new ArgumentNullException(nameof(context));
             context.ValidateEnvelopeMetadata();
 
-            if (CannotStartNight(vote)) return RejectedSleep();
+            if (RunScoringCalculator.IsDayLimitReached(Transition.Day)) return RejectedSleep();
             double[] snapshot = ExtractFatigue(participants);
             if (!Transition.TrySleep(elapsedTicks, snapshot, vote, wantsSleep))
                 return RejectedSleep();
 
             long attempt = Transition.Pending!.Attempt;
-            return CommitPendingCore(attempt, null, participants, context, vote);
+            return CommitPendingCore(attempt, null, participants, context);
         }
-
-        private bool CannotStartNight(VoteSnapshot? vote) =>
-            RunScoringCalculator.IsDayLimitReached(Transition.Day) ||
-            (vote.HasValue && _consumedVotes.Contains(vote.Value));
 
         /// <summary>
         /// For an accepted sleep in NightWrite. The synchronous owner must consume Pending via its
@@ -369,7 +358,6 @@ namespace Sim.Core
             IList<double>? fatigueList,
             IReadOnlyList<PigExertion>? pigs,
             RunSaveStoreContext context,
-            VoteSnapshot? vote = null,
             RunFlowSnapshot? flow = null,
             Action<long, bool>? completeWrite = null)
         {
@@ -447,8 +435,6 @@ namespace Sim.Core
                     worldHash: World.Capture().ComputeWorldHash());
             }
 
-            if (vote.HasValue && vote.Value.Status == VoteStatus.Passed)
-                _consumedVotes.Add(vote.Value);
             nextNightState!.StoreIn(World);
 
             bool recoveredParticipants = false;
@@ -507,7 +493,11 @@ namespace Sim.Core
             var stagedWorld = EmptyWorld();
             stagedWorld.Apply(World.Capture());
             morning.StoreIn(stagedWorld);
-            if (_validateRunState != null && !ValidRunState(stagedWorld.Capture()))
+            var staged = stagedWorld.Capture();
+            if (!HasSupportedNightState(staged))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The staged night section is invalid or unsupported.");
+            if (!ValidRunState(staged))
                 return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
                     "The staged run state does not match the morning.");
             var envelope = RunSaveSnapshot.Create(stagedWorld, context.LayoutDescriptor,
@@ -534,17 +524,28 @@ namespace Sim.Core
                 if (section.Key.StartsWith("escape.run.", StringComparison.Ordinal) && _validateRunState == null)
                     return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
                         "The existing escape history requires its run state validator.");
-                // Stage-boundary saves need not contain a night section.
-                if (section.Key.StartsWith("night.save.", StringComparison.Ordinal) &&
-                    (section.Key != SectionKey || !NightSaveStateSnapshot.TryRestore(snapshot, out var night) ||
-                     night!.Phase != DayPhase.Feeding || night.Day < 1))
-                    return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
-                        "The existing night section is invalid or unsupported.");
             }
+            if (!HasSupportedNightState(snapshot))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The existing night section is invalid or unsupported.");
             if (!ValidRunState(snapshot))
                 return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
                     "The existing run state cannot be restored.");
             return SaveOperationResult<SaveEnvelope>.Success(envelope);
+        }
+
+        private static bool HasSupportedNightState(SimSnapshot snapshot)
+        {
+            // Stage-boundary saves need not contain a night section. Check every version
+            // even if a valid v1 was found first.
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (!section.Key.StartsWith("night.save.", StringComparison.Ordinal)) continue;
+                if (section.Key != SectionKey || !NightSaveStateSnapshot.TryRestore(snapshot, out var night) ||
+                    night!.Phase != DayPhase.Feeding || night.Day < 1)
+                    return false;
+            }
+            return true;
         }
 
         private bool ValidRunState(SimSnapshot snapshot)
