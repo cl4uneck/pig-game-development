@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using Sim.Core.Snapshot;
 
 namespace Sim.Core
 {
     /// <summary>The host snapshot and the RunFlow steps to publish in boundary, then resolution order.</summary>
     public sealed class EscapeAttemptCommitResult
     {
+        // Replay can recreate the result object. Keep the host's attempt ID internal.
+        internal long AttemptId { get; }
         public RunFlowSnapshot Snapshot { get; }
 
         /// <summary>Null for a duplicate. On rejection this step carries the RunFlow rejection.</summary>
@@ -15,9 +18,10 @@ namespace Sim.Core
         public EscapeAttemptResult? Attempt { get; }
         public bool IsDuplicate => !BoundaryStep.HasValue;
 
-        internal EscapeAttemptCommitResult(RunFlowSnapshot snapshot, RunFlowStep? boundaryStep = null,
+        internal EscapeAttemptCommitResult(long attemptId, RunFlowSnapshot snapshot, RunFlowStep? boundaryStep = null,
             RunFlowStep? resolutionStep = null, EscapeAttemptResult? attempt = null)
         {
+            AttemptId = attemptId;
             Snapshot = snapshot;
             BoundaryStep = boundaryStep;
             ResolutionStep = resolutionStep;
@@ -41,16 +45,44 @@ namespace Sim.Core
             _scoring = scoring ?? new RunScoringCalculator();
         }
 
+        private EscapeAttemptCommit(RngStreams streams, RunScoringCalculator? scoring,
+            IEnumerable<long> committedAttempts) : this(streams, scoring)
+        {
+            foreach (long attemptId in committedAttempts) _committedAttempts.Add(attemptId);
+        }
+
+        /// <summary>Accepted attempt IDs in ascending order, matching the set saved in <see cref="EscapeRunSnapshot"/>.</summary>
+        public IReadOnlyList<long> CommittedAttemptIds
+        {
+            get
+            {
+                var ids = new List<long>(_committedAttempts);
+                ids.Sort();
+                return ids.AsReadOnly();
+            }
+        }
+
+        /// <summary>Binds a commit to the restored world's RNG streams with the saved attempt IDs.</summary>
+        public static EscapeAttemptCommit Restore(SimWorldState world, EscapeRunSnapshot snapshot,
+            RunScoringCalculator? scoring = null)
+        {
+            if (world == null) throw new ArgumentNullException(nameof(world));
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (world.Rng == null)
+                throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
+            return new EscapeAttemptCommit(world.Rng, scoring, snapshot.CommittedAttemptIds);
+        }
+
         /// <summary>Use the same attempt ID for redelivery and a fresh ID for each new crossing.</summary>
         public EscapeAttemptCommitResult Commit(RunFlowSnapshot snapshot, long attemptId)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (_committedAttempts.Contains(attemptId))
-                return new EscapeAttemptCommitResult(snapshot);
+                return new EscapeAttemptCommitResult(attemptId, snapshot);
 
             var boundary = RunFlow.Apply(snapshot, RunFlowInput.FarmBoundaryCrossed());
             if (!boundary.Accepted)
-                return new EscapeAttemptCommitResult(snapshot, boundary);
+                return new EscapeAttemptCommitResult(attemptId, snapshot, boundary);
 
             var rng = _streams.Get(RunScoringCalculator.DefaultEscapeStreamName);
             ulong previousRngState = rng.State;
@@ -59,7 +91,7 @@ namespace Sim.Core
                 var inProgress = boundary.Snapshot;
                 var attempt = _scoring.ResolveEscapeAttempt(inProgress.Stage, inProgress.Wariness, rng);
                 var resolution = RunFlow.Apply(inProgress, RunFlowInput.EscapeResolved(attempt.Outcome));
-                var result = new EscapeAttemptCommitResult(resolution.Snapshot, boundary, resolution, attempt);
+                var result = new EscapeAttemptCommitResult(attemptId, resolution.Snapshot, boundary, resolution, attempt);
                 _committedAttempts.Add(attemptId);
                 return result;
             }
