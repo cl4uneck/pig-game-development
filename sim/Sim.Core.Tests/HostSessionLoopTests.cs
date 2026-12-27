@@ -13,6 +13,7 @@ public class HostSessionLoopTests
     private readonly SimWorldState _world = new();
     private readonly SafeJoinGate _gate = new();
     private readonly HostSessionLoop _loop;
+    private readonly PlayerLifecycle _players;
     private readonly List<SimCommand> _applied = new();
     private readonly ulong[] _peers = { 1, 7, 8 };
     private readonly PlayerLifecycle.Player _waiting;
@@ -23,10 +24,10 @@ public class HostSessionLoopTests
         _output = output;
         var assignments = new ControllerAssignments(_world);
         var litter = new LitterRelayState(Enumerable.Range(1, 4).Select(id => new SiblingSeed(id, 12)), 123);
-        var players = new PlayerLifecycle(litter, _gate, new DeathClipTimeline(), assignments,
+        _players = new PlayerLifecycle(litter, _gate, new DeathClipTimeline(), assignments,
             (pig, peer) => new Source(this, pig - 1, peer == 1 ? ControllerKind.Local :
                 peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
-        _loop = new HostSessionLoop(_world, assignments, players, _peers[0], command =>
+        _loop = new HostSessionLoop(_world, assignments, _players, _peers[0], command =>
         {
             _applied.Add(command);
             _world.ConfirmInput(command.PlayerSlot + 1, command.Tick);
@@ -35,13 +36,13 @@ public class HostSessionLoopTests
         {
             _world.AddPig(new PigSnapshot(i + 1, default, default, 0));
             assignments.Bind(i + 1, new Source(this, i, ControllerKind.Ai));
-            players.Register(_peers[i], i);
+            _players.Register(_peers[i], i);
             Assert.Equal(SafeJoinStatus.Waiting, _loop.RequestJoin(_peers[i])!.Value.Status);
             Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(_loop.ResolveJoins(JoinUnsafeFlags.None)).Decision.Status);
-            players.QueueChoice(_peers[i], i + 1, 0);
+            _players.QueueChoice(_peers[i], i + 1, 0);
         }
-        players.AdvanceChoices(0, new Dictionary<int, Vector3>());
-        _waiting = players.Register(9, 3);
+        _players.AdvanceChoices(0, new Dictionary<int, Vector3>());
+        _waiting = _players.Register(9, 3);
         Assert.True(_loop.Apply(RunFlowInput.LayoutAccepted()).Accepted);
         Assert.True(_loop.Apply(RunFlowInput.PrologueCompleted()).Accepted);
     }
@@ -217,6 +218,34 @@ public class HostSessionLoopTests
         Assert.Equal(exitBeforeBinding ? 2 : 3, frozen.Tick);
         Assert.Equal(exitBeforeBinding ? 0UL : 7UL, frozen.Pigs[1].ControllerPeerId);
         Assert.Equal(exitBeforeBinding ? null : (long?)3, frozen.GetConfirmedInputTick(2));
+    }
+
+    [Fact]
+    public void HostExitPreventsQueuedGuestFromReclaimingNewlyReleasedPig()
+    {
+        Assert.NotNull(_loop.Tick());
+        Assert.True(_loop.DisconnectGuest(7));
+        Assert.NotNull(_loop.Tick());
+        Assert.Equal(SafeJoinStatus.Waiting, _loop.RequestJoin(9)!.Value.Status);
+        Assert.Single(_loop.ResolveJoins(JoinUnsafeFlags.None));
+        _players.QueueChoice(9, 2, _world.Tick);
+        _players.AdvanceChoices(_world.Tick, new Dictionary<int, Vector3>());
+        Assert.Equal(9UL, Assert.IsType<SimSnapshot>(_loop.Tick()).Pigs[1].ControllerPeerId);
+
+        var queued = _loop.RequestJoin(7)!.Value;
+        Assert.Equal(SafeJoinStatus.Waiting, queued.Status);
+        Assert.Equal(1, queued.FreeSlots);
+        Assert.Empty(_loop.ResolveJoins(JoinUnsafeFlags.NightSave));
+        Assert.True(_loop.DisconnectGuest(9));
+        var released = Assert.IsType<SimSnapshot>(_loop.Tick());
+        Assert.Equal(0UL, released.Pigs[1].ControllerPeerId);
+
+        Assert.True(_loop.Apply(RunFlowInput.HostExited()).Accepted);
+        Assert.Null(_loop.RequestJoin(7));
+        Assert.Empty(_loop.ResolveJoins(JoinUnsafeFlags.None));
+        Assert.True(_gate.IsPending(7));
+        Assert.Null(_loop.Tick());
+        Assert.Equal(released.ComputeWorldHash(), _world.Capture().ComputeWorldHash());
     }
 
     private void Trace(string phase, SimSnapshot snapshot) =>
