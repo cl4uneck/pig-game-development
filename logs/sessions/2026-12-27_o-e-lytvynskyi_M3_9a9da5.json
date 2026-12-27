@@ -1,0 +1,1072 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5",
+  "date": "2026-12-27",
+  "started_at": "2026-12-27T22:12:48.236451+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "3cdad17d488f767223a7ae2380ecd250105339fb",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-27T22:12:59.711958+00:00",
+      "task_id": "FLOW-STARTUP-M3",
+      "title": "Проверка готовности новой партии M3",
+      "summary": "Проверены защита, профиль, опись, аналитика, текущая очередь и доступные возвраты. Основной checkout обновлён fast-forward. Аренды не запрашивались.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:0:0",
+          "at": "2026-12-27T22:12:59.711958+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/whoami.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/contributor.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/dev_analytics.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/unity_slots.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/install-agent-guards",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T22:24:35.218820+00:00",
+      "task_id": "M3-SIM-ESCAPE-CROSSING",
+      "title": "Обновить базу #1346 после #1509 и повторить авторские проверки",
+      "summary": "PR #1510 передан в Flow, 497070ffcb86ae3b6dce4291d11a4d122c610c24. Только merge main, исправление P1 подтверждено. 37/37 профильных, 251/251 смежных, .NET 2291 успешно и 2 пропуска, Python 91/91, meta и diff. Unity EditMode 92/92, PlayMode 40/40, сборка успешна. Очищенный отчёт в PR.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:1:0",
+          "at": "2026-12-27T22:24:35.218820+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 607,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T22:32:59.808199+00:00",
+      "task_id": "M3-SIM-LITTER-END",
+      "title": "Обновить базу #1348 после #1509 и повторить авторские проверки",
+      "summary": "PR #1513 передан в Flow, 28c06113ed915602c1c618310d93a122177e4871. Только merge main, исправление P1 подтверждено. 35/35 профильных, 249/249 смежных, .NET 2289 успешно и 2 пропуска, Python 91/91, meta и diff. Unity EditMode 92/92, PlayMode 40/40, сборка успешна. Очищенный отчёт в PR.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:2:0",
+          "at": "2026-12-27T22:32:59.808199+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 504,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T22:44:19.372718+00:00",
+      "task_id": "B2b.2",
+      "title": "Передача события PigDied на текущем тике (#1363)",
+      "summary": "PR #1521 от 199ea17f до ef9435fe26f742db472ae6969f402d876c66cf79, main 3cdad17d. Обычный merge без правок логики, профильные 7/7, хеш двух смертей 30ea736f1a2b58f7, .NET 2261 и два Skip, Python 91/91, Unity 92/92 EditMode, 40/40 PlayMode и сборка. Обновлены доказательства, Flow submit принят, статус review.",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:3:0",
+          "at": "2026-12-27T22:44:19.372718+00:00",
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T22:44:24.028346+00:00",
+      "task_id": "M3-GUEST-REJOIN-CASES.3",
+      "title": "Обновить базу и проверить закрытие сессии хоста",
+      "summary": "PR #1516, 514fa61b. Интегрирован main без изменения реализации. R4 и 11/11 профильных, 97/97 смежных, Sim.sln 2265 успешных и 2 пропуска, Python 91/91, Unity pass. Flow review.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:4:0",
+          "at": "2026-12-27T22:44:24.028346+00:00",
+          "role": "netcode-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "netcode-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T22:53:45.200520+00:00",
+      "task_id": "M3-SIM-WORKER-RUNTIME-STEP",
+      "title": "Повторная сдача шага работника (#1449)",
+      "summary": "PR #1480 от 4b9a3d91 до 6da7390d2f313aac6b77450a35276496842f42b0, main 3cdad17d. Обновлена только база, 3 файла задачи без изменений. Diff и meta чисты, .NET 2273 прошли и 2 Skip, WorkerRuntimeStepTests 19/19, Python 91/91, Unity strict, EditMode 92/92, PlayMode 40/40, StandaloneWindows64 с кодом 0. Новый обезличенный архив из 11 файлов проверен по SHA-256 из тела PR. Последний возврат был за отставание от main. Обновлены доказательства, Flow submit принят, статус review.",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:5:0",
+          "at": "2026-12-27T22:53:45.200520+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T22:55:45.994171+00:00",
+      "task_id": "M3-SIM-HOST-DAYCLOCK-BIND",
+      "title": "Обновить базу привязки часов хоста",
+      "summary": "PR #1524, f307156d. Интегрирован main без изменения реализации. Проверены профиль 17/17, смежные 144/144, dotnet 2271 прошли и 2 пропущены, Python 91/91, Unity 92/92 и 40/40, сборка. Архив сверен после публикации. Частичная поставка Refs, checkpoint с зависимостями от 1448 и 1447. Flow review.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:6:0",
+          "at": "2026-12-27T22:55:45.994171+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T23:08:50.067816+00:00",
+      "task_id": "M3-SIM-SLEEP-GATE",
+      "title": "Исправление границы сна по расписанию хоста (#1445)",
+      "summary": "PR #1523 от af9bff92 до b33ab9dce9618d8955e161befc9d619065a1ad89, main 39813a11. Гейт и хеш используют PhaseClock хоста. До правки 6 падений, после 54/54, смежные 170/170. .NET 2345 прошли, 2 Skip, Python 91/91, Unity strict, EditMode 92/92, PlayMode 40/40, Windows64, diff и meta прошли. Проверены 1944 точки, 48 ночей с Bridge #1522, очищенный архив сверен с PR. Refs, checkpoint и submit приняты. Остались сверка недоступных #1445 и #1466 и интеграция #1444/#1446.",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:7:0",
+          "at": "2026-12-27T23:08:50.067816+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T23:20:29.526006+00:00",
+      "task_id": "M3-SIM-LITTER-END",
+      "title": "Синхронизировать #1348 с main после #1510 и проверить Unity",
+      "summary": "PR #1513 повторно сдан в Flow на ce46987c0e5e235208eaad9d944e0be0e12c45ff. База тестового merge отставала от main на изменение симуляции. Файлы задачи не менялись. 35/35 профильных, 286/286 смежных, .NET 2326 успешно и 2 пропуска, Python 91/91, meta и diff. Unity EditMode 92/92, PlayMode 40/40, сборка успешна. Очищенный отчёт в PR.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-27_o-e-lytvynskyi_M3_9a9da5:8:0",
+          "at": "2026-12-27T23:20:29.526006+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 644,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "codex",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-27",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [
+        "deepseek-v4.1-flash"
+      ],
+      "daily": [
+        {
+          "day": "2026-12-22",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 401277,
+          "cached": 332544,
+          "output": 12186,
+          "priced": 3,
+          "micro_usd": 438870,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 1797648,
+          "cached": 1616567,
+          "output": 38845,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 252941,
+          "cached": 195747,
+          "output": 3544,
+          "priced": 2,
+          "micro_usd": 9449,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-hydrogen",
+          "turns": 17,
+          "complete": 7,
+          "partial": 0,
+          "input": 632537,
+          "cached": 485017,
+          "output": 12088,
+          "priced": 7,
+          "micro_usd": 348316,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 40,
+          "complete": 40,
+          "partial": 0,
+          "input": 21088259,
+          "cached": 20124023,
+          "output": 226262,
+          "priced": 40,
+          "micro_usd": 9305240,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-haiku-5-5",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 1032381,
+          "cached": 842675,
+          "output": 14024,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-5",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 3011285,
+          "cached": 2792966,
+          "output": 32080,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-6",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 9142150,
+          "cached": 8771586,
+          "output": 59192,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 11,
+          "complete": 11,
+          "partial": 0,
+          "input": 1633295,
+          "cached": 1304157,
+          "output": 21081,
+          "priced": 11,
+          "micro_usd": 56497,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 5,
+          "complete": 4,
+          "partial": 1,
+          "input": 650943,
+          "cached": 542857,
+          "output": 8931,
+          "priced": 5,
+          "micro_usd": 179884,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 23,
+          "complete": 22,
+          "partial": 1,
+          "input": 22512915,
+          "cached": 21730933,
+          "output": 85850,
+          "priced": 23,
+          "micro_usd": 18382230,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-24",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 314943,
+          "cached": 264718,
+          "output": 9880,
+          "priced": 2,
+          "micro_usd": 338583,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-25",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 8466181,
+          "cached": 8167153,
+          "output": 62805,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 738642,
+          "cached": 662559,
+          "output": 18806,
+          "priced": 1,
+          "micro_usd": 609723,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 48,
+          "complete": 48,
+          "partial": 0,
+          "input": 19789658,
+          "cached": 18039667,
+          "output": 149238,
+          "priced": 48,
+          "micro_usd": 3398162,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 247,
+          "complete": 246,
+          "partial": 1,
+          "input": 312798243,
+          "cached": 304568500,
+          "output": 1225974,
+          "priced": 247,
+          "micro_usd": 236704309,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 8,
+          "complete": 8,
+          "partial": 0,
+          "input": 3084502,
+          "cached": 2800419,
+          "output": 19248,
+          "priced": 8,
+          "micro_usd": 520344,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 161,
+          "complete": 161,
+          "partial": 0,
+          "input": 249557466,
+          "cached": 244297552,
+          "output": 749934,
+          "priced": 161,
+          "micro_usd": 169795692,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "OpenCode 1",
+          "model": "deepseek-v4.1-flash",
+          "turns": 1,
+          "complete": 0,
+          "partial": 0,
+          "input": 0,
+          "cached": 0,
+          "output": 0,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        }
+      ]
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-27T23:21:23.777542+00:00"
+}
