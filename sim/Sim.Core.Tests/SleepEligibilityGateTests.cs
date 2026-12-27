@@ -560,6 +560,67 @@ public class SleepEligibilityGateTests
 
     // ---- Idempotent repeats and stable hash ----
 
+    [Theory]
+    [InlineData(SleepSessionMode.Solo)]
+    [InlineData(SleepSessionMode.Online)]
+    public void HostCanTakeDecisionOnlyOnce_EvenAfterNightIsConfirmed(SleepSessionMode mode)
+    {
+        bool online = mode == SleepSessionMode.Online;
+        var gate = online ? Online(2, UnlockTicks + 1) : Solo(UnlockTicks + 1);
+        var night = new NightSaveTransition(day: 1, isCoop: online);
+        VoteSnapshot? vote = null;
+        Assert.False(gate.TryConsumeSleepDecision());
+        Assert.Equal(online ? SleepActionResult.VoteRecorded : SleepActionResult.Slept, gate.LieDown(0));
+        if (online)
+        {
+            long opened = gate.ElapsedDayTicks;
+            gate.AdvanceTo(opened + SilenceTicks + UnanimousTicks - 1);
+            Assert.False(gate.TryConsumeSleepDecision());
+            Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(gate.ElapsedDayTicks + 1));
+            vote = new VoteSnapshot(VoteStatus.Passed,
+                new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget),
+                gate.CountdownMode, 0, gate.EligibleVoterCount, gate.VotingPoolCount, gate.YesCount,
+                gate.NoCount, silentCount: 0, abstainedCount: 1, openedAtTick: opened);
+        }
+
+        bool RequestNight() => night.TrySleep(gate.ElapsedDayTicks, online ? new[] { 80d, 90d } : new[] { 80d },
+            vote, wantsSleep: gate.TryConsumeSleepDecision());
+
+        ulong accepted = gate.ComputeHash();
+        Assert.True(RequestNight());
+        ulong consumed = gate.ComputeHash();
+        Assert.NotEqual(accepted, consumed);
+        Assert.True(night.CompleteWrite(night.Pending!.Attempt, success: true));
+        Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(long.MaxValue));
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.Rejected, gate.StandUp(0));
+        Assert.Equal(SleepActionResult.Rejected, gate.Refuse(0));
+        Assert.False(RequestNight());
+        Assert.Null(night.Pending);
+        Assert.Equal(2, night.Day);
+        Assert.Equal(consumed, gate.ComputeHash());
+    }
+
+    [Fact]
+    public void Coop_ControlChangeOneTickBeforeSleep_DiscardsVoteAndRestartsUnanimity()
+    {
+        var gate = Online(2, UnlockTicks);
+        gate.LieDown(0);
+        gate.LieDown(1);
+        gate.AdvanceTo(UnlockTicks + UnanimousTicks - 1);
+        gate.SetPlayer(1, isNpc: true);
+        Assert.Equal(VoteChoice.None, gate.GetVote(1));
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(1));
+        gate.SetPlayer(1, isNpc: false);
+        Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
+        Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(UnlockTicks + UnanimousTicks));
+        Assert.False(gate.TryConsumeSleepDecision());
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(gate.ElapsedDayTicks + UnanimousTicks));
+        Assert.True(gate.TryConsumeSleepDecision());
+    }
+
     [Fact]
     public void Idempotent_RepeatedAdvanceToSameTick_KeepsResultAndHash()
     {
@@ -786,6 +847,22 @@ public class SleepEligibilityGateTests
         Assert.Equal(long.MaxValue, gate.ElapsedDayTicks);
         Assert.True(gate.IsAbstained(1));
         Assert.Equal(VoteCountdownMode.Unanimous, gate.CountdownMode);
+    }
+
+    [Theory]
+    [InlineData(0, SleepSessionStatus.Asleep)]
+    [InlineData(1, SleepSessionStatus.Voting)]
+    public void CountdownAtOrBeyondLastTick_DoesNotWrapOrAcceptEarly(int shortfall, SleepSessionStatus expected)
+    {
+        var gate = Online(2, long.MaxValue - UnanimousTicks + shortfall);
+        gate.LieDown(0);
+        gate.LieDown(1);
+        Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(long.MaxValue - 1));
+        Assert.Equal(expected, gate.AdvanceTo(long.MaxValue));
+        Assert.Equal(shortfall, gate.RemainingCountdownTicks);
+        Assert.Equal(expected == SleepSessionStatus.Asleep, gate.TryConsumeSleepDecision());
+        Assert.Equal(expected, gate.AdvanceTo(long.MaxValue));
+        Assert.False(gate.TryConsumeSleepDecision());
     }
 
     [Fact]

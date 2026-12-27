@@ -49,6 +49,8 @@ namespace Sim.Core
         private readonly long _slowCountdownTicks;
         private readonly long _unanimousCountdownTicks;
 
+        private bool _decisionConsumed;
+
         public SleepSessionMode Mode { get; }
         public SleepSessionStatus Status { get; private set; } = SleepSessionStatus.Day;
         public long SleepUnlockTicks { get; }
@@ -317,6 +319,17 @@ namespace Sim.Core
         }
 
         /// <summary>
+        /// Lets the host take the sleep decision once per day session. Status stays Asleep for
+        /// observers. The host owns any write retries after taking the decision.
+        /// </summary>
+        public bool TryConsumeSleepDecision()
+        {
+            if (Status != SleepSessionStatus.Asleep || _decisionConsumed) return false;
+            _decisionConsumed = true;
+            return true;
+        }
+
+        /// <summary>
         /// Platform-stable FNV-1a 64-bit hash of configuration, tick, gate status, countdown, and roster/votes.
         /// </summary>
         public ulong ComputeHash()
@@ -342,6 +355,7 @@ namespace Sim.Core
 
             hash = HashInt64(ElapsedDayTicks, buf, hash);
             hash = HashInt64(RemainingCountdownTicks, buf, hash);
+            hash = HashInt64(_decisionConsumed ? 1 : 0, buf, hash);
 
             DayPhaseState phaseState = DayPhaseState;
             BinaryPrimitives.WriteInt32LittleEndian(buf, (int)phaseState.Phase);
