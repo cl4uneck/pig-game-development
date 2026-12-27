@@ -34,15 +34,46 @@ public sealed class EscapeRunSnapshotTests
         for (int i = 0; i < draws; i++)
             mismatched.Rng!.Get(RunScoringCalculator.DefaultEscapeStreamName).NextFloat01();
         new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(mismatched);
+        var live = NewWorld(seed);
+        live.Rng!.Get("herd").NextUInt();
+        AssertRejectedWithoutMutation(mismatched, live);
+    }
+
+    [Fact]
+    public void EarlierStreamCannotCoverTwoReturnsAcrossStageTransition()
+    {
+        var world = NewWorld(seed: 329);
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var first = commit.Commit(StartDay(), 93);
+        Assert.Equal(EscapeAttemptOutcome.Returned, first.Attempt?.Outcome);
+        byte[] earlier = world.Rng!.ExportState();
+
+        var second = commit.Commit(first.Snapshot, -7);
+        Assert.Equal(EscapeAttemptOutcome.Returned, second.Attempt?.Outcome);
+        var boundary = Apply(second.Snapshot, RunFlowInput.StageTransition(true));
+        Assert.Equal((2, 2), (boundary.Stage, boundary.Wariness));
+        new EscapeRunSnapshot(boundary, commit.CommittedAttemptIds).StoreIn(world);
+
+        var live = NewWorld(seed: 329);
+        var valid = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var loaded = EscapeRunSnapshot.RestoreRunSave(valid, live);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(new long[] { -7, 93 }, loaded.Value.Run.CommittedAttemptIds);
+        Assert.Equal(world.Rng.ExportState(), live.Rng!.ExportState());
+
+        world.Rng.RestoreState(earlier);
+        AssertRejectedWithoutMutation(world, live);
+    }
+
+    private static void AssertRejectedWithoutMutation(SimWorldState mismatched, SimWorldState live)
+    {
         var envelope = RunSaveSnapshot.Create(mismatched, Layout, ContentVersion, GameVersion, CreatedUtc);
         Assert.Equal(envelope.ComputeChecksum(), envelope.Checksum);
         Assert.True(envelope.Validate().IsSuccess);
 
-        var live = NewWorld(seed);
         live.BeginTick();
-        live.Rng!.Get("herd").NextUInt();
         var before = live.Capture();
-        byte[] rng = live.Rng.ExportState();
+        byte[] rng = live.Rng!.ExportState();
 
         var result = EscapeRunSnapshot.RestoreRunSave(envelope, live);
 
