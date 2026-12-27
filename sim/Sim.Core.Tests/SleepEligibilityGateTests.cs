@@ -575,6 +575,94 @@ public class SleepEligibilityGateTests
         return gate;
     }
 
+    private static HostDayClock FirstDay(DayPhaseClock phases)
+    {
+        var clock = new HostDayClock(phases);
+        Assert.True(clock.Apply(RunFlowInput.LayoutAccepted()).Accepted);
+        Assert.True(clock.Apply(RunFlowInput.PrologueCompleted()).Accepted);
+        return clock;
+    }
+
+    [Theory]
+    [InlineData(SleepSessionMode.Solo, 60)]
+    [InlineData(SleepSessionMode.Online, 60)]
+    [InlineData(SleepSessionMode.Solo, 90)]
+    [InlineData(SleepSessionMode.Online, 90)]
+    [InlineData(SleepSessionMode.Solo, 120)]
+    [InlineData(SleepSessionMode.Online, 120)]
+    public void HostGate_UsesExactCleaningBoundaryForSleepAndDelivery(SleepSessionMode mode, int cleaningSeconds)
+    {
+        long cleaning = cleaningSeconds * Hz;
+        long unlock = FeedingTicks + InspectionTicks + FreedomTicks + cleaning;
+        var playMode = mode == SleepSessionMode.Solo ? PlayMode.Solo : PlayMode.OnlineHost;
+        var clock = FirstDay(new DayPhaseClock(FeedingTicks, InspectionTicks, FreedomTicks, cleaning));
+        var gate = HostGate(clock, mode);
+
+        clock.Step(playMode, false, unlock - 1);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(DayPhase.Cleaning, clock.Phase);
+        Assert.False(clock.CanSleep);
+        Assert.False(gate.CanLieDown);
+        Assert.Equal(SleepActionResult.TooEarly, gate.LieDown(0));
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        var lastCleaningTick = gate.DayPhaseState;
+
+        clock.Step(playMode, false);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(DayPhase.FreeTime, clock.Phase);
+        Assert.True(clock.CanSleep);
+        Assert.True(RunFlow.Apply(clock.Flow, RunFlowInput.SleepAccepted()).Accepted);
+        bool canLieDown = gate.CanLieDown;
+        Assert.Equal(mode == SleepSessionMode.Solo ? SleepActionResult.Slept : SleepActionResult.VoteRecorded,
+            gate.LieDown(0));
+        Assert.True(canLieDown);
+        Assert.Equal(DayPhase.Cleaning, lastCleaningTick.Phase);
+        Assert.Equal(1L, lastCleaningTick.TicksUntilNextBoundary);
+        Assert.Equal(unlock, gate.SleepUnlockTicks);
+        Assert.Equal(clock.DayPhaseState, gate.DayPhaseState);
+        if (mode == SleepSessionMode.Online)
+        {
+            Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+            clock.Step(playMode, false, UnanimousTicks);
+            gate.AdvanceTo(clock.ElapsedDayTicks);
+        }
+        Assert.True(gate.TryConsumeSleepDecision(out var vote));
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+        if (mode == SleepSessionMode.Online) Assert.Equal(unlock, vote!.Value.OpenedAtTick);
+        else Assert.Null(vote);
+    }
+
+    [Theory]
+    [InlineData(SleepSessionMode.Solo)]
+    [InlineData(SleepSessionMode.Online)]
+    public void HostGate_BoundMidDayMatchesObserverWhenOnlyIntermediateBoundariesChange(SleepSessionMode mode)
+    {
+        // Keep the unlock tick unchanged while moving all three earlier boundaries.
+        long feeding = FeedingTicks - Hz, inspection = InspectionTicks + 2 * Hz;
+        long freedom = FreedomTicks + Hz, cleaning = CleaningTicks - 2 * Hz;
+        var clock = FirstDay(new DayPhaseClock(feeding, inspection, freedom, cleaning));
+        var playMode = mode == SleepSessionMode.Solo ? PlayMode.Solo : PlayMode.OnlineHost;
+        clock.Step(playMode, false, feeding);
+        var gate = HostGate(clock, mode);
+        var observer = new SleepEligibilityGate(mode, feeding, inspection, freedom, cleaning,
+            SilenceTicks, SlowTicks, UnanimousTicks, SleepEligibilityGate.DefaultMinimumYes, feeding);
+        observer.SetPlayer(0, isNpc: false);
+        if (mode == SleepSessionMode.Online) observer.SetPlayer(1, isNpc: false);
+
+        foreach (long tick in new[] { feeding, feeding + inspection, feeding + inspection + freedom, UnlockTicks })
+        {
+            if (tick > clock.ElapsedDayTicks) clock.Step(playMode, false, tick - clock.ElapsedDayTicks);
+            gate.AdvanceTo(tick);
+            observer.AdvanceTo(tick);
+            Assert.Equal(clock.Phase, gate.DayPhaseState.Phase);
+            Assert.Equal(clock.TicksUntilNextBoundary, gate.DayPhaseState.TicksUntilNextBoundary);
+            Assert.Equal(clock.CanSleep, gate.CanLieDown);
+            Assert.Equal(observer.ComputeHash(), gate.ComputeHash());
+        }
+        var standard = mode == SleepSessionMode.Solo ? Solo(UnlockTicks) : Online(2, UnlockTicks);
+        Assert.NotEqual(standard.ComputeHash(), gate.ComputeHash());
+    }
+
     [Theory]
     [InlineData(SleepSessionMode.Solo)]
     [InlineData(SleepSessionMode.Online)]

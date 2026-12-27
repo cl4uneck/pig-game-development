@@ -77,32 +77,43 @@ namespace Sim.Core
             long unanimousCountdownTicks,
             int minimumYes,
             long elapsedDayTicks = 0)
+            : this(mode, CreateClock(feedingTicks, inspectionTicks, freedomTicks, cleaningTicks),
+                silenceTicks, slowCountdownTicks, unanimousCountdownTicks, minimumYes, elapsedDayTicks)
         {
-            if (!Enum.IsDefined(typeof(SleepSessionMode), mode))
-                throw new ArgumentOutOfRangeException(nameof(mode));
-            if (feedingTicks <= 0) throw new ArgumentOutOfRangeException(nameof(feedingTicks));
-            if (inspectionTicks <= 0) throw new ArgumentOutOfRangeException(nameof(inspectionTicks));
-            if (freedomTicks <= 0) throw new ArgumentOutOfRangeException(nameof(freedomTicks));
-            if (cleaningTicks <= 0) throw new ArgumentOutOfRangeException(nameof(cleaningTicks));
-            if (feedingTicks > long.MaxValue - inspectionTicks ||
-                feedingTicks + inspectionTicks > long.MaxValue - freedomTicks ||
-                feedingTicks + inspectionTicks + freedomTicks > long.MaxValue - cleaningTicks)
+        }
+
+        private static DayPhaseClock CreateClock(long feedingTicks, long inspectionTicks, long freedomTicks, long cleaningTicks)
+        {
+            try
+            {
+                return new DayPhaseClock(feedingTicks, inspectionTicks, freedomTicks, cleaningTicks);
+            }
+            catch (OverflowException)
             {
                 throw new ArgumentOutOfRangeException(nameof(feedingTicks), "Total day phase duration exceeds long.MaxValue.");
             }
+        }
+
+        private SleepEligibilityGate(SleepSessionMode mode, DayPhaseClock dayClock,
+            long silenceTicks, long slowCountdownTicks, long unanimousCountdownTicks, int minimumYes, long elapsedDayTicks)
+        {
+            if (!Enum.IsDefined(typeof(SleepSessionMode), mode))
+                throw new ArgumentOutOfRangeException(nameof(mode));
             if (silenceTicks <= 0) throw new ArgumentOutOfRangeException(nameof(silenceTicks));
             if (slowCountdownTicks <= 0) throw new ArgumentOutOfRangeException(nameof(slowCountdownTicks));
             if (unanimousCountdownTicks <= 0) throw new ArgumentOutOfRangeException(nameof(unanimousCountdownTicks));
             if (minimumYes < 1) throw new ArgumentOutOfRangeException(nameof(minimumYes));
             if (elapsedDayTicks < 0) throw new ArgumentOutOfRangeException(nameof(elapsedDayTicks));
 
-            _dayClock = new DayPhaseClock(feedingTicks, inspectionTicks, freedomTicks, cleaningTicks);
             Mode = mode;
-            _feedingTicks = feedingTicks;
-            _inspectionTicks = inspectionTicks;
-            _freedomTicks = freedomTicks;
-            _cleaningTicks = cleaningTicks;
-            SleepUnlockTicks = feedingTicks + inspectionTicks + freedomTicks + cleaningTicks;
+            _dayClock = dayClock;
+            // Hash the four durations in the same order for hosts and standalone observers.
+            var edges = DayPhaseEdges.Collect(dayClock, 0, long.MaxValue);
+            _feedingTicks = edges[0].Tick;
+            _inspectionTicks = edges[1].Tick - edges[0].Tick;
+            _freedomTicks = edges[2].Tick - edges[1].Tick;
+            _cleaningTicks = edges[3].Tick - edges[2].Tick;
+            SleepUnlockTicks = edges[3].Tick;
             _silenceTicks = silenceTicks;
             _slowCountdownTicks = slowCountdownTicks;
             _unanimousCountdownTicks = unanimousCountdownTicks;
@@ -132,7 +143,8 @@ namespace Sim.Core
         public static SleepEligibilityGate CreateForHost(SleepSessionMode mode, HostDayClock host)
         {
             if (host == null) throw new ArgumentNullException(nameof(host));
-            var gate = CreateDefault(mode, host.ElapsedDayTicks);
+            var gate = new SleepEligibilityGate(mode, host.PhaseClock, DefaultSilenceTicks,
+                DefaultSlowCountdownTicks, DefaultUnanimousCountdownTicks, DefaultMinimumYes, host.ElapsedDayTicks);
             gate._host = host;
             gate._generation = host.Flow.Generation;
             gate._day = host.Flow.Day;
