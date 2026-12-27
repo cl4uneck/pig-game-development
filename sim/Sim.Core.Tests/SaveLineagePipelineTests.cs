@@ -349,12 +349,58 @@ public sealed class SaveLineagePipelineTests
         AssertRejectedBeforeWrite(healthy, payload, "active run");
     }
 
+    [Theory]
+    [InlineData(1, "aggregatedScoreBalance", "ScoreBalance")]
+    [InlineData(2, "initialScoreBalance", "ScoreBalance")]
+    [InlineData(1, "lastCompletedRunOrdinal", "LastCompletedRunOrdinal")]
+    [InlineData(2, "lastCompletedRunOrdinal", "LastCompletedRunOrdinal")]
+    public void NegativeProfileCountersAreRejectedBeforeWrite(int schema, string field, string reason)
+    {
+        // Empty history isolates the ordinal guard from committed event keys.
+        SaveEnvelope legacy = Envelope(Profile());
+        var migrated = SaveLineagePipeline.Migrate(legacy, "c1");
+        Assert.True(migrated.IsSuccess, migrated.ErrorMessage);
+        Assert.Equal(OutcomeRetryDecision.AlreadyFinalizedOrdinal,
+            migrated.Value.Profile!.EvaluateOutcome("farm-alpha", "run-002", "pig-001", "escape", 2).Decision);
+
+        SaveEnvelope healthy = schema == 1 ? legacy : migrated.Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonNode owner = field == "lastCompletedRunOrdinal" ? payload["farmMemory"]! : payload;
+        owner[field] = -1;
+        var stale = new SaveEnvelope(healthy.Format, healthy.Kind, schema, healthy.ContentVersion,
+            healthy.GameVersion, healthy.CreatedUtc, payload.ToJsonString(), healthy.Checksum);
+        Assert.Equal(SaveErrorCode.ChecksumMismatch, SaveLineagePipeline.Migrate(stale, "c1").ErrorCode);
+        AssertRejectedBeforeWrite(healthy, payload, reason);
+    }
+
+    [Fact]
+    public void ZeroBalanceAndOrdinalSurviveMigrationAndCurrentSchemaRead()
+    {
+        SaveEnvelope legacy = Envelope(Profile());
+        JsonNode payload = JsonNode.Parse(legacy.Payload)!;
+        payload["aggregatedScoreBalance"] = 0;
+        payload["farmMemory"]!["lastCompletedRunOrdinal"] = 0;
+        using var slot = new TemporarySaveSlot();
+        var written = SaveLineagePipeline.Write(slot.Path, legacy.WithUpdatedState(1, "c1", payload.ToJsonString()));
+        Assert.True(written.IsSuccess, written.ErrorMessage);
+        var read = SaveLineagePipeline.Read(slot.Path, "c1");
+        Assert.True(read.IsSuccess, read.ErrorMessage);
+        var profile = read.Value.Profile!;
+        Assert.Equal(0, profile.InitialScoreBalance);
+        Assert.Equal(0, profile.FarmMemory.LastCompletedRunOrdinal);
+        Assert.Equal(OutcomeRetryDecision.Allowed,
+            profile.EvaluateOutcome("farm-alpha", "run-001", "pig-001", "escape", 1).Decision);
+    }
+
     private static void AssertRejectedBeforeWrite(SaveEnvelope healthy, JsonNode payload, string reason)
     {
-        SaveEnvelope broken = healthy.WithUpdatedState(2, "c1", payload.ToJsonString());
+        SaveEnvelope broken = healthy.WithUpdatedState(healthy.SchemaVersion, healthy.ContentVersion, payload.ToJsonString());
         Assert.True(broken.Validate().IsSuccess);
+        AssertRejected(SaveLineagePipeline.Migrate(broken, "c1"));
 
         using var slot = new TemporarySaveSlot();
+        AssertRejected(SaveLineagePipeline.Write(slot.Path, broken));
+        Assert.Empty(slot.Directory.GetFileSystemInfos());
         string path = WriteFile(slot, broken);
         byte[] before = File.ReadAllBytes(path);
         AssertRejected(SaveLineagePipeline.Read(path, "c1"));
@@ -366,7 +412,7 @@ public sealed class SaveLineagePipelineTests
         byte[] original = File.ReadAllBytes(path);
         AssertRejected(SaveLineagePipeline.Write(path, broken));
         Assert.Equal(original, File.ReadAllBytes(path));
-        Assert.Equal(new[] { path }, Directory.GetFiles(slot.Directory.FullName));
+        Assert.Equal(new[] { path }, Directory.GetFileSystemEntries(slot.Directory.FullName));
 
         void AssertRejected(SaveOperationResult<SaveLineageMigration> result)
         {

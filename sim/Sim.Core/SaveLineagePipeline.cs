@@ -125,6 +125,11 @@ namespace Sim.Core
                     return Fail(parsed.ErrorCode, parsed.ErrorMessage, migrated.Logs);
                 profile = parsed.Value;
 
+                if (profile.InitialScoreBalance < 0)
+                    return Fail(SaveErrorCode.InvariantViolation, "InitialScoreBalance must be non-negative.", migrated.Logs);
+                if (profile.FarmMemory.LastCompletedRunOrdinal < 0)
+                    return Fail(SaveErrorCode.InvariantViolation, "FarmMemory LastCompletedRunOrdinal must be >= 0.", migrated.Logs);
+
                 SaveOperationResult<bool> lineage = profile.Lineage.ValidateInvariants();
                 if (!lineage.IsSuccess)
                     return Fail(lineage.ErrorCode, lineage.ErrorMessage, migrated.Logs);
