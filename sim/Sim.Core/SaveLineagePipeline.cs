@@ -5,6 +5,8 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 using Sim.Core.Snapshot;
 
 namespace Sim.Core
@@ -96,6 +98,9 @@ namespace Sim.Core
             LegacyProfileV1? legacy = null;
             if (source.Kind == SaveKind.HostMetaSave && source.SchemaVersion == LineageMigrationV2.SourceSchemaVersion)
             {
+                var input = ValidateProfileFields(source);
+                if (!input.IsSuccess)
+                    return Fail(input.ErrorCode, input.ErrorMessage);
                 SaveOperationResult<LegacyProfileV1> parsed = LineageMigrationV2.DeserializeV1(source.Payload);
                 if (!parsed.IsSuccess)
                     return Fail(parsed.ErrorCode, parsed.ErrorMessage);
@@ -119,6 +124,14 @@ namespace Sim.Core
             MigratedProfileV2? profile = null;
             if (envelope.Kind == SaveKind.HostMetaSave)
             {
+                // For v2 the migration pipeline checks compatibility and passes the input through.
+                if (legacy == null)
+                {
+                    var input = ValidateProfileFields(envelope);
+                    if (!input.IsSuccess)
+                        return Fail(input.ErrorCode, input.ErrorMessage, migrated.Logs);
+                }
+
                 // Read back exactly what would be written, so the checks cover the serialized form.
                 SaveOperationResult<MigratedProfileV2> parsed = LineageMigrationV2.DeserializeV2(envelope.Payload);
                 if (!parsed.IsSuccess)
@@ -127,8 +140,7 @@ namespace Sim.Core
 
                 if (profile.InitialScoreBalance < 0)
                     return Fail(SaveErrorCode.InvariantViolation, "InitialScoreBalance must be non-negative.", migrated.Logs);
-                int ordinal = profile.FarmMemory.LastCompletedRunOrdinal;
-                if (ordinal < 0 || (ordinal == 0 && !HasValidOrdinalDefault(envelope.Payload)))
+                if (profile.FarmMemory.LastCompletedRunOrdinal < 0)
                     return Fail(SaveErrorCode.InvariantViolation, "FarmMemory requires LastCompletedRunOrdinal >= 0.", migrated.Logs);
 
                 SaveOperationResult<bool> lineage = profile.Lineage.ValidateInvariants();
@@ -280,39 +292,97 @@ namespace Sim.Core
             public string? Snapshot { get; set; }
         }
 
-        // DeserializeV2 maps both omitted and null fields to zero. The envelope schema allows
-        // omitting farmMemory, but a present block must contain a non-null ordinal.
-        private static bool HasValidOrdinalDefault(string payload)
+        // Inspect the JSON before the DTOs skip null records or substitute zero for missing values.
+        // The framework JSON reader exposes array/object/null via the type attribute and decodes keys.
+        private static SaveOperationResult<bool> ValidateProfileFields(SaveEnvelope source)
         {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(payload));
-            var serializer = new DataContractJsonSerializer(typeof(ProfileMemoryField));
+            XElement root;
             try
             {
-                var fields = (ProfileMemoryField?)serializer.ReadObject(stream);
-                return fields?.FarmMemory?.LastCompletedRunOrdinal == 0;
+                using var reader = JsonReaderWriterFactory.CreateJsonReader(
+                    Encoding.UTF8.GetBytes(source.Payload), XmlDictionaryReaderQuotas.Max);
+                root = XElement.Load(reader);
             }
-            catch (Exception e) when (e is SerializationException || e is System.Xml.XmlException || e is DecoderFallbackException)
+            catch (Exception e) when (e is SerializationException || e is XmlException || e is DecoderFallbackException)
             {
-                return false;
+                return SaveOperationResult<bool>.Failure(SaveErrorCode.InvalidFormat, "Invalid profile JSON.");
             }
+
+            // Version errors belong to LineageMigrationV2, including future payloads in a current envelope.
+            XElement? schema = Field(root, "schemaVersion");
+            if (schema == null || (int.TryParse(schema.Value, out int version) && version != source.SchemaVersion))
+                return SaveOperationResult<bool>.Success(true);
+
+            bool current = source.SchemaVersion == LineageMigrationV2.TargetSchemaVersion;
+            XElement? run = Field(root, "activeRun");
+            XElement? memory = Field(root, "farmMemory");
+            XElement? lineage = Field(root, "lineage");
+            string? problem = null;
+            if (Missing(root, current ? "initialScoreBalance" : "aggregatedScoreBalance"))
+                problem = current ? "InitialScoreBalance is required." : "AggregatedScoreBalance is required.";
+            else if (current && memory != null && Missing(memory, "lastCompletedRunOrdinal"))
+                problem = "FarmMemory requires LastCompletedRunOrdinal >= 0.";
+
+            // Legacy profiles may lack history, pig identities and replay metadata. A current
+            // profile records even an empty history explicitly so a missing ledger cannot allow a retry.
+            problem ??= current
+                ? CheckRecords(root, "history", true, "entryId", "status", "savedScore", "isLegacy", "replayStatus")
+                : CheckRecords(root, "history", false, "savedScore");
+            problem ??= CheckRecords(root, "discoveries", current, "kind", "breedId", "targetId")
+                ?? CheckRecords(root, "breedUpgrades", current, "breedId", "level")
+                ?? (current ? CheckRecords(root, "unresolvedBlockers", false) : null)
+                ?? CheckRecords(lineage, "nodes", current)
+                ?? CheckRecords(lineage, "edges", current)
+                ?? CheckRecords(memory, "observations", current, "escapeTag", "observedRunOrdinal")
+                ?? CheckRecords(memory, "countermeasures", current, "id", "activeFromRunOrdinal", "expiresBeforeRunOrdinal")
+                ?? CheckRecords(memory, "lastApplied", current, "id", "runOrdinal")
+                ?? CheckRecords(run, "currentRunObservations", false, "escapeTag", "observedRunOrdinal")
+                ?? CheckRecords(run, "activeCountermeasuresSnapshot", false, "id", "activeFromRunOrdinal", "expiresBeforeRunOrdinal");
+            if (problem == null && CheckRecords(run, "pigs", false) is string pigProblem)
+                problem = "Incompatible active run: " + pigProblem;
+
+            return problem == null
+                ? SaveOperationResult<bool>.Success(true)
+                : SaveOperationResult<bool>.Failure(SaveErrorCode.InvariantViolation, problem);
         }
 
-        [DataContract]
-        private sealed class ProfileMemoryField
+        // JSON keys containing escapes can be mapped to <a:item item="decoded name">.
+        private static XElement? Field(XElement parent, string name)
         {
-            [DataMember(Name = "farmMemory")]
-            public OrdinalField? FarmMemory { get; set; }
-
-            [OnDeserializing]
-            private void DefaultOmittedMemory(StreamingContext context) =>
-                FarmMemory = new OrdinalField { LastCompletedRunOrdinal = 0 };
+            XElement? field = parent.Element(name);
+            if (field != null)
+                return field;
+            foreach (XElement mapped in parent.Elements(XName.Get("item", "item")))
+            {
+                if ((string?)mapped.Attribute("item") == name)
+                    return mapped;
+            }
+            return null;
         }
 
-        [DataContract]
-        private sealed class OrdinalField
+        private static bool Missing(XElement record, string field) =>
+            string.IsNullOrWhiteSpace(Field(record, field)?.Value);
+
+        private static string? CheckRecords(XElement? parent, string field, bool required, params string[] fields)
         {
-            [DataMember(Name = "lastCompletedRunOrdinal")]
-            public int? LastCompletedRunOrdinal { get; set; }
+            if (parent == null)
+                return null;
+            XElement? records = Field(parent, field);
+            if (records == null || (string?)records.Attribute("type") == "null")
+                return required ? "Missing " + field + " array." : null;
+            if ((string?)records.Attribute("type") != "array")
+                return "Expected an array for " + field + ".";
+            foreach (XElement record in records.Elements())
+            {
+                if ((string?)record.Attribute("type") != "object")
+                    return "Invalid record in " + field + ".";
+                foreach (string name in fields)
+                {
+                    if (Missing(record, name))
+                        return "Missing " + name + " in " + field + ".";
+                }
+            }
+            return null;
         }
 
         // DeserializeV2 keeps any stored integer as the status; an unknown one would carry no event key
@@ -362,6 +432,14 @@ namespace Sim.Core
                     " does not match profile farm " + profile.FarmId + " (ADR-006 P-1).";
             if (string.IsNullOrWhiteSpace(run.RunId) || string.IsNullOrWhiteSpace(run.PrimaryPigId))
                 return "Incompatible active run: missing run or primary pig identity.";
+            int matches = 0;
+            foreach (MigratedActivePigV2 pig in run.Pigs)
+            {
+                if (string.Equals(pig.PigId, run.PrimaryPigId, StringComparison.Ordinal))
+                    matches++;
+            }
+            if (matches != 1)
+                return "Incompatible active run: primary pig must match exactly one pig.";
             if (run.BlocksAmbiguousRetry != LineageMigrationV2.ShouldBlockActiveRun(
                 run.HasUnreconciledHistory, run.FarmId, run.RunId, run.RunOrdinal, profile.UnresolvedBlockers))
                 return "Incompatible active run '" + run.RunId + "': retry flag does not match history.";

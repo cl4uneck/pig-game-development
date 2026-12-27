@@ -349,6 +349,230 @@ public sealed class SaveLineagePipelineTests
         AssertRejectedBeforeWrite(healthy, payload, "active run");
     }
 
+    private static SaveEnvelope CommittedActiveRun(int schema)
+    {
+        var legacy = Envelope(Profile(new LegacyHistoryRecordV1("h-4", "farm-alpha", "run-004",
+            "pig-real", "death", 4, "hill", 2, 40, LegacyAwardStatus.ConfirmedAwarded, hasReplayData: false)));
+        JsonNode payload = JsonNode.Parse(legacy.Payload)!;
+        payload["activeRun"]!["pigs"]![0]!["pigId"] = "pig-real";
+        legacy = legacy.WithUpdatedState(1, "c1", payload.ToJsonString());
+        var healthy = schema == 1 ? legacy : SaveLineagePipeline.Migrate(legacy, "c1").Value.Envelope;
+        AssertAlreadyCommitted(healthy);
+        return healthy;
+    }
+
+    private static void AssertAlreadyCommitted(SaveEnvelope source)
+    {
+        var result = SaveLineagePipeline.Migrate(source, "c1");
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var profile = result.Value.Profile!;
+        var run = profile.ActiveRun!;
+        Assert.Equal(640, profile.InitialScoreBalance);
+        Assert.Equal("pig-real", run.PrimaryPigId);
+        Assert.Equal(OutcomeRetryDecision.AlreadyCommitted,
+            profile.EvaluateOutcome(run.FarmId, run.RunId, run.PrimaryPigId, "death", run.RunOrdinal).Decision);
+    }
+
+    [Theory]
+    [InlineData(1, "null entry", "history")]
+    [InlineData(2, "null entry", "history")]
+    [InlineData(1, "trailing null", "history")]
+    [InlineData(2, "trailing null", "history")]
+    [InlineData(1, "object history", "history")]
+    [InlineData(2, "object history", "history")]
+    [InlineData(2, "missing history", "history")]
+    [InlineData(2, "null history", "history")]
+    [InlineData(1, "missing balance", "AggregatedScoreBalance")]
+    [InlineData(2, "missing balance", "InitialScoreBalance")]
+    [InlineData(2, "ghost", "active run")]
+    [InlineData(2, "empty pigs", "active run")]
+    [InlineData(1, "duplicate", "active run")]
+    [InlineData(2, "duplicate", "active run")]
+    [InlineData(1, "null pig", "active run")]
+    [InlineData(2, "null pig", "active run")]
+    public void DamagedCommittedRunIsRejectedBeforeWrite(int schema, string damage, string reason)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonObject payload = JsonNode.Parse(healthy.Payload)!.AsObject();
+        JsonNode run = payload["activeRun"]!;
+        JsonArray pigs = run["pigs"]!.AsArray();
+        switch (damage)
+        {
+            case "null entry": payload["history"]![0] = null; break;
+            case "trailing null": payload["history"]!.AsArray().Add(null); break;
+            case "object history": payload["history"] = new JsonObject(); break;
+            case "missing history": Assert.True(payload.Remove("history")); break;
+            case "null history": payload["history"] = null; break;
+            case "missing balance":
+                Assert.True(payload.Remove(schema == 1 ? "aggregatedScoreBalance" : "initialScoreBalance"));
+                run["initialScoreBalance"] = 640; // A nested field cannot replace the profile balance.
+                break;
+            case "ghost": run["primaryPigId"] = "pig-ghost"; break;
+            case "empty pigs": pigs.Clear(); break;
+            case "duplicate": pigs.Add(pigs[0]!.DeepClone()); break;
+            case "null pig": pigs[0] = null; break;
+            default: throw new ArgumentOutOfRangeException(nameof(damage));
+        }
+        AssertRejectedBeforeWrite(healthy, payload, reason);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PrimaryPigIsMatchedByExactIdEvenWhenNotFirstInV2(int schema)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        JsonArray pigs = payload["activeRun"]!["pigs"]!.AsArray();
+        JsonNode sibling = pigs[0]!.DeepClone();
+        sibling["pigId"] = "Pig-real";
+        pigs.Insert(schema == 1 ? 1 : 0, sibling);
+        AssertAlreadyCommitted(healthy.WithUpdatedState(schema, "c1", payload.ToJsonString()));
+    }
+
+    [Theory]
+    [InlineData("discoveries")]
+    [InlineData("breedUpgrades")]
+    [InlineData("lineage.nodes")]
+    [InlineData("farmMemory.observations")]
+    public void CurrentProfileCannotDefaultStoredArraysToEmpty(string collection)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(2);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        string[] path = collection.Split('.');
+        JsonNode owner = path.Length == 1 ? payload : payload[path[0]]!;
+        owner[path[^1]] = null;
+        AssertRejectedBeforeWrite(healthy, payload, path[^1]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EscapedHistoryKeyStillRejectsNullRecords(int schema)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        payload["history"]![0] = null;
+        string json = payload.ToJsonString().Replace("history", @"hist\u006fry");
+        var damaged = healthy.WithUpdatedState(schema, "c1", json);
+        Assert.True(damaged.Validate().IsSuccess);
+        Assert.Equal(SaveErrorCode.InvariantViolation, SaveLineagePipeline.Migrate(damaged, "c1").ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(1, "history", "savedScore")]
+    [InlineData(2, "history", "savedScore")]
+    [InlineData(2, "history", "entryId")]
+    [InlineData(2, "history", "status")]
+    [InlineData(2, "history", "isLegacy")]
+    [InlineData(2, "history", "replayStatus")]
+    [InlineData(1, "discoveries", "kind")]
+    [InlineData(2, "discoveries", "kind")]
+    [InlineData(1, "breedUpgrades", "level")]
+    [InlineData(2, "breedUpgrades", "level")]
+    [InlineData(1, "breedUpgrades", "breedId")]
+    [InlineData(2, "breedUpgrades", "breedId")]
+    public void MissingRecordFieldsCannotBeReplacedWithDefaults(int schema, string collection, string field)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        Assert.True(payload[collection]![0]!.AsObject().Remove(field));
+        AssertRejectedBeforeWrite(healthy, payload, field);
+    }
+
+    [Theory]
+    [InlineData(1, "discoveries")]
+    [InlineData(2, "discoveries")]
+    [InlineData(1, "breedUpgrades")]
+    [InlineData(2, "breedUpgrades")]
+    [InlineData(2, "unresolvedBlockers")]
+    [InlineData(1, "lineage.nodes")]
+    [InlineData(2, "lineage.edges")]
+    [InlineData(1, "farmMemory.observations")]
+    [InlineData(2, "farmMemory.countermeasures")]
+    [InlineData(2, "farmMemory.lastApplied")]
+    [InlineData(1, "activeRun.currentRunObservations")]
+    [InlineData(2, "activeRun.activeCountermeasuresSnapshot")]
+    public void NullRecordsCannotSilentlyDisappear(int schema, string collection)
+    {
+        SaveEnvelope healthy = CommittedActiveRun(schema);
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        string[] path = collection.Split('.');
+        JsonArray items = path.Aggregate(payload, (node, key) => node[key]!).AsArray();
+        if (items.Count == 0)
+            items.Add(null);
+        else
+            items[0] = null;
+        AssertRejectedBeforeWrite(healthy, payload, path[^1]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EmptyHistoryAndExplicitZeroAreValidEvenWithEscapedKeys(int schema)
+    {
+        SaveEnvelope source = Envelope(Profile());
+        if (schema == 2)
+            source = SaveLineagePipeline.Migrate(source, "c1").Value.Envelope;
+        JsonNode payload = JsonNode.Parse(source.Payload)!;
+        payload[schema == 1 ? "aggregatedScoreBalance" : "initialScoreBalance"] = 0;
+        string json = payload.ToJsonString().Replace("history", @"hist\u006fry")
+            .Replace("initialScoreBalance", @"initialScore\u0042alance");
+        var result = SaveLineagePipeline.Migrate(source.WithUpdatedState(schema, "c1", json), "c1");
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Empty(result.Value.Profile!.History);
+        Assert.Equal(0, result.Value.Profile.InitialScoreBalance);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacyProfileCanOmitHistoryAndPigList(bool omit)
+    {
+        SaveEnvelope source = Envelope(Profile());
+        JsonObject payload = JsonNode.Parse(source.Payload)!.AsObject();
+        payload["activeRun"] = new JsonObject();
+        if (omit)
+            payload.Remove("history");
+        else
+        {
+            payload["history"] = null;
+            payload["activeRun"]!["pigs"] = null;
+        }
+        var result = SaveLineagePipeline.Migrate(source.WithUpdatedState(1, "c1", payload.ToJsonString()), "c1");
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Empty(result.Value.Profile!.History);
+        Assert.Single(result.Value.Profile.ActiveRun!.Pigs);
+    }
+
+    [Fact]
+    public void ProfileChecksDoNotReplaceVersionOrCompatibilityErrors()
+    {
+        SaveEnvelope healthy = CommittedActiveRun(2);
+        JsonObject payload = JsonNode.Parse(healthy.Payload)!.AsObject();
+        Assert.True(payload.Remove("initialScoreBalance"));
+        var broken = healthy.WithUpdatedState(2, "c1", payload.ToJsonString());
+        Assert.Equal(SaveErrorCode.MissingContentCompatibility, SaveLineagePipeline.Migrate(broken, "c2").ErrorCode);
+        payload["schemaVersion"] = 3;
+        var future = healthy.WithUpdatedState(2, "c1", payload.ToJsonString());
+        Assert.Equal(SaveErrorCode.UnsupportedFutureSchemaVersion, SaveLineagePipeline.Migrate(future, "c1").ErrorCode);
+    }
+
+    [Fact]
+    public void LegacyRunCanStillDerivePrimaryPigAndOrdinal()
+    {
+        SaveEnvelope legacy = Envelope(Profile());
+        JsonNode payload = JsonNode.Parse(legacy.Payload)!;
+        payload["farmMemory"]!["lastCompletedRunOrdinal"] = null;
+        payload["activeRun"]!["runOrdinal"] = null;
+        payload["activeRun"]!["pigs"]!.AsArray().Clear();
+        var result = SaveLineagePipeline.Migrate(legacy.WithUpdatedState(1, "c1", payload.ToJsonString()), "c1");
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        var run = result.Value.Profile!.ActiveRun!;
+        Assert.Equal(1, run.RunOrdinal);
+        Assert.Equal(Assert.Single(run.Pigs).PigId, run.PrimaryPigId);
+    }
+
     [Theory]
     [InlineData(1, "aggregatedScoreBalance", "ScoreBalance")]
     [InlineData(2, "initialScoreBalance", "ScoreBalance")]
@@ -445,6 +669,9 @@ public sealed class SaveLineagePipelineTests
     {
         SaveEnvelope broken = healthy.WithUpdatedState(healthy.SchemaVersion, healthy.ContentVersion, payload.ToJsonString());
         Assert.True(broken.Validate().IsSuccess);
+        var stale = new SaveEnvelope(healthy.Format, healthy.Kind, healthy.SchemaVersion, healthy.ContentVersion,
+            healthy.GameVersion, healthy.CreatedUtc, broken.Payload, healthy.Checksum);
+        Assert.Equal(SaveErrorCode.ChecksumMismatch, SaveLineagePipeline.Migrate(stale, "c1").ErrorCode);
         AssertRejected(SaveLineagePipeline.Migrate(broken, "c1"));
 
         using var slot = new TemporarySaveSlot();
