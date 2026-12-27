@@ -790,10 +790,227 @@ public sealed class NightSaveStoreBridgeTests(ITestOutputHelper output)
         Assert.Equal(before, File.ReadAllBytes(file));
     }
 
-    private static RunFlowSnapshot FirstFreeTime()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(9)]
+    public void OlderOrRepeatedMorningCannotReplaceDayTen(int staleDay)
     {
-        var flow = RunFlow.Apply(RunFlow.Start(), RunFlowInput.LayoutAccepted()).Snapshot;
-        flow = RunFlow.Apply(flow, RunFlowInput.PrologueCompleted()).Snapshot;
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = CreateWorld();
+        var current = new NightSaveTransition(9, false);
+        var bridge = new NightSaveStoreBridge(current, slots, world);
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, new[] { 90d }, CreateContext()).NightConfirmed);
+        var stale = new NightSaveTransition(staleDay, false);
+        AssertRejectedMorning(temp, new NightSaveStoreBridge(stale, slots, CreateWorld()));
+
+        var loaded = CreateWorld();
+        Assert.True(RunSaveSnapshot.Restore(slots.Read("farm-alpha", 1).Value, loaded).IsSuccess);
+        Assert.Equal(10, NightSaveStateSnapshot.Restore(loaded.Capture()).Day);
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, new[] { 95d }, CreateContext()).NightConfirmed);
+        Assert.True(RunSaveSnapshot.Restore(slots.Read("farm-alpha", 1).Value, loaded).IsSuccess);
+        Assert.Equal(11, NightSaveStateSnapshot.Restore(loaded.Capture()).Day);
+    }
+
+    private static void AssertRejectedMorning(TemporarySaveSlot temp, NightSaveStoreBridge bridge,
+        RunFlowSnapshot? pendingFlow = null)
+    {
+        var file = temp.Directory.GetFiles().SingleOrDefault();
+        var bytes = file == null ? null : File.ReadAllBytes(file.FullName);
+        var night = bridge.Transition;
+        var before = (night.Day, night.Confirmed, bridge.World.Capture().ComputeWorldHash());
+        var rng = bridge.World.Rng?.ExportState();
+        double[] fatigue = [95];
+        NightSaveStoreResult result;
+        if (pendingFlow == null)
+            result = bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext());
+        else
+        {
+            Assert.True(night.TrySleep(SleepUnlockTick, fatigue));
+            result = bridge.CommitFlowWrite(night.Pending!.Attempt, fatigue, CreateContext(), pendingFlow,
+                (id, success) => Assert.True(night.CompleteWrite(id, success)));
+        }
+        Assert.Equal(SaveErrorCode.InvariantViolation, result.SaveResult!.ErrorCode);
+        Assert.True(result.CompleteWriteAccepted);
+        Assert.False(result.NightConfirmed);
+        Assert.False(result.WriteSucceeded);
+        Assert.Null(night.Pending);
+        Assert.Equal(95d, fatigue[0]);
+        Assert.Equal(before, (night.Day, night.Confirmed, bridge.World.Capture().ComputeWorldHash()));
+        Assert.Equal(rng, bridge.World.Rng?.ExportState());
+        if (file == null) Assert.Empty(temp.Directory.GetFiles());
+        else Assert.Equal(bytes, File.ReadAllBytes(Assert.Single(temp.Directory.GetFiles()).FullName));
+    }
+
+    private static RunFlowSnapshot MorningAfter(RunFlowSnapshot freeTime)
+    {
+        var writing = RunFlow.Apply(freeTime, RunFlowInput.SleepAccepted());
+        Assert.True(writing.Accepted);
+        var saved = RunFlow.Apply(writing.Snapshot, RunFlowInput.SaveWritten());
+        Assert.True(saved.Accepted);
+        return saved.Snapshot;
+    }
+
+    [Theory]
+    [InlineData("truncated", false)]
+    [InlineData("truncated", true)]
+    [InlineData("no-validator", false)]
+    [InlineData("no-validator", true)]
+    [InlineData("permissive-validator", true)]
+    [InlineData("old-day", false)]
+    [InlineData("old-day", true)]
+    [InlineData("wrong-day-only", true)]
+    [InlineData("old-phase", true)]
+    [InlineData("wrong-state", false)]
+    [InlineData("wrong-flow", true)]
+    [InlineData("unknown-version", true)]
+    [InlineData("rng-behind", false)]
+    [InlineData("rng-absent", false)]
+    [InlineData("future-night", false)]
+    public void InvalidMorningCannotCreateOrOverwriteEvenWithPermissiveOwner(string problem, bool existing)
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = problem == "rng-absent" ? new SimWorldState() : CreateWorld();
+        if (existing)
+            Assert.True(slots.Create("farm-alpha", 1,
+                RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc), true).IsSuccess);
+        var free = FirstFreeTime();
+        var morning = MorningAfter(free);
+        var flow = problem switch
+        {
+            "old-day" => free,
+            "wrong-day-only" => MorningAfter(ToFreeTime(morning)),
+            "old-phase" => RunFlow.Apply(morning, RunFlowInput.PhaseBoundary(DayPhase.Inspection)).Snapshot,
+            "wrong-state" => RunFlow.Apply(morning, RunFlowInput.ForkZoneGathered()).Snapshot,
+            "wrong-flow" => RunFlow.Apply(morning, RunFlowInput.StageTransition(true)).Snapshot,
+            _ => morning
+        };
+        if (problem == "future-night")
+            new NightSaveStateSnapshot(10, DayPhase.Feeding, [25]).StoreIn(world);
+        else if (problem is "truncated" or "permissive-validator")
+            world.SetPrivateState(EscapeRunSnapshot.SectionKey, [1]);
+        else
+            new EscapeRunSnapshot(flow, problem == "rng-behind" ? [101L] : null).StoreIn(world);
+        if (problem == "unknown-version") world.SetPrivateState("escape.run.v2", [1]);
+        var bridge = new NightSaveStoreBridge(new NightSaveTransition(1, false), slots, world,
+            validateRunState: problem is "no-validator" or "truncated" ? null : _ => true);
+        AssertRejectedMorning(temp, bridge, problem == "wrong-flow"
+            ? RunFlow.Apply(free, RunFlowInput.SleepAccepted()).Snapshot : null);
+    }
+
+    [Theory]
+    [InlineData("drop-section")]
+    [InlineData("drop-attempt")]
+    [InlineData("bad-rng")]
+    [InlineData("corrupt")]
+    [InlineData("later-day")]
+    [InlineData("night-mismatch")]
+    [InlineData("unknown-version")]
+    [InlineData("earlier-stage")]
+    [InlineData("other-generation")]
+    [InlineData("no-validator")]
+    public void ExistingEscapeProgressCannotBeDiscardedOrBypassed(string problem)
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var old = CreateWorld();
+        var free = FirstFreeTime();
+        var morning = MorningAfter(free);
+        if (problem == "earlier-stage") free = RunFlow.Apply(free, RunFlowInput.StageTransition(true)).Snapshot;
+        if (problem == "other-generation") morning = MorningAfter(FirstFreeTime(2));
+        if (problem != "bad-rng") old.Rng!.Get("escape").NextUInt();
+        new EscapeRunSnapshot(problem == "later-day" ? morning : free, [101]).StoreIn(old);
+        if (problem == "corrupt") old.SetPrivateState(EscapeRunSnapshot.SectionKey, [1]);
+        if (problem == "unknown-version") old.SetPrivateState("escape.run.v2", [1]);
+        if (problem == "night-mismatch") new NightSaveStateSnapshot(1, DayPhase.Feeding, [10]).StoreIn(old);
+        Assert.True(slots.Create("farm-alpha", 1,
+            RunSaveSnapshot.Create(old, Layout, ContentVersion, GameVersion, CreatedUtc), true).IsSuccess);
+        var world = CreateWorld();
+        world.Rng!.Get("escape").NextUInt();
+        if (problem != "drop-section")
+            new EscapeRunSnapshot(morning, problem == "drop-attempt" ? [102L] : [101L]).StoreIn(world);
+        AssertRejectedMorning(temp, new NightSaveStoreBridge(new NightSaveTransition(1, false), slots, world,
+            validateRunState: problem == "no-validator" ? null : _ => true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProjectedMorningRestoresRealEscapeHistoryAndRng(bool stageBoundary)
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var world = CreateWorld(seed: 4);
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var returned = commit.Commit(FirstFreeTime(), 101);
+        Assert.Equal(EscapeAttemptOutcome.Returned, returned.Attempt?.Outcome);
+        var free = returned.Snapshot;
+        if (stageBoundary)
+        {
+            free = RunFlow.Apply(free, RunFlowInput.StageTransition(true)).Snapshot;
+            new EscapeRunSnapshot(free, commit.CommittedAttemptIds).StoreIn(world);
+            Assert.True(slots.Create("farm-alpha", 1,
+                RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc), true).IsSuccess);
+        }
+        var night = new NightSaveTransition(1, false);
+        var bridge = new NightSaveStoreBridge(night, slots, world,
+            validateRunState: s => EscapeRunSnapshot.Restore(s).CommittedAttemptIds.Contains(101));
+        new EscapeRunSnapshot(free, commit.CommittedAttemptIds).StoreIn(world);
+        AssertRejectedMorning(temp, bridge);
+        new EscapeRunSnapshot(MorningAfter(free), commit.CommittedAttemptIds).StoreIn(world);
+        var rng = world.Rng!.ExportState();
+        double[] fatigue = [95];
+        Assert.True(night.TrySleep(SleepUnlockTick, fatigue));
+        var writing = RunFlow.Apply(free, RunFlowInput.SleepAccepted()).Snapshot;
+        var saved = bridge.CommitFlowWrite(night.Pending!.Attempt, fatigue, CreateContext(), writing,
+            (id, success) => Assert.True(night.CompleteWrite(id, success)));
+        Assert.True(saved.NightConfirmed);
+        Assert.Equal((2, 35d), (night.Day, fatigue[0]));
+        var restored = CreateWorld(seed: 4);
+        var loaded = EscapeRunSnapshot.RestoreRunSave(slots.Read("farm-alpha", 1).Value, restored);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        var flow = loaded.Value.Run.Flow;
+        Assert.Equal((RunFlowState.StageDay, 2, DayPhase.Feeding, free.Stage, 1),
+            (flow.State, flow.Day, flow.Phase, flow.Stage, flow.Wariness));
+        Assert.Equal(2, NightSaveStateSnapshot.Restore(restored.Capture()).Day);
+        Assert.True(EscapeAttemptCommit.Restore(restored, loaded.Value.Run).Commit(flow, 101).IsDuplicate);
+        Assert.Equal(rng, restored.Rng!.ExportState());
+        Assert.Equal(rng, world.Rng.ExportState());
+
+        // The first projected save itself must remain writable after a reload.
+        new EscapeRunSnapshot(MorningAfter(ToFreeTime(flow)), loaded.Value.Run.CommittedAttemptIds).StoreIn(restored);
+        var resumed = new NightSaveStoreBridge(new NightSaveTransition(2, false), slots, restored,
+            validateRunState: s => EscapeRunSnapshot.Restore(s).CommittedAttemptIds.Contains(101));
+        Assert.True(resumed.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext()).NightConfirmed);
+        var again = EscapeRunSnapshot.RestoreRunSave(slots.Read("farm-alpha", 1).Value, CreateWorld(seed: 4));
+        Assert.True(again.IsSuccess);
+        Assert.Equal(3, again.Value.Run.Flow.Day);
+        Assert.Equal([101L], again.Value.Run.CommittedAttemptIds);
+    }
+
+    [Fact]
+    public void LegacyWorldWithoutEscapeOrRngStillSupportsConsecutiveNights()
+    {
+        using var temp = new TemporarySaveSlot();
+        var slots = new RunSaveFileSlots(temp.Directory.FullName);
+        var bridge = new NightSaveStoreBridge(new NightSaveTransition(1, false), slots, new SimWorldState());
+        double[] fatigue = [95];
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext()).NightConfirmed);
+        Assert.True(bridge.TrySleepAndStore(SleepUnlockTick, fatigue, CreateContext()).NightConfirmed);
+        var restored = new SimWorldState();
+        Assert.True(RunSaveSnapshot.Restore(slots.Read("farm-alpha", 1).Value, restored).IsSuccess);
+        Assert.Equal(3, NightSaveStateSnapshot.Restore(restored.Capture()).Day);
+    }
+
+    private static RunFlowSnapshot FirstFreeTime(int generation = 1)
+    {
+        var flow = RunFlow.Apply(RunFlow.Start(generation), RunFlowInput.LayoutAccepted()).Snapshot;
+        return ToFreeTime(RunFlow.Apply(flow, RunFlowInput.PrologueCompleted()).Snapshot);
+    }
+
+    private static RunFlowSnapshot ToFreeTime(RunFlowSnapshot flow)
+    {
         for (var phase = DayPhase.Inspection; phase <= DayPhase.FreeTime; phase++)
             flow = RunFlow.Apply(flow, RunFlowInput.PhaseBoundary(phase)).Snapshot;
         return flow;

@@ -239,9 +239,9 @@ namespace Sim.Core
         public SimWorldState World { get; }
         public double SleepRecovery { get; }
 
-        /// <param name="validateRunState">Optional owner check for additional run data in the
-        /// existing and staged snapshots. The caller stages a projected morning on a separate world.
-        /// An existing escape history cannot be overwritten without its owner's validation.</param>
+        /// <param name="validateRunState">Additional owner check for existing and staged snapshots.
+        /// Required when either contains escape history. The caller stages a projected morning
+        /// on a separate world. The bridge also validates the format, RNG and run progression.</param>
         public NightSaveStoreBridge(
             NightSaveTransition transition,
             RunSaveFileSlots slots,
@@ -410,7 +410,7 @@ namespace Sim.Core
                 }
             }
 
-            var writeResult = StoreMorning(pending, context, out var nextNightState);
+            var writeResult = StoreMorning(pending, context, flow, out var nextNightState);
             _lastProcessedAttempt = attempt;
             if (completeWrite == null)
                 Transition.CompleteWrite(attempt, writeResult.IsSuccess);
@@ -473,7 +473,7 @@ namespace Sim.Core
         }
 
         private SaveOperationResult<SaveEnvelope> StoreMorning(NightSave pending, RunSaveStoreContext context,
-            out NightSaveStateSnapshot? morning)
+            RunFlowSnapshot? writing, out NightSaveStateSnapshot? morning)
         {
             morning = null;
             if (RunScoringCalculator.IsDayLimitReached(Transition.Day) || pending.Day != Transition.Day + 1)
@@ -482,33 +482,39 @@ namespace Sim.Core
 
             var existing = Slots.Read(context.FarmId, context.RunOrdinal);
             bool create = existing.ErrorCode == SaveErrorCode.FileNotFound;
+            EscapeRunSnapshot? previous = null;
             if (!create)
             {
                 if (!existing.IsSuccess) return existing;
-                var validation = ValidateSlot(existing.Value, context);
+                var validation = ValidateSlot(existing.Value, context, out previous);
                 if (!validation.IsSuccess) return validation;
             }
 
+            // Check the source before replacing v1, so a stale transition cannot mask
+            // a newer morning even when the destination slot does not yet exist.
+            var source = World.Capture();
+            if (!TryReadPriorNight(source, out _))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The source night is invalid or ahead of this transition.");
             morning = NightSaveStateSnapshot.FromNightSave(pending);
             var stagedWorld = EmptyWorld();
-            stagedWorld.Apply(World.Capture());
+            stagedWorld.Apply(source);
             morning.StoreIn(stagedWorld);
-            var staged = stagedWorld.Capture();
-            if (!HasSupportedNightState(staged))
-                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
-                    "The staged night section is invalid or unsupported.");
-            if (!ValidRunState(staged))
-                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
-                    "The staged run state does not match the morning.");
             var envelope = RunSaveSnapshot.Create(stagedWorld, context.LayoutDescriptor,
                 context.ContentVersion, context.GameVersion, context.CreatedUtc);
+            if (!TryReadRun(envelope, stagedWorld.Capture(), morning, out var staged) ||
+                !PreservesProgress(previous, staged, writing))
+                return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
+                    "The staged run state does not preserve the run or match the morning.");
             return create
                 ? Slots.Create(context.FarmId, context.RunOrdinal, envelope, context.IsHost)
                 : Slots.Overwrite(context.FarmId, context.RunOrdinal, envelope, context.IsHost);
         }
 
-        private SaveOperationResult<SaveEnvelope> ValidateSlot(SaveEnvelope envelope, RunSaveStoreContext context)
+        private SaveOperationResult<SaveEnvelope> ValidateSlot(SaveEnvelope envelope, RunSaveStoreContext context,
+            out EscapeRunSnapshot? previous)
         {
+            previous = null;
             // A valid checksum does not imply that the payload or its night section can be loaded.
             var scratch = EmptyWorld();
             var restored = RunSaveSnapshot.Restore(envelope, scratch);
@@ -519,37 +525,51 @@ namespace Sim.Core
                     "Migrate the existing RunSave content before replacing it.");
 
             var snapshot = scratch.Capture();
-            foreach (var section in snapshot.PrivateState)
-            {
-                if (section.Key.StartsWith("escape.run.", StringComparison.Ordinal) && _validateRunState == null)
-                    return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
-                        "The existing escape history requires its run state validator.");
-            }
-            if (!HasSupportedNightState(snapshot))
+            if (!TryReadPriorNight(snapshot, out var night))
                 return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
-                    "The existing night section is invalid or unsupported.");
-            if (!ValidRunState(snapshot))
+                    "The slot night is invalid or already at or beyond the requested morning.");
+            if (!TryReadRun(envelope, snapshot, night, out previous))
                 return SaveOperationResult<SaveEnvelope>.Failure(SaveErrorCode.InvariantViolation,
                     "The existing run state cannot be restored.");
             return SaveOperationResult<SaveEnvelope>.Success(envelope);
         }
 
-        private static bool HasSupportedNightState(SimSnapshot snapshot)
+        private bool TryReadPriorNight(SimSnapshot snapshot, out NightSaveStateSnapshot? night)
         {
+            night = null;
             // Stage-boundary saves need not contain a night section. Check every version
             // even if a valid v1 was found first.
             foreach (var section in snapshot.PrivateState)
             {
                 if (!section.Key.StartsWith("night.save.", StringComparison.Ordinal)) continue;
-                if (section.Key != SectionKey || !NightSaveStateSnapshot.TryRestore(snapshot, out var night) ||
-                    night!.Phase != DayPhase.Feeding || night.Day < 1)
+                if (section.Key != SectionKey || !NightSaveStateSnapshot.TryRestore(snapshot, out night) ||
+                    night!.Phase != DayPhase.Feeding || night.Day < 1 || night.Day > Transition.Day)
                     return false;
             }
             return true;
         }
 
-        private bool ValidRunState(SimSnapshot snapshot)
+        private bool TryReadRun(SaveEnvelope envelope, SimSnapshot snapshot, NightSaveStateSnapshot? night,
+            out EscapeRunSnapshot? run)
         {
+            run = null;
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (!section.Key.StartsWith("escape.run.", StringComparison.Ordinal)) continue;
+                if (section.Key != EscapeRunSnapshot.SectionKey || _validateRunState == null || World.Rng == null)
+                    return false;
+
+                // The format owner checks canonical IDs and the minimum RNG draws in a scratch world.
+                var restored = EscapeRunSnapshot.RestoreRunSave(envelope, EmptyWorld());
+                if (!restored.IsSuccess) return false;
+                run = restored.Value.Run;
+                var flow = run.Flow;
+                if (flow.State != RunFlowState.StageDay) return false;
+                // A stage boundary without a night may legitimately be in a later phase.
+                if (night == null ? flow.Day > Transition.Day : flow.Day != night.Day || flow.Phase != night.Phase)
+                    return false;
+            }
+
             try
             {
                 return _validateRunState == null || _validateRunState(snapshot);
@@ -559,6 +579,28 @@ namespace Sim.Core
                 // Section decoders may throw on non-canonical data. Keep the old slot intact.
                 return false;
             }
+        }
+
+        private static bool PreservesProgress(EscapeRunSnapshot? previous, EscapeRunSnapshot? staged,
+            RunFlowSnapshot? writing)
+        {
+            if (staged == null) return previous == null && (writing == null || writing.Wariness == 0);
+            if (writing != null)
+            {
+                var projected = RunFlow.Apply(writing, RunFlowInput.SaveWritten());
+                if (!projected.Accepted || !projected.Snapshot.Serialize().AsSpan().SequenceEqual(staged.Flow.Serialize()))
+                    return false;
+            }
+            if (previous == null) return true;
+
+            // A valid standalone snapshot could still discard accepted crossings from this slot.
+            var before = previous.Flow;
+            var after = staged.Flow;
+            int added = staged.CommittedAttemptIds.Count - previous.CommittedAttemptIds.Count;
+            return before.Generation == after.Generation && before.KillTestNotCounted == after.KillTestNotCounted &&
+                after.Stage >= before.Stage && after.Wariness >= before.Wariness &&
+                after.Wariness - before.Wariness <= added &&
+                new HashSet<long>(staged.CommittedAttemptIds).IsSupersetOf(previous.CommittedAttemptIds);
         }
 
         private NightSaveStoreResult RejectedSleep() =>
