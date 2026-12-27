@@ -61,6 +61,8 @@ public class LobbyAdmissionTests
         foreach (int id in litter.FreePigIds)
             litter.Relay!.ReportPigDeath(id, 1);
         var result = Assert.Single(lobby.Tick(1, JoinUnsafeFlags.None));
+        Assert.False(result.SessionFull);
+        Assert.Equal(0, result.Decision.FreeSlots);
         Assert.Equal(SafeJoinReason.NoFreeSiblings, result.Decision.Reason);
         var next = lobby.Request(5, 2);
         Assert.False(next.SessionFull);
@@ -232,12 +234,58 @@ public class LobbyAdmissionTests
     public void CapacityTakenDuringWaitNeverReportsPhantomAdmission()
     {
         var (state, lobby) = Start(3);
-        lobby.Request(4, 1);
+        Assert.Equal(SafeJoinStatus.Waiting, lobby.Request(4, 1).Decision.Status);
         Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinGuest(5, 1).Outcome);
         Assert.Equal(0, state.JoinableSlots);
-        Assert.Equal(SafeJoinStatus.Rejected, Assert.Single(lobby.Tick(2, JoinUnsafeFlags.None)).Decision.Status);
+        var result = Assert.Single(lobby.Tick(2, JoinUnsafeFlags.None));
+        Assert.Equal(4UL, result.PeerId);
+        Assert.Equal(SafeJoinStatus.Rejected, result.Decision.Status);
+        Assert.Equal(5, result.Decision.FreeSlots);
+        Assert.Equal(SafeJoinReason.None, result.Decision.Reason);
+        Assert.True(result.SessionFull);
+        Assert.Equal(1L, result.Decision.WaitedTicks);
+        Assert.False(result.Decision.RequiresSiblingChoice);
+        Assert.True(lobby.Request(4, 2).SessionFull);
         Assert.False(state.Relay!.IsAwaitingChoice(4));
         Assert.Equal(0, lobby.PendingCount);
+    }
+
+    [Fact]
+    public void FifoAdmissionCanFillTheSessionBeforeTheNextDecision()
+    {
+        var (state, lobby) = Start(2);
+        lobby.Request(9, 1);
+        lobby.Request(7, 1);
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinGuest(5, 1).Outcome);
+
+        var batch = lobby.Tick(2, JoinUnsafeFlags.None);
+        Assert.Equal(2, batch.Count);
+        Assert.Equal((9UL, SafeJoinStatus.Admitted, false),
+            (batch[0].PeerId, batch[0].Decision.Status, batch[0].SessionFull));
+        Assert.Equal((7UL, SafeJoinStatus.Rejected, true),
+            (batch[1].PeerId, batch[1].Decision.Status, batch[1].SessionFull));
+        Assert.Equal(SafeJoinReason.None, batch[1].Decision.Reason);
+        Assert.All(batch, x => Assert.Equal(6, x.Decision.FreeSlots));
+        Assert.Equal((4, 0), (lobby.ConnectedCount, lobby.PendingCount));
+    }
+
+    [Fact]
+    public void LastSiblingClaimedInBatchIsNotASessionLimit()
+    {
+        var (state, lobby) = Start(2);
+        lobby.Request(9, 1);
+        lobby.Request(7, 1);
+        foreach (int id in state.FreePigIds.Skip(1))
+            state.Relay!.ReportPigDeath(id, 1);
+
+        var batch = lobby.Tick(2, JoinUnsafeFlags.None);
+        Assert.Equal(2, batch.Count);
+        Assert.Equal(SafeJoinStatus.Admitted, batch[0].Decision.Status);
+        Assert.Equal(SafeJoinStatus.Rejected, batch[1].Decision.Status);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, batch[1].Decision.Reason);
+        Assert.Equal(1, batch[1].Decision.FreeSlots);
+        Assert.False(batch[1].SessionFull);
+        Assert.Equal((3, 0), (lobby.ConnectedCount, lobby.PendingCount));
     }
 
     [Fact]

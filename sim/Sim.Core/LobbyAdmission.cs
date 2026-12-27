@@ -7,12 +7,15 @@ namespace Sim.Core
     /// <summary>Host-local capacity verdict. The wire reasons and NPC slot count stay unchanged.</summary>
     public readonly struct LobbyAdmissionResult
     {
+        public ulong PeerId { get; }
         public SafeJoinDecision Decision { get; }
         public bool SessionFull { get; }
 
-        internal LobbyAdmissionResult(SafeJoinDecision decision, bool sessionFull = false)
+        internal LobbyAdmissionResult(ulong peerId, SafeJoinDecision decision, int free, bool sessionFull = false)
         {
-            Decision = decision;
+            PeerId = peerId;
+            Decision = new SafeJoinDecision(decision.Status, sessionFull ? SafeJoinReason.None : decision.Reason,
+                free, decision.WaitedTicks, decision.RequiresSiblingChoice);
             SessionFull = sessionFull;
         }
     }
@@ -56,19 +59,22 @@ namespace Sim.Core
                 ConnectedCount + PendingCount >= LitterSpawn.MaxPlayers)
             {
                 // Refuse with zero admission capacity through the same monotonic gate clock.
-                _gate.Request(peerId, requestTick, 0);
-                return new LobbyAdmissionResult(new SafeJoinDecision(
-                    SafeJoinStatus.Rejected, SafeJoinReason.None, free, 0, false), sessionFull: true);
+                var rejected = _gate.Request(peerId, requestTick, 0);
+                return new LobbyAdmissionResult(peerId, rejected, free, sessionFull: true);
             }
 
             var decision = _litter.RequestLobbyJoin(_gate, peerId, requestTick, returningToLiveNpc);
-            return new LobbyAdmissionResult(WithFreeSlots(decision, free));
+            return new LobbyAdmissionResult(peerId, decision, free);
         }
 
-        public IReadOnlyList<SafeJoinResolution> Tick(long currentTick, JoinUnsafeFlags unsafeFlags)
+        public IReadOnlyList<LobbyAdmissionResult> Tick(long currentTick, JoinUnsafeFlags unsafeFlags)
         {
             // Keep the clock monotonic without scanning the litter on idle ticks.
-            if (PendingCount == 0) return _gate.Tick(currentTick, unsafeFlags, 0);
+            if (PendingCount == 0)
+            {
+                _gate.Tick(currentTick, unsafeFlags, 0);
+                return Array.Empty<LobbyAdmissionResult>();
+            }
 
             // The whole FIFO batch sees the lobby snapshot at tick start. JoinableSlots
             // already excludes pending choices. The gate spends this budget in order.
@@ -77,11 +83,18 @@ namespace Sim.Core
             if (!IsSeated(_hostPeerId))
                 capacity = Math.Min(capacity, Math.Max(0, LitterSpawn.MaxPlayers - ConnectedCount));
             var results = _gate.Tick(currentTick, unsafeFlags, capacity);
-            if (results.Count == 0) return results;
+            if (results.Count == 0) return Array.Empty<LobbyAdmissionResult>();
 
-            var displayed = new SafeJoinResolution[results.Count];
+            // The gate reports both capacity limits as NoFreeSiblings. Earlier FIFO
+            // admissions may have claimed the last seat during this very tick.
+            bool full = ConnectedCount >= LitterSpawn.MaxPlayers;
+            var displayed = new LobbyAdmissionResult[results.Count];
             for (int i = 0; i < results.Count; i++)
-                displayed[i] = new SafeJoinResolution(results[i].PeerId, WithFreeSlots(results[i].Decision, free));
+            {
+                var result = results[i];
+                displayed[i] = new LobbyAdmissionResult(result.PeerId, result.Decision, free,
+                    sessionFull: full && result.Decision.Reason == SafeJoinReason.NoFreeSiblings);
+            }
             return displayed;
         }
 
@@ -96,8 +109,5 @@ namespace Sim.Core
 
         private bool IsSeated(ulong peerId) =>
             _relay.IsAwaitingChoice(peerId) || _relay.GetControlledPigId(peerId).HasValue;
-
-        private static SafeJoinDecision WithFreeSlots(SafeJoinDecision decision, int free) =>
-            new SafeJoinDecision(decision.Status, decision.Reason, free, decision.WaitedTicks, decision.RequiresSiblingChoice);
     }
 }
