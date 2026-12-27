@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Sim.Core.Snapshot;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -19,6 +21,148 @@ public class LobbyAdmissionTests
     {
         Assert.True(lobby.Leave(peer));
         Assert.False(lobby.Leave(peer));
+    }
+
+    private sealed record Controller(int PlayerSlot, ControllerKind Kind) : IController
+    {
+        public void CollectCommands(long tick, CommandQueue queue) { }
+    }
+
+    private static PlayerLifecycle StartClip(LitterStartCommit state, ulong victim)
+    {
+        var relay = state.Relay!;
+        var world = new SimWorldState();
+        var assignments = new ControllerAssignments(world);
+        foreach (var pig in relay.Siblings)
+        {
+            world.AddPig(new PigSnapshot(pig.Id, Vector3.Zero, Vector3.Zero, pig.ControllerPeerId));
+            assignments.Bind(pig.Id, new Controller(pig.Id, ControllerKind.Ai));
+        }
+        var lifecycle = new PlayerLifecycle(relay, new SafeJoinGate(), new DeathClipTimeline(), assignments,
+            (pig, peer) => new Controller(pig, peer == 0 ? ControllerKind.Ai : ControllerKind.Remote));
+        var player = lifecycle.Register(victim, 0);
+        // Hand the existing relay seat to the lifecycle without leaving the session.
+        Assert.True(relay.DisconnectPlayer(victim));
+        Assert.Equal(SafeJoinStatus.Waiting, lifecycle.RequestJoin(victim, 3)!.Value.Status);
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig,
+            Assert.Single(lifecycle.ResolveJoins(3, JoinUnsafeFlags.None)).Decision.Reason);
+        Assert.Equal(PlayerLifecycleState.Controlling, player.State);
+        Assert.True(lifecycle.ReportDeath(victim, DeathCause.Crush, 10));
+        Assert.Equal(PlayerLifecycleState.DeathClip, player.State);
+        return lifecycle;
+    }
+
+    [Theory]
+    [InlineData(2, true, 25)]
+    [InlineData(5, false, 115)]
+    public void DeathClipCannotLetAFifthPlayerReclaimTheirPig(int victimId, bool skip, long finish)
+    {
+        var (state, lobby) = Start(4);
+        var relay = state.Relay!;
+        int previous = relay.GetControlledPigId(4)!.Value;
+        Drop(lobby, 4);
+        lobby.Request(5, 1);
+        Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(lobby.Tick(2, JoinUnsafeFlags.None)).Decision.Status);
+        Assert.True(relay.TrySelectSibling(5, state.FreePigIds.First(pig => pig != previous)));
+        ulong victim = (ulong)victimId;
+        var lifecycle = StartClip(state, victim);
+
+        var fifth = lobby.Request(4, 11, returningToLiveNpc: true);
+        Assert.Equal(SafeJoinStatus.Rejected, fifth.Decision.Status);
+        Assert.True(fifth.SessionFull);
+        Assert.Equal(4, fifth.Decision.FreeSlots);
+        Assert.Equal(4, lobby.ConnectedCount);
+        Assert.Null(relay.GetControlledPigId(4));
+        Assert.False(relay.IsAwaitingChoice(4));
+        Assert.True(lobby.Request(6, 12).SessionFull);
+        Assert.Equal(SafeJoinStatus.Rejected, lobby.Request(victim, 12, true).Decision.Status);
+        Assert.Equal(0, lobby.PendingCount);
+        Assert.Empty(lobby.Tick(12, JoinUnsafeFlags.DeathClip));
+
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, lifecycle.AdvanceDeathClip(victim, finish, skip));
+        Assert.Equal(4, lobby.ConnectedCount);
+        Assert.True(lobby.Request(4, finish, true).SessionFull);
+        int next = relay.Siblings.First(p => p.Id != previous && p.IsAlive && p.ControllerPeerId == 0).Id;
+        lifecycle.QueueChoice(victim, next, finish);
+        lifecycle.AdvanceChoices(finish, new Dictionary<int, Vector3>());
+        Assert.Equal(next, relay.GetControlledPigId(victim));
+        Assert.Equal(4, relay.Siblings.Count(p => p.ControllerPeerId != 0));
+        Assert.Equal(4, lobby.ConnectedCount);
+        Assert.Equal(0UL, relay.GetSibling(previous)!.ControllerPeerId);
+    }
+
+    [Fact]
+    public void ImmediateReturnKeepsItsSeatUntilActualDisconnectDuringClip()
+    {
+        var (state, lobby) = Start(4);
+        Drop(lobby, 4);
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig, lobby.Request(4, 1, true).Decision.Reason);
+        var lifecycle = StartClip(state, 4);
+        Assert.Equal(4, lobby.ConnectedCount);
+        Assert.True(lifecycle.Disconnect(4, 11));
+        Drop(lobby, 4);
+        Assert.Equal(3, lobby.ConnectedCount);
+        Assert.Equal(PlayerLifecycleEvent.None, lifecycle.AdvanceDeathClip(4, 115));
+        Assert.Equal(SafeJoinStatus.Waiting, lobby.Request(5, 115).Decision.Status);
+        Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(lobby.Tick(116, JoinUnsafeFlags.None)).Decision.Status);
+        Assert.Equal(4, lobby.ConnectedCount);
+    }
+
+    [Fact]
+    public void ClipEliminationDoesNotDisconnectOrRequeueTheGuest()
+    {
+        var (state, lobby) = Start(3);
+        var lifecycle = StartClip(state, 2);
+        foreach (int id in state.FreePigIds)
+            state.Relay!.ReportPigDeath(id, 11);
+        Assert.Equal(PlayerLifecycleEvent.Eliminated, lifecycle.AdvanceDeathClip(2, 115));
+        Assert.Equal(3, lobby.ConnectedCount);
+        Assert.Equal(SafeJoinReason.NoFreeSiblings, lobby.Request(4, 115).Decision.Reason);
+        Drop(lobby, 3);
+        Assert.Equal(1, state.LobbyFreeSlots);
+        Assert.Equal(SafeJoinStatus.Rejected, lobby.Request(2, 116, true).Decision.Status);
+        Assert.Equal((2, 0), (lobby.ConnectedCount, lobby.PendingCount));
+        Assert.Equal(SafeJoinReason.ReturningToOwnPig, lobby.Request(3, 116, true).Decision.Reason);
+        Assert.Equal(3, lobby.ConnectedCount);
+    }
+
+    [Fact]
+    public void TwoClipsKeepBothSeatsUntilOneGuestDisconnectsDuringChoice()
+    {
+        var (state, lobby) = Start(4);
+        var first = StartClip(state, 2);
+        var second = StartClip(state, 3);
+        Assert.Equal((4, 2), (lobby.ConnectedCount, state.OccupiedSeats));
+        Assert.True(lobby.Request(5, 11).SessionFull);
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, first.AdvanceDeathClip(2, 25, skip: true));
+        Assert.True(lobby.Request(5, 25).SessionFull);
+        Assert.True(first.Disconnect(2, 26));
+        Drop(lobby, 2);
+        Assert.Equal(SafeJoinStatus.Waiting, lobby.Request(5, 26).Decision.Status);
+        Assert.True(lobby.Request(6, 26).SessionFull);
+        Assert.Equal(PlayerLifecycleEvent.ChoosingSibling, second.AdvanceDeathClip(3, 27, skip: true));
+        Assert.Equal(SafeJoinStatus.Admitted, Assert.Single(lobby.Tick(27, JoinUnsafeFlags.None)).Decision.Status);
+        Assert.Equal((4, 4), (lobby.ConnectedCount, state.OccupiedSeats));
+    }
+
+    [Fact]
+    public void FifoBudgetIncludesClipAndAnExternalSeatClaim()
+    {
+        var (state, lobby) = Start(2);
+        StartClip(state, 2);
+        lobby.Request(9, 11);
+        lobby.Request(7, 11);
+        Assert.Empty(lobby.Tick(12, JoinUnsafeFlags.DeathClip));
+        Assert.Equal(JoinOutcome.AwaitingChoice, state.JoinGuest(5, 12).Outcome);
+        var batch = lobby.Tick(14, JoinUnsafeFlags.DeathClip);
+        Assert.Equal(new ulong[] { 9, 7 }, batch.Select(x => x.PeerId));
+        Assert.Equal(SafeJoinReason.Timeout, batch[0].Decision.Reason);
+        Assert.Equal(SafeJoinStatus.Admitted, batch[0].Decision.Status);
+        Assert.Equal(SafeJoinStatus.Rejected, batch[1].Decision.Status);
+        Assert.True(batch[1].SessionFull);
+        Assert.All(batch, x => Assert.Equal(6, x.Decision.FreeSlots));
+        Assert.Equal((4, 0), (lobby.ConnectedCount, lobby.PendingCount));
+        Assert.False(state.Relay!.IsAwaitingChoice(7));
     }
 
     [Theory]

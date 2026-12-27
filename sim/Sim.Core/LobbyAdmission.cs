@@ -22,8 +22,8 @@ namespace Sim.Core
 
     /// <summary>
     /// One queue per committed litter, driven serially on the host simulation thread.
-    /// Route requests through this queue. Admission claims a seat in the shared relay
-    /// before the guest can select a sibling. Leave also releases that claim.
+    /// Route all joins through this queue and call Leave on actual disconnect, even
+    /// when PlayerLifecycle has already released the guest's relay controller.
     /// </summary>
     public sealed class LobbyAdmission
     {
@@ -31,9 +31,20 @@ namespace Sim.Core
         private readonly LitterRelayState _relay;
         private readonly ulong _hostPeerId;
         private readonly SafeJoinGate _gate;
+        private readonly HashSet<ulong> _connected = new HashSet<ulong>();
 
-        // The host remains in the session even if eliminated from the litter.
-        public int ConnectedCount => _litter.OccupiedSeats + (IsSeated(_hostPeerId) ? 0 : 1);
+        public int ConnectedCount
+        {
+            get
+            {
+                // Include seats claimed directly in the shared litter. A connected peer
+                // without a relay seat (DeathClip or elimination) still counts exactly once.
+                int count = _litter.OccupiedSeats;
+                foreach (ulong peer in _connected)
+                    if (!IsSeated(peer)) count++;
+                return count;
+            }
+        }
         public int PendingCount => _gate.PendingCount;
 
         public LobbyAdmission(LitterStartCommit litter, ulong hostPeerId,
@@ -47,15 +58,28 @@ namespace Sim.Core
 
             _hostPeerId = hostPeerId;
             _gate = new SafeJoinGate(maxWaitTicks, timeoutPolicy);
+            foreach (var assignment in litter.ActiveAssignments)
+                _connected.Add(assignment.PeerId);
         }
 
         public LobbyAdmissionResult Request(ulong peerId, long requestTick, bool returningToLiveNpc = false)
         {
             if (peerId == 0) throw new ArgumentOutOfRangeException(nameof(peerId));
             int free = _litter.LobbyFreeSlots;
+            bool seated = IsSeated(peerId);
+            if (!seated && _connected.Contains(peerId))
+            {
+                // The lifecycle owns the transition after death. A retry must not
+                // open a second choice, enqueue the victim or bypass elimination.
+                var rejected = _gate.Request(peerId, requestTick, 0);
+                if (free > 0)
+                    rejected = new SafeJoinDecision(SafeJoinStatus.Rejected, SafeJoinReason.None, free, 0, false);
+                return new LobbyAdmissionResult(peerId, rejected, free);
+            }
+
             // A retry keeps the original queue position and deadline. An admitted peer
             // awaiting choice already occupies a seat in the relay.
-            if (!IsSeated(peerId) && !_gate.IsPending(peerId) &&
+            if (!seated && !_gate.IsPending(peerId) &&
                 ConnectedCount + PendingCount >= LitterSpawn.MaxPlayers)
             {
                 // Refuse with zero admission capacity through the same monotonic gate clock.
@@ -64,6 +88,7 @@ namespace Sim.Core
             }
 
             var decision = _litter.RequestLobbyJoin(_gate, peerId, requestTick, returningToLiveNpc);
+            if (decision.Status == SafeJoinStatus.Admitted) _connected.Add(peerId);
             return new LobbyAdmissionResult(peerId, decision, free);
         }
 
@@ -79,9 +104,7 @@ namespace Sim.Core
             // The whole FIFO batch sees the lobby snapshot at tick start. JoinableSlots
             // already excludes pending choices. The gate spends this budget in order.
             int free = _litter.LobbyFreeSlots;
-            int capacity = _litter.JoinableSlots;
-            if (!IsSeated(_hostPeerId))
-                capacity = Math.Min(capacity, Math.Max(0, LitterSpawn.MaxPlayers - ConnectedCount));
+            int capacity = Math.Min(_litter.JoinableSlots, Math.Max(0, LitterSpawn.MaxPlayers - ConnectedCount));
             var results = _gate.Tick(currentTick, unsafeFlags, capacity);
             if (results.Count == 0) return Array.Empty<LobbyAdmissionResult>();
 
@@ -92,6 +115,7 @@ namespace Sim.Core
             for (int i = 0; i < results.Count; i++)
             {
                 var result = results[i];
+                if (result.Decision.Status == SafeJoinStatus.Admitted) _connected.Add(result.PeerId);
                 displayed[i] = new LobbyAdmissionResult(result.PeerId, result.Decision, free,
                     sessionFull: full && result.Decision.Reason == SafeJoinReason.NoFreeSiblings);
             }
@@ -104,7 +128,8 @@ namespace Sim.Core
         {
             if (peerId == _hostPeerId) return false;
             bool cancelled = Cancel(peerId);
-            return _relay.DisconnectPlayer(peerId) || cancelled;
+            bool connected = _connected.Remove(peerId);
+            return _relay.DisconnectPlayer(peerId) || connected || cancelled;
         }
 
         private bool IsSeated(ulong peerId) =>
