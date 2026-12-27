@@ -1,0 +1,1587 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c",
+  "date": "2026-12-26",
+  "started_at": "2026-12-26T23:43:33.640339+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "xhigh",
+  "tasks": [
+    {
+      "at": "2026-12-26T23:44:16.932989+00:00",
+      "task_id": "ops-series-prep",
+      "title": "Подготовка общего журнала M3 и брифа серии #1445, #1446, #1448",
+      "summary": "Проверены лимиты, профиль, защита, опись, доступность Flow и ресурсы. Подготовлен приватный бриф со ссылками на критерии и QA. В локальной выборке Flow нет текущих статусов #1444 и #1447. Доставка отложена.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:0:0",
+          "at": "2026-12-26T23:44:16.932989+00:00",
+          "role": "ops",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 95,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "whoami",
+          "origin": "external"
+        },
+        {
+          "name": "contributor",
+          "origin": "external"
+        },
+        {
+          "name": "merge_inventory",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slots",
+          "origin": "external"
+        },
+        {
+          "name": "unity_slot",
+          "origin": "external"
+        },
+        {
+          "name": "dev_analytics",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "df",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-26T23:48:45.750714+00:00",
+      "task_id": "QA-1451-FLOW-POSTMERGE",
+      "title": "Диагностика Flow после слияния #1477 и проверка интеграции #1451",
+      "summary": "Подтверждены merge 52b95870 и последующий review changes на baeddfed без причины. Новый PR для привязанной задачи исключён правилами Flow 1.6.3. Требуется сверка с оператором. Проверены границы запуска и #1361, состояния #1444 и #1447. Переходов нет.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:1:0",
+          "at": "2026-12-26T23:48:45.750714+00:00",
+          "role": "ops",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 190,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "whoami.py",
+          "origin": "home"
+        },
+        {
+          "name": "contributor.py",
+          "origin": "home"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "merge_inventory.py",
+          "origin": "external"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-26T23:55:03.137288+00:00",
+      "task_id": "QA-1361-1350-1360-RESUME",
+      "title": "Проверка допуска гостей после загрузки помёта",
+      "summary": "Приватная сборка bbd22eea + 3bb64314 + 8c8e848c. dotnet test 7/7, код 0. С текущим составом пятый отклонён. Контроль со старым составом воспроизводит недоучёт гостя, ожидающего выбора. HostSessionLoop проверен отдельно.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:2:0",
+          "at": "2026-12-26T23:55:03.137288+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 202,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:09:44.061329+00:00",
+      "task_id": "M3-SIM-NIGHT-STORE",
+      "title": "#1446 Проверка ночной записи RunSave и однократного подтверждения",
+      "summary": "Refs #1446, PR #1522, 90a478d13d74abe180d696ac0a4ae6cccd513a88. Flow review. .NET 2212 и 2 Skip, профиль 24, Python 91, Unity 92/40 и build pass. Проверены обе версии отчёта и байты. Остаётся подключение общего утра #1351 и единственного владельца завершения #1444.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:3:0",
+          "at": "2026-12-27T00:09:44.061329+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 1090,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "unity",
+          "origin": "external"
+        },
+        {
+          "name": "tools/flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/checks/unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/checks/unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "T3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T00:11:38.081847+00:00",
+      "task_id": "M3-SIM-SLEEP-GATE",
+      "title": "Допуск ко сну и однократная выдача решения хосту (#1445)",
+      "summary": "Refs #1445, PR #1523, fef16d6ec9254535b69b89cc72250709be039b32, Flow review. Git/meta, .NET 35/35 и 2223 + 2 skip, Python 91/91, Unity 92/92 и 40/40 + build, privacy, validate и cmp прошли. Отдельно 8/8, четыре отрицательные пробы на старых #1444/#1446 воспроизвели повтор и двойное завершение. Сверить #1445/#1466 при восстановлении доступа.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:4:0",
+          "at": "2026-12-27T00:11:38.081847+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 869,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy",
+          "origin": "external"
+        },
+        {
+          "name": "T3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T00:16:23.923159+00:00",
+      "task_id": "M3-SIM-NIGHT-STORE-QA-1522",
+      "title": "Проверка шести сценариев ночного сохранения #1446",
+      "summary": "PR #1522 90a478d1 вместе с c414eb7d и cbb62d42. Исходные вызовы 6 падений, поддержанные 6/6, контроль 9/9. Три отрицательных контроля показали риск передачи вчерашней секции без проекции. Потребитель в хосте не найден.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:5:0",
+          "at": "2026-12-27T00:16:23.923159+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 300,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:17:27.109827+00:00",
+      "task_id": "QA-1523-1522-SLEEP-CHAIN",
+      "title": "QA #1445 и #1446 с опубликованной веткой #1444",
+      "summary": "Изолированная сборка 52b95870 + fef16d6e + 90a478d1 + c414eb7d. Узкий dotnet 68/68 штатных, 4/8 интеграционных. Retry и две ночи через CommitFlowWrite прошли. Повтор одного голосования после смены состава и при смешении режимов повторно подтверждает ночь. Проверка API, хост не подключён.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:6:0",
+          "at": "2026-12-27T00:17:27.109827+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 290,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 4,
+        "suites_passed": 2,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T00:20:59.142916+00:00",
+      "task_id": "qa-1513-1516-1517-52b95870",
+      "title": "Проверка совместимости трёх веток M3",
+      "summary": "main 52b95870 + c9c3ed90, 8c8e848c, 3bb64314 через git archive, DOTNET_PROCESSOR_COUNT=2, dotnet test 50/50 код 0. В review, для hosted gate требуется синхронизация через rework.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:7:0",
+          "at": "2026-12-27T00:20:59.142916+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 115,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:22:59.867238+00:00",
+      "task_id": "M3-SIM-NIGHT-STORE-REPLAY-1522",
+      "title": "Проверка повторной доставки решения сна после submit #1446",
+      "summary": "На 90a478d13d74abe180d696ac0a4ae6cccd513a88 четыре повтора подтверждены без соседних PR, 26/30, код 1. Общая обвязка 68/68 и 4/8, код 1 дважды. В начале PR #1522 опубликовано предупреждение, валидаторы и cmp прошли. Flow review требует независимого changes, исправление заблокировано. Код не менялся.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:8:0",
+          "at": "2026-12-27T00:22:59.867238+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 251,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        },
+        {
+          "name": "validate",
+          "origin": "external"
+        },
+        {
+          "name": "cmp",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 4,
+        "suites_passed": 2,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T00:26:13.012788+00:00",
+      "task_id": "FLOW-GATE-1513-1516-1517",
+      "title": "Проверить приёмку трёх Sim PR при изменении main",
+      "summary": "Сверены Flow 1.6.3 и 1.6.4, collector, Git-деревья и статусы. На 1aee7f0984164b876685202f0fd5bb98ca4e2edb новые изменения sim требуют синхронизации. Обновлены только Verification #1513, #1516, #1517. Архивы проверены двумя валидаторами и cmp. 50/50 — прежний целевой прогон на 52b95870. Тесты заново не запускались, Flow не изменялся.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:9:0",
+          "at": "2026-12-27T00:26:13.012788+00:00",
+          "role": "build-runner",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 230,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "build-runner",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "whoami.py",
+          "origin": "home"
+        },
+        {
+          "name": "contributor.py",
+          "origin": "home"
+        },
+        {
+          "name": "merge_inventory.py",
+          "origin": "external"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        },
+        {
+          "name": "validate",
+          "origin": "external"
+        },
+        {
+          "name": "diff",
+          "origin": "external"
+        },
+        {
+          "name": "cmp",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:28:10.355775+00:00",
+      "task_id": "ops-flow-1aee7f09-002735",
+      "title": "Сверка Flow и main после слияния #1347",
+      "summary": "Один снимок Flow, ready 0, четыре возврата для сверки замечаний, #1451 и #1347 уже в main. Без переходов, тестов и публикаций.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:10:0",
+          "at": "2026-12-27T00:28:10.355775+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 75,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "df",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:33:41.126976+00:00",
+      "task_id": "1351-qa-legal-escape-rng",
+      "title": "Граничные состояния RNG побега и истории попыток #1351",
+      "summary": "Временная копия 1aee7f0 с патчем cbb62d4. Узкие xUnit 31/31. Отдельно воспроизведён P1 частичного отката escape на seed 329 с двумя возвратами. Переданы ограничения проверки и риск ложных отказов.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:11:0",
+          "at": "2026-12-27T00:33:41.126976+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 226,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "rg",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "install-agent-guards",
+          "origin": "home"
+        },
+        {
+          "name": "dev_analytics.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 2,
+        "suites_passed": 1,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-27T00:33:46.618517+00:00",
+      "task_id": "M3-SIM-HOST-DAYCLOCK-BIND",
+      "title": "Часы хоста и единственный владелец голосования #1448",
+      "summary": "PR #1524 Refs #1448, 44a8d83c9a62de504eb4c4d1543c7daf92e12523, Flow review. Пауза, события фаз, шаг развилки без второго продвижения. .NET 2228 прошли, 2 пропущены, профиль 17/17, с #1447 и #1445 изолированно 63/63 и 77/77. Unity pass 92+40 и build, архив проверен. Нужна проверка игрового цикла после интеграции.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:12:0",
+          "at": "2026-12-27T00:33:46.618517+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 1349,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        },
+        {
+          "name": "log_session",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy",
+          "origin": "external"
+        },
+        {
+          "name": "T3",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2026-12-27T00:46:07.057534+00:00",
+      "task_id": "M3-SIM-ESCAPE-RESUME",
+      "title": "Повторная сдача #1351 после проверки отката RNG побега",
+      "summary": "PR #1519, 75fa213e. До замены мира отклоняются состояния escape с недостаточным числом бросков. Воспроизведён и устранён откат на seed 4 и 329. .NET 2236 пройдено, 2 пропуска. Python 91/91. Unity 92/92 и 40/40, сборка успешна. Публичный архив сверен, Flow review.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-26_o-e-lytvynskyi_M3_ce607c:13:0",
+          "at": "2026-12-27T00:46:07.057534+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 988,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "T3",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "codex",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-26",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": [
+        {
+          "day": "2026-12-22",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 401277,
+          "cached": 332544,
+          "output": 12186,
+          "priced": 3,
+          "micro_usd": 438870,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 1797648,
+          "cached": 1616567,
+          "output": 38845,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 252941,
+          "cached": 195747,
+          "output": 3544,
+          "priced": 2,
+          "micro_usd": 9449,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-hydrogen",
+          "turns": 17,
+          "complete": 7,
+          "partial": 0,
+          "input": 632537,
+          "cached": 485017,
+          "output": 12088,
+          "priced": 7,
+          "micro_usd": 348316,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 40,
+          "complete": 40,
+          "partial": 0,
+          "input": 21088259,
+          "cached": 20124023,
+          "output": 226262,
+          "priced": 40,
+          "micro_usd": 9305240,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-haiku-5-5",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 1032381,
+          "cached": 842675,
+          "output": 14024,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-5",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 3011285,
+          "cached": 2792966,
+          "output": 32080,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-6",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 9142150,
+          "cached": 8771586,
+          "output": 59192,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 11,
+          "complete": 11,
+          "partial": 0,
+          "input": 1633295,
+          "cached": 1304157,
+          "output": 21081,
+          "priced": 11,
+          "micro_usd": 56497,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 5,
+          "complete": 4,
+          "partial": 1,
+          "input": 650943,
+          "cached": 542857,
+          "output": 8931,
+          "priced": 5,
+          "micro_usd": 179884,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 23,
+          "complete": 22,
+          "partial": 1,
+          "input": 22512915,
+          "cached": 21730933,
+          "output": 85850,
+          "priced": 23,
+          "micro_usd": 18382230,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-24",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 314943,
+          "cached": 264718,
+          "output": 9880,
+          "priced": 2,
+          "micro_usd": 338583,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-25",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 8466181,
+          "cached": 8167153,
+          "output": 62805,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 738642,
+          "cached": 662559,
+          "output": 18806,
+          "priced": 1,
+          "micro_usd": 609723,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 48,
+          "complete": 48,
+          "partial": 0,
+          "input": 19789658,
+          "cached": 18039667,
+          "output": 149238,
+          "priced": 48,
+          "micro_usd": 3398162,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 247,
+          "complete": 246,
+          "partial": 1,
+          "input": 312798243,
+          "cached": 304568500,
+          "output": 1225974,
+          "priced": 247,
+          "micro_usd": 236704309,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 215589,
+          "cached": 170173,
+          "output": 1921,
+          "priced": 1,
+          "micro_usd": 63530,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 28,
+          "complete": 28,
+          "partial": 0,
+          "input": 30213912,
+          "cached": 29337358,
+          "output": 123863,
+          "priced": 28,
+          "micro_usd": 23701897,
+          "codex_log": 0,
+          "pi_log": 0
+        }
+      ]
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-27T00:48:25.045212+00:00"
+}
