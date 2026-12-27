@@ -36,6 +36,39 @@ namespace Sim.Core
             return clock.Step(input.Mode, input.OverlayOpen, ticks);
         }
 
+        /// <summary>
+        /// Advances the host and records farm events from the first running step of each day.
+        /// Reuse the same ledger across steps. For a vote owned by another coordinator, construct
+        /// the clock without a vote session and pass e.g. tick => fork.Step(tick). The owner
+        /// receives the absolute tick once per advancing step, never on pause or a zero-tick poll.
+        /// Read that vote from its owner. Its errors propagate after the host step has committed.
+        /// </summary>
+        public static HostDayClockStepResult StepAndCommit(
+            this HostDayClock clock, PauseInput input, PhaseEventCommit events, string stage, int playerCount,
+            long ticks = 1, Action<long>? advanceVoteOwner = null)
+        {
+            if (clock == null) throw new ArgumentNullException(nameof(clock));
+            if (events == null) throw new ArgumentNullException(nameof(events));
+            if (string.IsNullOrEmpty(stage)) throw new ArgumentException("Stage must be non-empty.", nameof(stage));
+            if (clock.VoteSession != null && advanceVoteOwner != null)
+                throw new InvalidOperationException("Choose either the clock or an external vote owner.");
+
+            bool running = HostDayClock.IsDayClockRunningState(clock.Flow.State);
+            bool startsDay = running && clock.ElapsedDayTicks == 0;
+            if (running && !startsDay && events.Day != clock.Flow.Day)
+                throw new InvalidOperationException("The event ledger must be open for the current day.");
+
+            var step = clock.Step(input, ticks);
+            if (step.AdvancedTicks == 0) return step;
+
+            var mode = input.Mode == PlayMode.Solo ? StageEventPlayMode.Solo : StageEventPlayMode.Coop;
+            if (startsDay)
+                events.BeginDay(step.Flow.Day, input.Tick, stage, playerCount, mode);
+            events.Commit(step, stage, playerCount, mode);
+            advanceVoteOwner?.Invoke(step.TotalTicks);
+            return step;
+        }
+
         private static long DurationTicks(double seconds, string name)
         {
             // Reject non-finite and out-of-range values before SimTick's floating-point cast.
