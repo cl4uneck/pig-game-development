@@ -49,6 +49,10 @@ namespace Sim.Core
         private readonly long _slowCountdownTicks;
         private readonly long _unanimousCountdownTicks;
 
+        private HostDayClock? _host;
+        private int _generation;
+        private int _day;
+        private long _openedAtTick;
         private bool _decisionConsumed;
 
         public SleepSessionMode Mode { get; }
@@ -56,7 +60,8 @@ namespace Sim.Core
         public long SleepUnlockTicks { get; }
         public long ElapsedDayTicks { get; private set; }
         public DayPhaseState DayPhaseState => _dayClock.GetState(ElapsedDayTicks);
-        public bool CanLieDown => DayPhaseState.CanSleep;
+        public bool CanLieDown => DayPhaseState.CanSleep && (_host == null ||
+            (ElapsedDayTicks == _host.ElapsedDayTicks && HostAllowsSleep(_host)));
         public VoteCountdownMode CountdownMode { get; private set; } = VoteCountdownMode.None;
         public long RemainingCountdownTicks { get; private set; }
         public int MinimumYes { get; }
@@ -119,6 +124,26 @@ namespace Sim.Core
                 DefaultMinimumYes,
                 elapsedDayTicks);
         }
+
+        /// <summary>
+        /// Bind one gate to one host day. Advance it to the host's elapsed day ticks before
+        /// handling commands. The host's run clock identifies the vote across day resets.
+        /// </summary>
+        public static SleepEligibilityGate CreateForHost(SleepSessionMode mode, HostDayClock host)
+        {
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            var gate = CreateDefault(mode, host.ElapsedDayTicks);
+            gate._host = host;
+            gate._generation = host.Flow.Generation;
+            gate._day = host.Flow.Day;
+            return gate;
+        }
+
+        private bool IsCurrentDay(HostDayClock host) =>
+            host.Flow.Generation == _generation && host.Flow.Day == _day;
+
+        private bool HostAllowsSleep(HostDayClock host) =>
+            IsCurrentDay(host) && RunFlow.Apply(host.Flow, RunFlowInput.SleepAccepted()).Accepted;
 
         public int EligibleVoterCount
         {
@@ -229,7 +254,8 @@ namespace Sim.Core
         {
             PlayerState? player = FindActiveVoter(slot);
             if (player == null) return SleepActionResult.Rejected;
-            if (!CanLieDown) return SleepActionResult.TooEarly;
+            if (!DayPhaseState.CanSleep) return SleepActionResult.TooEarly;
+            if (!CanLieDown) return SleepActionResult.Rejected;
 
             if (Mode == SleepSessionMode.Solo)
             {
@@ -287,6 +313,13 @@ namespace Sim.Core
             if (targetDayTicks < 0) throw new ArgumentOutOfRangeException(nameof(targetDayTicks));
             if (Status == SleepSessionStatus.Asleep || targetDayTicks <= ElapsedDayTicks) return Status;
 
+            if (_host != null && targetDayTicks > _host.ElapsedDayTicks)
+                throw new ArgumentOutOfRangeException(nameof(targetDayTicks), "Cannot advance ahead of the host.");
+
+            // The day clock can keep running through a death tag or a fork vote.
+            if (Status == SleepSessionStatus.Voting && _host != null && !HostAllowsSleep(_host))
+                CloseVote();
+
             if (Status == SleepSessionStatus.Day)
             {
                 ElapsedDayTicks = targetDayTicks;
@@ -319,18 +352,39 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Lets the host take the sleep decision once per day session. Status stays Asleep for
-        /// observers. The host owns any write retries after taking the decision.
+        /// Applies SleepAccepted to the bound host exactly once. On success the host is already
+        /// in NightWrite. Forward the returned vote to the writer and let it own write retries.
+        /// A rejected transition cancels the attempt so players can make a fresh decision.
         /// </summary>
-        public bool TryConsumeSleepDecision()
+        public bool TryConsumeSleepDecision(out VoteSnapshot? vote)
         {
+            vote = null;
+            if (_host == null)
+                throw new InvalidOperationException("Use CreateForHost to deliver a sleep decision.");
             if (Status != SleepSessionStatus.Asleep || _decisionConsumed) return false;
+
+            if (!IsCurrentDay(_host) || !_host.Apply(RunFlowInput.SleepAccepted()).Accepted)
+            {
+                CloseVote();
+                return false;
+            }
+
             _decisionConsumed = true;
+            if (Mode == SleepSessionMode.Online)
+            {
+                int pool = VotingPoolCount;
+                int eligible = EligibleVoterCount;
+                int yes = YesCount;
+                int no = NoCount;
+                vote = new VoteSnapshot(VoteStatus.Passed,
+                    new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget),
+                    CountdownMode, 0, eligible, pool, yes, no, pool - yes - no, eligible - pool, _openedAtTick);
+            }
             return true;
         }
 
         /// <summary>
-        /// Platform-stable FNV-1a 64-bit hash of configuration, tick, gate status, countdown, and roster/votes.
+        /// Hash shared by host and observers. Delivery bookkeeping belongs to the host only.
         /// </summary>
         public ulong ComputeHash()
         {
@@ -355,7 +409,6 @@ namespace Sim.Core
 
             hash = HashInt64(ElapsedDayTicks, buf, hash);
             hash = HashInt64(RemainingCountdownTicks, buf, hash);
-            hash = HashInt64(_decisionConsumed ? 1 : 0, buf, hash);
 
             DayPhaseState phaseState = DayPhaseState;
             BinaryPrimitives.WriteInt32LittleEndian(buf, (int)phaseState.Phase);
@@ -439,6 +492,7 @@ namespace Sim.Core
 
         private void OpenVote()
         {
+            _openedAtTick = _host?.TotalTicks ?? ElapsedDayTicks;
             Status = SleepSessionStatus.Voting;
             CountdownMode = VoteCountdownMode.None;
             RemainingCountdownTicks = 0;
@@ -459,6 +513,7 @@ namespace Sim.Core
             {
                 player.Choice = VoteChoice.None;
                 player.Abstained = false;
+                player.Asleep = false;
             }
         }
 

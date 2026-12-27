@@ -558,6 +558,213 @@ public class SleepEligibilityGateTests
         Assert.Throws<InvalidOperationException>(() => gate.SetPlayer(0, isNpc: false, active: false));
     }
 
+    private static HostDayClock FreeTime(int day = 1, long? elapsed = null)
+    {
+        long ticks = elapsed ?? UnlockTicks + 1;
+        var flow = new RunFlowSnapshot(RunFlowState.StageDay, 1, 1, day, DayPhase.FreeTime,
+            0, false, false, null);
+        return new HostDayClock(new DayPhaseClock(FeedingTicks, InspectionTicks, FreedomTicks, CleaningTicks),
+            new SimTick(ticks), flow, initialElapsedDayTicks: ticks);
+    }
+
+    private static SleepEligibilityGate HostGate(HostDayClock clock, SleepSessionMode mode)
+    {
+        var gate = SleepEligibilityGate.CreateForHost(mode, clock);
+        gate.SetPlayer(0, isNpc: false);
+        if (mode == SleepSessionMode.Online) gate.SetPlayer(1, isNpc: false);
+        return gate;
+    }
+
+    [Theory]
+    [InlineData(SleepSessionMode.Solo)]
+    [InlineData(SleepSessionMode.Online)]
+    public void Day179CanSleepButDay180RemainsPlayable(SleepSessionMode mode)
+    {
+        var clock = FreeTime(RunScoringCalculator.MaxFarmDays - 1);
+        var lastNight = HostGate(clock, SleepSessionMode.Solo);
+        Assert.Equal(SleepActionResult.Slept, lastNight.LieDown(0));
+        Assert.True(lastNight.TryConsumeSleepDecision(out _));
+        Assert.True(clock.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.Equal(180, clock.Flow.Day);
+        clock.Step(PlayMode.OnlineHost, false, UnlockTicks);
+        Assert.True(clock.CanSleep); // The phase alone permits sleep.
+        var gate = HostGate(clock, mode);
+        ulong before = clock.ComputeHash();
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(0));
+        Assert.False(gate.CanLieDown);
+        Assert.False(gate.TryConsumeSleepDecision(out _));
+        Assert.Equal(before, clock.ComputeHash());
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.False(gate.IsAsleep(0));
+        Assert.Equal(SleepActionResult.DayContinues, gate.StandUp(0));
+        clock.Step(PlayMode.OnlineHost, false);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(UnlockTicks + 1, gate.ElapsedDayTicks);
+    }
+
+    [Theory]
+    [InlineData(true, SleepSessionMode.Solo)]
+    [InlineData(false, SleepSessionMode.Solo)]
+    [InlineData(true, SleepSessionMode.Online)]
+    [InlineData(false, SleepSessionMode.Online)]
+    public void FlowChangesBeforeDelivery_WakesRosterAndAllowsFreshDecision(bool fork, SleepSessionMode mode)
+    {
+        var clock = FreeTime();
+        var gate = HostGate(clock, mode);
+        void Decide()
+        {
+            gate.LieDown(0);
+            if (mode == SleepSessionMode.Online)
+            {
+                gate.LieDown(1);
+                clock.Step(PlayMode.OnlineHost, false, UnanimousTicks);
+                gate.AdvanceTo(clock.ElapsedDayTicks);
+            }
+            Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        }
+
+        Decide();
+        if (fork) Assert.True(clock.Apply(RunFlowInput.ForkZoneGathered()).Accepted);
+        else
+        {
+            Assert.True(clock.Apply(RunFlowInput.FarmBoundaryCrossed()).Accepted);
+            Assert.True(clock.Apply(RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Died)).Accepted);
+        }
+
+        ulong before = clock.ComputeHash();
+        Assert.False(gate.TryConsumeSleepDecision(out var rejected));
+        Assert.Equal(before, clock.ComputeHash());
+        Assert.Equal(SleepSessionStatus.Day, gate.Status);
+        Assert.Null(rejected);
+        Assert.False(gate.IsAsleep(0));
+        Assert.False(gate.IsAsleep(1));
+        Assert.Equal(0, gate.YesCount);
+        Assert.Equal(SleepActionResult.Rejected, gate.LieDown(0));
+        clock.Step(PlayMode.OnlineHost, false);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(clock.Apply(fork ? RunFlowInput.VoteResolved(false) : RunFlowInput.DeathResolved()).Accepted);
+        Assert.False(gate.TryConsumeSleepDecision(out _));
+        Decide();
+        Assert.True(gate.TryConsumeSleepDecision(out _));
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+    }
+
+    [Fact]
+    public void SameDailyVoteOnTwoNights_UsesDistinctRunTicksAndDoesNotReplay()
+    {
+        var clock = FreeTime();
+        var night = new NightSaveTransition(1, isCoop: true);
+        long previous = -1;
+        for (int day = 1; day <= 2; day++)
+        {
+            if (day > 1) clock.Step(PlayMode.OnlineHost, false, UnlockTicks + 1);
+            var gate = HostGate(clock, SleepSessionMode.Online);
+            long opened = clock.TotalTicks;
+            Assert.Equal(UnlockTicks + 1, gate.ElapsedDayTicks);
+            gate.LieDown(0);
+            gate.LieDown(1);
+            clock.Step(PlayMode.OnlineHost, false, UnanimousTicks);
+            gate.AdvanceTo(clock.ElapsedDayTicks);
+            Assert.True(gate.TryConsumeSleepDecision(out var vote));
+            Assert.Equal(opened, vote!.Value.OpenedAtTick);
+            Assert.True(vote.Value.OpenedAtTick > previous);
+            previous = vote.Value.OpenedAtTick;
+            Assert.True(night.TrySleep(gate.ElapsedDayTicks, new[] { 80d, 90d }, vote));
+            Assert.False(gate.TryConsumeSleepDecision(out _));
+            Assert.True(night.CompleteWrite(night.Pending!.Attempt, success: true));
+            Assert.True(clock.Apply(RunFlowInput.SaveWritten()).Accepted);
+            Assert.False(gate.TryConsumeSleepDecision(out _));
+            Assert.Equal(day + 1, clock.Flow.Day);
+            Assert.Equal(day + 1, night.Day);
+        }
+    }
+
+    [Fact]
+    public void HostOnlyDelivery_DoesNotChangeTheSharedGateHash()
+    {
+        var clock = FreeTime();
+        var host = HostGate(clock, SleepSessionMode.Solo);
+        var observer = Solo(clock.ElapsedDayTicks);
+        Assert.Throws<ArgumentOutOfRangeException>(() => host.AdvanceTo(clock.ElapsedDayTicks + 1));
+        host.LieDown(0);
+        observer.LieDown(0);
+        Assert.Equal(observer.ComputeHash(), host.ComputeHash());
+        Assert.Throws<InvalidOperationException>(() => observer.TryConsumeSleepDecision(out _));
+        Assert.True(host.TryConsumeSleepDecision(out var vote));
+        Assert.Null(vote);
+        Assert.Equal(observer.ComputeHash(), host.ComputeHash());
+    }
+
+    [Fact]
+    public void FailedWrite_RetryBelongsToWriterAndDoesNotReplayDecision()
+    {
+        var clock = FreeTime();
+        var gate = HostGate(clock, SleepSessionMode.Online);
+        var night = new NightSaveTransition(1, isCoop: true);
+        gate.LieDown(0);
+        gate.LieDown(1);
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(gate.TryConsumeSleepDecision(out var vote));
+        Assert.True(night.TrySleep(clock.ElapsedDayTicks, new[] { 90d, 80d }, vote));
+        long failed = night.Pending!.Attempt;
+        Assert.True(night.CompleteWrite(failed, success: false));
+        Assert.True(clock.Apply(RunFlowInput.SaveFailed()).Accepted);
+        Assert.False(gate.TryConsumeSleepDecision(out var duplicate));
+        Assert.Null(duplicate);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        Assert.Null(night.Confirmed);
+
+        // The writer retries the accepted request with the current fatigue and the original vote.
+        Assert.True(clock.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.True(night.TrySleep(clock.ElapsedDayTicks, new[] { 95d, 85d }, vote));
+        Assert.False(night.CompleteWrite(failed, success: true));
+        Assert.True(night.CompleteWrite(night.Pending!.Attempt, success: true));
+        Assert.True(clock.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.False(gate.TryConsumeSleepDecision(out _));
+        Assert.Equal(2, clock.Flow.Day);
+        Assert.Equal(new[] { 35d, 25d }, night.Confirmed!.Fatigue);
+    }
+
+    [Fact]
+    public void DecisionFromAnEarlierDayCannotStartAnotherNight()
+    {
+        var clock = FreeTime();
+        var stale = HostGate(clock, SleepSessionMode.Solo);
+        Assert.Equal(SleepActionResult.Slept, stale.LieDown(0));
+        Assert.True(clock.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.True(clock.Apply(RunFlowInput.SaveWritten()).Accepted);
+        clock.Step(PlayMode.Solo, false, UnlockTicks + 1);
+        Assert.Equal(stale.ElapsedDayTicks, clock.ElapsedDayTicks);
+        Assert.False(stale.TryConsumeSleepDecision(out _));
+        Assert.False(stale.CanLieDown);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        Assert.Equal(2, clock.Flow.Day);
+    }
+
+    [Fact]
+    public void ForkDuringCountdown_CancelsVoteBeforeSleepAndReopensOnCurrentRunTick()
+    {
+        var clock = FreeTime();
+        var gate = HostGate(clock, SleepSessionMode.Online);
+        gate.LieDown(0);
+        gate.LieDown(1);
+        Assert.True(clock.Apply(RunFlowInput.ForkZoneGathered()).Accepted);
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks + 1);
+        Assert.Equal(SleepSessionStatus.Day, gate.AdvanceTo(clock.ElapsedDayTicks));
+        Assert.Equal(clock.ElapsedDayTicks, gate.ElapsedDayTicks);
+        Assert.False(gate.TryConsumeSleepDecision(out _));
+        Assert.False(gate.IsAsleep(0));
+        Assert.True(clock.Apply(RunFlowInput.VoteResolved(false)).Accepted);
+        long reopened = clock.TotalTicks;
+        gate.LieDown(0);
+        gate.LieDown(1);
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(gate.TryConsumeSleepDecision(out var vote));
+        Assert.Equal(reopened, vote!.Value.OpenedAtTick);
+    }
+
     // ---- Idempotent repeats and stable hash ----
 
     [Theory]
@@ -566,31 +773,34 @@ public class SleepEligibilityGateTests
     public void HostCanTakeDecisionOnlyOnce_EvenAfterNightIsConfirmed(SleepSessionMode mode)
     {
         bool online = mode == SleepSessionMode.Online;
-        var gate = online ? Online(2, UnlockTicks + 1) : Solo(UnlockTicks + 1);
+        var clock = FreeTime();
+        var gate = HostGate(clock, mode);
         var night = new NightSaveTransition(day: 1, isCoop: online);
-        VoteSnapshot? vote = null;
-        Assert.False(gate.TryConsumeSleepDecision());
+        Assert.False(gate.TryConsumeSleepDecision(out _));
         Assert.Equal(online ? SleepActionResult.VoteRecorded : SleepActionResult.Slept, gate.LieDown(0));
         if (online)
         {
-            long opened = gate.ElapsedDayTicks;
-            gate.AdvanceTo(opened + SilenceTicks + UnanimousTicks - 1);
-            Assert.False(gate.TryConsumeSleepDecision());
-            Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(gate.ElapsedDayTicks + 1));
-            vote = new VoteSnapshot(VoteStatus.Passed,
-                new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget),
-                gate.CountdownMode, 0, gate.EligibleVoterCount, gate.VotingPoolCount, gate.YesCount,
-                gate.NoCount, silentCount: 0, abstainedCount: 1, openedAtTick: opened);
+            clock.Step(PlayMode.OnlineHost, false, SilenceTicks + UnanimousTicks - 1);
+            gate.AdvanceTo(clock.ElapsedDayTicks);
+            Assert.False(gate.TryConsumeSleepDecision(out _));
+            clock.Step(PlayMode.OnlineHost, false);
+            Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(clock.ElapsedDayTicks));
         }
 
-        bool RequestNight() => night.TrySleep(gate.ElapsedDayTicks, online ? new[] { 80d, 90d } : new[] { 80d },
-            vote, wantsSleep: gate.TryConsumeSleepDecision());
+        bool RequestNight()
+        {
+            if (!gate.TryConsumeSleepDecision(out var vote)) return false;
+            Assert.Equal(online, vote.HasValue);
+            if (online) Assert.Equal(1, vote!.Value.AbstainedCount);
+            return night.TrySleep(gate.ElapsedDayTicks, online ? new[] { 80d, 90d } : new[] { 80d }, vote);
+        }
 
         ulong accepted = gate.ComputeHash();
         Assert.True(RequestNight());
         ulong consumed = gate.ComputeHash();
-        Assert.NotEqual(accepted, consumed);
+        Assert.Equal(accepted, consumed);
         Assert.True(night.CompleteWrite(night.Pending!.Attempt, success: true));
+        Assert.True(clock.Apply(RunFlowInput.SaveWritten()).Accepted);
         Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(long.MaxValue));
         Assert.Equal(SleepActionResult.Rejected, gate.LieDown(0));
         Assert.Equal(SleepActionResult.Rejected, gate.StandUp(0));
@@ -604,21 +814,25 @@ public class SleepEligibilityGateTests
     [Fact]
     public void Coop_ControlChangeOneTickBeforeSleep_DiscardsVoteAndRestartsUnanimity()
     {
-        var gate = Online(2, UnlockTicks);
+        var clock = FreeTime(elapsed: UnlockTicks);
+        var gate = HostGate(clock, SleepSessionMode.Online);
         gate.LieDown(0);
         gate.LieDown(1);
-        gate.AdvanceTo(UnlockTicks + UnanimousTicks - 1);
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks - 1);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
         gate.SetPlayer(1, isNpc: true);
         Assert.Equal(VoteChoice.None, gate.GetVote(1));
         Assert.Equal(SleepActionResult.Rejected, gate.LieDown(1));
         gate.SetPlayer(1, isNpc: false);
         Assert.Equal(VoteCountdownMode.None, gate.CountdownMode);
-        Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(UnlockTicks + UnanimousTicks));
-        Assert.False(gate.TryConsumeSleepDecision());
+        clock.Step(PlayMode.OnlineHost, false);
+        Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(clock.ElapsedDayTicks));
+        Assert.False(gate.TryConsumeSleepDecision(out _));
         Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
         Assert.Equal(UnanimousTicks, gate.RemainingCountdownTicks);
-        Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(gate.ElapsedDayTicks + UnanimousTicks));
-        Assert.True(gate.TryConsumeSleepDecision());
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.AdvanceTo(clock.ElapsedDayTicks));
+        Assert.True(gate.TryConsumeSleepDecision(out _));
     }
 
     [Fact]
@@ -854,15 +1068,17 @@ public class SleepEligibilityGateTests
     [InlineData(1, SleepSessionStatus.Voting)]
     public void CountdownAtOrBeyondLastTick_DoesNotWrapOrAcceptEarly(int shortfall, SleepSessionStatus expected)
     {
-        var gate = Online(2, long.MaxValue - UnanimousTicks + shortfall);
+        var clock = FreeTime(elapsed: long.MaxValue - UnanimousTicks + shortfall);
+        var gate = HostGate(clock, SleepSessionMode.Online);
         gate.LieDown(0);
         gate.LieDown(1);
+        clock.Step(PlayMode.OnlineHost, false, UnanimousTicks - shortfall);
         Assert.Equal(SleepSessionStatus.Voting, gate.AdvanceTo(long.MaxValue - 1));
         Assert.Equal(expected, gate.AdvanceTo(long.MaxValue));
         Assert.Equal(shortfall, gate.RemainingCountdownTicks);
-        Assert.Equal(expected == SleepSessionStatus.Asleep, gate.TryConsumeSleepDecision());
+        Assert.Equal(expected == SleepSessionStatus.Asleep, gate.TryConsumeSleepDecision(out _));
         Assert.Equal(expected, gate.AdvanceTo(long.MaxValue));
-        Assert.False(gate.TryConsumeSleepDecision());
+        Assert.False(gate.TryConsumeSleepDecision(out _));
     }
 
     [Fact]
