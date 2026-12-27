@@ -391,6 +391,35 @@ public class LitterRunEndTests
     }
 
     [Fact]
+    public void AbandonWithReservedSibling_PreventsBindingRetryAndRepeatedRunEnd()
+    {
+        var f = new Fixture(1);
+        var alice = f.Register(Alice, 0);
+        f.Join(Alice, 0);
+        long deadline = f.Litter.ChoiceTimeoutTicks;
+        f.Assignments.Reject = true;
+        f.Lifecycle.AdvanceChoices(deadline, NoPositions);
+        Assert.Equal(1, f.Litter.GetControlledPigId(Alice));
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, alice.State);
+
+        var runner = f.Runner();
+        var ended = runner.Step(f.Flow, abandonRunAccepted: true);
+        Assert.True(ended.RunEnded);
+        Assert.Equal(RunEndReason.Abandoned, ended.Reason);
+        Assert.Single(ended.FlowSteps);
+
+        f.Assignments.Reject = false;
+        f.Lifecycle.AdvanceChoices(deadline + 1, NoPositions);
+        Assert.Empty(f.Assignments.Changes);
+        Assert.Equal(PlayerLifecycleState.ChoosingSibling, alice.State);
+
+        var replay = runner.Step(f.Flow, abandonRunAccepted: true);
+        Assert.Same(ended.Flow, replay.Flow);
+        Assert.False(replay.RunEnded);
+        Assert.Empty(replay.FlowSteps);
+    }
+
+    [Fact]
     public void HostExit_StaysClosedOnRepeatedExitAndStaleDeathTick()
     {
         var f = new Fixture(1);
