@@ -11,16 +11,35 @@ namespace Sim.Core
     public sealed class RunEndJournalWriter
     {
         private readonly PartyJournal _journal;
-        private readonly RunScoringCalculator _calculator;
+        internal RunScoringCalculator Calculator { get; }
+
+        // A sibling can take over with a new tag handler before the final entry exists.
+        private readonly Dictionary<int, HashSet<long>> _scoredLosses = new Dictionary<int, HashSet<long>>();
         private readonly Dictionary<int, PartyJournalEntry> _recordedRuns = new Dictionary<int, PartyJournalEntry>();
 
         public RunEndJournalWriter(PartyJournal journal, RunScoringCalculator? calculator = null)
         {
             _journal = journal ?? throw new ArgumentNullException(nameof(journal));
-            _calculator = calculator ?? new RunScoringCalculator();
+            Calculator = calculator ?? new RunScoringCalculator();
         }
 
         public PartyJournal Journal => _journal;
+
+        internal PartyJournalEntry? RecordedRun(int runNumber) =>
+            _recordedRuns.TryGetValue(runNumber, out var entry) ? entry : null;
+
+        internal bool HasScoredLoss(int runNumber, long attemptId) =>
+            _scoredLosses.TryGetValue(runNumber, out var losses) && losses.Contains(attemptId);
+
+        internal void MarkScoredLoss(int runNumber, long attemptId)
+        {
+            if (!_scoredLosses.TryGetValue(runNumber, out var losses))
+            {
+                losses = new HashSet<long>();
+                _scoredLosses.Add(runNumber, losses);
+            }
+            losses.Add(attemptId);
+        }
 
         /// <summary>Maps the run-end reason to the journal outcome: Escaped -> Escape, AllDead -> Death, Abandoned -> Slaughter.</summary>
         public static RunOutcome MapOutcome(RunEndReason reason)
@@ -95,9 +114,10 @@ namespace Sim.Core
             int runNumber, RunOutcome outcome, int stage, string breedId,
             double breedMult, double generationMult, double traitMult, out PartyJournalEntry? entry)
         {
-            RunScoreBreakdown score = _calculator.CalculateScore(outcome, stage, breedMult, generationMult, traitMult);
+            RunScoreBreakdown score = Calculator.CalculateScore(outcome, stage, breedMult, generationMult, traitMult);
             PartyJournalEntry created = _journal.Append(score, breedId);
             _recordedRuns.Add(runNumber, created);
+            _scoredLosses.Remove(runNumber);
             entry = created;
             return true;
         }
