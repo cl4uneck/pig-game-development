@@ -7,6 +7,8 @@ namespace Sim.Core
     /// <summary>The host snapshot and the RunFlow steps to publish in boundary, then resolution order.</summary>
     public sealed class EscapeAttemptCommitResult
     {
+        // Replay can recreate the result object. Keep the host's attempt ID internal.
+        internal long AttemptId { get; }
         public RunFlowSnapshot Snapshot { get; }
 
         /// <summary>Null for a duplicate. On rejection this step carries the RunFlow rejection.</summary>
@@ -16,9 +18,10 @@ namespace Sim.Core
         public EscapeAttemptResult? Attempt { get; }
         public bool IsDuplicate => !BoundaryStep.HasValue;
 
-        internal EscapeAttemptCommitResult(RunFlowSnapshot snapshot, RunFlowStep? boundaryStep = null,
+        internal EscapeAttemptCommitResult(long attemptId, RunFlowSnapshot snapshot, RunFlowStep? boundaryStep = null,
             RunFlowStep? resolutionStep = null, EscapeAttemptResult? attempt = null)
         {
+            AttemptId = attemptId;
             Snapshot = snapshot;
             BoundaryStep = boundaryStep;
             ResolutionStep = resolutionStep;
@@ -75,11 +78,11 @@ namespace Sim.Core
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (_committedAttempts.Contains(attemptId))
-                return new EscapeAttemptCommitResult(snapshot);
+                return new EscapeAttemptCommitResult(attemptId, snapshot);
 
             var boundary = RunFlow.Apply(snapshot, RunFlowInput.FarmBoundaryCrossed());
             if (!boundary.Accepted)
-                return new EscapeAttemptCommitResult(snapshot, boundary);
+                return new EscapeAttemptCommitResult(attemptId, snapshot, boundary);
 
             var rng = _streams.Get(RunScoringCalculator.DefaultEscapeStreamName);
             ulong previousRngState = rng.State;
@@ -88,7 +91,7 @@ namespace Sim.Core
                 var inProgress = boundary.Snapshot;
                 var attempt = _scoring.ResolveEscapeAttempt(inProgress.Stage, inProgress.Wariness, rng);
                 var resolution = RunFlow.Apply(inProgress, RunFlowInput.EscapeResolved(attempt.Outcome));
-                var result = new EscapeAttemptCommitResult(resolution.Snapshot, boundary, resolution, attempt);
+                var result = new EscapeAttemptCommitResult(attemptId, resolution.Snapshot, boundary, resolution, attempt);
                 _committedAttempts.Add(attemptId);
                 return result;
             }
