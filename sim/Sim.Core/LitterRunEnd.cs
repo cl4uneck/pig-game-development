@@ -87,13 +87,14 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Evaluates the run end after all tick transitions. Pass <paramref name="escaped"/> when a
-        /// successful escape outcome is ready to complete, <paramref name="abandonRunAccepted"/> for an
-        /// accepted abandon_run vote, and <paramref name="hostExited"/> for host exit (R22). Same-tick
-        /// priority stays with RunEndEvaluator: escape, abandonment, then exhausted litter.
+        /// Evaluates the run end after all tick transitions. Set <paramref name="escaped"/> when
+        /// the ending completes. For a personal escape, pass the successful <paramref name="escapeCommit"/>
+        /// and its exact Snapshot as flow. Only a group ending needs no crossing. The host retains
+        /// the run's EscapeAttemptCommit for saving and deduplication (R24, R30).
         /// </summary>
         public LitterRunEndStep Step(RunFlowSnapshot flow, bool escaped = false,
-            bool abandonRunAccepted = false, bool hostExited = false)
+            bool abandonRunAccepted = false, bool hostExited = false,
+            EscapeAttemptCommitResult? escapeCommit = null)
         {
             if (flow == null) throw new ArgumentNullException(nameof(flow));
 
@@ -114,18 +115,15 @@ namespace Sim.Core
                     new RunEndResult(exit.Snapshot.EndReason, false));
             }
 
+            // Commit owns both crossing and resolution. A completion signal cannot roll an
+            // attempt, replay EndingStarted, or promote a stale/duplicate result to a win.
+            bool completed = escaped && flow.State == RunFlowState.Ending &&
+                (flow.GroupEnding ? escapeCommit == null :
+                    escapeCommit?.Attempt?.Outcome == EscapeAttemptOutcome.Escaped &&
+                    ReferenceEquals(escapeCommit.Snapshot, flow));
             RunEndResult end = RunEndEvaluator.Evaluate(BuildParticipants(), _lifecycle.Litter.FreeSiblingCount,
-                escaped, abandonRunAccepted);
+                completed, abandonRunAccepted);
             if (!end.RunEnded) return new LitterRunEndStep(flow, NoSteps, end);
-
-            var steps = new List<RunFlowStep>(2);
-            if (end.Reason == RunEndReason.Escaped && flow.State == RunFlowState.EscapeAttempt)
-            {
-                RunFlowStep escape = RunFlow.Apply(flow, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Escaped));
-                steps.Add(escape);
-                if (!escape.Accepted) return new LitterRunEndStep(flow, steps, default);
-                flow = escape.Snapshot;
-            }
 
             RunFlowInput input = end.Reason switch
             {
@@ -135,11 +133,10 @@ namespace Sim.Core
                 _ => throw new InvalidOperationException("Unknown run end reason.")
             };
             RunFlowStep step = RunFlow.Apply(flow, input);
-            steps.Add(step);
-            if (!step.Accepted) return new LitterRunEndStep(flow, steps, default);
+            if (!step.Accepted) return new LitterRunEndStep(flow, new[] { step }, default);
 
             CloseControl(step.Snapshot);
-            return new LitterRunEndStep(step.Snapshot, steps, end);
+            return new LitterRunEndStep(step.Snapshot, new[] { step }, end);
         }
 
         private void CloseControl(RunFlowSnapshot terminal)

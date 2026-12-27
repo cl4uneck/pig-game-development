@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Sim.Core.Snapshot;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -231,14 +232,15 @@ public class LitterRunEndTests
     [Fact]
     public void DeathSimultaneousWithSuccessfulEscape_EndsAsEscapedOnce()
     {
-        var f = new Fixture(1, EndingState());
+        var escape = new EscapeAttemptCommit(new RngStreams(2)).Commit(DayOne(), 10);
+        var f = new Fixture(1, escape.Snapshot);
         var alice = f.Register(Alice, 0);
         var bob = f.Register(Bob, 1);
         f.JoinAndChoose(Alice, 1, 0);
         Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
         var runner = f.Runner();
 
-        var result = runner.Step(f.Flow, escaped: true);
+        var result = runner.Step(f.Flow, escaped: true, escapeCommit: escape);
 
         Assert.True(result.EndResult.RunEnded);
         Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
@@ -251,12 +253,12 @@ public class LitterRunEndTests
         Assert.Equal(PlayerLifecycleEvent.Eliminated, f.Lifecycle.AdvanceDeathClip(Alice, 25, skip: true));
         Assert.Equal(PlayerLifecycleState.RunEndTag, alice.State);
 
-        var repeat = runner.Step(result.Flow, escaped: true);
+        var repeat = runner.Step(result.Flow, escaped: true, escapeCommit: escape);
         Assert.False(repeat.EndResult.RunEnded);
         Assert.Equal(RunEndReason.Escaped, repeat.EndResult.Reason);
         Assert.Empty(repeat.FlowSteps);
 
-        var staleRepeat = runner.Step(f.Flow, escaped: true);
+        var staleRepeat = runner.Step(f.Flow, escaped: true, escapeCommit: escape);
         Assert.False(staleRepeat.EndResult.RunEnded);
         Assert.Equal(RunEndReason.Escaped, staleRepeat.EndResult.Reason);
         Assert.Empty(staleRepeat.FlowSteps);
@@ -264,26 +266,130 @@ public class LitterRunEndTests
         Assert.Equal(RunEndReason.Escaped, staleRepeat.Flow.EndReason);
     }
 
-    [Fact]
-    public void SuccessfulEscapeFromEscapeAttempt_EmitsSingleRunEndedAcrossTransitions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UncommittedEscape_CannotPublishAnUnsavableEnd(bool endingStarted)
     {
-        var f = new Fixture(1, EscapeAttemptState());
-        f.Register(Alice, 0);
+        var world = new SimWorldState(rng: new RngStreams(2));
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var f = new Fixture(1, endingStarted ? EndingState() : EscapeAttemptState());
+        var alice = f.Register(Alice, 0);
         f.JoinAndChoose(Alice, 1, 0);
-        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
 
         var result = f.Runner().Step(f.Flow, escaped: true);
 
-        Assert.Equal(2, result.FlowSteps.Count);
-        Assert.True(result.FlowSteps[0].Accepted);
-        Assert.Equal(new[] { RunFlowOutput.EndingStarted }, result.FlowSteps[0].Outputs);
-        Assert.True(result.FlowSteps[1].Accepted);
-        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested }, result.FlowSteps[1].Outputs);
-        Assert.Equal(RunFlowState.RunEnded, result.Flow.State);
+        Assert.Empty(commit.CommittedAttemptIds);
+        if (!endingStarted)
+            new EscapeRunSnapshot(result.Flow, commit.CommittedAttemptIds).StoreIn(world);
+        Assert.False(result.RunEnded);
+        Assert.Empty(result.FlowSteps);
+        Assert.Same(f.Flow, result.Flow);
+        Assert.Equal(PlayerLifecycleState.Controlling, alice.State);
+    }
+
+    [Theory]
+    [InlineData(2UL, false)]
+    [InlineData(4UL, true)]
+    public void CommittedEscape_SavesAllIdsAndNeverReplaysTheCrossing(ulong seed, bool returnedFirst)
+    {
+        var world = new SimWorldState(rng: new RngStreams(seed));
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        var runner = f.Runner();
+        var flow = f.Flow;
+        if (returnedFirst)
+        {
+            var returned = commit.Commit(flow, 17);
+            Assert.Equal(EscapeAttemptOutcome.Returned, returned.Attempt?.Outcome);
+            flow = returned.Snapshot;
+            Assert.False(runner.Step(flow, escaped: true, escapeCommit: returned).RunEnded);
+            Assert.True(commit.Commit(flow, 17).IsDuplicate);
+        }
+
+        var escape = commit.Commit(flow, 18);
+        Assert.Equal(EscapeAttemptOutcome.Escaped, escape.Attempt?.Outcome);
+        Assert.Equal(new[] { RunFlowOutput.EndingStarted }, escape.ResolutionStep!.Value.Outputs);
+        var rng = world.Rng!.ExportState();
+        Assert.False(runner.Step(escape.Snapshot, escapeCommit: escape).RunEnded);
+        var result = runner.Step(escape.Snapshot, escaped: true, escapeCommit: escape);
+        Assert.True(result.RunEnded);
         Assert.Equal(RunEndReason.Escaped, result.Flow.EndReason);
-        Assert.True(result.EndResult.RunEnded);
-        Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
-        Assert.Equal(1, result.FlowSteps.Sum(step => step.Outputs.Count(o => o == RunFlowOutput.RunEnded)));
+        Assert.Equal(new[] { RunFlowOutput.RunEnded, RunFlowOutput.FarmMemoryRecordRequested },
+            Assert.Single(result.FlowSteps).Outputs);
+        var replay = runner.Step(escape.Snapshot, escaped: true, escapeCommit: escape);
+        Assert.False(replay.RunEnded);
+        Assert.Empty(replay.FlowSteps);
+        Assert.Same(result.Flow, replay.Flow);
+
+        new EscapeRunSnapshot(result.Flow, commit.CommittedAttemptIds).StoreIn(world);
+        var restored = EscapeRunSnapshot.Restore(world.Capture());
+        Assert.Equal(result.Flow.Serialize(), restored.Flow.Serialize());
+        Assert.Equal(returnedFirst ? new long[] { 17, 18 } : new long[] { 18 }, restored.CommittedAttemptIds);
+        var resumed = EscapeAttemptCommit.Restore(world, restored);
+        Assert.True(resumed.Commit(restored.Flow, 18).IsDuplicate);
+        Assert.Equal(rng, world.Rng.ExportState());
+    }
+
+    [Fact]
+    public void DuplicateRejectedAndForeignResults_CannotCompleteTheCurrentEnding()
+    {
+        var f = new Fixture(1);
+        var runner = f.Runner();
+        var commit = new EscapeAttemptCommit(new RngStreams(2));
+        var escape = commit.Commit(f.Flow, 18);
+        var ending = escape.Snapshot;
+        var duplicate = commit.Commit(ending, 18);
+        var rejected = commit.Commit(ending, 19);
+        var foreign = new EscapeAttemptCommit(new RngStreams(2)).Commit(DayOne(), 18);
+        Assert.True(duplicate.IsDuplicate);
+        Assert.False(rejected.BoundaryStep!.Value.Accepted);
+        Assert.Equal(foreign.Snapshot.Serialize(), ending.Serialize());
+        foreach (var invalid in new[] { duplicate, rejected, foreign })
+        {
+            var ignored = runner.Step(ending, escaped: true, escapeCommit: invalid);
+            Assert.Empty(ignored.FlowSteps);
+            Assert.False(ignored.RunEnded);
+            Assert.Same(ending, ignored.Flow);
+        }
+        Assert.Equal(18L, Assert.Single(commit.CommittedAttemptIds));
+        Assert.True(runner.Step(ending, escaped: true, escapeCommit: escape).RunEnded);
+    }
+
+    [Theory]
+    [InlineData(false, RunEndReason.AllDead)]
+    [InlineData(true, RunEndReason.Abandoned)]
+    public void FailedEscape_DoesNotSuppressOtherSameTickOutcomes(bool abandon, RunEndReason expected)
+    {
+        var f = new Fixture(1);
+        f.Register(Alice, 0);
+        f.JoinAndChoose(Alice, 1, 0);
+        var commit = new EscapeAttemptCommit(new RngStreams(1));
+        var died = commit.Commit(f.Flow, 21);
+        Assert.Equal(EscapeAttemptOutcome.Died, died.Attempt?.Outcome);
+        Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
+
+        var result = f.Runner().Step(died.Snapshot, escaped: true, abandonRunAccepted: abandon, escapeCommit: died);
+
+        Assert.True(result.RunEnded);
+        Assert.Equal(expected, result.Reason);
+        Assert.Single(result.FlowSteps);
+        var saved = new EscapeRunSnapshot(result.Flow, commit.CommittedAttemptIds);
+        Assert.Equal(21L, Assert.Single(saved.CommittedAttemptIds));
+    }
+
+    [Fact]
+    public void GroupEnding_WaitsForCompletionAndNeedsNoAttemptId()
+    {
+        var ending = RunFlow.Apply(DayOne(), RunFlowInput.GroupEndingAccepted()).Snapshot;
+        var runner = new Fixture(1).Runner();
+        Assert.False(runner.Step(ending).RunEnded);
+        var result = runner.Step(ending, escaped: true);
+        Assert.True(result.RunEnded);
+        Assert.Equal(RunEndReason.Escaped, result.Reason);
+        Assert.Empty(new EscapeRunSnapshot(result.Flow).CommittedAttemptIds);
     }
 
     [Fact]
@@ -307,12 +413,13 @@ public class LitterRunEndTests
     [Fact]
     public void SameTickPriority_EscapeBeatsAbandonmentAndAllDead()
     {
-        var f = new Fixture(1, EndingState());
+        var escape = new EscapeAttemptCommit(new RngStreams(2)).Commit(DayOne(), 10);
+        var f = new Fixture(1, escape.Snapshot);
         f.Register(Alice, 0);
         f.JoinAndChoose(Alice, 1, 0);
         Assert.True(f.Lifecycle.ReportDeath(Alice, DeathCause.Crush, 10));
 
-        var result = f.Runner().Step(f.Flow, escaped: true, abandonRunAccepted: true);
+        var result = f.Runner().Step(f.Flow, escaped: true, abandonRunAccepted: true, escapeCommit: escape);
 
         Assert.True(result.EndResult.RunEnded);
         Assert.Equal(RunEndReason.Escaped, result.EndResult.Reason);
