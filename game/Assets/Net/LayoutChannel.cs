@@ -50,13 +50,19 @@ namespace Pig.Net
                 if (!(root["slots"] is JArray slots) || !(root["conditions"] is JArray conditions)) return;
                 var placements = slots.Select(s => new SlotPlacement((string)s["slotId"], (string)s["moduleId"],
                     (string)s["variationId"], (int)s["rotation"])).ToArray();
-                var decoded = conditions.Select(c =>
+                // Pig.Layout.v1 follows layout.schema.json, even when the simulation catalog grows.
+                var decoded = new LayoutCondition[conditions.Count];
+                for (int i = 0; i < conditions.Count; i++)
                 {
-                    string id = (string)c["id"];
-                    return id == LayoutCondition.WeatherRainId
-                        ? LayoutCondition.WeatherRain((int)c["params"]?["intensity"])
-                        : LayoutCondition.Countermeasure(id, (string)c["params"]?["slotId"]);
-                });
+                    if (!(conditions[i] is JObject condition) || !(condition["params"] is JObject args)) return;
+                    string id = (string)condition["id"];
+                    if (id == LayoutCondition.WeatherRainId && args["intensity"]?.Type == JTokenType.Integer)
+                        decoded[i] = LayoutCondition.WeatherRain((int)args["intensity"]);
+                    else if (id == "countermeasure.welded_gap_v1" && args["slotId"]?.Type == JTokenType.String)
+                        decoded[i] = LayoutCondition.Countermeasure(id, (string)args["slotId"]);
+                    else
+                        return;
+                }
                 layout = LayoutDescriptor.FromPlacements(ulong.Parse((string)root["runSeed"], CultureInfo.InvariantCulture),
                     (string)root["stageId"], (string)root["contentVersion"], (string)root["generationContextHash"],
                     placements, null, decoded);

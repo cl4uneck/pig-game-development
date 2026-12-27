@@ -70,7 +70,7 @@ namespace Pig.Net.Tests
                 if (seed % 3 == 0)
                     layout = LayoutDescriptor.FromPlacements(seed, layout.StageId, layout.ContentVersion,
                         layout.GenerationContextHash, layout.Slots.ToArray(), layout.RainIntensity,
-                        new[] { LayoutCondition.Countermeasure("countermeasure.test", "lane_00") });
+                        new[] { LayoutCondition.Countermeasure("countermeasure.welded_gap_v1", "lane_00") });
                 placements.Add(string.Join(",", layout.Slots.Select(s => s.VariationId)));
                 LayoutChannel.Send(_host.Manager, _guest.ControllerPeerId, layout);
                 yield return Until(() => received.Count != 0);
@@ -91,6 +91,26 @@ namespace Pig.Net.Tests
                 Assert.AreEqual(expected, actual, $"seed={seed}");
             }
             Assert.Greater(placements.Count, 1);
+        }
+
+        [UnityTest]
+        public IEnumerator GuestRejectsUnsupportedConditionsAndAcceptsNextLayout()
+        {
+            yield return Connect("P0");
+            var accepted = new List<ulong>();
+            using var channel = new LayoutChannel(_guest.Manager, layout => accepted.Add(layout.RunSeed));
+            LayoutDescriptor WithMeasure(ulong seed, string id, int? rain = null) =>
+                LayoutDescriptor.FromPlacements(seed, "stage.test", new string('a', 64), new string('b', 64),
+                    new[] { new SlotPlacement("lane_00", "module.lane", "greybox", 0) }, rain,
+                    new[] { LayoutCondition.Countermeasure(id, "lane_00") });
+
+            var peer = _guest.ControllerPeerId;
+            LayoutChannel.Send(_host.Manager, peer, WithMeasure(1, "countermeasure.test"));
+            LayoutChannel.Send(_host.Manager, peer, WithMeasure(2, "countermeasure.latch_splint_v1", 1));
+            // The valid message on the same ordered channel bounds both rejections without a timeout guess.
+            LayoutChannel.Send(_host.Manager, peer, WithMeasure(3, "countermeasure.welded_gap_v1", 1));
+            yield return Until(() => accepted.Contains(3));
+            CollectionAssert.AreEqual(new ulong[] { 3 }, accepted);
         }
 
         [UnityTest]
