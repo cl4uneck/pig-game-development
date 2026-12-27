@@ -287,6 +287,43 @@ public class LitterRelaySnapshotTests
     }
 
     [Fact]
+    public void RestoreRunSave_CurrentRosterKeepsLateGuestsSeatUntilSiblingChoice()
+    {
+        var rng = new RngStreams(RunSeed);
+        var start = new LitterStartCommit();
+        string[] breeds = { "large_white" };
+        Assert.True(start.Commit(rng, breeds, new ulong[] { 1, 2, 3 }, 1.5f, 8).IsCommitted);
+        Assert.Equal(JoinOutcome.AwaitingChoice, start.JoinGuest(77, 20).Outcome);
+
+        var source = new SimWorldState(25, rng);
+        var relay = start.Relay!;
+        foreach (var pig in relay.Siblings)
+            source.AddPig(new PigSnapshot(pig.Id, default, default, pig.ControllerPeerId));
+        Store(relay, source);
+        var save = RunSaveSnapshot.Create(source, Layout, ContentVersion, GameVersion, CreatedUtc);
+
+        // The host supplies the current roster, including the guest who joined after start.
+        var fresh = new RngStreams(RunSeed);
+        var resumed = new LitterStartCommit();
+        Assert.True(resumed.Commit(fresh, breeds, new ulong[] { 1, 2, 3, 77 }, 1.5f, 8).IsCommitted);
+        var restored = resumed.Relay!;
+        var result = LitterRelaySnapshot.RestoreRunSave(save, new SimWorldState(0, fresh), restored);
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        AssertSameSnapshot(relay, restored);
+        Assert.Null(restored.GetControlledPigId(77));
+        Assert.True(restored.IsAwaitingChoice(77));
+        Assert.Equal(4, resumed.OccupiedSeats);
+        Assert.Equal(0, resumed.JoinableSlots);
+        Assert.Equal(JoinOutcome.RejectedPoolEmpty, resumed.JoinGuest(5, 26).Outcome);
+
+        int pigId = relay.Siblings.First(s => s.ControllerPeerId == 0).Id;
+        Assert.True(relay.TrySelectSibling(77, pigId));
+        Assert.True(restored.TrySelectSibling(77, pigId));
+        AssertSameSnapshot(relay, restored);
+        Assert.Equal(0, resumed.JoinableSlots);
+    }
+
+    [Fact]
     public void RunSaveSnapshot_PreviousPigBecomesFreeWhileReconnectingPeerIsChoosing()
     {
         var relay = CreateState(siblingCount: 2);
