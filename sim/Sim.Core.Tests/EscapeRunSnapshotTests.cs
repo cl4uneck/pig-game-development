@@ -17,6 +17,66 @@ public sealed class EscapeRunSnapshotTests
 
     private readonly RunScoringCalculator _scoring = new RunScoringCalculator();
 
+    [Theory]
+    [InlineData(4UL, 0, EscapeAttemptOutcome.Returned)]
+    [InlineData(4UL, 1, EscapeAttemptOutcome.Returned)]
+    [InlineData(2UL, 0, EscapeAttemptOutcome.Escaped)]
+    [InlineData(1UL, 0, EscapeAttemptOutcome.Died)]
+    public void RejectsTooFewEscapeDrawsBeforeApplyingSave(ulong seed, int draws, EscapeAttemptOutcome outcome)
+    {
+        var source = NewWorld(seed);
+        var commit = new EscapeAttemptCommit(source.Rng!, _scoring);
+        var first = commit.Commit(StartDay(), attemptId: 101);
+        Assert.Equal(outcome, first.Attempt?.Outcome);
+        Assert.Equal(outcome == EscapeAttemptOutcome.Returned ? 1 : 0, first.Snapshot.Wariness);
+
+        var mismatched = NewWorld(seed);
+        for (int i = 0; i < draws; i++)
+            mismatched.Rng!.Get(RunScoringCalculator.DefaultEscapeStreamName).NextFloat01();
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(mismatched);
+        var envelope = RunSaveSnapshot.Create(mismatched, Layout, ContentVersion, GameVersion, CreatedUtc);
+        Assert.Equal(envelope.ComputeChecksum(), envelope.Checksum);
+        Assert.True(envelope.Validate().IsSuccess);
+
+        var live = NewWorld(seed);
+        live.BeginTick();
+        live.Rng!.Get("herd").NextUInt();
+        var before = live.Capture();
+        byte[] rng = live.Rng.ExportState();
+
+        var result = EscapeRunSnapshot.RestoreRunSave(envelope, live);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SaveErrorCode.InvariantViolation, result.ErrorCode);
+        Assert.Equal(before.Tick, live.Tick);
+        Assert.Equal(before.ComputeWorldHash(), live.Capture().ComputeWorldHash());
+        Assert.Equal(rng, live.Rng.ExportState());
+    }
+
+    [Theory]
+    [InlineData(4UL, 0, false)]
+    [InlineData(4UL, 1, false)]
+    [InlineData(2UL, 0, true)]
+    [InlineData(1UL, 0, true)]
+    [InlineData(4UL, 3, true)]
+    public void RestorePreservesLegalEscapeStreamPositions(ulong seed, int priorDraws, bool attempt)
+    {
+        var world = NewWorld(seed);
+        var commit = new EscapeAttemptCommit(world.Rng!, _scoring);
+        for (int i = 0; i < priorDraws; i++)
+            world.Rng!.Get(RunScoringCalculator.DefaultEscapeStreamName).NextFloat01();
+        var flow = attempt ? commit.Commit(StartDay(), 101).Snapshot : StartDay();
+        new EscapeRunSnapshot(flow, commit.CommittedAttemptIds).StoreIn(world);
+        var envelope = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+
+        var live = NewWorld(seed);
+        var result = EscapeRunSnapshot.RestoreRunSave(envelope, live);
+
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(world.Rng!.ExportState(), live.Rng!.ExportState());
+        Assert.Equal(world.Capture().ComputeWorldHash(), live.Capture().ComputeWorldHash());
+    }
+
     [Fact]
     public void ReturnedAttemptCannotLoseItsIdWithARewrittenCount()
     {
@@ -267,9 +327,10 @@ public sealed class EscapeRunSnapshotTests
             new EscapeRunSnapshot(first.Snapshot, continuousCommit.CommittedAttemptIds).StoreIn(continuousWorld);
             var envelope = RunSaveSnapshot.Create(continuousWorld, Layout, ContentVersion, GameVersion, CreatedUtc);
             var restoredWorld = NewWorld(seed);
-            Assert.True(RunSaveSnapshot.Restore(envelope, restoredWorld).IsSuccess);
+            var loaded = EscapeRunSnapshot.RestoreRunSave(envelope, restoredWorld);
+            Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
 
-            var restoredState = EscapeRunSnapshot.Restore(restoredWorld.Capture());
+            var restoredState = loaded.Value.Run;
             var restoredCommit = EscapeAttemptCommit.Restore(restoredWorld, restoredState, _scoring);
             Assert.Equal(first.Snapshot.Serialize(), restoredState.Flow.Serialize());
             Assert.Equal(1, restoredState.Flow.Wariness);

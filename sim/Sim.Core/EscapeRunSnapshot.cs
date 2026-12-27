@@ -85,7 +85,8 @@ namespace Sim.Core
             if (world.Rng == null)
                 throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
 
-            var candidate = new SimWorldState(rng: new RngStreams(world.Rng.RunSeed));
+            var streams = new RngStreams(world.Rng.RunSeed);
+            var candidate = new SimWorldState(rng: streams);
             var result = RunSaveSnapshot.Restore(envelope, candidate);
             if (!result.IsSuccess)
                 return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(result.ErrorCode, result.ErrorMessage);
@@ -102,8 +103,31 @@ namespace Sim.Core
                     SaveErrorCode.InvariantViolation, error.Message);
             }
 
+            if (!run.HasEnoughEscapeDraws(streams))
+                return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(
+                    SaveErrorCode.InvariantViolation, "Escape RNG precedes the saved attempts.");
+
             world.Apply(snapshot);
             return SaveOperationResult<(string, EscapeRunSnapshot)>.Success((result.Value, run));
+        }
+
+        private bool HasEnoughEscapeDraws(RngStreams streams)
+        {
+            // Each accepted crossing draws once, and every Returned draws a second time.
+            // Death may take one or two draws and the stream may already have advanced.
+            // Reject only the impossible prefix, walking a separate generator from the seed.
+            long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
+            if (minimum == 0) return true;
+
+            const string name = RunScoringCalculator.DefaultEscapeStreamName;
+            ulong savedState = streams.Get(name).State;
+            var probe = RngStreams.Create(streams.RunSeed, name);
+            for (long i = 0; i < minimum; i++)
+            {
+                if (probe.State == savedState) return false;
+                probe.NextUInt();
+            }
+            return true;
         }
 
         private static EscapeRunSnapshot Parse(ReadOnlySpan<byte> data)
