@@ -354,7 +354,9 @@ public sealed class SaveLineagePipelineTests
     [InlineData(2, "initialScoreBalance", "ScoreBalance")]
     [InlineData(1, "lastCompletedRunOrdinal", "LastCompletedRunOrdinal")]
     [InlineData(2, "lastCompletedRunOrdinal", "LastCompletedRunOrdinal")]
-    public void NegativeProfileCountersAreRejectedBeforeWrite(int schema, string field, string reason)
+    [InlineData(2, "initialScoreBalance", "ScoreBalance", int.MinValue)]
+    [InlineData(2, "lastCompletedRunOrdinal", "LastCompletedRunOrdinal", int.MinValue)]
+    public void NegativeProfileCountersAreRejectedBeforeWrite(int schema, string field, string reason, int value = -1)
     {
         // Empty history isolates the ordinal guard from committed event keys.
         SaveEnvelope legacy = Envelope(Profile());
@@ -366,11 +368,58 @@ public sealed class SaveLineagePipelineTests
         SaveEnvelope healthy = schema == 1 ? legacy : migrated.Value.Envelope;
         JsonNode payload = JsonNode.Parse(healthy.Payload)!;
         JsonNode owner = field == "lastCompletedRunOrdinal" ? payload["farmMemory"]! : payload;
-        owner[field] = -1;
+        owner[field] = value;
         var stale = new SaveEnvelope(healthy.Format, healthy.Kind, schema, healthy.ContentVersion,
             healthy.GameVersion, healthy.CreatedUtc, payload.ToJsonString(), healthy.Checksum);
         Assert.Equal(SaveErrorCode.ChecksumMismatch, SaveLineagePipeline.Migrate(stale, "c1").ErrorCode);
+        Assert.Equal(SaveErrorCode.MissingContentCompatibility,
+            SaveLineagePipeline.Migrate(stale.WithComputedChecksum(), "unknown").ErrorCode);
         AssertRejectedBeforeWrite(healthy, payload, reason);
+    }
+
+    [Theory]
+    [InlineData("null memory")]
+    [InlineData("null ordinal")]
+    [InlineData("missing ordinal")]
+    public void PresentFarmMemoryRequiresAnOrdinalBeforeWrite(string damage)
+    {
+        SaveEnvelope healthy = SaveLineagePipeline.Migrate(Envelope(Profile()), "c1").Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        if (damage == "null memory")
+            payload["farmMemory"] = null;
+        else if (damage == "null ordinal")
+            payload["farmMemory"]!["lastCompletedRunOrdinal"] = null;
+        else
+            payload["farmMemory"]!.AsObject().Remove("lastCompletedRunOrdinal");
+        AssertRejectedBeforeWrite(healthy, payload, "LastCompletedRunOrdinal");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OmittedFarmMemoryStillDefaultsToZero(int schema)
+    {
+        SaveEnvelope source = Envelope(Profile());
+        if (schema == 2)
+            source = SaveLineagePipeline.Migrate(source, "c1").Value.Envelope;
+        JsonObject payload = JsonNode.Parse(source.Payload)!.AsObject();
+        Assert.True(payload.Remove("farmMemory"));
+        var result = SaveLineagePipeline.Migrate(source.WithUpdatedState(schema, "c1", payload.ToJsonString()), "c1");
+        Assert.True(result.IsSuccess, result.ErrorMessage);
+        Assert.Equal(0, result.Value.Profile!.FarmMemory.LastCompletedRunOrdinal);
+    }
+
+    [Theory]
+    [InlineData("runId", "")]
+    [InlineData("primaryPigId", "")]
+    [InlineData("runId", " ")]
+    [InlineData("primaryPigId", " ")]
+    public void ActiveRunRequiresStableEventIdsBeforeWrite(string field, string value)
+    {
+        SaveEnvelope healthy = SaveLineagePipeline.Migrate(Envelope(ValidProfile()), "c1").Value.Envelope;
+        JsonNode payload = JsonNode.Parse(healthy.Payload)!;
+        payload["activeRun"]![field] = value;
+        AssertRejectedBeforeWrite(healthy, payload, "active run");
     }
 
     [Fact]

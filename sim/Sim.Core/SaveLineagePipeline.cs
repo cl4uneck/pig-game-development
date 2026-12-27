@@ -127,8 +127,9 @@ namespace Sim.Core
 
                 if (profile.InitialScoreBalance < 0)
                     return Fail(SaveErrorCode.InvariantViolation, "InitialScoreBalance must be non-negative.", migrated.Logs);
-                if (profile.FarmMemory.LastCompletedRunOrdinal < 0)
-                    return Fail(SaveErrorCode.InvariantViolation, "FarmMemory LastCompletedRunOrdinal must be >= 0.", migrated.Logs);
+                int ordinal = profile.FarmMemory.LastCompletedRunOrdinal;
+                if (ordinal < 0 || (ordinal == 0 && !HasValidOrdinalDefault(envelope.Payload)))
+                    return Fail(SaveErrorCode.InvariantViolation, "FarmMemory requires LastCompletedRunOrdinal >= 0.", migrated.Logs);
 
                 SaveOperationResult<bool> lineage = profile.Lineage.ValidateInvariants();
                 if (!lineage.IsSuccess)
@@ -279,6 +280,41 @@ namespace Sim.Core
             public string? Snapshot { get; set; }
         }
 
+        // DeserializeV2 maps both omitted and null fields to zero. The envelope schema allows
+        // omitting farmMemory, but a present block must contain a non-null ordinal.
+        private static bool HasValidOrdinalDefault(string payload)
+        {
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(payload));
+            var serializer = new DataContractJsonSerializer(typeof(ProfileMemoryField));
+            try
+            {
+                var fields = (ProfileMemoryField?)serializer.ReadObject(stream);
+                return fields?.FarmMemory?.LastCompletedRunOrdinal == 0;
+            }
+            catch (Exception e) when (e is SerializationException || e is System.Xml.XmlException || e is DecoderFallbackException)
+            {
+                return false;
+            }
+        }
+
+        [DataContract]
+        private sealed class ProfileMemoryField
+        {
+            [DataMember(Name = "farmMemory")]
+            public OrdinalField? FarmMemory { get; set; }
+
+            [OnDeserializing]
+            private void DefaultOmittedMemory(StreamingContext context) =>
+                FarmMemory = new OrdinalField { LastCompletedRunOrdinal = 0 };
+        }
+
+        [DataContract]
+        private sealed class OrdinalField
+        {
+            [DataMember(Name = "lastCompletedRunOrdinal")]
+            public int? LastCompletedRunOrdinal { get; set; }
+        }
+
         // DeserializeV2 keeps any stored integer as the status; an unknown one would carry no event key
         // and slip past the conflict check, so the same outcome could be paid again.
         private static string? FindHistoryStatusProblem(MigratedProfileV2 profile)
@@ -324,6 +360,8 @@ namespace Sim.Core
             if (!string.Equals(run.FarmId, profile.FarmId, StringComparison.Ordinal))
                 return "Incompatible active run '" + run.RunId + "': farm " + run.FarmId +
                     " does not match profile farm " + profile.FarmId + " (ADR-006 P-1).";
+            if (string.IsNullOrWhiteSpace(run.RunId) || string.IsNullOrWhiteSpace(run.PrimaryPigId))
+                return "Incompatible active run: missing run or primary pig identity.";
             if (run.BlocksAmbiguousRetry != LineageMigrationV2.ShouldBlockActiveRun(
                 run.HasUnreconciledHistory, run.FarmId, run.RunId, run.RunOrdinal, profile.UnresolvedBlockers))
                 return "Incompatible active run '" + run.RunId + "': retry flag does not match history.";
