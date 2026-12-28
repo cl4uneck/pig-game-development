@@ -1,9 +1,10 @@
 """Standalone PR fields shared with the isolated pre-push verifier."""
 from __future__ import annotations
 
-import re
 import sys
 sys.dont_write_bytecode = True
+
+import re
 
 
 def unfenced_lines(body):
