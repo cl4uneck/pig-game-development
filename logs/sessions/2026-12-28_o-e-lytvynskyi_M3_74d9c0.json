@@ -1,0 +1,914 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0",
+  "date": "2026-12-28",
+  "started_at": "2026-12-28T20:46:01.139300+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "xhigh",
+  "tasks": [
+    {
+      "at": "2026-12-28T20:46:08.953560+00:00",
+      "task_id": "startup",
+      "title": "Стартовый контроль",
+      "summary": "Guards, profile, inventory, Flow doctor и list успешны по переданному отчёту.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:0:0",
+          "at": "2026-12-28T20:46:08.953560+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:46:09.059751+00:00",
+      "task_id": "rules",
+      "title": "Проверка правил",
+      "summary": "Проверены AGENTS.md и skill flow.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:1:0",
+          "at": "2026-12-28T20:46:09.059751+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:46:09.164488+00:00",
+      "task_id": "main-update",
+      "title": "Актуализация main",
+      "summary": "Обновление ff-only выполняется параллельно; итог не подтверждён.",
+      "status": "in_progress",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:2:0",
+          "at": "2026-12-28T20:46:09.164488+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:46:09.275399+00:00",
+      "task_id": "quota-journal",
+      "title": "Диагностика quota routing и инициализация журнала",
+      "summary": "Активный Codex ChatGPT: unsupported, код 20; журнал инициализирован.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:3:0",
+          "at": "2026-12-28T20:46:09.275399+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:48:22.117707+00:00",
+      "task_id": "tooling-readiness",
+      "title": "Проверка готовности инструментов",
+      "summary": "По сообщению оркестратора main обновлён ff-only до 2891531a1b31c8c5cc1e6e09eb11779a4bfd0c64. Проверены Python, .NET SDK, Git LFS, Unity CLI и слоты; t3_limits: unsupported, код 20.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:4:0",
+          "at": "2026-12-28T20:48:22.117707+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:49:05.460384+00:00",
+      "task_id": "M3-SIM-LITTER-RESUME",
+      "title": "Триаж и проверка возобновления 1350",
+      "summary": "Проверены Flow, HEAD, main и policy; старт и merge остановлены: sim заблокирован Team policy, разрешены только propose и research_note.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:5:0",
+          "at": "2026-12-28T20:49:05.460384+00:00",
+          "role": "operations",
+          "model": "codex/gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "operations",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "t3_limits",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T20:52:14.107281+00:00",
+      "task_id": "M3-SIM-LITTER-RESUME",
+      "title": "Проверка полномочий T3 для #1350 по Flow 1.6.3",
+      "summary": "Проверены doctor/list, PR #1517, чистая связанная ветка cdf4b026 и main 2891531a. В Flow v1.6.3 zones резервирует файлы, start привязывает ветку. Допуск автономной правки sim/ не подтверждён по docs/flow/README.md § Scope and checks и team.json. Без resume, merge, start и публикации.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:6:0",
+          "at": "2026-12-28T20:52:14.107281+00:00",
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 145,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T21:00:29.673842+00:00",
+      "task_id": "flow-merged-review",
+      "title": "Сверка пяти слитых поставок в Flow",
+      "summary": "Сверены PR, SHA, дерево слияния, независимое ревью, одобрение и отчёты Unity пяти задач. Для #1346 остаётся ошибка session publication, #1443 и #1445 поставлены частично через Refs. Для #1347 и #1351 подтверждены все доступные автору условия.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:7:0",
+          "at": "2026-12-28T21:00:29.673842+00:00",
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 149,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T21:00:29.764600+00:00",
+      "task_id": "M3-SIM-ESCAPE-SCORE-TAGS",
+      "title": "Завершение #1347 в Flow",
+      "summary": "PR #1512, HEAD 680751c0, merge 1aee7f09. Проверки 4/4. Штатный finish принят, list подтвердил done.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:8:0",
+          "at": "2026-12-28T21:00:29.764600+00:00",
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 32,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T21:00:29.848998+00:00",
+      "task_id": "M3-SIM-ESCAPE-RESUME",
+      "title": "Завершение #1351 в Flow",
+      "summary": "PR #1519, HEAD 75fa213e, merge f6a0c4e3. Проверки 4/4. Штатный finish принят, list подтвердил done. Новых ready нет.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:9:0",
+          "at": "2026-12-28T21:00:29.848998+00:00",
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 28,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "t3_limits.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "read_issue",
+          "origin": "external"
+        },
+        {
+          "name": "pull_request_read",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-28T21:01:05.752657+00:00",
+      "task_id": "rework-diagnostics",
+      "title": "Сводка проверки rework",
+      "summary": "По отчёту оркестратора семь открытых PR требуют синхронизации с изменениями sim/, авторские правки автоматическому исполнителю ограничены team policy; #1451 частичный merge, #1350 и #1453 диагностированы без правки. По #1346 журнал опубликован после merge. Dry-run пропустил worktree #1347 и #1351 из-за блокировок.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2026-12-28_o-e-lytvynskyi_M3_74d9c0:10:0",
+          "at": "2026-12-28T21:01:05.752657+00:00",
+          "role": "tooling",
+          "model": "gpt-6.1-terra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tooling",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "codex",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-28",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [
+        "deepseek-v4.1-flash"
+      ],
+      "daily": [
+        {
+          "day": "2026-12-22",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 401277,
+          "cached": 332544,
+          "output": 12186,
+          "priced": 3,
+          "micro_usd": 438870,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 1797648,
+          "cached": 1616567,
+          "output": 38845,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 252941,
+          "cached": 195747,
+          "output": 3544,
+          "priced": 2,
+          "micro_usd": 9449,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-hydrogen",
+          "turns": 17,
+          "complete": 7,
+          "partial": 0,
+          "input": 632537,
+          "cached": 485017,
+          "output": 12088,
+          "priced": 7,
+          "micro_usd": 348316,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 40,
+          "complete": 40,
+          "partial": 0,
+          "input": 21088259,
+          "cached": 20124023,
+          "output": 226262,
+          "priced": 40,
+          "micro_usd": 9305240,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-haiku-5-5",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 1032381,
+          "cached": 842675,
+          "output": 14024,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-5",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 3011285,
+          "cached": 2792966,
+          "output": 32080,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-6",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 9142150,
+          "cached": 8771586,
+          "output": 59192,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 11,
+          "complete": 11,
+          "partial": 0,
+          "input": 1633295,
+          "cached": 1304157,
+          "output": 21081,
+          "priced": 11,
+          "micro_usd": 56497,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 5,
+          "complete": 4,
+          "partial": 1,
+          "input": 650943,
+          "cached": 542857,
+          "output": 8931,
+          "priced": 5,
+          "micro_usd": 179884,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 23,
+          "complete": 22,
+          "partial": 1,
+          "input": 22512915,
+          "cached": 21730933,
+          "output": 85850,
+          "priced": 23,
+          "micro_usd": 18382230,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-24",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 314943,
+          "cached": 264718,
+          "output": 9880,
+          "priced": 2,
+          "micro_usd": 338583,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-25",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 8466181,
+          "cached": 8167153,
+          "output": 62805,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 738642,
+          "cached": 662559,
+          "output": 18806,
+          "priced": 1,
+          "micro_usd": 609723,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 48,
+          "complete": 48,
+          "partial": 0,
+          "input": 19789658,
+          "cached": 18039667,
+          "output": 149238,
+          "priced": 48,
+          "micro_usd": 3398162,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 247,
+          "complete": 246,
+          "partial": 1,
+          "input": 312798243,
+          "cached": 304568500,
+          "output": 1225974,
+          "priced": 247,
+          "micro_usd": 236704309,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 8,
+          "complete": 8,
+          "partial": 0,
+          "input": 3084502,
+          "cached": 2800419,
+          "output": 19248,
+          "priced": 8,
+          "micro_usd": 520344,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 165,
+          "complete": 165,
+          "partial": 0,
+          "input": 253025210,
+          "cached": 247752782,
+          "output": 755951,
+          "priced": 165,
+          "micro_usd": 171518576,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "OpenCode 1",
+          "model": "deepseek-v4.1-flash",
+          "turns": 1,
+          "complete": 0,
+          "partial": 0,
+          "input": 0,
+          "cached": 0,
+          "output": 0,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-28",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 21,
+          "complete": 21,
+          "partial": 0,
+          "input": 7069454,
+          "cached": 6508932,
+          "output": 44695,
+          "priced": 21,
+          "micro_usd": 1109443,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-28",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 33,
+          "complete": 33,
+          "partial": 0,
+          "input": 18396921,
+          "cached": 17606770,
+          "output": 66677,
+          "priced": 33,
+          "micro_usd": 16030998,
+          "codex_log": 0,
+          "pi_log": 0
+        }
+      ]
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-28T21:01:18.116081+00:00"
+}
