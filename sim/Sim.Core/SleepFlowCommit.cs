@@ -469,7 +469,11 @@ namespace Sim.Core
         {
         }
 
-        /// <summary>Captures the deterministic commit state (pending write, retry info, completed origins, operation counter).</summary>
+        /// <summary>
+        /// Captures the deterministic commit state (pending write, retry info, completed origins, operation counter).
+        /// Note: <see cref="SleepSession"/> has no serializable ID, so after restore a repeated completed day is
+        /// protected by <c>_completedOrigins</c>, while a retry within the same day is bound through <c>_retryState</c>.
+        /// </summary>
         public SleepFlowCommitState CaptureState()
         {
             var completed = new SleepRunOrigin[_completedOrigins.Count];
@@ -487,7 +491,11 @@ namespace Sim.Core
                 completed);
         }
 
-        /// <summary>Restores a <see cref="SleepFlowCommit"/> instance from a previously captured <see cref="SleepFlowCommitState"/>.</summary>
+        /// <summary>
+        /// Restores a <see cref="SleepFlowCommit"/> instance from a previously captured <see cref="SleepFlowCommitState"/>.
+        /// Note: <see cref="SleepSession"/> has no serializable ID, so in-memory session records are not restored;
+        /// completed days remain protected by <c>_completedOrigins</c> and same-day retries are validated via <c>_retryState</c>.
+        /// </summary>
         public static SleepFlowCommit Restore(SleepFlowCommitState state)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
@@ -592,8 +600,10 @@ namespace Sim.Core
                 if (_completedOrigins.Contains(origin))
                     return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
 
-                if (_activeWrite != null && _activeWrite.Origin.Equals(origin) && _activeWrite.Writing.Equals(flowKey))
-                    return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+                if (_activeWrite != null)
+                    return RejectResult(
+                        _activeWrite.Origin.Equals(origin) ? SleepFlowCommitStatus.Duplicate : SleepFlowCommitStatus.Rejected,
+                        snapshot);
 
                 if (snapshot.Phase != DayPhase.FreeTime || !clock.CanSleep ||
                     snapshot.Day == int.MaxValue || RunScoringCalculator.IsDayLimitReached(snapshot.Day) ||
@@ -638,9 +648,13 @@ namespace Sim.Core
 
             if (snapshot.State == RunFlowState.StageDay)
             {
-                if (_completedOrigins.Contains(origin) ||
-                    (_activeWrite != null && _activeWrite.Origin.Equals(origin)))
+                if (_completedOrigins.Contains(origin))
                     return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
+                if (_activeWrite != null)
+                    return RejectResult(
+                        _activeWrite.Origin.Equals(origin) ? SleepFlowCommitStatus.Duplicate : SleepFlowCommitStatus.Rejected,
+                        snapshot);
 
                 RetryRecord? retry = _retryState;
                 if (retry == null || !retry.FromHostGate ||
@@ -764,6 +778,9 @@ namespace Sim.Core
             SleepRunOrigin origin = SleepRunOrigin.From(snapshot);
             SleepFlowStateKey flowKey = SleepFlowStateKey.From(snapshot);
 
+            if (_activeWrite != null && !_activeWrite.Origin.Equals(origin))
+                return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
             if (_sessionRecords.TryGetValue(session, out SessionCommitRecord? existingSession))
             {
                 if (!existingSession.Origin.Equals(origin) ||
@@ -784,6 +801,26 @@ namespace Sim.Core
                 if (_completedOrigins.Contains(origin) ||
                     (_activeWrite != null && _activeWrite.Origin.Equals(origin)))
                     return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
+                if (_retryState != null && _retryState.Origin.Equals(origin))
+                {
+                    if (_retryState.FromHostGate)
+                        return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+                    if (!HasSessionRecordForOrigin(origin))
+                    {
+                        if (!_retryState.RetryFrom.Equals(flowKey))
+                            return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
+                        if (_retryState.Recovery != night.Recovery ||
+                            !TryValidateFatigue(fatigue, out _) ||
+                            !AreFatigueEqual(_retryState.Fatigue, fatigue))
+                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+                        if (night.IsCoop && (!_retryState.Vote.HasValue || !_retryState.Vote.Value.Equals(voteBinding!.Value)))
+                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+                    }
+                }
             }
 
             if (night.Pending != null)
@@ -897,12 +934,23 @@ namespace Sim.Core
             return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveRetryAllowed, appliedStep.Snapshot, appliedStep, null);
         }
 
+        private bool HasSessionRecordForOrigin(SleepRunOrigin origin)
+        {
+            foreach (SessionCommitRecord record in _sessionRecords.Values)
+            {
+                if (record.Origin.Equals(origin))
+                    return true;
+            }
+            return false;
+        }
+
         private static bool IsValidCoopSleepVote(VoteSnapshot? vote) =>
             vote.HasValue &&
             vote.Value.Status == VoteStatus.Passed &&
             vote.Value.Proposal.Category == VoteCategory.IrreversibleSharedAction &&
             string.Equals(vote.Value.Proposal.TargetId, NightSaveTransition.SleepVoteTarget, StringComparison.Ordinal) &&
-            vote.Value.YesCount >= 1;
+            vote.Value.YesCount >= 1 &&
+            vote.Value.VotingPoolCount >= vote.Value.YesCount;
 
         private static bool TryValidateFatigue(IReadOnlyList<double> fatigue, out double[] copy)
         {
