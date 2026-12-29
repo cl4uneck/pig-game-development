@@ -35,6 +35,7 @@ class RelayTests(unittest.TestCase):
                                      return_value=dict(active=True, actor="cl4uneck", tasks=[self.task])))
         self.remote_sha = None
         self.pulls = []
+        self.closed_pulls = []
         self.fail_log = False
         self.lost_response = False
         self.final_sha = HEAD
@@ -78,9 +79,15 @@ class RelayTests(unittest.TestCase):
         if cmd[:2] == ["gh", "api"]:
             if cmd[2] == "user":
                 return self.login
+            if self.manifest["repo"] == "base":
+                self.assertTrue(cmd[2].startswith("repos/cl4uneck/pig-game-base/pulls?"))
+                if "/pulls?state=closed&head=cl4uneck:" + BRANCH in cmd[2]:
+                    return json.dumps(self.closed_pulls)
             self.assertIn("/pulls?state=open&head=cl4uneck:" + BRANCH, cmd[2])
             return json.dumps(self.pulls)
         if cmd[:2] == ["gh", "pr"]:
+            body_file = Path(cmd[cmd.index("--body-file") + 1])
+            self.assertEqual(body_file.read_text(encoding="utf-8"), self.body)
             self.pulls = [self.pull(self.final_sha)]
             if self.lost_response:
                 raise subprocess.CalledProcessError(1, cmd)
@@ -183,6 +190,62 @@ class RelayTests(unittest.TestCase):
                       "agreed pig-game-base submission process"):
             self.assertIn(value, self.output.getvalue())
         self.assertNotIn("flow.py submit", self.output.getvalue())
+
+    def base_rework(self):
+        self.manifest.update(repo="base", has_analytics_bundle=False)
+        self.manifest.pop("assignment")
+        self.with_log = False
+        self.remote_sha = "c" * 40
+        self.pulls = [dict(self.pull(self.remote_sha), title="Previous",
+                           body=self.body.replace("abcdef", "123456"))]
+        return ["--repo", "base", *self.dev[2:], "--yes"]
+
+    def test_base_rework_fast_forwards_and_edits_same_pr_then_retries(self):
+        args = self.base_rework()
+        old = self.remote_sha
+        pr.main(args)
+        check = ["git", "--no-replace-objects", "merge-base", "--is-ancestor", old, HEAD]
+        push = ["git", "push", "origin", f"{REF}:refs/heads/{BRANCH}"]
+        self.assertLess(self.calls.index(check), self.calls.index(push))
+        edit, = [c for c in self.calls if c[:2] == ["gh", "pr"]]
+        self.assertEqual(edit[:-1], ["gh", "pr", "edit", "123", "--repo", "cl4uneck/pig-game-base",
+                                     "--title", self.manifest["pr_title"], "--body-file"])
+        pr.main(args)
+        self.assertEqual(self.calls.count(push), 1)
+        self.assertEqual(sum("edit" in c for c in self.calls), 2)
+        self.assertFalse(any("create" in c or "submit" in c for c in self.calls))
+        relay.guard.coordinate.assert_not_called()
+        self.assertIn("PR #123\nHEAD SHA: " + HEAD, self.output.getvalue())
+        self.assertNotIn("flow.py submit", self.output.getvalue())
+
+    def test_base_rework_rejects_conflicting_or_diverged_pr_before_writes(self):
+        args = self.base_rework()
+        row, = self.pulls
+        for self.pulls in ([row, dict(row, number=124)], [dict(row, state="closed")],
+                           [dict(row, body=row["body"].replace("SERAFYM-lab", "cl4uneck"))],
+                           [dict(row, base=dict(row["base"], ref="next"))],
+                           [dict(row, head=dict(row["head"], ref="task/42-other"))]):
+            with self.subTest(pulls=self.pulls), self.assertRaises(ValueError):
+                pr.main(args)
+        self.pulls = [row]
+        self.fail = "--is-ancestor"
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.main(args)
+        self.assert_no_writes()
+
+    def test_base_closed_pr_hidden_from_open_list_blocks_creation(self):
+        args = self.base_rework()
+        self.closed_pulls = [dict(self.pulls.pop(), state="closed")]
+        with self.assertRaisesRegex(ValueError, "closed PR"):
+            pr.main(args)
+        self.assert_no_writes()
+
+    def test_base_rework_checks_final_head(self):
+        args = self.base_rework()
+        self.final_sha = "d" * 40
+        with self.assertRaisesRegex(ValueError, "Published PR"):
+            pr.main(args)
+        self.assertNotIn("PR #123", self.output.getvalue())
 
     def test_both_repos_require_one_matching_session_id(self):
         original = self.body

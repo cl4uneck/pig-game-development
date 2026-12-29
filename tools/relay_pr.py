@@ -94,11 +94,15 @@ def participants(team, author, reviewer):
     return integrator, reviewer
 
 
-def open_pr(root, repo, manifest):
+def branch_pulls(root, repo, branch, state):
     # Do not filter by base: a PR targeting the wrong branch is a conflict.
+    endpoint = f"repos/{repo}/pulls?state={state}&head=cl4uneck:{branch}&per_page=2"
+    return json.loads(relay.run(["gh", "api", endpoint], root), object_pairs_hook=relay.guard.unique_fields)
+
+
+def open_pr(root, repo, manifest):
     branch = manifest["branch"]
-    endpoint = f"repos/{repo}/pulls?state=open&head=cl4uneck:{branch}&per_page=2"
-    rows = json.loads(relay.run(["gh", "api", endpoint], root), object_pairs_hook=relay.guard.unique_fields)
+    rows = branch_pulls(root, repo, branch, "open")
     if not isinstance(rows, list) or len(rows) > 1:
         raise ValueError("Ambiguous open PRs for the relay branch")
     if not rows:
@@ -122,7 +126,13 @@ def preflight(args, repo, manifest, body, integrator):
     number, previous = task.get("pr"), task.get("sha")
     head = manifest["head_sha"]
     pr = open_pr(root, repo, manifest)
-    if number is not None or previous is not None:
+    if args.repo == "base":
+        # Without a Flow record, the verified open PR pins the previous head.
+        if pr:
+            relay.run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", pr["head"]["sha"], head], root)
+        elif branch_pulls(root, repo, manifest["branch"], "closed") != []:
+            raise ValueError("Cannot reuse a relay branch with a closed PR")
+    elif number is not None or previous is not None:
         if (type(number) is not int or number <= 0 or not isinstance(previous, str)
                 or not re.fullmatch("[0-9a-f]{40}", previous) or not pr or pr["number"] != number
                 or pr["head"]["sha"] not in (previous, head)):
