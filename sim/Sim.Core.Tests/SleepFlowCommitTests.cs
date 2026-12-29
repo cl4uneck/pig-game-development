@@ -1326,6 +1326,86 @@ public class SleepFlowCommitTests
     }
 
     [Fact]
+    public void RetryAfterSaveFailed_RejectsCoopToSoloDowngrade_OnHostDayClockAndSessionAfterRestore()
+    {
+        // 1) HostDayClock path: Coop retry attempted with isCoop: false -> Rejected.
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var gate = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock);
+        gate.SetPlayer(0, isNpc: false);
+        gate.SetPlayer(1, isNpc: false);
+
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, UnlockTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(gate.TryConsumeSleepDecision(out VoteSnapshot? vote));
+        Assert.True(vote.HasValue);
+
+        var hostCommit = new SleepFlowCommit();
+        var hostCoopNight = new NightSaveTransition(clock.Flow.Day, isCoop: true, clock: clock.PhaseClock);
+        var hostStaged = hostCommit.AcceptSleep(clock, hostCoopNight, new[] { 75.0, 50.0 }, vote);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, hostStaged.Status);
+
+        var hostFailed = hostCommit.CompleteWrite(clock, hostCoopNight, hostStaged.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, hostFailed.Status);
+
+        var hostSoloNight = new NightSaveTransition(clock.Flow.Day, isCoop: false, clock: clock.PhaseClock);
+        var hostDowngrade = hostCommit.AcceptSleep(clock, hostSoloNight, new[] { 75.0, 50.0 }, vote: null);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, hostDowngrade.Status);
+        Assert.False(hostDowngrade.Changed);
+        Assert.Null(hostSoloNight.Pending);
+
+        // 2) SleepSession path after Restore: Coop retry attempted with Solo session (isCoop: false) -> Rejected.
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var (coopSession, passed) = AsleepCoopWithMatchingVote(75.0, 50.0, p1VotesYes: true);
+        var sessionCommit = new SleepFlowCommit();
+        var sessionCoopNight = new NightSaveTransition(flow.Day, isCoop: true);
+        var sessionStaged = sessionCommit.AcceptSleep(flow, sessionCoopNight, coopSession, new[] { 75.0, 50.0 }, passed);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, sessionStaged.Status);
+
+        var sessionFailed = sessionCommit.CompleteWrite(sessionStaged.Snapshot, sessionCoopNight, sessionStaged.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, sessionFailed.Status);
+
+        var restored = SleepFlowCommit.Restore(sessionCommit.CaptureState());
+        var soloSession = AsleepSolo(75.0);
+        var sessionSoloNight = new NightSaveTransition(flow.Day, isCoop: false);
+        var sessionDowngrade = restored.AcceptSleep(sessionFailed.Snapshot, sessionSoloNight, soloSession, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, sessionDowngrade.Status);
+        Assert.False(sessionDowngrade.Changed);
+        Assert.Null(sessionSoloNight.Pending);
+    }
+
+    [Fact]
+    public void FreshSessionB_WithoutRestore_DifferentWarinessSameOriginAfterSaveFailed_ReturnsDuplicate()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var sessionA = AsleepSolo(75.0);
+        var nightA = new NightSaveTransition(flow.Day, isCoop: false);
+
+        var first = commit.AcceptSleep(flow, nightA, sessionA, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, first.Status);
+        var failed = commit.CompleteWrite(first.Snapshot, nightA, first.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+
+        // Same origin (gen=1, stage=1, day=1), different Wariness -> different flowKey hash.
+        var withWariness = StageDayAt(DayPhase.FreeTime, generation: 1);
+        withWariness = RunFlow.Apply(withWariness, RunFlowInput.FarmBoundaryCrossed()).Snapshot;
+        withWariness = RunFlow.Apply(withWariness, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Returned)).Snapshot;
+        Assert.Equal(SleepRunOrigin.From(failed.Snapshot), SleepRunOrigin.From(withWariness));
+        Assert.NotEqual(SleepFlowStateKey.From(failed.Snapshot), SleepFlowStateKey.From(withWariness));
+
+        var sessionB = AsleepSolo(75.0);
+        var nightB = new NightSaveTransition(withWariness.Day, isCoop: false);
+        var refused = commit.AcceptSleep(withWariness, nightB, sessionB, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Null(nightB.Pending);
+    }
+
+    [Fact]
     public void SeparateCommitInstances_HaveIndependentOperationCounters()
     {
         var c1 = new SleepFlowCommit();

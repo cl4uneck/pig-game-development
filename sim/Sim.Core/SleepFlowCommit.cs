@@ -673,6 +673,8 @@ namespace Sim.Core
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 SleepVoteBinding? voteBinding = null;
+                if (night.IsCoop != retry.Vote.HasValue)
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                 if (night.IsCoop)
                 {
                     if (!IsValidCoopSleepVote(vote))
@@ -793,6 +795,9 @@ namespace Sim.Core
                     !AreFatigueEqual(existingSession.Fatigue, fatigue))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
+                if (night.IsCoop != existingSession.Vote.HasValue)
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
                 if (night.IsCoop && (!existingSession.Vote.HasValue || !existingSession.Vote.Value.Equals(voteBinding!.Value)))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
             }
@@ -807,14 +812,17 @@ namespace Sim.Core
                     if (_retryState.FromHostGate)
                         return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
+                    if (!_retryState.RetryFrom.Equals(flowKey))
+                        return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
                     if (!HasSessionRecordForOrigin(origin))
                     {
-                        if (!_retryState.RetryFrom.Equals(flowKey))
-                            return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
-
                         if (_retryState.Recovery != night.Recovery ||
                             !TryValidateFatigue(fatigue, out _) ||
                             !AreFatigueEqual(_retryState.Fatigue, fatigue))
+                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+                        if (night.IsCoop != _retryState.Vote.HasValue)
                             return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                         if (night.IsCoop && (!_retryState.Vote.HasValue || !_retryState.Vote.Value.Equals(voteBinding!.Value)))
