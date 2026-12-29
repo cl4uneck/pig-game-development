@@ -1559,8 +1559,10 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(RunFlowState.StageDay, host.Flow.State);
     }
 
-    [Fact]
-    public void HostBound_SetInSafeZoneFalse_BeforeUnanimousDeadline_CancelsVote()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HostBound_SetInSafeZoneFalse_BeforeUnanimousDeadline_CancelsVote(bool returnAndRefreshRoster)
     {
         var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
         var commit = HostFork(host);
@@ -1572,7 +1574,11 @@ public class ForkZoneFlowCommitTests
         host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks - 1);
 
         commit.SetInSafeZone(1, false);
+        if (returnAndRefreshRoster)
+            commit.SetInSafeZone(1, true);
         host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 1);
+        if (returnAndRefreshRoster)
+            commit.SetParticipant(0, ControllerKind.Local);
 
         var result = commit.Step(host.TotalTicks);
         Assert.False(result.Committed);

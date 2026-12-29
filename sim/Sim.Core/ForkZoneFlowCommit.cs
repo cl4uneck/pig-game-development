@@ -161,11 +161,17 @@ namespace Sim.Core
         /// <summary>Reports whether the player is inside the safe zone of node feed_yard.choice.</summary>
         public void SetInSafeZone(int playerSlot, bool inSafeZone)
         {
-            bool entering = inSafeZone && _activePlayers.Contains(playerSlot);
-            if (!entering && _inSafeZone.Contains(playerSlot) && _host != null && OwnsVote(Flow))
-                AdvanceVote(_host.TotalTicks);
-            if (entering) _inSafeZone.Add(playerSlot);
-            else _inSafeZone.Remove(playerSlot);
+            if (inSafeZone && _activePlayers.Contains(playerSlot))
+            {
+                _inSafeZone.Add(playerSlot);
+            }
+            else if (_inSafeZone.Remove(playerSlot))
+            {
+                // Honor a deadline already reached at exit, then stop any active countdown
+                // before a roster update can advance it again. Step publishes the result.
+                if (_host != null && OwnsVote(Flow)) AdvanceVote(_host.TotalTicks);
+                _vote.CancelVote();
+            }
             ResetGatherIfIncomplete();
         }
 
