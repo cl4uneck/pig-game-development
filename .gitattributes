@@ -1,5 +1,6 @@
 # Перенос из 180-days (ЗР-01): правила Unity и LFS и построчные eol=crlf для перенесённых .cmd. Глобальные eol-правила не переносились: они перенормализовали бы охранные .cmd (см. docs/migration/180-days-merge-map.md).
 
+.githooks/pre-push   text eol=lf
 *.cs                 text eol=lf diff=csharp
 *.asmdef             text eol=lf
 *.asmref             text eol=lf

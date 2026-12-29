@@ -52,6 +52,8 @@ Client-specific delegation and checkpoint features may carry working context. Fl
 | `tools/contributor.py` | `home` | Проверяет/создаёт профиль контрибьютора в `logs/contributors/<handle>.json` | Быстрый онбординг без ручных правок JSON |
 | `tools/timer.py` | `home` | Замеряет чистое активное время работы агента/субагентов (start/stop, без пауз ожидания человека; умеет импортировать интервалы `startedAt`/`completedAt`) | Точный учёт реального времени работы |
 | `tools/log_session.py` | `home` | Record project work in the shared v2 session log under AGENTS §7 | One log per session and stable historical reporting |
+| `tools/stage_relay.py` | `home` | Проверяет ветку, описание PR и журнал автора, передаёт их через pig-vps | Собирает материалы для публикации без доступа автора к GitHub |
+| `tools/relay_pr.py` | `home` | Сверяет SHA и журнал с материалами на pig-vps, по подтверждению открывает PR | Подбирает независимого ревьюера и сохраняет авторство коммитов |
 | `tools/supervisor_sync.py` | `home` | Rebuild contributor profiles and README statistics and validate links | Reproducible reporting |
 | `tools/pricing.json` | `home` | Справочник API-тарифов ($/1M input, cached, output) для Claude / Gemini / GPT / DeepSeek с датой актуальности | Единый честный пересчёт API-эквивалента для всей команды |
 | `tools/kb_lookup.py` | `home` | Быстрый поиск по `pig-game-base` (разделы, ADR, решения Р1–Р35) с компактным выводом | В 3–5× меньше входных токенов на чтение базы знаний |
