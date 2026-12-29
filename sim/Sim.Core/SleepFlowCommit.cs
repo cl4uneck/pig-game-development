@@ -559,7 +559,9 @@ namespace Sim.Core
         /// <list type="bullet">
         /// <item><description>When <paramref name="clock"/> is already in <see cref="RunFlowState.NightWrite"/>
         /// (transitioned by <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/>), stages the night save
-        /// WITHOUT calling <see cref="RunFlowInput.SleepAccepted"/> again.</description></item>
+        /// WITHOUT calling <see cref="RunFlowInput.SleepAccepted"/> again. If a host-gate retry is open for the same
+        /// origin, it is superseded only when the clock advanced past the failed attempt (and, in co-op, with a
+        /// strictly newer vote).</description></item>
         /// <item><description>When <paramref name="clock"/> is in <see cref="RunFlowState.StageDay"/> after a failed
         /// write, accepts a retry only from the exact returned snapshot with matching fatigue, recovery, vote,
         /// elapsed day ticks and schedule, then applies <see cref="RunFlowInput.SleepAccepted"/> to <paramref name="clock"/>
@@ -593,8 +595,11 @@ namespace Sim.Core
                     !night.Clock.HasSameSchedule(clock.PhaseClock))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
-                // A failed decision can only be retried from the returned StageDay, never a retained NightWrite.
-                if ((_retryState != null && _retryState.Origin.Equals(origin)) ||
+                // A failed decision can be retried from StageDay, or superseded only by a strictly newer
+                // host-gate NightWrite decision after the clock advances past the failed attempt.
+                RetryRecord? retry = _retryState;
+                if ((retry != null && retry.Origin.Equals(origin) &&
+                        !CanSupersedeExpiredHostRetry(retry, clock, vote)) ||
                     night.IsCoop != vote.HasValue || !TryValidateFatigue(fatigue, out double[] values))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
@@ -891,6 +896,21 @@ namespace Sim.Core
                 active.ElapsedDayTicks,
                 active.FromHostGate);
             return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveRetryAllowed, appliedStep.Snapshot, appliedStep, null);
+        }
+
+        private static bool CanSupersedeExpiredHostRetry(
+            RetryRecord retry, HostDayClock clock, VoteSnapshot? vote)
+        {
+            if (!retry.FromHostGate || clock.ElapsedDayTicks <= retry.ElapsedDayTicks)
+                return false;
+
+            if (retry.Vote.HasValue != vote.HasValue)
+                return false;
+
+            if (retry.Vote.HasValue && vote!.Value.OpenedAtTick <= retry.Vote.Value.OpenedAtTick)
+                return false;
+
+            return true;
         }
 
         private static bool IsValidCoopSleepVote(VoteSnapshot? vote, int participantCount) =>
