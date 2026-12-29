@@ -259,20 +259,20 @@ namespace Sim.Core
         public SleepPendingWriteState? ActiveWrite { get; }
         public SleepRetryWriteState? RetryState { get; }
         public IReadOnlyList<SleepRunOrigin> CompletedOrigins { get; }
-        internal IReadOnlyDictionary<SleepSession, long> SessionOperations { get; }
+        internal SleepSession? LastWriteSession { get; }
 
         internal SleepFlowCommitState(
             long nextOperationId,
             SleepPendingWriteState? activeWrite,
             SleepRetryWriteState? retryState,
             SleepRunOrigin[] completedOrigins,
-            Dictionary<SleepSession, long> sessionOperations)
+            SleepSession? lastWriteSession)
         {
             NextOperationId = nextOperationId;
             ActiveWrite = activeWrite;
             RetryState = retryState;
             CompletedOrigins = Array.AsReadOnly(completedOrigins);
-            SessionOperations = new Dictionary<SleepSession, long>(sessionOperations);
+            LastWriteSession = lastWriteSession;
         }
     }
 
@@ -442,8 +442,8 @@ namespace Sim.Core
                     ElapsedDayTicks, FromHostGate);
         }
 
-        // Each session can replay only its own latest failed operation.
-        private readonly Dictionary<SleepSession, long> _sessionOperations = new Dictionary<SleepSession, long>();
+        // Only the latest failed session may retry. Older decisions keep their own origin.
+        private SleepSession? _lastWriteSession;
         private readonly HashSet<SleepRunOrigin> _completedOrigins = new HashSet<SleepRunOrigin>();
 
         private long _nextOperationId;
@@ -472,7 +472,7 @@ namespace Sim.Core
                 _nextOperationId,
                 _activeWrite?.ToSnapshot(),
                 _retryState?.ToSnapshot(),
-                completed, _sessionOperations);
+                completed, _lastWriteSession);
         }
 
         /// <summary>
@@ -485,7 +485,8 @@ namespace Sim.Core
 
             var commit = new SleepFlowCommit
             {
-                _nextOperationId = state.NextOperationId
+                _nextOperationId = state.NextOperationId,
+                _lastWriteSession = state.LastWriteSession
             };
 
             if (state.CompletedOrigins != null)
@@ -495,9 +496,6 @@ namespace Sim.Core
                     commit._completedOrigins.Add(state.CompletedOrigins[i]);
                 }
             }
-
-            foreach (var entry in state.SessionOperations)
-                commit._sessionOperations.Add(entry.Key, entry.Value);
 
             if (state.ActiveWrite != null)
             {
@@ -617,6 +615,7 @@ namespace Sim.Core
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 NightSave pending = night.Pending!;
+                _lastWriteSession = null;
                 long operationId = checked(++_nextOperationId);
                 _retryState = null;
                 _activeWrite = new ActiveWriteRecord(
@@ -681,6 +680,7 @@ namespace Sim.Core
 
                 var appliedStep = clock.Apply(RunFlowInput.SleepAccepted());
                 NightSave pending = night.Pending!;
+                _lastWriteSession = null;
                 long operationId = checked(++_nextOperationId);
                 _retryState = null;
                 _activeWrite = new ActiveWriteRecord(
@@ -779,9 +779,9 @@ namespace Sim.Core
             if (retry != null && !retry.Origin.Equals(origin))
                 retry = null;
 
-            bool seen = _sessionOperations.TryGetValue(session, out long operation);
-            // Staging a replacement advances the operation counter, superseding all previous retry rights.
-            if (seen && (retry == null || operation != _nextOperationId))
+            bool seen = session.AcceptedOrigin.HasValue;
+            if (seen && (session.AcceptedOrigin != origin || retry == null ||
+                !ReferenceEquals(session, _lastWriteSession)))
                 return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
 
             if (retry != null)
@@ -812,7 +812,8 @@ namespace Sim.Core
             NightSave pending = night.Pending!;
             long operationId = checked(++_nextOperationId);
 
-            _sessionOperations[session] = operationId;
+            session.BindAcceptedOrigin(origin);
+            _lastWriteSession = session;
             _retryState = null;
             _activeWrite = new ActiveWriteRecord(
                 origin,
@@ -883,6 +884,7 @@ namespace Sim.Core
             if (success)
             {
                 _completedOrigins.Add(active.Origin);
+                _lastWriteSession = null;
                 _retryState = null;
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveConfirmed, appliedStep.Snapshot, appliedStep, night.Confirmed);
             }

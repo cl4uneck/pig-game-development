@@ -535,8 +535,10 @@ public class SleepFlowCommitTests
         Assert.Equal(1, staleNight.Day);
     }
 
-    [Fact]
-    public void ReusedSessionWithRecreatedTransitionInDay2_IsRejectedWithoutNewWrite()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReusedSessionWithRecreatedTransitionInDay2_IsRejectedWithoutNewWrite(bool recreateCommit)
     {
         var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
@@ -551,6 +553,7 @@ public class SleepFlowCommitTests
         ulong day2Hash = day2FreeTime.ComputeHash();
 
         var day2Night = new NightSaveTransition(day2FreeTime.Day, isCoop: false);
+        if (recreateCommit) commit = new SleepFlowCommit();
         var reused = commit.AcceptSleep(day2FreeTime, day2Night, day1Session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Duplicate, reused.Status);
         Assert.False(reused.Changed);
@@ -568,8 +571,10 @@ public class SleepFlowCommitTests
         Assert.Equal(3, day2Night.Pending!.Day);
     }
 
-    [Fact]
-    public void FailedSessionA_AfterSessionBConfirmed_CannotBeReusedInDay2()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedSessionA_AfterSessionBConfirmed_CannotBeReusedInDay2(bool recreateCommit)
     {
         var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
@@ -590,6 +595,7 @@ public class SleepFlowCommitTests
         var day2FreeTime = AdvanceToFreeTime(confirmedB.Snapshot);
         ulong day2Hash = day2FreeTime.ComputeHash();
 
+        if (recreateCommit) commit = new SleepFlowCommit();
         var reusedA = commit.AcceptSleep(day2FreeTime, night, sessionA, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Duplicate, reusedA.Status);
         Assert.False(reusedA.Changed);
