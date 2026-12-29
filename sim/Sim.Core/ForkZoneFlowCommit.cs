@@ -178,10 +178,18 @@ namespace Sim.Core
         public bool IsAbstained(int playerSlot) => _vote.IsAbstained(playerSlot);
         public VoteChoice GetVote(int playerSlot) => _vote.GetVote(playerSlot);
 
-        public bool DisconnectParticipant(int playerSlot) => _vote.DisconnectParticipant(playerSlot);
+        public bool DisconnectParticipant(int playerSlot)
+        {
+            if (_host != null && OwnsVote(Flow)) AdvanceVote(_host.TotalTicks);
+            return _vote.DisconnectParticipant(playerSlot);
+        }
 
         /// <summary>Confirm same-seat return independently of position. Voting still requires gathering.</summary>
-        public bool ReconnectParticipant(int playerSlot) => _vote.ReconnectParticipant(playerSlot);
+        public bool ReconnectParticipant(int playerSlot)
+        {
+            if (_host != null && OwnsVote(Flow)) AdvanceVote(_host.TotalTicks);
+            return _vote.ReconnectParticipant(playerSlot);
+        }
 
         private bool CanChoose(int playerSlot) =>
             OwnsVote(Flow) && _gathered && _fork.IsOpened &&
@@ -223,7 +231,7 @@ namespace Sim.Core
         public bool QueueBranchChoice(int playerSlot, string branchId, long tick)
         {
             string? target = BranchTarget(branchId);
-            return target != null && CanChoose(playerSlot) && _vote.QueueVote(playerSlot, ChoiceFor(target), tick);
+            return target != null && PrepareChoice(playerSlot) && _vote.QueueVote(playerSlot, ChoiceFor(target), tick);
         }
 
         public bool WithdrawVote(int playerSlot) =>

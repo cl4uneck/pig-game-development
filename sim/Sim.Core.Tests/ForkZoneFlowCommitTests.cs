@@ -998,6 +998,61 @@ public class ForkZoneFlowCommitTests
     }
 
     [Fact]
+    public void HostBound_QueueBranchChoice_RejectsPastHostTick()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 50);
+
+        Assert.False(commit.QueueBranchChoice(0, Service, 10));
+
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 40);
+        var result = commit.Step(host.TotalTicks);
+        Assert.True(result.Committed);
+        Assert.Equal(Yard, commit.LockedBranchId);
+        Assert.Equal(VoteChoice.Yes, commit.GetVote(0));
+    }
+
+    [Fact]
+    public void HostBound_QueueBranchChoice_AtElapsedDeadline_RejectsAndPreservesPassedVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+
+        Assert.False(commit.QueueBranchChoice(0, Service, CoopVoteSession.UnanimousCountdownTicks));
+
+        var result = commit.Step(host.TotalTicks);
+        Assert.True(result.Committed);
+        Assert.Equal(Yard, commit.LockedBranchId);
+        Assert.Equal(VoteChoice.Yes, commit.GetVote(0));
+    }
+
+    [Fact]
+    public void HostBound_DisconnectParticipant_BeforeStep_PreservesElapsedQueuedVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.QueueBranchChoice(1, Yard, 50));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 100);
+
+        Assert.True(commit.DisconnectParticipant(1));
+
+        var result = commit.Step(host.TotalTicks);
+        Assert.False(result.Committed);
+        Assert.Equal(VoteChoice.No, commit.GetVote(1));
+        Assert.Equal(1, result.Vote.NoCount);
+    }
+
+    [Fact]
     public void StaleSnapshotResolvesDifferentStage()
     {
         var commit = CoopCommit(1, out _);
