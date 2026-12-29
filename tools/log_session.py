@@ -327,7 +327,9 @@ WORKTREES_ENV = "PIG_WORKTREES_DIR"
 
 def _git(root: Path, *cmd: str) -> str:
     try:
-        res = subprocess.run(["git", "-C", str(root), *cmd], capture_output=True, text=True)
+        # This checkout only records JSON. Leave game assets as LFS pointers.
+        res = subprocess.run(["git", "-C", str(root), "-c", "lfs.fetchexclude=*", *cmd],
+                             env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"), capture_output=True, text=True)
     except OSError as exc:
         raise ValueError(f"git is unavailable: {exc}") from exc
     if res.returncode != 0:
@@ -404,7 +406,7 @@ def checked_log(source: Path) -> tuple[str, bytes]:
     return path, raw
 
 
-def _dispatch(root, url, head, sid):
+def _dispatch(root, url, head, sid, *, before_write=None):
     """Best effort. Restrict credentials to the development origin and GitHub API."""
     if not DEV_URL.fullmatch(url):
         return "pending"
@@ -416,19 +418,26 @@ def _dispatch(root, url, head, sid):
                 capture_output=True, check=True, timeout=10,
                 env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
             token = next((s[9:] for s in result.stdout.decode().splitlines() if s.startswith("password=")), None)
-        if token:
-            conn = http.client.HTTPSConnection("api.github.com", timeout=10)
-            try:
-                body = {"event_type": "session-log-published", "client_payload": {"sha": head, "session_id": sid}}
-                conn.request("POST", "/repos/cl4uneck/pig-game-development/dispatches", json.dumps(body),
-                             {"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                              "User-Agent": "pig-session-publication"})
-                if conn.getresponse().status == 204:
-                    return "requested"
-            finally:
-                conn.close()
     except Exception:
-        pass  # Never expose credential helper output, headers or HTTP errors.
+        return "pending"  # Never expose credential helper output.
+    if not token:
+        return "pending"
+    # Lease failures must propagate even though HTTP delivery is best effort.
+    if before_write is not None:
+        before_write()
+    try:
+        conn = http.client.HTTPSConnection("api.github.com", timeout=10)
+        try:
+            body = {"event_type": "session-log-published", "client_payload": {"sha": head, "session_id": sid}}
+            conn.request("POST", "/repos/cl4uneck/pig-game-development/dispatches", json.dumps(body),
+                         {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                          "User-Agent": "pig-session-publication"})
+            if conn.getresponse().status == 204:
+                return "requested"
+        finally:
+            conn.close()
+    except Exception:
+        pass  # Never expose headers or HTTP errors.
     return "pending"
 
 
@@ -451,17 +460,19 @@ def _commit_log(root, parent, path, raw, env):
     return head
 
 
-def publish(root: Path, source: Path) -> dict:
+def publish(root: Path, source: Path, remote: str = "origin", *, before_write=None) -> dict:
     path, raw = checked_log(source)
-    url = git_bytes(root, "remote", "get-url", "--push", "origin").decode().strip()
-    check_origin(root, url)
-    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", remote):
+        raise ValueError("Expected a Git remote name")
+    url = git_bytes(root, "remote", "get-url", "--push", remote).decode().strip()
+    check_origin(root, url, remote)
+    env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1", PIG_SESSION_GITHUB_REMOTE=remote)
     env.pop("PIG_ALLOW_MAIN_PUSH", None)
     env.pop("GIT_INDEX_FILE", None)
 
     def success(head, already):
         return dict(ok=True, already_published=already, path=path, sha=head, branch=SESSION_LOGS_BRANCH,
-                    recheck=_dispatch(root, url, head, source.stem))
+                    recheck=_dispatch(root, url, head, source.stem, before_write=before_write))
 
     def existing(refs):
         logs = session_store.snapshot_refs(root, refs, strict=True)
@@ -470,18 +481,18 @@ def publish(root: Path, source: Path) -> dict:
             raise ValueError("a different log already exists at this path or session ID")
         return record
 
-    tracking = "refs/remotes/origin/" + SESSION_LOGS_BRANCH
+    tracking = f"refs/remotes/{remote}/{SESSION_LOGS_BRANCH}"
     seen = bool(git_bytes(root, "for-each-ref", "--format=%(objectname)", tracking))
     for _ in range(4):
-        main = session_store.fetch_branch(root, "main")
+        main = session_store.fetch_branch(root, "main", remote)
         historical = existing({"main": main})
-        advertised = session_store.remote_head(root)
+        advertised = session_store.remote_head(root, remote)
         if not advertised and seen:
-            raise ValueError("origin/session-logs disappeared; refusing to bootstrap")
+            raise ValueError(f"{remote}/session-logs disappeared; refusing to bootstrap")
         parent = None
         if advertised:
             seen = True
-            parent = session_store.fetch_branch(root, SESSION_LOGS_BRANCH)
+            parent = session_store.fetch_branch(root, SESSION_LOGS_BRANCH, remote)
             if parent != advertised:
                 continue  # Another publisher advanced the ref during fetch.
             if existing({SESSION_LOGS_BRANCH: parent}):
@@ -490,18 +501,20 @@ def publish(root: Path, source: Path) -> dict:
             return dict(ok=True, already_published=True, path=path, sha=main, branch="main",
                         recheck="pending")
         head = _commit_log(root, parent, path, raw, env)
-        check_origin(root, url)
-        result = subprocess.run(["git", "push", "origin", f"{head}:refs/heads/{SESSION_LOGS_BRANCH}"],
+        check_origin(root, url, remote)
+        if before_write is not None:
+            before_write()
+        result = subprocess.run(["git", "push", remote, f"{head}:refs/heads/{SESSION_LOGS_BRANCH}"],
                                 cwd=root, env=env, capture_output=True)
         if not result.returncode:
             return success(head, False)
-        remote = session_store.remote_head(root)
-        if remote == head:
+        current = session_store.remote_head(root, remote)
+        if current == head:
             return success(head, True)  # Accepted, but the acknowledgement was lost.
-        if not remote or remote == parent:
+        if not current or current == parent:
             break
         seen = True
-    raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
+    raise ValueError("push rejected; check remote, pre-push and permissions; source retained")
 
 
 def split_csv(value: str | None) -> list[str]:
@@ -510,7 +523,7 @@ def split_csv(value: str | None) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, before_write=None) -> int:
     parser = argparse.ArgumentParser(description="Create or update per-session telemetry logs.")
     parser.add_argument("--root", help="Repository root override.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -551,6 +564,7 @@ def main(argv: list[str] | None = None) -> int:
     p_fin = sub.add_parser("finish", help="Write the swarm block (stop reason, limits) into a session file.")
     p_pub = sub.add_parser("publish", help="Publish one finished v2 log")
     p_pub.add_argument("--session", required=True)
+    p_pub.add_argument("--github-remote", default="origin")
     p_pub.add_argument("--check", action="store_true", help="Validate locally without contacting GitHub.")
     p_fin.add_argument("--compact", action="store_true", help="Compact JSON and T3 rows, using period totals for long histories.")
     p_fin.add_argument("--session", required=True)
@@ -609,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
                 _, raw = checked_log(source)
                 print(json.dumps({"status": "valid", "bytes": len(raw)}))
                 return 0
-            published = publish(root, source)
+            published = publish(root, source, args.github_remote, before_write=before_write)
             try:
                 data = json.loads(Path(args.session).expanduser().read_text(encoding="utf-8"))
                 analytics("session_publish", data, {"status": "published"})
