@@ -54,13 +54,27 @@ namespace Sim.Core
         private readonly CoopVoteSession _vote;
         private readonly SortedSet<int> _activePlayers = new SortedSet<int>();
         private readonly SortedSet<int> _inSafeZone = new SortedSet<int>();
+        private readonly int _generation;
+        private readonly int _day;
+        private HostDayClock? _host;
+        private RunFlowSnapshot _flow;
         private long _tick;
         private bool _gathered;
+        private bool _votePending;
 
-        public RunFlowSnapshot Flow { get; private set; }
+        /// <summary>Live host flow when created with <see cref="CreateForHost"/>, otherwise the last synchronized snapshot.</summary>
+        public RunFlowSnapshot Flow => _host != null ? _host.Flow : _flow;
         public VoteSnapshot Vote => _vote.GetSnapshot();
         public string LockedBranchId => _fork.LockedBranchId;
+
+        /// <summary>True once the underlying fork has been opened; remains true after cancellation or lock.</summary>
         public bool IsOpened => _fork.IsOpened;
+
+        /// <summary>True only while an active fork vote is open in the current run's ForkVote state and unlocked.</summary>
+        public bool IsVoteOpen =>
+            IsCurrentRun(Flow) && Flow.State == RunFlowState.ForkVote && !IsLocked &&
+            _vote.Status == VoteStatus.Active;
+
         public bool IsLocked => _fork.IsLocked;
 
         /// <summary>True only when there is at least one active human player and all of them are in the safe zone.</summary>
@@ -69,20 +83,64 @@ namespace Sim.Core
 
         public ForkZoneFlowCommit(RunFlowSnapshot flow, long initialTick = 0)
         {
-            Flow = flow ?? throw new ArgumentNullException(nameof(flow));
+            _flow = flow ?? throw new ArgumentNullException(nameof(flow));
             if (initialTick < 0) throw new ArgumentOutOfRangeException(nameof(initialTick));
+            _generation = flow.Generation;
+            _day = flow.Day;
             _tick = initialTick;
             _vote = new CoopVoteSession(initialTick);
             _fork = new IrreversibleForkState(ForkId, ServiceBranchId, YardBranchId);
         }
 
         /// <summary>
-        /// Registers an active human player or an NPC. NPCs (ControllerKind.Ai) never count as active
-        /// players and never vote. Removing a participant also drops its safe-zone mark.
+        /// Binds the fork coordinator to a <see cref="HostDayClock"/> for one run day so phase boundaries
+        /// and external flow transitions remain authoritative on the host clock.
+        /// </summary>
+        public static ForkZoneFlowCommit CreateForHost(HostDayClock host)
+        {
+            if (host == null) throw new ArgumentNullException(nameof(host));
+            var commit = new ForkZoneFlowCommit(host.Flow, host.TotalTicks)
+            {
+                _host = host
+            };
+            return commit;
+        }
+
+        private bool IsCurrentRun(RunFlowSnapshot flow) =>
+            flow.Generation == _generation && flow.Day == _day;
+
+        private RunFlowStep ApplyFlow(RunFlowSnapshot flow, RunFlowInput input) =>
+            _host != null ? _host.Apply(input) : RunFlow.Apply(flow, input);
+
+        private bool SyncFlow(RunFlowSnapshot flow, out bool externalDeparture)
+        {
+            externalDeparture = false;
+            if (_host == null)
+                _flow = flow;
+
+            bool currentRun = IsCurrentRun(flow);
+            bool hadPendingVote = _votePending || _vote.Status == VoteStatus.Active;
+            if (hadPendingVote && (!currentRun || flow.State != RunFlowState.ForkVote))
+            {
+                _votePending = false;
+                _gathered = false;
+                _vote.CancelVote();
+                externalDeparture = true;
+            }
+
+            return currentRun;
+        }
+
+        /// <summary>
+        /// Registers an active participant (<see cref="ControllerKind.Local"/>, <see cref="ControllerKind.Remote"/>,
+        /// or <see cref="ControllerKind.Bot"/>, matching <see cref="FarmBoundaryCrossing"/>) or an NPC
+        /// (<see cref="ControllerKind.Ai"/>). NPCs never count as active participants and never vote.
+        /// Unknown <see cref="ControllerKind"/> values throw <see cref="ArgumentOutOfRangeException"/>.
+        /// Removing a participant also drops its safe-zone mark.
         /// </summary>
         public void SetParticipant(int playerSlot, ControllerKind kind, bool isActive = true)
         {
-            bool isNpc = kind == ControllerKind.Ai;
+            bool isNpc = !CoopVoteSession.IsActiveParticipantKind(kind, nameof(kind));
             _vote.SetParticipant(playerSlot, kind, isActive);
             if (isNpc || !isActive)
             {
@@ -122,8 +180,9 @@ namespace Sim.Core
         public bool ReconnectParticipant(int playerSlot) => _vote.ReconnectParticipant(playerSlot);
 
         private bool CanChoose(int playerSlot) =>
-            _gathered && Flow.State == RunFlowState.ForkVote && _fork.IsOpened && !_fork.IsLocked &&
-            AllActivePlayersInSafeZone && _inSafeZone.Contains(playerSlot) && !_vote.IsDisconnected(playerSlot);
+            IsCurrentRun(Flow) && _gathered && Flow.State == RunFlowState.ForkVote && _fork.IsOpened &&
+            !_fork.IsLocked && AllActivePlayersInSafeZone && _inSafeZone.Contains(playerSlot) &&
+            !_vote.IsDisconnected(playerSlot);
 
         /// <summary>The first choice proposes a branch. Later choices support or oppose that proposal.</summary>
         public bool ChooseBranch(int playerSlot, string branchId)
@@ -161,31 +220,56 @@ namespace Sim.Core
         public bool CancelVote() => _vote.CancelVote();
 
         /// <summary>
-        /// Opens the fork and moves RunFlow through ForkZoneGathered when the zone just completed.
-        /// Repeated calls while everyone stays in the zone, calls before the zone is complete, and calls
-        /// after a branch is locked are no-ops.
+        /// Opens the fork and moves RunFlow through ForkZoneGathered when the zone just completed,
+        /// synchronizing against the provided external <paramref name="snapshot"/>.
+        /// Cannot be used when bound to a <see cref="HostDayClock"/>.
         /// </summary>
-        public ForkZoneFlowCommitResult TryGatherZone()
+        public ForkZoneFlowCommitResult TryGatherZone(RunFlowSnapshot snapshot)
         {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (_host != null)
+                throw new InvalidOperationException("Use TryGatherZone() when bound to a HostDayClock.");
+            return TryGatherZoneCore(snapshot);
+        }
+
+        public ForkZoneFlowCommitResult TryGatherZone() => TryGatherZoneCore(Flow);
+
+        private ForkZoneFlowCommitResult TryGatherZoneCore(RunFlowSnapshot flow)
+        {
+            bool currentRun = SyncFlow(flow, out bool externalDeparture);
             VoteSnapshot vote = _vote.GetSnapshot();
             if (!AllActivePlayersInSafeZone)
             {
                 _gathered = false;
-                return new ForkZoneFlowCommitResult(Flow, vote);
+                return new ForkZoneFlowCommitResult(flow, vote);
             }
 
-            if (_fork.IsLocked || _gathered || Flow.State != RunFlowState.StageDay)
-                return new ForkZoneFlowCommitResult(Flow, vote);
+            if (externalDeparture || !currentRun || _fork.IsLocked || _gathered || flow.State != RunFlowState.StageDay)
+                return new ForkZoneFlowCommitResult(flow, vote);
 
-            RunFlowStep zoneStep = RunFlow.Apply(Flow, RunFlowInput.ForkZoneGathered());
+            RunFlowStep zoneStep = ApplyFlow(flow, RunFlowInput.ForkZoneGathered());
             if (!zoneStep.Accepted)
-                return new ForkZoneFlowCommitResult(Flow, vote);
+                return new ForkZoneFlowCommitResult(flow, vote);
 
             _vote.ResetForGathering();
             _fork.TryOpen(allActivePlayersInSafeArea: true);
-            Flow = zoneStep.Snapshot;
+            if (_host == null)
+                _flow = zoneStep.Snapshot;
             _gathered = true;
-            return new ForkZoneFlowCommitResult(Flow, _vote.GetSnapshot(), zoneStep: zoneStep, opened: true);
+            _votePending = true;
+            return new ForkZoneFlowCommitResult(zoneStep.Snapshot, _vote.GetSnapshot(), zoneStep: zoneStep, opened: true);
+        }
+
+        /// <summary>
+        /// Advances the host tick against the provided external <paramref name="snapshot"/> without
+        /// rolling back phase boundaries or non-fork transitions. Cannot be used when bound to a <see cref="HostDayClock"/>.
+        /// </summary>
+        public ForkZoneFlowCommitResult Step(RunFlowSnapshot snapshot, long tick)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (_host != null)
+                throw new InvalidOperationException("Use Step(long tick) when bound to a HostDayClock.");
+            return StepCore(snapshot, tick);
         }
 
         /// <summary>
@@ -194,16 +278,23 @@ namespace Sim.Core
         /// and sends VoteResolved to <see cref="RunFlow"/>. A cancelled or uncommittable passed vote
         /// returns the flow with VoteResolved(false). Equal ticks poll the state without advancing.
         /// </summary>
-        public ForkZoneFlowCommitResult Step(long tick)
+        public ForkZoneFlowCommitResult Step(long tick) => StepCore(Flow, tick);
+
+        private ForkZoneFlowCommitResult StepCore(RunFlowSnapshot flow, long tick)
         {
             if (tick < _tick)
                 throw new ArgumentOutOfRangeException(nameof(tick), "Tick must not go backwards.");
 
-            ForkZoneFlowCommitResult gathered = TryGatherZone();
+            bool currentRun = SyncFlow(flow, out bool externalDeparture);
+            ForkZoneFlowCommitResult gathered = externalDeparture
+                ? new ForkZoneFlowCommitResult(flow, _vote.GetSnapshot())
+                : TryGatherZoneCore(flow);
+            flow = gathered.Flow;
             RunFlowStep? zoneStep = gathered.ZoneStep;
             bool opened = gathered.Opened;
 
-            bool voting = !_fork.IsLocked && Flow.State == RunFlowState.ForkVote;
+            bool voting = !externalDeparture && currentRun && _fork.IsOpened && !_fork.IsLocked &&
+                          flow.State == RunFlowState.ForkVote;
             bool zoneLostBeforeCommit = voting && !_gathered;
             if (zoneLostBeforeCommit)
                 _vote.CancelVote();
@@ -222,15 +313,18 @@ namespace Sim.Core
                            snapshot.Status == VoteStatus.Cancelled))
             {
                 committed = !zoneLostBeforeCommit && FeedYardVoteCommit.TryCommit(_fork, snapshot);
-                RunFlowStep resolved = RunFlow.Apply(Flow, RunFlowInput.VoteResolved(committed));
+                RunFlowStep resolved = ApplyFlow(flow, RunFlowInput.VoteResolved(committed));
                 if (resolved.Accepted)
                 {
-                    Flow = resolved.Snapshot;
+                    flow = resolved.Snapshot;
+                    if (_host == null)
+                        _flow = flow;
+                    _votePending = false;
                     resolveStep = resolved;
                 }
             }
 
-            return new ForkZoneFlowCommitResult(Flow, snapshot, zoneStep, resolveStep, opened, committed);
+            return new ForkZoneFlowCommitResult(flow, snapshot, zoneStep, resolveStep, opened, committed);
         }
 
         /// <summary>True only for the locked branch; the other branch stays closed until the end of the stage.</summary>
@@ -252,7 +346,7 @@ namespace Sim.Core
             buf[3] = AllActivePlayersInSafeZone ? (byte)1 : (byte)0;
             BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), _activePlayers.Count);
             BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(8), _inSafeZone.Count);
-            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(12), 0);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(12), _votePending ? 1 : 0);
             hash = StableHash.Fnv1a64(buf, hash);
 
             BinaryPrimitives.WriteUInt64LittleEndian(buf.Slice(0, 8), StableHash.Fnv1a64(_fork.LockedBranchId));

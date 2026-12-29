@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -34,6 +36,64 @@ public class CoopVoteSessionTests
         Assert.False(vote.TryRevote(new VoteProposal((VoteCategory)(-1), "invalid")));
         Assert.False(vote.TryStartVote(new[] { VoteCategory.StageTransition, invalid.Category }, "invalid"));
         Assert.False(vote.TryRevote(new[] { VoteCategory.IrreversibleFork, invalid.Category }, "invalid"));
+        Assert.Equal(before, vote.GetSnapshot());
+    }
+
+    [Theory]
+    [InlineData((ControllerKind)99)]
+    [InlineData((ControllerKind)(-1))]
+    public void SetParticipant_InvalidControllerKind_ThrowsArgumentOutOfRangeException(ControllerKind kind)
+    {
+        var vote = new CoopVoteSession();
+        Assert.Throws<ArgumentOutOfRangeException>(() => vote.SetParticipant(0, kind));
+    }
+
+    [Fact]
+    public void SetParticipant_Bot_CountsAsEligibleVoterAndCanVote()
+    {
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(0, ControllerKind.Bot);
+        Assert.True(vote.IsEligibleVoter(0));
+        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, ForkZoneFlowCommit.ServiceTargetId)));
+        Assert.True(vote.CastVote(0, VoteChoice.Yes));
+        Assert.Equal(VoteCountdownMode.Unanimous, vote.GetSnapshot().CountdownMode);
+    }
+
+    [Fact]
+    public void ResolveHighestPriorityCategory_NullOrEmpty_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => CoopVoteSession.ResolveHighestPriorityCategory(null!));
+        Assert.Throws<ArgumentException>(() => CoopVoteSession.ResolveHighestPriorityCategory(System.Array.Empty<VoteCategory>()));
+    }
+
+    [Theory]
+    [InlineData((VoteCategory)(-1), VoteCategory.StageTransition)]
+    [InlineData(VoteCategory.StageTransition, (VoteCategory)(-1))]
+    [InlineData(VoteCategory.IrreversibleFork, (VoteCategory)257)]
+    public void ResolveHighestPriorityCategory_InvalidCategory_ThrowsArgumentOutOfRangeException(
+        VoteCategory first, VoteCategory second)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CoopVoteSession.ResolveHighestPriorityCategory(new[] { first, second }));
+    }
+
+    [Fact]
+    public void TryStartVoteAndTryRevote_CategoryList_RejectsNullEmptyAndInvalid()
+    {
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(0, ControllerKind.Local);
+        Assert.False(vote.TryStartVote((IReadOnlyList<VoteCategory>)null!, "target"));
+        Assert.False(vote.TryStartVote(System.Array.Empty<VoteCategory>(), "target"));
+        Assert.False(vote.TryStartVote(new[] { (VoteCategory)(-1) }, "target"));
+        Assert.False(vote.TryStartVote(new[] { VoteCategory.StageTransition, (VoteCategory)(-1) }, "target"));
+        Assert.Equal(VoteStatus.Idle, vote.Status);
+
+        Assert.True(vote.TryStartVote(new[] { VoteCategory.IrreversibleFork }, ForkZoneFlowCommit.ServiceTargetId));
+        VoteSnapshot before = vote.GetSnapshot();
+        Assert.False(vote.TryRevote((IReadOnlyList<VoteCategory>)null!, "target"));
+        Assert.False(vote.TryRevote(System.Array.Empty<VoteCategory>(), "target"));
+        Assert.False(vote.TryRevote(new[] { (VoteCategory)(-1) }, "target"));
+        Assert.False(vote.TryRevote(new[] { VoteCategory.StageTransition, (VoteCategory)(-1) }, "target"));
         Assert.Equal(before, vote.GetSnapshot());
     }
 

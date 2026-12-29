@@ -256,11 +256,18 @@ namespace Sim.Core
                 throw new ArgumentException("At least one candidate category is required.", nameof(candidates));
 
             VoteCategory best = candidates[0];
+            if (!ValidCategory(best))
+                throw new ArgumentOutOfRangeException(nameof(candidates), best, "Unknown VoteCategory value.");
+
             for (int i = 1; i < candidates.Count; i++)
             {
-                if (HasHigherPriority(candidates[i], best))
+                VoteCategory candidate = candidates[i];
+                if (!ValidCategory(candidate))
+                    throw new ArgumentOutOfRangeException(nameof(candidates), candidate, "Unknown VoteCategory value.");
+
+                if (HasHigherPriority(candidate, best))
                 {
-                    best = candidates[i];
+                    best = candidate;
                 }
             }
             return best;
@@ -301,9 +308,18 @@ namespace Sim.Core
             }
         }
 
+        internal static bool IsActiveParticipantKind(ControllerKind kind, string paramName) => kind switch
+        {
+            ControllerKind.Local => true,
+            ControllerKind.Remote => true,
+            ControllerKind.Bot => true,
+            ControllerKind.Ai => false,
+            _ => throw new ArgumentOutOfRangeException(paramName, kind, "Unknown ControllerKind value.")
+        };
+
         public void SetParticipant(int playerSlot, ControllerKind controllerKind, bool isActive = true)
         {
-            bool isNpc = controllerKind == ControllerKind.Ai;
+            bool isNpc = !IsActiveParticipantKind(controllerKind, nameof(controllerKind));
             SetParticipant(playerSlot, isNpc, isActive);
         }
 
