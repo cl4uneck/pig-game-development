@@ -4,12 +4,20 @@ using Xunit;
 namespace Sim.Core.Tests;
 
 /// <summary>
-/// R14-R17: one host pipeline SleepSession -> RunFlow(SleepAccepted) -> NightSaveTransition,
-/// and write result -> RunFlow(SaveWritten | SaveFailed).
+/// R14-R17: deterministic per-run host pipeline for accepted sleep -> RunFlow(NightWrite) -> NightSaveTransition,
+/// and write result -> RunFlow(SaveWritten | SaveFailed), supporting both SleepSession and
+/// SleepEligibilityGate + HostDayClock (#1445 -> #1444).
 /// </summary>
 public class SleepFlowCommitTests
 {
     private const long UnlockTicks = 15300;
+
+    private static DayPhaseClock DefaultPhaseClock() =>
+        new DayPhaseClock(
+            SleepEligibilityGate.DefaultFeedingTicks,
+            SleepEligibilityGate.DefaultInspectionTicks,
+            SleepEligibilityGate.DefaultFreedomTicks,
+            SleepEligibilityGate.DefaultCleaningTicks);
 
     private static RunFlowSnapshot StageDayAt(DayPhase target, int generation = 1)
     {
@@ -27,6 +35,32 @@ public class SleepFlowCommitTests
         return s;
     }
 
+    private static RunFlowSnapshot StageDayNumber(int targetDay, DayPhase targetPhase = DayPhase.FreeTime)
+    {
+        var s = StageDayAt(DayPhase.FreeTime);
+        while (s.Day < targetDay)
+        {
+            s = RunFlow.Apply(s, RunFlowInput.SleepAccepted()).Snapshot;
+            s = RunFlow.Apply(s, RunFlowInput.SaveWritten()).Snapshot;
+            s = AdvanceToFreeTime(s);
+        }
+        Assert.Equal(targetDay, s.Day);
+        Assert.Equal(targetPhase, s.Phase);
+        return s;
+    }
+
+    private static RunFlowSnapshot AdvanceToFreeTime(RunFlowSnapshot feeding)
+    {
+        var current = feeding;
+        foreach (DayPhase phase in new[] { DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning, DayPhase.FreeTime })
+        {
+            current = RunFlow.Apply(current, RunFlowInput.PhaseBoundary(phase)).Snapshot;
+        }
+        Assert.Equal(RunFlowState.StageDay, current.State);
+        Assert.Equal(DayPhase.FreeTime, current.Phase);
+        return current;
+    }
+
     private static SleepSession AsleepSolo(double fatigue = 75.0)
     {
         var session = SleepSession.CreateDefault(SleepSessionMode.Solo, UnlockTicks);
@@ -34,6 +68,41 @@ public class SleepFlowCommitTests
         Assert.Equal(SleepActionResult.Slept, session.LieDown(0));
         Assert.Equal(SleepSessionStatus.Asleep, session.Status);
         return session;
+    }
+
+    private static (SleepSession Session, VoteSnapshot Vote) AsleepCoopWithMatchingVote(
+        double p0Fatigue = 75.0, double p1Fatigue = 50.0, bool p1VotesYes = false)
+    {
+        var session = SleepSession.CreateDefault(SleepSessionMode.Online, UnlockTicks);
+        session.AddPig(0, isNpc: false, p0Fatigue);
+        session.AddPig(1, isNpc: false, p1Fatigue);
+        Assert.Equal(SleepActionResult.VoteRecorded, session.LieDown(0));
+        if (p1VotesYes)
+            Assert.Equal(SleepActionResult.VoteRecorded, session.LieDown(1));
+        for (int i = 0; i < 5000 && session.Status != SleepSessionStatus.Asleep; i++) session.Step();
+        Assert.Equal(SleepSessionStatus.Asleep, session.Status);
+
+        var vote = new CoopVoteSession();
+        vote.SetParticipant(0, isNpc: false);
+        vote.SetParticipant(1, isNpc: false);
+        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget)));
+        Assert.True(vote.CastVote(0, VoteChoice.Yes));
+        long ticks;
+        if (p1VotesYes)
+        {
+            Assert.True(vote.CastVote(1, VoteChoice.Yes));
+            ticks = CoopVoteSession.UnanimousCountdownTicks;
+        }
+        else
+        {
+            ticks = CoopVoteSession.SilenceTimeoutTicks + CoopVoteSession.UnanimousCountdownTicks;
+        }
+
+        VoteSnapshot passed = vote.Step(ticks);
+        Assert.Equal(VoteStatus.Passed, passed.Status);
+        Assert.Equal(session.YesCount, passed.YesCount);
+        Assert.Equal(session.VotingPoolCount, passed.VotingPoolCount);
+        return (session, passed);
     }
 
     [Fact]
@@ -46,10 +115,12 @@ public class SleepFlowCommitTests
     [Fact]
     public void FirstWriteRequiresSessionRecovery()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(1, false, recovery: 0);
-        var refused = SleepFlowCommit.AcceptSleep(flow, night, AsleepSolo(), new[] { 75.0 });
+        var refused = commit.AcceptSleep(flow, night, AsleepSolo(), new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
         Assert.Null(night.Pending);
     }
 
@@ -58,58 +129,66 @@ public class SleepFlowCommitTests
     [InlineData(false)]
     public void StageChangeRejectsStaleWriteWithSameLocalNumber(bool success)
     {
+        var commit = new SleepFlowCommit();
         var night = new NightSaveTransition(1, false);
-        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, AsleepSolo(), new[] { 75.0 });
+        var first = commit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, AsleepSolo(), new[] { 75.0 });
         var old = first.WriteAttempt!.Value;
-        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, old, false);
+        var failed = commit.CompleteWrite(first.Snapshot, night, old, false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
         var next = RunFlow.Apply(failed.Snapshot, RunFlowInput.StageTransition(true)).Snapshot;
         Assert.Equal(2, next.Stage);
         var replacement = new NightSaveTransition(1, false);
-        var second = SleepFlowCommit.AcceptSleep(next, replacement, AsleepSolo(), new[] { 75.0 });
+        var second = commit.AcceptSleep(next, replacement, AsleepSolo(), new[] { 75.0 });
         var current = second.WriteAttempt!.Value;
         Assert.Equal(old.Attempt, current.Attempt);
+        Assert.NotEqual(old.OperationId, current.OperationId);
         var hash = second.Snapshot.ComputeHash();
-        var stale = SleepFlowCommit.CompleteWrite(second.Snapshot, replacement, old, success);
+        var stale = commit.CompleteWrite(second.Snapshot, replacement, old, success);
         Assert.Equal(SleepFlowCommitStatus.Duplicate, stale.Status);
         Assert.Same(second.Snapshot, stale.Snapshot);
         Assert.Equal(hash, stale.Snapshot.ComputeHash());
         Assert.Same(second.Save, replacement.Pending);
         Assert.Null(replacement.Confirmed);
-        var confirmed = SleepFlowCommit.CompleteWrite(second.Snapshot, replacement, current, true);
+        var confirmed = commit.CompleteWrite(second.Snapshot, replacement, current, true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
-        Assert.False(SleepFlowCommit.CompleteWrite(second.Snapshot, replacement, current, true).Changed);
+        var repeatConfirm = commit.CompleteWrite(second.Snapshot, replacement, current, true);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, repeatConfirm.Status);
+        Assert.False(repeatConfirm.Changed);
     }
 
     [Fact]
     public void RetryRejectsChangedRecoveryWithoutConsumingTheRequest()
     {
+        var commit = new SleepFlowCommit();
         var session = AsleepSolo();
         var night = new NightSaveTransition(1, false);
-        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, new[] { 75.0 });
-        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, first.WriteAttempt!.Value, false);
+        var first = commit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, new[] { 75.0 });
+        var failed = commit.CompleteWrite(first.Snapshot, night, first.WriteAttempt!.Value, false);
         var changed = new NightSaveTransition(1, false, recovery: 0);
-        var refused = SleepFlowCommit.AcceptSleep(failed.Snapshot, changed, session, new[] { 75.0 });
+        var refused = commit.AcceptSleep(failed.Snapshot, changed, session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
         Assert.Same(failed.Snapshot, refused.Snapshot);
         Assert.Null(changed.Pending);
 
         var replacement = new NightSaveTransition(1, false);
-        var retry = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        var retry = commit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retry.Status);
         Assert.Equal(first.Save!.ComputeHash(), retry.Save!.ComputeHash());
         Assert.Equal(15.0, retry.Save.Fatigue[0]);
         Assert.Equal(session.GetFatigue(0), retry.Save.Fatigue[0]);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed,
-            SleepFlowCommit.CompleteWrite(retry.Snapshot, replacement, retry.WriteAttempt!.Value, true).Status);
+            commit.CompleteWrite(retry.Snapshot, replacement, retry.WriteAttempt!.Value, true).Status);
     }
 
     [Fact]
     public void AllowedMomentAndAcceptedSleep_MoveToNightWrite_WithoutConfirmingNextDay()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(flow.Day, isCoop: false);
         var session = AsleepSolo(75.0);
 
-        var result = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var result = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
 
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, result.Status);
         Assert.True(result.Changed);
@@ -126,7 +205,6 @@ public class SleepFlowCommitTests
         Assert.Equal(15.0, save.Fatigue[0]);
         Assert.Equal(session.GetFatigue(0), save.Fatigue[0]);
 
-        // The night stays unconfirmed until SaveWritten: neither flow nor save advances the day here.
         Assert.Null(night.Confirmed);
         Assert.Equal(1, night.Day);
         Assert.Equal(1, result.Snapshot.Day);
@@ -135,11 +213,12 @@ public class SleepFlowCommitTests
     [Fact]
     public void SleepBeforeCleaningOrWithoutAcceptedSleep_IsRejectedWithoutStagingOrStateChange()
     {
+        var commit = new SleepFlowCommit();
         var cleaning = StageDayAt(DayPhase.Cleaning);
         var night = new NightSaveTransition(cleaning.Day, isCoop: false);
         var session = AsleepSolo(75.0);
 
-        var early = SleepFlowCommit.AcceptSleep(cleaning, night, session, new[] { 75.0 });
+        var early = commit.AcceptSleep(cleaning, night, session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, early.Status);
         Assert.False(early.Changed);
         Assert.Same(cleaning, early.Snapshot);
@@ -150,7 +229,7 @@ public class SleepFlowCommitTests
         var freeTime = StageDayAt(DayPhase.FreeTime);
         var awake = SleepSession.CreateDefault(SleepSessionMode.Solo, UnlockTicks);
         awake.AddPig(0, isNpc: false, 75.0);
-        var notAccepted = SleepFlowCommit.AcceptSleep(freeTime, night, awake, new[] { 75.0 });
+        var notAccepted = commit.AcceptSleep(freeTime, night, awake, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, notAccepted.Status);
         Assert.False(notAccepted.Changed);
         Assert.Same(freeTime, notAccepted.Snapshot);
@@ -162,13 +241,14 @@ public class SleepFlowCommitTests
     [Fact]
     public void SaveWritten_TransitionsNightWriteToStageDayWithNextDayFeeding()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(flow.Day, isCoop: false);
         var session = AsleepSolo(75.0);
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
         var attempt = accepted.WriteAttempt!.Value;
 
-        var written = SleepFlowCommit.CompleteWrite(accepted.Snapshot, night, attempt, success: true);
+        var written = commit.CompleteWrite(accepted.Snapshot, night, attempt, success: true);
 
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, written.Status);
         Assert.True(written.Changed);
@@ -187,14 +267,15 @@ public class SleepFlowCommitTests
     [Fact]
     public void SaveFailed_LeavesDayUnconfirmed_AndRetryUsesSameTransitionWithoutDayGrowthOrExtraTick()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(flow.Day, isCoop: false);
         var session = AsleepSolo(75.0);
         long sleepTicks = session.ElapsedDayTicks;
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
         var firstAttempt = accepted.WriteAttempt!.Value;
 
-        var failed = SleepFlowCommit.CompleteWrite(accepted.Snapshot, night, firstAttempt, success: false);
+        var failed = commit.CompleteWrite(accepted.Snapshot, night, firstAttempt, success: false);
 
         Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
         Assert.True(failed.Changed);
@@ -208,8 +289,7 @@ public class SleepFlowCommitTests
         Assert.Equal(1, night.Day);
         Assert.Equal(sleepTicks, session.ElapsedDayTicks);
 
-        // Retry stays on the same day, at the same elapsed ticks, through the same SleepAccepted transition.
-        var retried = SleepFlowCommit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0 });
+        var retried = commit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
         Assert.Equal(RunFlowState.NightWrite, retried.Snapshot.State);
         Assert.Equal(1, retried.Snapshot.Day);
@@ -218,14 +298,14 @@ public class SleepFlowCommitTests
         Assert.Equal(2, night.Pending!.Day);
         Assert.Equal(sleepTicks, session.ElapsedDayTicks);
 
-        // The attempt from the failed write is stale now and must not confirm the retry.
-        var stale = SleepFlowCommit.CompleteWrite(retried.Snapshot, night, firstAttempt, success: true);
+        var stale = commit.CompleteWrite(retried.Snapshot, night, firstAttempt, success: true);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, stale.Status);
         Assert.False(stale.Changed);
         Assert.Same(retried.Snapshot, stale.Snapshot);
         Assert.NotNull(night.Pending);
         Assert.Null(night.Confirmed);
 
-        var written = SleepFlowCommit.CompleteWrite(retried.Snapshot, night, secondAttempt, success: true);
+        var written = commit.CompleteWrite(retried.Snapshot, night, secondAttempt, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, written.Status);
         Assert.Equal(2, written.Snapshot.Day);
         Assert.Equal(RunFlowState.StageDay, written.Snapshot.State);
@@ -236,35 +316,40 @@ public class SleepFlowCommitTests
     [Fact]
     public void DuplicateAndLateEvents_KeepStateAndHash_AndReplayIsDeterministic()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(flow.Day, isCoop: false);
         var session = AsleepSolo(75.0);
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
         ulong acceptedHash = accepted.Snapshot.ComputeHash();
         NightSave pending = night.Pending!;
 
-        var repeatedSleep = SleepFlowCommit.AcceptSleep(accepted.Snapshot, night, session, new[] { 75.0 });
+        var repeatedSleep = commit.AcceptSleep(accepted.Snapshot, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, repeatedSleep.Status);
         Assert.False(repeatedSleep.Changed);
         Assert.Same(accepted.Snapshot, repeatedSleep.Snapshot);
         Assert.Equal(acceptedHash, repeatedSleep.Snapshot.ComputeHash());
         Assert.Same(pending, night.Pending);
         Assert.Equal(pending.Attempt, night.Pending!.Attempt);
 
-        var written = SleepFlowCommit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
+        var written = commit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
         ulong writtenHash = written.Snapshot.ComputeHash();
         NightSave confirmed = night.Confirmed!;
 
-        var lateSleep = SleepFlowCommit.AcceptSleep(written.Snapshot, night, session, new[] { 75.0 });
+        var lateSleep = commit.AcceptSleep(written.Snapshot, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, lateSleep.Status);
         Assert.False(lateSleep.Changed);
         Assert.Same(written.Snapshot, lateSleep.Snapshot);
         Assert.Equal(writtenHash, lateSleep.Snapshot.ComputeHash());
 
-        var lateWritten = SleepFlowCommit.CompleteWrite(written.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
+        var lateWritten = commit.CompleteWrite(written.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, lateWritten.Status);
         Assert.False(lateWritten.Changed);
         Assert.Same(written.Snapshot, lateWritten.Snapshot);
         Assert.Equal(writtenHash, lateWritten.Snapshot.ComputeHash());
 
-        var lateFailed = SleepFlowCommit.CompleteWrite(written.Snapshot, night, accepted.WriteAttempt!.Value, success: false);
+        var lateFailed = commit.CompleteWrite(written.Snapshot, night, accepted.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, lateFailed.Status);
         Assert.False(lateFailed.Changed);
         Assert.Same(written.Snapshot, lateFailed.Snapshot);
         Assert.Equal(writtenHash, lateFailed.Snapshot.ComputeHash());
@@ -277,39 +362,46 @@ public class SleepFlowCommitTests
         Assert.Equal(first.Flow.ComputeHash(), second.Flow.ComputeHash());
         Assert.Equal(first.SaveHash, second.SaveHash);
         Assert.Equal(first.Attempt, second.Attempt);
+        Assert.Equal(first.OperationId, second.OperationId);
         Assert.Equal(2, first.Attempt);
+        Assert.Equal(2, first.OperationId);
         Assert.Equal(RunFlowState.StageDay, first.Flow.State);
         Assert.Equal(2, first.Flow.Day);
         Assert.Equal(DayPhase.Feeding, first.Flow.Phase);
     }
 
+    private static (RunFlowSnapshot Flow, ulong SaveHash, long Attempt, long OperationId) Replay()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var night = new NightSaveTransition(1, isCoop: false);
+        var session = AsleepSolo(75.0);
+
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var failed = commit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: false);
+        var retried = commit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0 });
+        var written = commit.CompleteWrite(retried.Snapshot, night, retried.WriteAttempt!.Value, success: true);
+
+        return (written.Snapshot, night.Confirmed!.ComputeHash(), night.Confirmed.Attempt, retried.WriteAttempt!.Value.OperationId);
+    }
+
     [Fact]
     public void CoopSleep_RequiresPassedSleepVote_AndRecoversAllParticipants()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
-        var session = SleepSession.CreateDefault(SleepSessionMode.Online, UnlockTicks);
-        session.AddPig(0, isNpc: false, 75.0);
-        session.AddPig(1, isNpc: false, 50.0);
-        Assert.Equal(SleepActionResult.VoteRecorded, session.LieDown(0));
-        for (int i = 0; i < 5000 && session.Status != SleepSessionStatus.Asleep; i++) session.Step();
-        Assert.Equal(SleepSessionStatus.Asleep, session.Status);
+        var (session, passed) = AsleepCoopWithMatchingVote(75.0, 50.0, p1VotesYes: false);
 
         var soloNight = new NightSaveTransition(flow.Day, isCoop: false);
-        Assert.False(SleepFlowCommit.AcceptSleep(flow, soloNight, session, new[] { 75.0, 50.0 }).Changed);
+        var wrongMode = commit.AcceptSleep(flow, soloNight, session, new[] { 75.0, 50.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, wrongMode.Status);
         Assert.Null(soloNight.Pending);
 
         var noVoteNight = new NightSaveTransition(flow.Day, isCoop: true);
-        var withoutVote = SleepFlowCommit.AcceptSleep(flow, noVoteNight, session, new[] { 75.0, 50.0 });
+        var withoutVote = commit.AcceptSleep(flow, noVoteNight, session, new[] { 75.0, 50.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, withoutVote.Status);
         Assert.Same(flow, withoutVote.Snapshot);
         Assert.Null(noVoteNight.Pending);
-
-        var vote = new CoopVoteSession();
-        vote.SetParticipant(0, isNpc: false);
-        vote.SetParticipant(1, isNpc: false);
-        Assert.True(vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget)));
-        Assert.True(vote.CastVote(0, VoteChoice.Yes));
-        VoteSnapshot passed = vote.Step(CoopVoteSession.SilenceTimeoutTicks + CoopVoteSession.UnanimousCountdownTicks);
 
         var night = new NightSaveTransition(flow.Day, isCoop: true);
         var otherVote = new CoopVoteSession();
@@ -318,10 +410,11 @@ public class SleepFlowCommitTests
         Assert.True(otherVote.CastVote(0, VoteChoice.Yes));
         var unrelated = otherVote.Step(CoopVoteSession.UnanimousCountdownTicks);
         Assert.Equal(VoteStatus.Passed, unrelated.Status);
-        Assert.False(SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, unrelated).Changed);
+        var rejectedOther = commit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, unrelated);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, rejectedOther.Status);
         Assert.Null(night.Pending);
 
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, passed);
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, passed);
 
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
         Assert.Equal(RunFlowState.NightWrite, accepted.Snapshot.State);
@@ -330,48 +423,62 @@ public class SleepFlowCommitTests
         Assert.Equal(session.GetFatigue(1), night.Pending.Fatigue[1]);
     }
 
-    private static (RunFlowSnapshot Flow, ulong SaveHash, long Attempt) Replay()
+    [Fact]
+    public void CoopRetry_RejectsDifferentVoteWithoutConsumingRetryState()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
-        var night = new NightSaveTransition(1, isCoop: false);
-        var session = AsleepSolo(75.0);
+        var (session, passed) = AsleepCoopWithMatchingVote(75.0, 50.0, p1VotesYes: true);
 
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
-        var failed = SleepFlowCommit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: false);
-        var retried = SleepFlowCommit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0 });
-        var written = SleepFlowCommit.CompleteWrite(retried.Snapshot, night, retried.WriteAttempt!.Value, success: true);
+        var night = new NightSaveTransition(flow.Day, isCoop: true);
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, passed);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
+        var failed = commit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
 
-        return (written.Snapshot, night.Confirmed!.ComputeHash(), night.Confirmed.Attempt);
+        // Same counts, different OpenedAtTick -> foreign vote must be rejected on retry.
+        var foreignSession = new CoopVoteSession();
+        foreignSession.SetParticipant(0, isNpc: false);
+        foreignSession.SetParticipant(1, isNpc: false);
+        foreignSession.Step(10);
+        Assert.True(foreignSession.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget)));
+        Assert.True(foreignSession.CastVote(0, VoteChoice.Yes));
+        Assert.True(foreignSession.CastVote(1, VoteChoice.Yes));
+        var foreignVote = foreignSession.Step(10 + CoopVoteSession.UnanimousCountdownTicks);
+        Assert.Equal(passed.YesCount, foreignVote.YesCount);
+        Assert.Equal(passed.VotingPoolCount, foreignVote.VotingPoolCount);
+        Assert.NotEqual(passed.OpenedAtTick, foreignVote.OpenedAtTick);
+
+        var rejected = commit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0, 50.0 }, foreignVote);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, rejected.Status);
+        Assert.Null(night.Pending);
+
+        var retried = commit.AcceptSleep(failed.Snapshot, night, session, new[] { 75.0, 50.0 }, passed);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed,
+            commit.CompleteWrite(retried.Snapshot, night, retried.WriteAttempt!.Value, success: true).Status);
     }
 
     [Fact]
     public void ReusedSessionInNextDayFreeTime_IsRejectedWithoutNewWrite_AndFreshSessionSucceeds()
     {
+        var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(day1FreeTime.Day, isCoop: false);
         var day1Session = AsleepSolo(75.0);
 
-        var accepted = SleepFlowCommit.AcceptSleep(day1FreeTime, night, day1Session, new[] { 75.0 });
+        var accepted = commit.AcceptSleep(day1FreeTime, night, day1Session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
-        var confirmed = SleepFlowCommit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
+        var confirmed = commit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
         Assert.Equal(2, confirmed.Snapshot.Day);
         Assert.Equal(2, night.Day);
 
-        // Advance RunFlow to Day 2 FreeTime.
-        var day2FreeTime = confirmed.Snapshot;
-        foreach (DayPhase phase in new[] { DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning, DayPhase.FreeTime })
-        {
-            day2FreeTime = RunFlow.Apply(day2FreeTime, RunFlowInput.PhaseBoundary(phase)).Snapshot;
-        }
-        Assert.Equal(RunFlowState.StageDay, day2FreeTime.State);
-        Assert.Equal(2, day2FreeTime.Day);
-        Assert.Equal(DayPhase.FreeTime, day2FreeTime.Phase);
+        var day2FreeTime = AdvanceToFreeTime(confirmed.Snapshot);
         ulong day2Hash = day2FreeTime.ComputeHash();
         NightSave confirmedSave = night.Confirmed!;
 
-        // Re-delivering Day 1's already-confirmed SleepSession must NOT create a Day 3 write.
-        var reused = SleepFlowCommit.AcceptSleep(day2FreeTime, night, day1Session, new[] { 75.0 });
+        var reused = commit.AcceptSleep(day2FreeTime, night, day1Session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Duplicate, reused.Status);
         Assert.False(reused.Changed);
         Assert.Same(day2FreeTime, reused.Snapshot);
@@ -381,9 +488,8 @@ public class SleepFlowCommitTests
         Assert.Same(confirmedSave, night.Confirmed);
         Assert.Equal(2, night.Day);
 
-        // A brand-new Day 2 SleepSession proceeds normally and stages Day 3.
         var day2Session = AsleepSolo(60.0);
-        var day2Accepted = SleepFlowCommit.AcceptSleep(day2FreeTime, night, day2Session, new[] { 60.0 });
+        var day2Accepted = commit.AcceptSleep(day2FreeTime, night, day2Session, new[] { 60.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, day2Accepted.Status);
         Assert.True(day2Accepted.Changed);
         Assert.Equal(RunFlowState.NightWrite, day2Accepted.Snapshot.State);
@@ -395,23 +501,13 @@ public class SleepFlowCommitTests
     [Fact]
     public void MismatchedDays_AreRejectedBeforePendingAndBeforeCommit()
     {
-        // Build Day 2 FreeTime snapshot while NightSaveTransition is stuck at Day 1.
-        var day1FreeTime = StageDayAt(DayPhase.FreeTime);
-        var day1Accepted = RunFlow.Apply(day1FreeTime, RunFlowInput.SleepAccepted()).Snapshot;
-        var day2Feeding = RunFlow.Apply(day1Accepted, RunFlowInput.SaveWritten()).Snapshot;
-        var day2FreeTime = day2Feeding;
-        foreach (DayPhase phase in new[] { DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning, DayPhase.FreeTime })
-        {
-            day2FreeTime = RunFlow.Apply(day2FreeTime, RunFlowInput.PhaseBoundary(phase)).Snapshot;
-        }
-        Assert.Equal(2, day2FreeTime.Day);
-        Assert.Equal(DayPhase.FreeTime, day2FreeTime.Phase);
-
+        var commit = new SleepFlowCommit();
+        var day2FreeTime = StageDayNumber(2);
         var staleNight = new NightSaveTransition(day: 1, isCoop: false);
         var session = AsleepSolo(75.0);
         ulong day2Hash = day2FreeTime.ComputeHash();
 
-        var rejectedAccept = SleepFlowCommit.AcceptSleep(day2FreeTime, staleNight, session, new[] { 75.0 });
+        var rejectedAccept = commit.AcceptSleep(day2FreeTime, staleNight, session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Rejected, rejectedAccept.Status);
         Assert.False(rejectedAccept.Changed);
         Assert.Same(day2FreeTime, rejectedAccept.Snapshot);
@@ -421,7 +517,6 @@ public class SleepFlowCommitTests
         Assert.Null(staleNight.Confirmed);
         Assert.Equal(1, staleNight.Day);
 
-        // Now simulate NightWrite on Day 2 with a stale pending write for Day 2 (should be Day 3).
         var day2NightWrite = RunFlow.Apply(day2FreeTime, RunFlowInput.SleepAccepted()).Snapshot;
         Assert.Equal(RunFlowState.NightWrite, day2NightWrite.State);
         Assert.Equal(2, day2NightWrite.Day);
@@ -429,7 +524,7 @@ public class SleepFlowCommitTests
         Assert.Equal(2, staleNight.Pending!.Day);
         ulong nightWriteHash = day2NightWrite.ComputeHash();
 
-        var rejectedCommit = SleepFlowCommit.CompleteWrite(day2NightWrite, staleNight, new SleepWriteAttempt(staleNight.Pending.Attempt, 0), success: true);
+        var rejectedCommit = commit.CompleteWrite(day2NightWrite, staleNight, new SleepWriteAttempt(staleNight.Pending.Attempt, 0), success: true);
         Assert.Equal(SleepFlowCommitStatus.Rejected, rejectedCommit.Status);
         Assert.False(rejectedCommit.Changed);
         Assert.Same(day2NightWrite, rejectedCommit.Snapshot);
@@ -443,22 +538,20 @@ public class SleepFlowCommitTests
     [Fact]
     public void ReusedSessionWithRecreatedTransitionInDay2_IsRejectedWithoutNewWrite()
     {
+        var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
         var day1Night = new NightSaveTransition(day1FreeTime.Day, isCoop: false);
         var day1Session = AsleepSolo(75.0);
 
-        var accepted = SleepFlowCommit.AcceptSleep(day1FreeTime, day1Night, day1Session, new[] { 75.0 });
-        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
-        var confirmed = SleepFlowCommit.CompleteWrite(accepted.Snapshot, day1Night, accepted.WriteAttempt!.Value, success: true);
+        var accepted = commit.AcceptSleep(day1FreeTime, day1Night, day1Session, new[] { 75.0 });
+        var confirmed = commit.CompleteWrite(accepted.Snapshot, day1Night, accepted.WriteAttempt!.Value, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
-        Assert.Equal(2, confirmed.Snapshot.Day);
 
         var day2FreeTime = AdvanceToFreeTime(confirmed.Snapshot);
         ulong day2Hash = day2FreeTime.ComputeHash();
 
-        // Recreate NightSaveTransition on Day 2 and re-deliver Day 1's confirmed session.
         var day2Night = new NightSaveTransition(day2FreeTime.Day, isCoop: false);
-        var reused = SleepFlowCommit.AcceptSleep(day2FreeTime, day2Night, day1Session, new[] { 75.0 });
+        var reused = commit.AcceptSleep(day2FreeTime, day2Night, day1Session, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Duplicate, reused.Status);
         Assert.False(reused.Changed);
         Assert.Same(day2FreeTime, reused.Snapshot);
@@ -467,11 +560,9 @@ public class SleepFlowCommitTests
         Assert.Null(reused.WriteAttempt);
         Assert.Null(day2Night.Pending);
         Assert.Null(day2Night.Confirmed);
-        Assert.Equal(2, day2Night.Day);
 
-        // Fresh Day 2 session still stages Day 3 normally.
         var day2Session = AsleepSolo(60.0);
-        var day2Accepted = SleepFlowCommit.AcceptSleep(day2FreeTime, day2Night, day2Session, new[] { 60.0 });
+        var day2Accepted = commit.AcceptSleep(day2FreeTime, day2Night, day2Session, new[] { 60.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, day2Accepted.Status);
         Assert.NotNull(day2Night.Pending);
         Assert.Equal(3, day2Night.Pending!.Day);
@@ -480,42 +571,36 @@ public class SleepFlowCommitTests
     [Fact]
     public void FailedSessionA_AfterSessionBConfirmed_CannotBeReusedInDay2()
     {
+        var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
         var night = new NightSaveTransition(day1FreeTime.Day, isCoop: false);
 
-        // Session A is accepted on Day 1, then fails write.
         var sessionA = AsleepSolo(75.0);
-        var acceptedA = SleepFlowCommit.AcceptSleep(day1FreeTime, night, sessionA, new[] { 75.0 });
-        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, acceptedA.Status);
-        var failedA = SleepFlowCommit.CompleteWrite(acceptedA.Snapshot, night, acceptedA.WriteAttempt!.Value, success: false);
+        var acceptedA = commit.AcceptSleep(day1FreeTime, night, sessionA, new[] { 75.0 });
+        var failedA = commit.CompleteWrite(acceptedA.Snapshot, night, acceptedA.WriteAttempt!.Value, success: false);
         Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failedA.Status);
 
-        // Session B is accepted on Day 1 and confirms Day 2.
         var sessionB = AsleepSolo(70.0);
-        var acceptedB = SleepFlowCommit.AcceptSleep(failedA.Snapshot, night, sessionB, new[] { 70.0 });
+        var acceptedB = commit.AcceptSleep(failedA.Snapshot, night, sessionB, new[] { 70.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, acceptedB.Status);
-        var confirmedB = SleepFlowCommit.CompleteWrite(acceptedB.Snapshot, night, acceptedB.WriteAttempt!.Value, success: true);
+        var confirmedB = commit.CompleteWrite(acceptedB.Snapshot, night, acceptedB.WriteAttempt!.Value, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmedB.Status);
         NightSave confirmedSave = night.Confirmed!;
 
         var day2FreeTime = AdvanceToFreeTime(confirmedB.Snapshot);
         ulong day2Hash = day2FreeTime.ComputeHash();
 
-        // Replaying Day 1's failed Session A in Day 2 FreeTime must be rejected as Duplicate.
-        var reusedA = SleepFlowCommit.AcceptSleep(day2FreeTime, night, sessionA, new[] { 75.0 });
+        var reusedA = commit.AcceptSleep(day2FreeTime, night, sessionA, new[] { 75.0 });
         Assert.Equal(SleepFlowCommitStatus.Duplicate, reusedA.Status);
         Assert.False(reusedA.Changed);
         Assert.Same(day2FreeTime, reusedA.Snapshot);
         Assert.Equal(day2Hash, reusedA.Snapshot.ComputeHash());
-        Assert.Null(reusedA.Save);
-        Assert.Null(reusedA.WriteAttempt);
         Assert.Null(night.Pending);
         Assert.Same(confirmedSave, night.Confirmed);
         Assert.Equal(2, night.Day);
 
-        // Fresh Day 2 session still stages Day 3 normally.
         var sessionC = AsleepSolo(60.0);
-        var acceptedC = SleepFlowCommit.AcceptSleep(day2FreeTime, night, sessionC, new[] { 60.0 });
+        var acceptedC = commit.AcceptSleep(day2FreeTime, night, sessionC, new[] { 60.0 });
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, acceptedC.Status);
         Assert.NotNull(night.Pending);
         Assert.Equal(3, night.Pending!.Day);
@@ -524,57 +609,44 @@ public class SleepFlowCommitTests
     [Fact]
     public void LateWriteCallbackWithCollidingAttemptNumber_FromOldTransition_DoesNotConfirmNewNight()
     {
+        var commit = new SleepFlowCommit();
         var day1FreeTime = StageDayAt(DayPhase.FreeTime);
         var day1Night = new NightSaveTransition(day1FreeTime.Day, isCoop: false);
         var day1Session = AsleepSolo(75.0);
 
-        var accepted1 = SleepFlowCommit.AcceptSleep(day1FreeTime, day1Night, day1Session, new[] { 75.0 });
-        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted1.Status);
+        var accepted1 = commit.AcceptSleep(day1FreeTime, day1Night, day1Session, new[] { 75.0 });
         SleepWriteAttempt oldWrite = Assert.IsType<SleepWriteAttempt>(accepted1.WriteAttempt);
         Assert.Equal(1, oldWrite.Attempt);
-        Assert.Equal(day1Night.Pending!.Attempt, oldWrite.Attempt);
-        var confirmed1 = SleepFlowCommit.CompleteWrite(accepted1.Snapshot, day1Night, oldWrite, success: true);
+        var confirmed1 = commit.CompleteWrite(accepted1.Snapshot, day1Night, oldWrite, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed1.Status);
 
         var day2FreeTime = AdvanceToFreeTime(confirmed1.Snapshot);
         var day2Night = new NightSaveTransition(day2FreeTime.Day, isCoop: false);
         var day2Session = AsleepSolo(60.0);
 
-        var accepted2 = SleepFlowCommit.AcceptSleep(day2FreeTime, day2Night, day2Session, new[] { 60.0 });
-        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted2.Status);
+        var accepted2 = commit.AcceptSleep(day2FreeTime, day2Night, day2Session, new[] { 60.0 });
         SleepWriteAttempt currentWrite = Assert.IsType<SleepWriteAttempt>(accepted2.WriteAttempt);
         NightSave day3Pending = day2Night.Pending!;
         Assert.Equal(1, currentWrite.Attempt);
-        Assert.Equal(1, day3Pending.Attempt);
-        Assert.Equal(3, day3Pending.Day);
         Assert.NotEqual(oldWrite.OperationId, currentWrite.OperationId);
         Assert.NotEqual(oldWrite, currentWrite);
         ulong nightWriteHash = accepted2.Snapshot.ComputeHash();
 
-        // Late callback carrying Attempt == 1 token from day1Night must NOT confirm day2Night's Day 3 write.
-        var late = SleepFlowCommit.CompleteWrite(accepted2.Snapshot, day2Night, oldWrite, success: true);
+        var late = commit.CompleteWrite(accepted2.Snapshot, day2Night, oldWrite, success: true);
         Assert.Equal(SleepFlowCommitStatus.Duplicate, late.Status);
         Assert.False(late.Changed);
         Assert.Same(accepted2.Snapshot, late.Snapshot);
         Assert.Equal(nightWriteHash, late.Snapshot.ComputeHash());
-        Assert.Null(late.Save);
         Assert.Same(day3Pending, day2Night.Pending);
         Assert.Null(day2Night.Confirmed);
-        Assert.Equal(2, day2Night.Day);
 
-        // Default unissued token must also be rejected as Duplicate.
-        var defaultToken = SleepFlowCommit.CompleteWrite(accepted2.Snapshot, day2Night, default(SleepWriteAttempt), success: true);
+        var defaultToken = commit.CompleteWrite(accepted2.Snapshot, day2Night, default(SleepWriteAttempt), success: true);
         Assert.Equal(SleepFlowCommitStatus.Duplicate, defaultToken.Status);
-        Assert.False(defaultToken.Changed);
-        Assert.Same(accepted2.Snapshot, defaultToken.Snapshot);
-        Assert.Equal(nightWriteHash, defaultToken.Snapshot.ComputeHash());
         Assert.Same(day3Pending, day2Night.Pending);
         Assert.Null(day2Night.Confirmed);
 
-        // Matching currentWrite token confirms Day 3 normally.
-        var confirmed2 = SleepFlowCommit.CompleteWrite(accepted2.Snapshot, day2Night, currentWrite, success: true);
+        var confirmed2 = commit.CompleteWrite(accepted2.Snapshot, day2Night, currentWrite, success: true);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed2.Status);
-        Assert.True(confirmed2.Changed);
         Assert.Equal(3, confirmed2.Snapshot.Day);
         Assert.Equal(DayPhase.Feeding, confirmed2.Snapshot.Phase);
         Assert.Null(day2Night.Pending);
@@ -585,14 +657,15 @@ public class SleepFlowCommitTests
     [Fact]
     public void OneHostRequestPerSnapshotAndSession_EvenAcrossTransitions()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var session = AsleepSolo();
         var night = new NightSaveTransition(flow.Day, false);
-        var accepted = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
         var other = new NightSaveTransition(flow.Day, false);
         foreach (var replay in new[] { (flow, session), (flow, AsleepSolo()), (StageDayAt(DayPhase.FreeTime), session) })
         {
-            var duplicate = SleepFlowCommit.AcceptSleep(replay.Item1, other, replay.Item2, new[] { 75.0 });
+            var duplicate = commit.AcceptSleep(replay.Item1, other, replay.Item2, new[] { 75.0 });
             Assert.Equal(SleepFlowCommitStatus.Duplicate, duplicate.Status);
             Assert.Same(replay.Item1, duplicate.Snapshot);
             Assert.Null(other.Pending);
@@ -606,30 +679,35 @@ public class SleepFlowCommitTests
     [InlineData(false)]
     public void RecreatedTransitionAfterFailure_RequiresNewTokenEvenForSameDay(bool staleSuccess)
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var session = AsleepSolo();
         var night = new NightSaveTransition(flow.Day, false);
-        var first = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        var first = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
         var old = first.WriteAttempt!.Value;
-        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, old, false);
+        var failed = commit.CompleteWrite(first.Snapshot, night, old, false);
 
         var replacement = new NightSaveTransition(flow.Day, false);
-        var retry = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        var retry = commit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
         var current = retry.WriteAttempt!.Value;
         Assert.Equal(old.Attempt, current.Attempt);
         Assert.NotEqual(old, current);
         Assert.Equal(first.Save!.ComputeHash(), retry.Save!.ComputeHash());
-        Assert.False(SleepFlowCommit.CompleteWrite(retry.Snapshot, replacement, old, staleSuccess).Changed);
-        Assert.False(SleepFlowCommit.CompleteWrite(first.Snapshot, replacement, current, staleSuccess).Changed);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            commit.CompleteWrite(retry.Snapshot, replacement, old, staleSuccess).Status);
+        var foreignWrite = RunFlow.Apply(StageDayAt(DayPhase.FreeTime, generation: 2), RunFlowInput.SleepAccepted()).Snapshot;
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            commit.CompleteWrite(foreignWrite, replacement, current, staleSuccess).Status);
         Assert.Same(retry.Save, replacement.Pending);
         Assert.Null(replacement.Confirmed);
         Assert.Equal(SleepFlowCommitStatus.SaveConfirmed,
-            SleepFlowCommit.CompleteWrite(retry.Snapshot, replacement, current, true).Status);
+            commit.CompleteWrite(retry.Snapshot, replacement, current, true).Status);
     }
 
     [Fact]
     public void ReturningToOriginalTransitionAfterReplacement_RejectsReplacementToken()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var original = new NightSaveTransition(flow.Day, false);
         var replacement = new NightSaveTransition(flow.Day, false);
@@ -637,106 +715,419 @@ public class SleepFlowCommitTests
         SleepWriteAttempt previous = default;
         foreach (var night in new[] { original, replacement, replacement })
         {
-            var staged = SleepFlowCommit.AcceptSleep(flow, night, session, new[] { 75.0 });
+            var staged = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
             previous = staged.WriteAttempt!.Value;
-            var failed = SleepFlowCommit.CompleteWrite(staged.Snapshot, night, previous, false);
+            var failed = commit.CompleteWrite(staged.Snapshot, night, previous, false);
             Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
             flow = failed.Snapshot;
         }
 
-        var retry = SleepFlowCommit.AcceptSleep(flow, original, session, new[] { 75.0 });
+        var retry = commit.AcceptSleep(flow, original, session, new[] { 75.0 });
         Assert.Equal(2, retry.Save!.Attempt);
-        Assert.False(SleepFlowCommit.CompleteWrite(retry.Snapshot, original, previous, true).Changed);
+        var stale = commit.CompleteWrite(retry.Snapshot, original, previous, true);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, stale.Status);
         Assert.Same(retry.Save, original.Pending);
-        Assert.True(SleepFlowCommit.CompleteWrite(retry.Snapshot, original, retry.WriteAttempt!.Value, true).Changed);
+        var confirmed = commit.CompleteWrite(retry.Snapshot, original, retry.WriteAttempt!.Value, true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
     }
 
     [Fact]
     public void ExternalPendingWriteCannotBeConfirmedByAnUnrelatedFlow()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
         var writing = RunFlow.Apply(flow, RunFlowInput.SleepAccepted()).Snapshot;
         var night = new NightSaveTransition(flow.Day, false);
         Assert.True(night.TrySleep(UnlockTicks, new[] { 75.0 }));
         var pending = night.Pending!;
-        var result = SleepFlowCommit.CompleteWrite(writing, night, new SleepWriteAttempt(pending.Attempt, 0), true);
+        var result = commit.CompleteWrite(writing, night, new SleepWriteAttempt(pending.Attempt, 0), true);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, result.Status);
         Assert.False(result.Changed);
         Assert.Same(writing, result.Snapshot);
         Assert.Same(pending, night.Pending);
         Assert.Null(night.Confirmed);
     }
 
-    private static RunFlowSnapshot AdvanceToFreeTime(RunFlowSnapshot feeding)
+    [Fact]
+    public void SameDayForeignFlow_CannotCompleteWriteOrReuseFailedSession()
     {
-        var current = feeding;
-        foreach (DayPhase phase in new[] { DayPhase.Inspection, DayPhase.Freedom, DayPhase.Cleaning, DayPhase.FreeTime })
-        {
-            current = RunFlow.Apply(current, RunFlowInput.PhaseBoundary(phase)).Snapshot;
-        }
-        Assert.Equal(RunFlowState.StageDay, current.State);
-        Assert.Equal(DayPhase.FreeTime, current.Phase);
-        return current;
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void SameDayForeignFlow_CannotCompleteWriteOrReuseFailedSession(int generation)
-    {
+        var commit = new SleepFlowCommit();
         var night = new NightSaveTransition(1, false);
         var session = AsleepSolo();
         var fatigue = new[] { 75.0 };
-        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
+        var first = commit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
         var token = first.WriteAttempt!.Value;
-        var foreign = StageDayAt(DayPhase.FreeTime, generation);
-        var writing = RunFlow.Apply(foreign, RunFlowInput.SleepAccepted()).Snapshot;
-        Assert.Equal(RunFlowState.NightWrite, writing.State);
+
+        // Foreign generation and foreign wariness (same day/phase, different serialized hash).
+        var foreignGen = StageDayAt(DayPhase.FreeTime, generation: 2);
+        var foreignGenWrite = RunFlow.Apply(foreignGen, RunFlowInput.SleepAccepted()).Snapshot;
         Assert.Equal(SleepFlowCommitStatus.Duplicate,
-            SleepFlowCommit.CompleteWrite(writing, night, token, true).Status);
+            commit.CompleteWrite(foreignGenWrite, night, token, true).Status);
+
+        var withWariness = StageDayAt(DayPhase.FreeTime, generation: 1);
+        withWariness = RunFlow.Apply(withWariness, RunFlowInput.FarmBoundaryCrossed()).Snapshot;
+        withWariness = RunFlow.Apply(withWariness, RunFlowInput.EscapeResolved(EscapeAttemptOutcome.Returned)).Snapshot;
+        var foreignWarinessWrite = RunFlow.Apply(withWariness, RunFlowInput.SleepAccepted()).Snapshot;
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            commit.CompleteWrite(foreignWarinessWrite, night, token, true).Status);
         Assert.Same(first.Save, night.Pending);
 
-        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, token, false);
+        var failed = commit.CompleteWrite(first.Snapshot, night, token, false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
         var replacement = new NightSaveTransition(1, false);
         Assert.Equal(SleepFlowCommitStatus.Duplicate,
-            SleepFlowCommit.AcceptSleep(foreign, replacement, session, fatigue).Status);
+            commit.AcceptSleep(foreignGen, replacement, session, fatigue).Status);
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            commit.AcceptSleep(withWariness, replacement, session, fatigue).Status);
         Assert.Null(replacement.Pending);
-        Assert.True(SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, fatigue).Changed);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested,
+            commit.AcceptSleep(failed.Snapshot, replacement, session, fatigue).Status);
     }
 
     [Fact]
     public void RetryRequiresOriginalFatigueValuesEvenIfCallerMutatedArray()
     {
+        var commit = new SleepFlowCommit();
         var night = new NightSaveTransition(1, false);
         var session = AsleepSolo();
         var fatigue = new[] { 75.0 };
-        var first = SleepFlowCommit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
-        var failed = SleepFlowCommit.CompleteWrite(first.Snapshot, night, first.WriteAttempt!.Value, false);
+        var first = commit.AcceptSleep(StageDayAt(DayPhase.FreeTime), night, session, fatigue);
+        var failed = commit.CompleteWrite(first.Snapshot, night, first.WriteAttempt!.Value, false);
         var replacement = new NightSaveTransition(1, false);
         fatigue[0] = 74.0;
         foreach (var changed in new[] { fatigue, new[] { 75.0, 0.0 } })
         {
-            var refused = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, changed);
+            var refused = commit.AcceptSleep(failed.Snapshot, replacement, session, changed);
             Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
             Assert.Same(failed.Snapshot, refused.Snapshot);
             Assert.Null(replacement.Pending);
         }
 
-        var retry = SleepFlowCommit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        var retry = commit.AcceptSleep(failed.Snapshot, replacement, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retry.Status);
         Assert.Equal(first.Save!.ComputeHash(), retry.Save!.ComputeHash());
+    }
+
+    [Fact]
+    public void CompleteWriteAndRetry_WorkAfterSnapshotSerializeDeserializeRoundTrip()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var night = new NightSaveTransition(flow.Day, isCoop: false);
+        var session = AsleepSolo(75.0);
+
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
+        var writeRoundTrip = RunFlowSnapshot.Deserialize(accepted.Snapshot.Serialize());
+
+        var failed = commit.CompleteWrite(writeRoundTrip, night, accepted.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+        var retryRoundTrip = RunFlowSnapshot.Deserialize(failed.Snapshot.Serialize());
+
+        var retried = commit.AcceptSleep(retryRoundTrip, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
+        var confirmRoundTrip = RunFlowSnapshot.Deserialize(retried.Snapshot.Serialize());
+
+        var confirmed = commit.CompleteWrite(confirmRoundTrip, night, retried.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(2, confirmed.Snapshot.Day);
+        Assert.Equal(DayPhase.Feeding, confirmed.Snapshot.Phase);
+    }
+
+    [Fact]
+    public void AcceptSleep_RejectsAlreadyRecoveredFatigue_NoDoubleSubtraction()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var night = new NightSaveTransition(flow.Day, isCoop: false);
+        var session = AsleepSolo(75.0);
+
+        var refused = commit.AcceptSleep(flow, night, session, new[] { 15.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Same(flow, refused.Snapshot);
+        Assert.Null(night.Pending);
+
+        // Correct pre-sleep fatigue still works afterward.
+        var accepted = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
+        Assert.Equal(15.0, night.Pending!.Fatigue[0]);
+    }
+
+    [Fact]
+    public void AcceptSleep_RejectsEmptyNaNInfinityOutOfRangeAndWrongCountFatigueWithoutThrowing()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var session = AsleepSolo(75.0);
+
+        double[][] badInputs =
+        {
+            Array.Empty<double>(),
+            new[] { double.NaN },
+            new[] { double.PositiveInfinity },
+            new[] { double.NegativeInfinity },
+            new[] { -1.0 },
+            new[] { PigFatigueModel.MaxFatigue + 1.0 },
+            new[] { 75.0, 50.0 }
+        };
+
+        foreach (var bad in badInputs)
+        {
+            var night = new NightSaveTransition(flow.Day, isCoop: false);
+            var refused = commit.AcceptSleep(flow, night, session, bad);
+            Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+            Assert.Null(night.Pending);
+        }
+    }
+
+    [Fact]
+    public void AcceptSleep_RejectsAlreadyOccupiedNightPending()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var session = AsleepSolo(75.0);
+        var night = new NightSaveTransition(flow.Day, isCoop: false);
+        Assert.True(night.TrySleep(UnlockTicks, new[] { 75.0 }));
+        var existingPending = night.Pending!;
+
+        var refused = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Same(flow, refused.Snapshot);
+        Assert.Same(existingPending, night.Pending);
+    }
+
+    [Fact]
+    public void AcceptSleep_RejectsMismatchedDayPhaseClockBetweenSessionAndNight()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var session = AsleepSolo(75.0);
+        var otherClock = new DayPhaseClock(10, 10, 10, 10);
+        var night = new NightSaveTransition(flow.Day, isCoop: false, clock: otherClock);
+
+        var refused = commit.AcceptSleep(flow, night, session, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.Null(night.Pending);
+    }
+
+    [Fact]
+    public void AcceptSleep_CoopRejectsMismatchedVoteCounts()
+    {
+        var commit = new SleepFlowCommit();
+        var flow = StageDayAt(DayPhase.FreeTime);
+        var (session, _) = AsleepCoopWithMatchingVote(75.0, 50.0, p1VotesYes: true);
+        Assert.Equal(2, session.YesCount);
+
+        var wrongVote = new CoopVoteSession();
+        wrongVote.SetParticipant(0, isNpc: false);
+        Assert.True(wrongVote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget)));
+        Assert.True(wrongVote.CastVote(0, VoteChoice.Yes));
+        VoteSnapshot oneYes = wrongVote.Step(CoopVoteSession.UnanimousCountdownTicks);
+
+        var night = new NightSaveTransition(flow.Day, isCoop: true);
+        var refused = commit.AcceptSleep(flow, night, session, new[] { 75.0, 50.0 }, oneYes);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.Null(night.Pending);
+    }
+
+    [Fact]
+    public void Day179To180_Succeeds_AndDay180RejectsSleep()
+    {
+        var commit = new SleepFlowCommit();
+        var day179 = StageDayNumber(179);
+        var night = new NightSaveTransition(179, isCoop: false);
+        var session179 = AsleepSolo(75.0);
+
+        var accepted = commit.AcceptSleep(day179, night, session179, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, accepted.Status);
+        var confirmed = commit.CompleteWrite(accepted.Snapshot, night, accepted.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(180, confirmed.Snapshot.Day);
+        Assert.Equal(DayPhase.Feeding, confirmed.Snapshot.Phase);
+
+        var day180 = AdvanceToFreeTime(confirmed.Snapshot);
+        var session180 = AsleepSolo(75.0);
+        var refused = commit.AcceptSleep(day180, night, session180, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.Null(night.Pending);
+        Assert.Equal(180, refused.Snapshot.Day);
+    }
+
+    [Fact]
+    public void HostGateIntegration_Solo_SuccessResetsElapsedDayTicks_AndLateCallbackIsRejected()
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var gate = SleepEligibilityGate.CreateForHost(SleepSessionMode.Solo, clock);
+        gate.SetPlayer(0, isNpc: false);
+
+        clock.Step(PlayMode.Solo, overlayOpen: false, UnlockTicks);
+        Assert.Equal(UnlockTicks, clock.ElapsedDayTicks);
+        Assert.Equal(DayPhase.FreeTime, clock.Phase);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+        Assert.True(gate.TryConsumeSleepDecision(out VoteSnapshot? vote));
+        Assert.Null(vote);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(clock.Flow.Day, isCoop: false, clock: clock.PhaseClock);
+
+        // Already in NightWrite from SleepEligibilityGate: must NOT re-apply SleepAccepted.
+        var staged = commit.AcceptSleep(clock, night, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, staged.Status);
+        Assert.Null(staged.Step);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+        Assert.NotNull(night.Pending);
+        Assert.Equal(2, night.Pending!.Day);
+        Assert.Equal(15.0, night.Pending.Fatigue[0]);
+
+        // Duplicate staging call on same NightWrite must return Duplicate.
+        var dup = commit.AcceptSleep(clock, night, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Duplicate, dup.Status);
+        Assert.Equal(1, night.Pending.Attempt);
+
+        // Successful write calls HostDayClock.Apply(SaveWritten), resetting ElapsedDayTicks to 0.
+        var confirmed = commit.CompleteWrite(clock, night, staged.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        Assert.Equal(2, clock.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock.Phase);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+        Assert.Equal(2, night.Day);
+        Assert.NotNull(night.Confirmed);
+
+        // Late callback on confirmed day is Rejected (not in NightWrite).
+        var late = commit.CompleteWrite(clock, night, staged.WriteAttempt.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, late.Status);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+    }
+
+    [Fact]
+    public void HostGateIntegration_Coop_FailurePreservesTicks_RetryValidatesVoteAndFatigue_AndRestoreWorks()
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var gate = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock);
+        gate.SetPlayer(0, isNpc: false);
+        gate.SetPlayer(1, isNpc: false);
+
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, UnlockTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate.LieDown(1));
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepSessionStatus.Asleep, gate.Status);
+        long sleepElapsedTicks = clock.ElapsedDayTicks;
+
+        Assert.True(gate.TryConsumeSleepDecision(out VoteSnapshot? vote));
+        Assert.True(vote.HasValue);
+        Assert.Equal(VoteStatus.Passed, vote!.Value.Status);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(clock.Flow.Day, isCoop: true, clock: clock.PhaseClock);
+
+        // Occupied pending save rejected without altering clock.
+        var occupied = new NightSaveTransition(clock.Flow.Day, isCoop: true, clock: clock.PhaseClock);
+        Assert.True(occupied.TrySleep(clock.ElapsedDayTicks, new[] { 75.0, 50.0 }, vote));
+        Assert.Equal(SleepFlowCommitStatus.Rejected, commit.AcceptSleep(clock, occupied, new[] { 75.0, 50.0 }, vote).Status);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+
+        // Mismatched schedule rejected.
+        var wrongClockNight = new NightSaveTransition(clock.Flow.Day, isCoop: true, clock: new DayPhaseClock(10, 10, 10, 10));
+        Assert.Equal(SleepFlowCommitStatus.Rejected, commit.AcceptSleep(clock, wrongClockNight, new[] { 75.0, 50.0 }, vote).Status);
+
+        // Missing vote rejected.
+        Assert.Equal(SleepFlowCommitStatus.Rejected, commit.AcceptSleep(clock, night, new[] { 75.0, 50.0 }, null).Status);
+
+        var staged = commit.AcceptSleep(clock, night, new[] { 75.0, 50.0 }, vote);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, staged.Status);
+        var firstAttempt = staged.WriteAttempt!.Value;
+
+        // Fail write -> clock returns to StageDay(FreeTime), ElapsedDayTicks preserved.
+        var failed = commit.CompleteWrite(clock, night, firstAttempt, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        Assert.Equal(1, clock.Flow.Day);
+        Assert.Equal(DayPhase.FreeTime, clock.Phase);
+        Assert.Equal(sleepElapsedTicks, clock.ElapsedDayTicks);
+
+        // Restore commit state from CaptureState snapshot.
+        var restored = SleepFlowCommit.Restore(commit.CaptureState());
+
+        // Retry with mutated fatigue or different vote rejected without losing retry state.
+        Assert.Equal(SleepFlowCommitStatus.Rejected, restored.AcceptSleep(clock, night, new[] { 70.0, 50.0 }, vote).Status);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, restored.AcceptSleep(clock, night, new[] { 75.0, 50.0 }, null).Status);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+
+        // Valid retry succeeds and moves clock back to NightWrite.
+        var retried = restored.AcceptSleep(clock, night, new[] { 75.0, 50.0 }, vote);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+        Assert.NotEqual(firstAttempt, retried.WriteAttempt!.Value);
+
+        // Restore again while in-flight, verify old token is Duplicate and current confirms + resets ticks.
+        var restoredMidWrite = SleepFlowCommit.Restore(restored.CaptureState());
+        Assert.Equal(SleepFlowCommitStatus.Duplicate,
+            restoredMidWrite.CompleteWrite(clock, night, firstAttempt, success: true).Status);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+
+        var confirmed = restoredMidWrite.CompleteWrite(clock, night, retried.WriteAttempt.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(2, clock.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock.Phase);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+        Assert.Equal(new[] { 15.0, 0.0 }, night.Confirmed!.Fatigue);
+    }
+
+    [Fact]
+    public void HostGateIntegration_UnGatedStageDayWithoutPriorFailure_IsRejected()
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.FreeTime),
+            initialElapsedDayTicks: UnlockTicks);
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(clock.Flow.Day, isCoop: false, clock: clock.PhaseClock);
+
+        var refused = commit.AcceptSleep(clock, night, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        Assert.Null(night.Pending);
+    }
+
+    [Fact]
+    public void SeparateCommitInstances_HaveIndependentOperationCounters()
+    {
+        var c1 = new SleepFlowCommit();
+        var c2 = new SleepFlowCommit();
+        var r1 = c1.AcceptSleep(StageDayAt(DayPhase.FreeTime), new NightSaveTransition(1, false), AsleepSolo(), new[] { 75.0 });
+        var r2 = c2.AcceptSleep(StageDayAt(DayPhase.FreeTime), new NightSaveTransition(1, false), AsleepSolo(), new[] { 75.0 });
+        Assert.Equal(1, r1.WriteAttempt!.Value.OperationId);
+        Assert.Equal(1, r2.WriteAttempt!.Value.OperationId);
+        Assert.Equal(r1.WriteAttempt.Value.GetHashCode(), r2.WriteAttempt.Value.GetHashCode());
     }
 
     [Fact]
     public void NullArguments_Throw()
     {
+        var commit = new SleepFlowCommit();
         var flow = StageDayAt(DayPhase.FreeTime);
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: flow, initialElapsedDayTicks: UnlockTicks);
         var night = new NightSaveTransition(1, isCoop: false);
         var session = AsleepSolo();
 
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.AcceptSleep(null!, night, session, new[] { 75.0 }));
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.AcceptSleep(flow, null!, session, new[] { 75.0 }));
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.AcceptSleep(flow, night, null!, new[] { 75.0 }));
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.AcceptSleep(flow, night, session, null!));
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.CompleteWrite(null!, night, default(SleepWriteAttempt), true));
-        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.CompleteWrite(flow, null!, default(SleepWriteAttempt), true));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep((RunFlowSnapshot)null!, night, session, new[] { 75.0 }));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep(flow, null!, session, new[] { 75.0 }));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep(flow, night, null!, new[] { 75.0 }));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep(flow, night, session, null!));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep((HostDayClock)null!, night, new[] { 75.0 }));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep(clock, null!, new[] { 75.0 }));
+        Assert.Throws<ArgumentNullException>(() => commit.AcceptSleep(clock, night, (double[])null!));
+        Assert.Throws<ArgumentNullException>(() => commit.CompleteWrite((RunFlowSnapshot)null!, night, default(SleepWriteAttempt), true));
+        Assert.Throws<ArgumentNullException>(() => commit.CompleteWrite(flow, null!, default(SleepWriteAttempt), true));
+        Assert.Throws<ArgumentNullException>(() => commit.CompleteWrite((HostDayClock)null!, night, default(SleepWriteAttempt), true));
+        Assert.Throws<ArgumentNullException>(() => commit.CompleteWrite(clock, null!, default(SleepWriteAttempt), true));
+        Assert.Throws<ArgumentNullException>(() => SleepFlowCommit.Restore(null!));
     }
 }

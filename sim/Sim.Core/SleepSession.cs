@@ -82,6 +82,20 @@ namespace Sim.Core
 
         internal double Recovery => _sleepRecovery;
 
+        internal DayPhaseClock DayClock => _dayClock;
+
+        /// <summary>Recovered participant fatigue values in deterministic SortedDictionary slot order.</summary>
+        internal double[] GetRecoveredFatigueValues()
+        {
+            var values = new double[_pigs.Count];
+            int i = 0;
+            foreach (PigState pig in _pigs.Values)
+            {
+                values[i++] = pig.Fatigue;
+            }
+            return values;
+        }
+
         public SleepSessionMode Mode { get; }
         public SleepSessionStatus Status { get; private set; } = SleepSessionStatus.Day;
         public long SleepUnlockTicks { get; }
