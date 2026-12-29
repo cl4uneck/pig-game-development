@@ -34,17 +34,20 @@ namespace Sim.Core
     /// </summary>
     public readonly struct SleepWriteAttempt : IEquatable<SleepWriteAttempt>
     {
-        public long Attempt { get; }
+        // Restoring an earlier checkpoint can replay both counters. Only the original
+        // immutable pending save identifies this in-memory write across a reconnect.
+        private readonly NightSave? _pending;
+        public long Attempt => _pending?.Attempt ?? 0;
         public long OperationId { get; }
 
-        internal SleepWriteAttempt(long attempt, long operationId)
+        internal SleepWriteAttempt(NightSave pending, long operationId)
         {
-            Attempt = attempt;
+            _pending = pending;
             OperationId = operationId;
         }
 
         public bool Equals(SleepWriteAttempt other) =>
-            Attempt == other.Attempt && OperationId == other.OperationId;
+            ReferenceEquals(_pending, other._pending) && OperationId == other.OperationId;
 
         public override bool Equals(object? obj) => obj is SleepWriteAttempt other && Equals(other);
 
@@ -70,7 +73,7 @@ namespace Sim.Core
         /// <summary>RunFlow snapshot to keep: the new one when changed, otherwise the input instance.</summary>
         public RunFlowSnapshot Snapshot { get; }
 
-        /// <summary>RunFlow's answer when the event was fed to it; null when it was not.</summary>
+        /// <summary>RunFlow's answer, or null if staging failed before the host committed the transition.</summary>
         public RunFlowStep? Step { get; }
 
         /// <summary>RunSave staged on NightWrite or confirmed on SaveWritten; null on failure or unchanged state.</summary>
@@ -366,8 +369,7 @@ namespace Sim.Core
         {
             public readonly SleepRunOrigin Origin;
             public readonly SleepFlowStateKey Writing;
-            public readonly long OperationId;
-            public readonly long Attempt;
+            public readonly SleepWriteAttempt Token;
             public readonly int PendingDay;
             public readonly ulong PendingHash;
             public readonly double[] Fatigue;
@@ -391,9 +393,8 @@ namespace Sim.Core
             {
                 Origin = origin;
                 Writing = writing;
-                OperationId = operationId;
+                Token = new SleepWriteAttempt(pending, operationId);
                 Pending = pending;
-                Attempt = pending.Attempt;
                 PendingDay = pending.Day;
                 PendingHash = pendingHash;
                 Fatigue = fatigue;
@@ -404,7 +405,7 @@ namespace Sim.Core
             }
 
             public SleepPendingWriteState ToSnapshot() =>
-                new SleepPendingWriteState(Origin, Writing, OperationId, Pending, PendingHash,
+                new SleepPendingWriteState(Origin, Writing, Token.OperationId, Pending, PendingHash,
                     CopyArray(Fatigue), Recovery, Vote, ElapsedDayTicks, FromHostGate);
         }
 
@@ -532,7 +533,7 @@ namespace Sim.Core
 
         /// <summary>
         /// Standalone path: feeds SleepAccepted to RunFlow when <paramref name="session"/> has accepted sleep,
-        /// days/clocks/recovery/mode match, participant <paramref name="fatigue"/> matches pre-sleep values
+        /// days, schedules, recovery and mode match, participant <paramref name="fatigue"/> matches pre-sleep values
         /// (preventing double subtraction of recovery), and coop <paramref name="vote"/> matches the session,
         /// then stages the night save with the session's elapsed day ticks.
         /// </summary>
@@ -546,6 +547,7 @@ namespace Sim.Core
         /// <summary>
         /// Host-clock + <see cref="SleepSession"/> path: validates identically to the snapshot overload and applies
         /// <see cref="RunFlowInput.SleepAccepted"/> through <paramref name="clock"/> only after staging succeeds.
+        /// Host and session must agree on elapsed day ticks.
         /// </summary>
         public SleepFlowCommitResult AcceptSleep(HostDayClock clock, NightSaveTransition night,
             SleepSession session, IReadOnlyList<double> fatigue, VoteSnapshot? vote = null)
@@ -616,7 +618,6 @@ namespace Sim.Core
 
                 NightSave pending = night.Pending!;
                 long operationId = checked(++_nextOperationId);
-                var writeAttempt = new SleepWriteAttempt(pending.Attempt, operationId);
                 _retryState = null;
                 _activeWrite = new ActiveWriteRecord(
                     origin,
@@ -630,7 +631,7 @@ namespace Sim.Core
                     clock.ElapsedDayTicks,
                     fromHostGate: true);
 
-                return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, snapshot, null, pending, writeAttempt);
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, snapshot, null, pending, _activeWrite.Token);
             }
 
             if (snapshot.State == RunFlowState.StageDay)
@@ -681,7 +682,6 @@ namespace Sim.Core
                 var appliedStep = clock.Apply(RunFlowInput.SleepAccepted());
                 NightSave pending = night.Pending!;
                 long operationId = checked(++_nextOperationId);
-                var writeAttempt = new SleepWriteAttempt(pending.Attempt, operationId);
                 _retryState = null;
                 _activeWrite = new ActiveWriteRecord(
                     origin,
@@ -695,7 +695,7 @@ namespace Sim.Core
                     clock.ElapsedDayTicks,
                     fromHostGate: true);
 
-                return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, writeAttempt);
+                return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, _activeWrite.Token);
             }
 
             return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
@@ -751,7 +751,8 @@ namespace Sim.Core
                 night.IsCoop != (session.Mode == SleepSessionMode.Online) ||
                 night.IsCoop != vote.HasValue ||
                 !night.Clock.HasSameSchedule(session.DayClock) ||
-                (clock != null && !night.Clock.HasSameSchedule(clock.PhaseClock)))
+                (clock != null && (clock.ElapsedDayTicks != session.ElapsedDayTicks ||
+                    !night.Clock.HasSameSchedule(clock.PhaseClock))))
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
             SleepVoteBinding? voteBinding = null;
@@ -810,7 +811,6 @@ namespace Sim.Core
             var appliedStep = clock == null ? pureStep : clock.Apply(RunFlowInput.SleepAccepted());
             NightSave pending = night.Pending!;
             long operationId = checked(++_nextOperationId);
-            var writeAttempt = new SleepWriteAttempt(pending.Attempt, operationId);
 
             _sessionOperations[session] = operationId;
             _retryState = null;
@@ -826,7 +826,7 @@ namespace Sim.Core
                 session.ElapsedDayTicks,
                 fromHostGate: false);
 
-            return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, writeAttempt);
+            return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, _activeWrite.Token);
         }
 
         private SleepFlowCommitResult CompleteWriteCore(
@@ -857,17 +857,18 @@ namespace Sim.Core
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
             ActiveWriteRecord? active = _activeWrite;
-            if (active == null ||
-                writeAttempt.Attempt != active.Attempt ||
-                writeAttempt.OperationId != active.OperationId)
+            if (active == null || writeAttempt != active.Token)
                 return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
 
             // TrySleep creates a unique immutable Pending per transition attempt, even for identical mornings.
             if (!ReferenceEquals(active.Pending, pending) || night.IsCoop != active.Vote.HasValue)
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
-            if (pending.Attempt != active.Attempt ||
-                !active.Writing.Equals(SleepFlowStateKey.From(snapshot)) ||
+            if (clock != null && (clock.ElapsedDayTicks != active.ElapsedDayTicks ||
+                !night.Clock.HasSameSchedule(clock.PhaseClock)))
+                return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+            if (!active.Writing.Equals(SleepFlowStateKey.From(snapshot)) ||
                 pending.Day != active.PendingDay ||
                 pending.ComputeHash() != active.PendingHash)
                 return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
