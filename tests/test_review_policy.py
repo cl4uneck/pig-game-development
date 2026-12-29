@@ -28,7 +28,7 @@ def review(user, sha, verdict="RECOMMEND MERGE", state="APPROVED", at="2026-12-1
 def pr(n, author, head="aaaaaaa1", issue_n=None, labels=(), reviews=(), commit_authors=None, checks="success",
        session="sess-author", repo="cl4uneck/pig-game-development", draft=False, created="2026-12-09T10:00:00Z",
        task_id=None, files=("tools/x.py",), pushed=None, mergeable="MERGEABLE", base="main"):
-    """`pushed` — серверное время push головы (`activity`); `files` по умолчанию вне зоны самослияния."""
+    """`pushed` — серверное время push головы (`activity`)."""
     marker = render_marker("pr", {"task_id": task_id or "", "issue": issue_n or 0, "session": session,
                                       "author_model": "claude-x", "author_vendor": "anthropic"})
     row = {"repo": repo, "number": n, "title": f"PR {n}", "author": author, "branch": f"task/{n}", "head": head,
@@ -61,42 +61,7 @@ def eligible_reviews(handle, *prs):
                   key=lambda item: not item[1])
 
 
-class TestSelfMergeZone(unittest.TestCase):
-    def test_config_has_both_repos(self):
-        self.assertEqual(set(CFG["self_merge"]), {DEV, BASE})
-        for repo in (DEV, BASE):
-            self.assertEqual(set(CFG["self_merge"][repo]), {"allow", "deny"})
-
-    def test_development_zone(self):
-        cases = [
-            (["docs/a.md"], True), (["logs/sessions/s.json"], False), (["logs/contributors/c.json"], True), (["README.md"], True),
-            (["tools/README.md"], True), (["Docs/Team/A.MD"], True), (["docs\\a.md"], True),
-            (["docs/team/machines.yaml"], True),
-            (["AGENTS.md"], False), (["sub/AGENTS.md"], False), (["CLAUDE.md"], False), (["docs/CLAUDE.md"], False),
-            ([".agents/skills/x/SKILL.md"], False), ([".claude/a.md"], False), ([".codex/a.md"], False),
-            ([".github/a.md"], False), ([".githooks/README.md"], False), (["tools/x.py"], False),
-            (["docs/a.md", "tools/x.py"], False), ([], False), (["agents.md"], False),
-        ]
-        for files, want in cases:
-            with self.subTest(files=files):
-                self.assertEqual(rules.in_self_merge_zone(files, CFG, DEV), want)
-
-    def test_base_zone(self):
-        cases = [
-            (["research/x.md"], True), (["production/roadmap/a.json"], True), (["design/a.png", "log/x.md"], True),
-            (["decisions/README.md"], False), (["decisions/adr/ADR-9.md"], False), (["tools/x.py"], False),
-            (["AGENTS.md"], False), (["production/AGENTS.md"], False), ([".github/workflows/x.yml"], False),
-            (["research/x.md", "decisions/README.md"], False),
-        ]
-        for files, want in cases:
-            with self.subTest(files=files):
-                self.assertEqual(rules.in_self_merge_zone(files, CFG, BASE), want)
-
-    def test_unknown_repo_or_no_config_needs_review(self):
-        self.assertFalse(rules.in_self_merge_zone(["docs/a.md"], CFG, "other/repo"))
-        self.assertFalse(rules.in_self_merge_zone(["docs/a.md"], {}, DEV))
-        self.assertFalse(rules.in_self_merge_zone(["docs/a.md"], {"self_merge": {DEV: {"deny": []}}}, DEV))
-
+class TestPathMatching(unittest.TestCase):
     def test_glob_semantics(self):
         self.assertTrue(rules.matches("a/b/c.md", ["**/*.md"]))
         self.assertTrue(rules.matches("c.md", ["**/*.md"]))
@@ -149,14 +114,24 @@ class TestMergeState(unittest.TestCase):
         # логины сравниваются без учёта регистра
         self.assertTrue(self.state(pr(1, C, head=HEAD, reviews=[review(S.upper(), HEAD)]))["ok"])
 
-    def test_self_merge_needs_no_review_but_still_needs_green_and_no_gate(self):
-        p = pr(1, C, head=HEAD, files=["docs/a.md"])
-        self.assertTrue(self.state(p)["ok"])
-        self.assertTrue(self.state(p)["self_merge"])
-        self.assertEqual(self.state(pr(1, C, files=["docs/a.md"], checks="failure"))["reasons"], ["checks_red"])
+    def test_every_path_requires_independent_approval_on_head(self):
+        for repo, path in ((DEV, "docs/example.md"), (BASE, "design/example.md"), (DEV, "AGENTS.md")):
+            with self.subTest(repo=repo, path=path):
+                p = pr(1, C, head=HEAD, repo=repo, files=[path], reviews=[])
+                for reviews in ([], [review(C, HEAD)], [review(S, OLD)], [review(S, HEAD, state="COMMENTED")]):
+                    with self.subTest(reviews=reviews):
+                        ev = self.state({**p, "reviews": reviews})
+                        self.assertFalse(ev["ok"])
+                        self.assertEqual(ev["reasons"], ["needs_review"])
+                ev = self.state({**p, "reviews": [review(S, HEAD)]})
+                self.assertTrue(ev["ok"])
+                self.assertEqual(ev["approved_by"], [S])
+
+    def test_approved_docs_still_require_green_checks_and_no_gate(self):
+        p = pr(1, C, head=HEAD, files=["docs/example.md"], reviews=[review(S, HEAD)])
         self.assertEqual(self.state(p, gated=True)["reasons"], ["human_gate"])
-        p["reviews"] = [review(S, HEAD, "RETURN FOR REVISION", "CHANGES_REQUESTED")]
-        self.assertEqual(self.state(p)["reasons"], ["changes_requested"])
+        p["checks"]["state"] = "failure"
+        self.assertEqual(self.state(p)["reasons"], ["checks_red"])
 
     def test_unknown_mergeable_and_base_do_not_block(self):
         p = pr(1, C, head=HEAD, reviews=[review(S, HEAD)], mergeable=None, base=None)

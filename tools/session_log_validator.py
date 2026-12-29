@@ -5,6 +5,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import json
+import os
 import re
 import subprocess
 from datetime import date, datetime
@@ -100,14 +101,17 @@ def validate_log(path: str, raw: bytes) -> None:
             raise ValueError("non-finite number")
 
 
+class InvalidFinish(ValueError):
+    """Missing or malformed finish time on an otherwise valid publication."""
+
+
 def validate_publication(path: str, raw: bytes) -> dict:
     """Strict admission for a new publication; independent of legacy history readers."""
     validate_log(path, raw)
     data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
     try:
         start = datetime.fromisoformat(data["started_at"].replace("Z", "+00:00"))
-        end = datetime.fromisoformat(data["finished_at"].replace("Z", "+00:00"))
-        if start.utcoffset() is None or end.utcoffset() is None or end < start:
+        if start.utcoffset() is None:
             raise ValueError("invalid session timestamps")
         item = data["t3"]
         if item != {"status": "not_installed"}:
@@ -121,6 +125,14 @@ def validate_publication(path: str, raw: bytes) -> dict:
             validate_snapshot(data)
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ValueError("invalid finished session or T3 snapshot") from exc
+    try:
+        end = datetime.fromisoformat(data["finished_at"].replace("Z", "+00:00"))
+        if end.utcoffset() is None:
+            raise ValueError
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise InvalidFinish("invalid finished session or T3 snapshot") from exc
+    if end < start:
+        raise ValueError("invalid finished session or T3 snapshot")
     return data
 
 
@@ -164,18 +176,18 @@ def validate_commit(root: Path, old: str, new: str) -> tuple[str, bytes]:
     return path, raw
 
 
-def check_origin(root: Path, url: str) -> None:
-    if (not DEV_URL.fullmatch(url)
-            or git_bytes(root, "remote", "get-url", "--push", "--all", "origin").splitlines() != [url.encode()]
-            or not DEV_URL.fullmatch(git_bytes(root, "remote", "get-url", "origin").decode().strip())):
-        raise ValueError("expected development origin")
+def check_origin(root: Path, url: str, remote: str = "origin") -> None:
+    if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", remote) or not DEV_URL.fullmatch(url)
+            or git_bytes(root, "remote", "get-url", "--push", "--all", remote).splitlines() != [url.encode()]
+            or not DEV_URL.fullmatch(git_bytes(root, "remote", "get-url", "--all", remote).decode().strip())):
+        raise ValueError("expected canonical development remote")
 
 
 def check_push(remote: str, url: str) -> None:
     root = Path.cwd()
-    if remote != "origin":
-        raise ValueError("expected origin")
-    check_origin(root, url)
+    if remote != os.environ.get("PIG_SESSION_GITHUB_REMOTE", "origin"):
+        raise ValueError("unexpected session remote")
+    check_origin(root, url, remote)
     line, = sys.stdin.read().splitlines()
     _, new, ref, old = line.split()
     if ref != "refs/heads/session-logs":

@@ -13,6 +13,9 @@ import github_reader as lib
 
 REPO = "cl4uneck/pig-game-development"
 OK = {"accepted", "exempt_bot", "exempt_existing"}
+DESCRIPTIONS = {
+    "invalid_relay_author": "invalid_relay_author: specify one Relay-Author. Both logins must be distinct team members.",
+}
 
 
 def pull(gh, number):
@@ -63,7 +66,7 @@ def evaluate(gh, number, expected_head, *, reconcile=False):
             else:
                 sha, activated = gate.activation(gh, REPO)
                 result = gate.check(gh, REPO, sha, activated, pr) if activated else "publication_unavailable"
-        except (ValueError, lib.GitHubError):
+        except (ValueError, OSError, lib.GitHubError):
             result = "publication_unavailable"
         current = pull(gh, number)
         if current is None:
@@ -71,9 +74,10 @@ def evaluate(gh, number, expected_head, *, reconcile=False):
         if any(current[key] != pr[key] for key in ("head", "base", "body", "author", "author_type")):
             continue
         state = "success" if result in OK else "failure"
+        description = DESCRIPTIONS.get(result, result)
         previous = _latest(gh, pr["head"]) if reconcile else {}
-        if (previous.get("state"), previous.get("description")) != (state, result):
-            status(gh, pr, state, result)
+        if (previous.get("state"), previous.get("description")) != (state, description):
+            status(gh, pr, state, description)
         return result
     raise ValueError("PR changed repeatedly during evaluation")
 
@@ -187,8 +191,11 @@ def discover(gh, event_name, event):
         if publications is not None:
             sid = gate.session_id(pr.get("body"))
             user = pr.get("user")
-            matches = (sid in publications and isinstance(user, dict)
-                       and isinstance(user.get("login"), str) and user["login"].casefold() == publications[sid])
+            contributor = gate.relay_author(pr.get("body"))
+            if contributor is None and isinstance(user, dict):
+                contributor = user.get("login")
+            matches = (sid in publications and isinstance(contributor, str)
+                       and contributor.casefold() == publications[sid])
             if not matches and _latest(gh, head).get("state") != "success":
                 continue
         selected.append({"number": pr["number"], "sha": head})

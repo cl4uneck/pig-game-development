@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import log_session
 import session_usage as sessions
+import stage_relay as stage
 import t3_usage as usage
 
 
@@ -46,7 +48,7 @@ class SessionUsageTests(unittest.TestCase):
             (self.repo / f"logs/contributors/{handle}.json").write_text("{}")
 
         def git(root, *args):
-            if args == ("remote", "get-url", "origin"):
+            if args == ("remote", "get-url", "--all", "origin"):
                 return b"https://github.com/cl4uneck/pig-game-development.git"
             self.assertEqual(args, ("rev-parse", "--path-format=absolute", "--git-common-dir"))
             return str(self.repo / ".git").encode()
@@ -79,6 +81,67 @@ class SessionUsageTests(unittest.TestCase):
             self.assertEqual(source[0], default)
             with patch.object(usage, "collect", return_value=snapshot()):
                 self.assertEqual(sessions.record(self.repo, {"contributor": "actor"}, finish=True), "collected")
+
+    def test_exact_mirror_origin_allowlist(self):
+        good = "pig-git@pig-vps:/srv/pig-mirror/repos/pig-game-development.git"
+        for host in ("pig-vps", "51.170.177.224"):
+            for prefix in (f"pig-git@{host}:", f"ssh://pig-git@{host}"):
+                for suffix in ("", ".git"):
+                    url = f"{prefix}/srv/pig-mirror/repos/pig-game-development{suffix}"
+                    with patch.object(sessions, "git_bytes", return_value=(url + "\n").encode()):
+                        self.assertTrue(sessions.trusted_origin(self.repo))
+        for url in (good + ".evil", good.replace("pig-vps", "pig-vps.invalid"), good + "\n" + good,
+                    good.replace("pig-git", "other"), good.replace("development", "base"),
+                    good.replace("/srv", "/tmp/../srv"), good.replace(":/", ":22/"), good + " "):
+            with self.subTest(url=url), patch.object(sessions, "git_bytes", return_value=(url + "\n").encode()):
+                self.assertEqual(sessions.bind(self.repo, "actor"), ("unavailable", None))
+
+    def test_mirror_origin_session_through_stage_dry_run(self):
+        branch = "task/42-fix"
+        url = "ssh://pig-git@pig-vps/srv/pig-mirror/repos/pig-game-development.git"
+        receipt = self.home / "lease.json"
+        receipt.write_text(json.dumps(dict(id="synthetic", fence=1)))
+        env = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", FLOW_LEASE_FILE=str(receipt),
+                   GIT_AUTHOR_NAME="actor", GIT_AUTHOR_EMAIL="actor@example.org",
+                   GIT_COMMITTER_NAME="actor", GIT_COMMITTER_EMAIL="actor@example.org")
+        self.enterContext(patch.dict(os.environ, env))
+        self.enterContext(patch.object(sessions, "git_bytes", log_session.git_bytes))
+        self.enterContext(patch.object(usage, "collect", return_value=snapshot()))
+        self.enterContext(patch.object(stage.gate, "load_humans", return_value={"actor"}))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=self.repo, capture_output=True,
+                                  check=True, text=True).stdout.strip()
+
+        git("init", "-q", "-b", branch)
+        git("remote", "add", "origin", url)
+        git("add", "logs/contributors")
+        git("commit", "-qm", "Base")
+        base = git("rev-parse", "HEAD")
+        git("update-ref", "refs/remotes/origin/main", base)
+        git("commit", "-qm", "Fix", "--allow-empty")
+        task = dict(id="synthetic", fence=1, number=42, owner="actor", status="working", branch=branch,
+                    baseSha=base, expiresAt=4102444800000, handoffRequired=False)
+        self.enterContext(patch.object(stage.relay.guard, "coordinate",
+                                       return_value=dict(actor="actor", active=True, tasks=[task])))
+        sid = datetime.now(timezone.utc).strftime("%Y-%m-%d_actor_M1_abcdef")
+        log = self.home / f"logs/sessions/{sid}.json"
+        log.parent.mkdir(parents=True)
+        root = ["--root", str(self.repo)]
+        self.assertEqual(log_session.main(root + ["init", "--contributor", "actor", "--milestone", "M1",
+                          "--orchestrator-model", "example", "--branch", branch, "--session-id", sid,
+                          "--out", str(log)]), 0)
+        self.assertEqual(log_session.main(root + ["finish", "--session", str(log), "--stop-reason", "done"]), 0)
+        self.assertEqual(log_session.main(root + ["publish", "--session", str(log), "--check"]), 0)
+        with self.assertRaisesRegex(ValueError, "canonical development remote"):
+            log_session.publish(self.repo, log)
+        body = self.home / "PR_BODY.md"
+        body.write_text(f"Refs #42\nRelay-Author: actor\nSession-ID: {sid}\n")
+        with patch.object(stage, "upload") as upload:
+            stage.main(["--repo-root", str(self.repo), "--repo", "dev", "--remote", "pig-vps",
+                        "--session", str(log), "--title", "Fix", "--pr-body", str(body), "--dry-run"])
+        upload.assert_not_called()
 
     def test_dangling_binding_is_rejected_without_link_retry(self):
         path = sessions.binding_path(self.repo.parent)
