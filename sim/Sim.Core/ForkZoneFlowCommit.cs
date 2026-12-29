@@ -145,6 +145,7 @@ namespace Sim.Core
         public void SetParticipant(int playerSlot, ControllerKind kind, bool isActive = true)
         {
             bool isNpc = !CoopVoteSession.IsActiveParticipantKind(kind, nameof(kind));
+            if (_host != null && OwnsVote(Flow)) AdvanceVote(_host.TotalTicks);
             _vote.SetParticipant(playerSlot, kind, isActive);
             if (isNpc || !isActive)
             {
@@ -160,7 +161,10 @@ namespace Sim.Core
         /// <summary>Reports whether the player is inside the safe zone of node feed_yard.choice.</summary>
         public void SetInSafeZone(int playerSlot, bool inSafeZone)
         {
-            if (inSafeZone && _activePlayers.Contains(playerSlot)) _inSafeZone.Add(playerSlot);
+            bool entering = inSafeZone && _activePlayers.Contains(playerSlot);
+            if (!entering && _inSafeZone.Contains(playerSlot) && _host != null && OwnsVote(Flow))
+                AdvanceVote(_host.TotalTicks);
+            if (entering) _inSafeZone.Add(playerSlot);
             else _inSafeZone.Remove(playerSlot);
             ResetGatherIfIncomplete();
         }
@@ -332,8 +336,8 @@ namespace Sim.Core
 
             bool voting = OwnsVote(flow) && _fork.IsOpened && !_fork.IsLocked;
             bool zoneLostBeforeCommit = voting && !_gathered;
-            if (zoneLostBeforeCommit)
-                _vote.CancelVote();
+            if (zoneLostBeforeCommit && !_vote.CancelVote() && _vote.Status == VoteStatus.Passed)
+                zoneLostBeforeCommit = false;
 
             AdvanceVote(tick);
 

@@ -1458,4 +1458,126 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.IsLocked);
         Assert.False(commit.IsVoteOpen);
     }
+
+    [Fact]
+    public void HostBound_SetParticipantLeave_PreservesElapsedQueuedVoteAndStartsCountdownAtHostTick()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.QueueBranchChoice(1, Yard, 50));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 100);
+
+        commit.SetParticipant(1, ControllerKind.Remote, isActive: false);
+
+        Assert.Equal(VoteStatus.Active, commit.Vote.Status);
+        Assert.Equal(VoteCountdownMode.Unanimous, commit.Vote.CountdownMode);
+        Assert.Equal(1, commit.Vote.VotingPoolCount);
+        Assert.Equal(1, commit.Vote.YesCount);
+        Assert.Equal(0, commit.Vote.NoCount);
+        Assert.Equal(CoopVoteSession.UnanimousCountdownTicks, commit.Vote.RemainingCountdownTicks);
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks - 1);
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 1);
+        var result = commit.Step(host.TotalTicks);
+        Assert.True(result.Committed);
+        Assert.Equal(Service, commit.LockedBranchId);
+    }
+
+    [Fact]
+    public void HostBound_SetParticipantJoin_AfterUnanimousDeadline_PreservesPassedVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+
+        commit.SetParticipant(1, ControllerKind.Remote);
+
+        Assert.Equal(VoteStatus.Passed, commit.Vote.Status);
+        var result = commit.Step(host.TotalTicks);
+        Assert.True(result.Committed);
+        Assert.Equal(VoteStatus.Passed, result.Vote.Status);
+        Assert.Equal(Service, commit.LockedBranchId);
+        Assert.Equal(RunFlowState.StageDay, host.Flow.State);
+    }
+
+    [Fact]
+    public void HostBound_SetParticipantJoin_StartsSilenceWindowAtHostTick()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Yard));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 500);
+
+        commit.SetParticipant(2, ControllerKind.Remote);
+
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 400);
+        Assert.True(commit.DisconnectParticipant(2));
+        Assert.False(commit.IsAbstained(2));
+
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.SilenceTimeoutTicks - 401);
+        Assert.True(commit.ReconnectParticipant(2));
+        Assert.False(commit.IsAbstained(2));
+
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 1);
+        Assert.True(commit.DisconnectParticipant(2));
+        Assert.True(commit.IsAbstained(2));
+    }
+
+    [Fact]
+    public void HostBound_SetInSafeZoneFalse_AfterUnanimousDeadline_PreservesPassedVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Service));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+
+        commit.SetInSafeZone(1, false);
+
+        Assert.Equal(VoteStatus.Passed, commit.Vote.Status);
+        var result = commit.Step(host.TotalTicks);
+        Assert.True(result.Committed);
+        Assert.Equal(VoteStatus.Passed, result.Vote.Status);
+        Assert.Equal(Service, commit.LockedBranchId);
+        Assert.True(commit.IsBranchOpen(Service));
+        Assert.False(commit.IsBranchOpen(Yard));
+        Assert.Equal(RunFlowState.StageDay, host.Flow.State);
+    }
+
+    [Fact]
+    public void HostBound_SetInSafeZoneFalse_BeforeUnanimousDeadline_CancelsVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Service));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks - 1);
+
+        commit.SetInSafeZone(1, false);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 1);
+
+        var result = commit.Step(host.TotalTicks);
+        Assert.False(result.Committed);
+        Assert.Equal(VoteStatus.Cancelled, result.Vote.Status);
+        Assert.Equal(RunFlowState.StageDay, host.Flow.State);
+        Assert.False(commit.IsLocked);
+    }
 }
