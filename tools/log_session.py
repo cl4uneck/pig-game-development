@@ -406,7 +406,7 @@ def checked_log(source: Path) -> tuple[str, bytes]:
     return path, raw
 
 
-def _dispatch(root, url, head, sid):
+def _dispatch(root, url, head, sid, *, before_write=None):
     """Best effort. Restrict credentials to the development origin and GitHub API."""
     if not DEV_URL.fullmatch(url):
         return "pending"
@@ -418,19 +418,26 @@ def _dispatch(root, url, head, sid):
                 capture_output=True, check=True, timeout=10,
                 env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
             token = next((s[9:] for s in result.stdout.decode().splitlines() if s.startswith("password=")), None)
-        if token:
-            conn = http.client.HTTPSConnection("api.github.com", timeout=10)
-            try:
-                body = {"event_type": "session-log-published", "client_payload": {"sha": head, "session_id": sid}}
-                conn.request("POST", "/repos/cl4uneck/pig-game-development/dispatches", json.dumps(body),
-                             {"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                              "User-Agent": "pig-session-publication"})
-                if conn.getresponse().status == 204:
-                    return "requested"
-            finally:
-                conn.close()
     except Exception:
-        pass  # Never expose credential helper output, headers or HTTP errors.
+        return "pending"  # Never expose credential helper output.
+    if not token:
+        return "pending"
+    # Lease failures must propagate even though HTTP delivery is best effort.
+    if before_write is not None:
+        before_write()
+    try:
+        conn = http.client.HTTPSConnection("api.github.com", timeout=10)
+        try:
+            body = {"event_type": "session-log-published", "client_payload": {"sha": head, "session_id": sid}}
+            conn.request("POST", "/repos/cl4uneck/pig-game-development/dispatches", json.dumps(body),
+                         {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                          "User-Agent": "pig-session-publication"})
+            if conn.getresponse().status == 204:
+                return "requested"
+        finally:
+            conn.close()
+    except Exception:
+        pass  # Never expose headers or HTTP errors.
     return "pending"
 
 
@@ -453,7 +460,7 @@ def _commit_log(root, parent, path, raw, env):
     return head
 
 
-def publish(root: Path, source: Path, remote: str = "origin") -> dict:
+def publish(root: Path, source: Path, remote: str = "origin", *, before_write=None) -> dict:
     path, raw = checked_log(source)
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", remote):
         raise ValueError("Expected a Git remote name")
@@ -465,7 +472,7 @@ def publish(root: Path, source: Path, remote: str = "origin") -> dict:
 
     def success(head, already):
         return dict(ok=True, already_published=already, path=path, sha=head, branch=SESSION_LOGS_BRANCH,
-                    recheck=_dispatch(root, url, head, source.stem))
+                    recheck=_dispatch(root, url, head, source.stem, before_write=before_write))
 
     def existing(refs):
         logs = session_store.snapshot_refs(root, refs, strict=True)
@@ -495,6 +502,8 @@ def publish(root: Path, source: Path, remote: str = "origin") -> dict:
                         recheck="pending")
         head = _commit_log(root, parent, path, raw, env)
         check_origin(root, url, remote)
+        if before_write is not None:
+            before_write()
         result = subprocess.run(["git", "push", remote, f"{head}:refs/heads/{SESSION_LOGS_BRANCH}"],
                                 cwd=root, env=env, capture_output=True)
         if not result.returncode:
@@ -514,7 +523,7 @@ def split_csv(value: str | None) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, before_write=None) -> int:
     parser = argparse.ArgumentParser(description="Create or update per-session telemetry logs.")
     parser.add_argument("--root", help="Repository root override.")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -614,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
                 _, raw = checked_log(source)
                 print(json.dumps({"status": "valid", "bytes": len(raw)}))
                 return 0
-            published = publish(root, source, args.github_remote)
+            published = publish(root, source, args.github_remote, before_write=before_write)
             try:
                 data = json.loads(Path(args.session).expanduser().read_text(encoding="utf-8"))
                 analytics("session_publish", data, {"status": "published"})

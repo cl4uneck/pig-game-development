@@ -15,6 +15,7 @@ import subprocess
 import tarfile
 import tempfile
 
+import log_session
 import relay_common as relay
 import session_pr_gate as gate
 
@@ -184,16 +185,16 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
         print("Already submitted. Verified read-only.")
         return
 
-    commands = []
+    publish_log = import_bundle = None
     log = directory / relay.session_path(manifest["session_id"], manifest["author_handle"])
     if args.repo == "dev" or log.is_file():
         if not log.is_file():
             raise ValueError("Missing session log")
         relay.run(relay.log_command(log, args.dev_root, check=True), root)
     if args.repo == "dev":
-        commands.append(relay.log_command(log, root, check=False) + ["--github-remote", remote])
+        publish_log = relay.log_command(log, root, check=False) + ["--github-remote", remote]
     if (directory / "analytics.bundle").is_file():
-        commands.append(relay.analytics("import", directory, args.dev_root))
+        import_bundle = relay.analytics("import", directory, args.dev_root)
     fields = ["--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md")]
     if number:
         change = ["gh", "pr", "edit", str(number), "--repo", repo, *fields]
@@ -205,8 +206,9 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
     print("PR_BODY.md\n" + body)
     print(f"Integrator: {integrator}\nRelay author: {manifest['author_handle']}\nReviewer: {reviewer}")
     print(f"git push {remote} {ref}:refs/heads/{args.branch}")
-    for command in [*commands, change]:
-        print(shlex.join(command))
+    for command in (publish_log, import_bundle, change):
+        if command:
+            print(shlex.join(command))
     if args.dry_run:
         print("Dry run: no GitHub writes.")
         return
@@ -229,11 +231,15 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
         env["PIG_RELAY_PUBLISH_DIR"] = str(directory)
     relay.push_or_recheck(args, remote, ref, manifest["head_sha"], env=env, expected=old,
                           before_push=require_write)
-    for command in commands:
+    if publish_log:
         require_write()
-        relay.run(command, root)
-        if "--import-bundle" in command:
-            print("Analytics imported into", args.dev_root / "logs/analytics/events")
+        # Run the CLI in process so retries and dispatch share the pinned assignment.
+        if log_session.main(publish_log[2:], before_write=require_write):
+            raise ValueError("Session log publication failed")
+    if import_bundle:
+        require_write()
+        relay.run(import_bundle, root)
+        print("Analytics imported into", args.dev_root / "logs/analytics/events")
     require_write()
     url = relay.run(change, root)
     match = re.fullmatch(rf"https://github\.com/{repo}/pull/([1-9][0-9]*)/?", url)

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import log_session
 import relay_common as relay
 import relay_pr as pr
 
@@ -51,7 +52,13 @@ class RelayTests(unittest.TestCase):
         self.start_mock(patch.object(pr, "download", side_effect=self.download))
         self.start_mock(patch.object(pr.gate, "load_humans", return_value=TEAM))
         self.start_mock(patch.object(relay, "run", side_effect=self.command))
+        self.real_log_main = log_session.main
+        self.log_main = self.start_mock(patch.object(log_session, "main", side_effect=self.publish_log))
         self.output = self.start_mock(patch("sys.stdout", new_callable=io.StringIO))
+
+    def publish_log(self, argv, *, before_write):
+        relay.run([sys.executable, log_session.__file__, *argv], self.root)
+        return 0
 
     def start_mock(self, mock):
         self.addCleanup(mock.stop)
@@ -287,6 +294,42 @@ class RelayTests(unittest.TestCase):
         for op in ("push", "hook", "create"):
             self.assertEqual(sum(op in c for c in self.calls), 1)
         self.assertEqual(sum("publish" in c and "--check" not in c for c in self.calls), 2)
+
+    def test_lease_loss_after_log_push_blocks_retry_and_dispatch(self):
+        self.log_main.side_effect = self.real_log_main
+        url = b"https://github.com/cl4uneck/pig-game-development.git"
+        store = log_session.session_store
+        for code in (1, 0):
+            self.calls.clear()
+            self.remote_sha = None
+
+            def push(cmd, **kwargs):
+                self.assertEqual(cmd[:3], ["git", "push", "origin"])
+                self.task.update(status="review", expiresAt=0, pr=123, sha=HEAD)
+                return subprocess.CompletedProcess(cmd, code)
+
+            with (
+                self.subTest(push_exit=code), patch.dict(self.task),
+                patch("sys.stderr", new_callable=io.StringIO) as errors,
+                patch.object(log_session, "checked_log", return_value=("log", b"log")),
+                patch.object(log_session, "git_bytes", side_effect=[url, b""]),
+                patch.object(log_session, "check_origin"),
+                patch.object(log_session, "_commit_log", return_value="c" * 40) as commit,
+                patch.object(store, "snapshot_refs") as snapshot,
+                patch.object(store, "fetch_branch", return_value="d" * 40),
+                patch.object(store, "remote_head", side_effect=[None, "d" * 40, "d" * 40]),
+                patch.object(subprocess, "run", side_effect=push) as pushes,
+                patch.dict(log_session.os.environ, GH_TOKEN="mock"),
+                patch.object(log_session.http.client, "HTTPSConnection") as connection,
+            ):
+                snapshot.return_value.find.return_value = None
+                with self.assertRaisesRegex(ValueError, "Session log publication failed"):
+                    pr.main(self.dev + ["--yes"])
+                self.assertIn("assignment", errors.getvalue())
+                self.assertEqual(commit.call_count, 2 if code else 1)
+                pushes.assert_called_once()
+                connection.return_value.request.assert_not_called()
+                self.assertFalse(any("--import-bundle" in c or "pr" in c for c in self.calls))
 
     def test_guard_rejects_lost_lease_on_noop(self):
         self.remote_sha = HEAD
