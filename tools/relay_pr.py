@@ -126,6 +126,11 @@ def preflight(args, repo, manifest, body, integrator):
     number, previous = task.get("pr"), task.get("sha")
     head = manifest["head_sha"]
     pr = open_pr(root, repo, manifest)
+    if pr:
+        user = pr.get("user")
+        login = user.get("login") if isinstance(user, dict) else None
+        if not isinstance(login, str) or login.lower() != integrator.lower():
+            raise ValueError("Open PR author does not match the authenticated integrator")
     if args.repo == "base":
         # Without a Flow record, the verified open PR pins the previous head.
         if pr:
@@ -142,7 +147,6 @@ def preflight(args, repo, manifest, body, integrator):
         # Creation may have succeeded before gh lost its reply. Only reconcile
         # this publisher's exact submission, never adopt an unrelated PR.
         if (pr["head"]["sha"] != head or pr.get("title") != manifest["pr_title"]
-                or (pr.get("user") or {}).get("login", "").lower() != integrator
                 or pr["body"].replace("\r\n", "\n").rstrip("\n") != body.rstrip("\n")):
             raise ValueError("Open PR does not match this submission")
     return (pr["number"], pr["head"]["sha"]) if pr else (None, None)

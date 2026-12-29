@@ -247,6 +247,26 @@ class RelayTests(unittest.TestCase):
             pr.main(args)
         self.assertNotIn("PR #123", self.output.getvalue())
 
+    def test_rework_rejects_foreign_or_missing_pr_author_before_writes(self):
+        for repo in ("base", "dev"):
+            for user in ({"login": "foreign"}, None, {"login": 123}):
+                with self.subTest(repo=repo, user=user):
+                    self.calls.clear()
+                    self.manifest["repo"] = repo
+                    self.remote_sha = old = "c" * 40
+                    self.task.update(pr=123, sha=old, status="rework")
+                    self.pulls = [dict(self.pull(old), user=user)]
+                    with self.assertRaisesRegex(ValueError, "PR author.*integrator"):
+                        pr.main(["--repo", repo, *self.dev[2:], "--yes"])
+                    self.assert_no_writes()
+
+    def test_rework_accepts_case_insensitive_integrator_login(self):
+        self.remote_sha = old = "c" * 40
+        self.task.update(pr=123, sha=old, status="rework")
+        self.pulls = [dict(self.pull(old), user={"login": "CL4UNECK"})]
+        pr.main(self.dev + ["--yes"])
+        self.assertTrue(any("edit" in cmd for cmd in self.calls))
+
     def test_both_repos_require_one_matching_session_id(self):
         original = self.body
         for repo in ("dev", "base"):
