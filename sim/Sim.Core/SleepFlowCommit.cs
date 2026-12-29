@@ -249,24 +249,27 @@ namespace Sim.Core
         public static bool operator !=(SleepVoteBinding left, SleepVoteBinding right) => !left.Equals(right);
     }
 
-    /// <summary>Serializable in-memory snapshot of one <see cref="SleepFlowCommit"/> instance.</summary>
+    /// <summary>In-memory checkpoint of one <see cref="SleepFlowCommit"/> instance.</summary>
     public sealed class SleepFlowCommitState
     {
         public long NextOperationId { get; }
         public SleepPendingWriteState? ActiveWrite { get; }
         public SleepRetryWriteState? RetryState { get; }
         public IReadOnlyList<SleepRunOrigin> CompletedOrigins { get; }
+        internal IReadOnlyDictionary<SleepSession, long> SessionOperations { get; }
 
         internal SleepFlowCommitState(
             long nextOperationId,
             SleepPendingWriteState? activeWrite,
             SleepRetryWriteState? retryState,
-            SleepRunOrigin[] completedOrigins)
+            SleepRunOrigin[] completedOrigins,
+            Dictionary<SleepSession, long> sessionOperations)
         {
             NextOperationId = nextOperationId;
             ActiveWrite = activeWrite;
             RetryState = retryState;
             CompletedOrigins = Array.AsReadOnly(completedOrigins);
+            SessionOperations = new Dictionary<SleepSession, long>(sessionOperations);
         }
     }
 
@@ -279,6 +282,7 @@ namespace Sim.Core
         public long Attempt { get; }
         public int PendingDay { get; }
         public ulong PendingHash { get; }
+        internal NightSave Pending { get; }
         public IReadOnlyList<double> Fatigue { get; }
         public double Recovery { get; }
         public SleepVoteBinding? Vote { get; }
@@ -289,8 +293,7 @@ namespace Sim.Core
             SleepRunOrigin origin,
             SleepFlowStateKey writing,
             long operationId,
-            long attempt,
-            int pendingDay,
+            NightSave pending,
             ulong pendingHash,
             double[] fatigue,
             double recovery,
@@ -301,8 +304,9 @@ namespace Sim.Core
             Origin = origin;
             Writing = writing;
             OperationId = operationId;
-            Attempt = attempt;
-            PendingDay = pendingDay;
+            Pending = pending;
+            Attempt = pending.Attempt;
+            PendingDay = pending.Day;
             PendingHash = pendingHash;
             Fatigue = Array.AsReadOnly(fatigue);
             Recovery = recovery;
@@ -353,29 +357,11 @@ namespace Sim.Core
     /// <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/> without re-applying <see cref="RunFlowInput.SleepAccepted"/>,
     /// and resetting <see cref="HostDayClock.ElapsedDayTicks"/> to 0 on <see cref="RunFlowInput.SaveWritten"/>).</description></item>
     /// </list>
-    /// All state matching uses deterministic value keys (<see cref="SleepRunOrigin"/>, <see cref="SleepFlowStateKey"/>,
-    /// operation token, and pending save hash) so <see cref="RunFlowSnapshot.Deserialize"/> round-trips work identically.
+    /// Flow matching uses deterministic value keys so <see cref="RunFlowSnapshot.Deserialize"/> round-trips
+    /// work identically. In-memory ownership checks use session and pending save identity outside the hashes.
     /// </summary>
     public sealed class SleepFlowCommit
     {
-        private sealed class SessionCommitRecord
-        {
-            public readonly SleepRunOrigin Origin;
-            public readonly double[] Fatigue;
-            public readonly double Recovery;
-            public readonly SleepVoteBinding? Vote;
-            public bool RetryOpen;
-            public SleepFlowStateKey RetryFrom;
-
-            public SessionCommitRecord(SleepRunOrigin origin, double[] fatigue, double recovery, SleepVoteBinding? vote)
-            {
-                Origin = origin;
-                Fatigue = fatigue;
-                Recovery = recovery;
-                Vote = vote;
-            }
-        }
-
         private sealed class ActiveWriteRecord
         {
             public readonly SleepRunOrigin Origin;
@@ -389,38 +375,36 @@ namespace Sim.Core
             public readonly SleepVoteBinding? Vote;
             public readonly long ElapsedDayTicks;
             public readonly bool FromHostGate;
-            public readonly SessionCommitRecord? SessionRecord;
+            public readonly NightSave Pending;
 
             public ActiveWriteRecord(
                 SleepRunOrigin origin,
                 SleepFlowStateKey writing,
                 long operationId,
-                long attempt,
-                int pendingDay,
+                NightSave pending,
                 ulong pendingHash,
                 double[] fatigue,
                 double recovery,
                 SleepVoteBinding? vote,
                 long elapsedDayTicks,
-                bool fromHostGate,
-                SessionCommitRecord? sessionRecord)
+                bool fromHostGate)
             {
                 Origin = origin;
                 Writing = writing;
                 OperationId = operationId;
-                Attempt = attempt;
-                PendingDay = pendingDay;
+                Pending = pending;
+                Attempt = pending.Attempt;
+                PendingDay = pending.Day;
                 PendingHash = pendingHash;
                 Fatigue = fatigue;
                 Recovery = recovery;
                 Vote = vote;
                 ElapsedDayTicks = elapsedDayTicks;
                 FromHostGate = fromHostGate;
-                SessionRecord = sessionRecord;
             }
 
             public SleepPendingWriteState ToSnapshot() =>
-                new SleepPendingWriteState(Origin, Writing, OperationId, Attempt, PendingDay, PendingHash,
+                new SleepPendingWriteState(Origin, Writing, OperationId, Pending, PendingHash,
                     CopyArray(Fatigue), Recovery, Vote, ElapsedDayTicks, FromHostGate);
         }
 
@@ -457,8 +441,8 @@ namespace Sim.Core
                     ElapsedDayTicks, FromHostGate);
         }
 
-        private readonly Dictionary<SleepSession, SessionCommitRecord> _sessionRecords =
-            new Dictionary<SleepSession, SessionCommitRecord>();
+        // Each session can replay only its own latest failed operation.
+        private readonly Dictionary<SleepSession, long> _sessionOperations = new Dictionary<SleepSession, long>();
         private readonly HashSet<SleepRunOrigin> _completedOrigins = new HashSet<SleepRunOrigin>();
 
         private long _nextOperationId;
@@ -470,9 +454,8 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Captures the deterministic commit state (pending write, retry info, completed origins, operation counter).
-        /// Note: <see cref="SleepSession"/> has no serializable ID, so after restore a repeated completed day is
-        /// protected by <c>_completedOrigins</c>, while a retry within the same day is bound through <c>_retryState</c>.
+        /// Captures the commit state, retaining in-memory session identities and the immutable pending save.
+        /// The transition and its pending save must still be live when a write completes after restore.
         /// </summary>
         public SleepFlowCommitState CaptureState()
         {
@@ -488,13 +471,11 @@ namespace Sim.Core
                 _nextOperationId,
                 _activeWrite?.ToSnapshot(),
                 _retryState?.ToSnapshot(),
-                completed);
+                completed, _sessionOperations);
         }
 
         /// <summary>
         /// Restores a <see cref="SleepFlowCommit"/> instance from a previously captured <see cref="SleepFlowCommitState"/>.
-        /// Note: <see cref="SleepSession"/> has no serializable ID, so in-memory session records are not restored;
-        /// completed days remain protected by <c>_completedOrigins</c> and same-day retries are validated via <c>_retryState</c>.
         /// </summary>
         public static SleepFlowCommit Restore(SleepFlowCommitState state)
         {
@@ -514,6 +495,9 @@ namespace Sim.Core
                 }
             }
 
+            foreach (var entry in state.SessionOperations)
+                commit._sessionOperations.Add(entry.Key, entry.Value);
+
             if (state.ActiveWrite != null)
             {
                 var aw = state.ActiveWrite;
@@ -521,15 +505,13 @@ namespace Sim.Core
                     aw.Origin,
                     aw.Writing,
                     aw.OperationId,
-                    aw.Attempt,
-                    aw.PendingDay,
+                    aw.Pending,
                     aw.PendingHash,
                     CopyList(aw.Fatigue),
                     aw.Recovery,
                     aw.Vote,
                     aw.ElapsedDayTicks,
-                    aw.FromHostGate,
-                    sessionRecord: null);
+                    aw.FromHostGate);
             }
 
             if (state.RetryState != null)
@@ -611,13 +593,15 @@ namespace Sim.Core
                     !night.Clock.HasSameSchedule(clock.PhaseClock))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
-                if (!TryValidateFatigue(fatigue, out double[] values))
+                // A failed decision can only be retried from the returned StageDay, never a retained NightWrite.
+                if ((_retryState != null && _retryState.Origin.Equals(origin)) ||
+                    night.IsCoop != vote.HasValue || !TryValidateFatigue(fatigue, out double[] values))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 SleepVoteBinding? voteBinding = null;
                 if (night.IsCoop)
                 {
-                    if (!IsValidCoopSleepVote(vote))
+                    if (!IsValidCoopSleepVote(vote, fatigue.Count))
                         return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                     voteBinding = new SleepVoteBinding(vote!.Value);
                 }
@@ -633,15 +617,13 @@ namespace Sim.Core
                     origin,
                     flowKey,
                     operationId,
-                    pending.Attempt,
-                    pending.Day,
+                    pending,
                     pending.ComputeHash(),
                     values,
                     night.Recovery,
                     voteBinding,
                     clock.ElapsedDayTicks,
-                    fromHostGate: true,
-                    sessionRecord: null);
+                    fromHostGate: true);
 
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, snapshot, null, pending, writeAttempt);
             }
@@ -673,11 +655,11 @@ namespace Sim.Core
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 SleepVoteBinding? voteBinding = null;
-                if (night.IsCoop != retry.Vote.HasValue)
+                if (night.IsCoop != vote.HasValue || night.IsCoop != retry.Vote.HasValue)
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                 if (night.IsCoop)
                 {
-                    if (!IsValidCoopSleepVote(vote))
+                    if (!IsValidCoopSleepVote(vote, fatigue.Count))
                         return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                     voteBinding = new SleepVoteBinding(vote!.Value);
                     if (!retry.Vote.HasValue || !retry.Vote.Value.Equals(voteBinding.Value))
@@ -700,15 +682,13 @@ namespace Sim.Core
                     origin,
                     SleepFlowStateKey.From(appliedStep.Snapshot),
                     operationId,
-                    pending.Attempt,
-                    pending.Day,
+                    pending,
                     pending.ComputeHash(),
                     retry.Fatigue,
                     night.Recovery,
                     voteBinding,
                     clock.ElapsedDayTicks,
-                    fromHostGate: true,
-                    sessionRecord: null);
+                    fromHostGate: true);
 
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, writeAttempt);
             }
@@ -719,7 +699,8 @@ namespace Sim.Core
         /// <summary>
         /// Reports the host's write result for the exact write operation token returned by this instance.
         /// Returns <see cref="SleepFlowCommitStatus.Rejected"/> on invalid flow state, day limit reached, or day mismatch
-        /// between <paramref name="snapshot"/>, <paramref name="night"/>, and an active pending save.
+        /// between <paramref name="snapshot"/>, <paramref name="night"/>, and an active pending save,
+        /// or when a valid token is presented for another transition's pending save.
         /// Returns <see cref="SleepFlowCommitStatus.Duplicate"/> when there is no pending save or no matching active write
         /// for the token, flow state key, or pending save hash/day.
         /// </summary>
@@ -763,6 +744,7 @@ namespace Sim.Core
                 snapshot.Day == int.MaxValue ||
                 RunScoringCalculator.IsDayLimitReached(snapshot.Day) ||
                 night.IsCoop != (session.Mode == SleepSessionMode.Online) ||
+                night.IsCoop != vote.HasValue ||
                 !night.Clock.HasSameSchedule(session.DayClock) ||
                 (clock != null && !night.Clock.HasSameSchedule(clock.PhaseClock)))
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
@@ -770,7 +752,7 @@ namespace Sim.Core
             SleepVoteBinding? voteBinding = null;
             if (night.IsCoop)
             {
-                if (!IsValidCoopSleepVote(vote) ||
+                if (!IsValidCoopSleepVote(vote, fatigue.Count) ||
                     vote!.Value.YesCount != session.YesCount ||
                     vote.Value.VotingPoolCount != session.VotingPoolCount)
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
@@ -780,68 +762,43 @@ namespace Sim.Core
             SleepRunOrigin origin = SleepRunOrigin.From(snapshot);
             SleepFlowStateKey flowKey = SleepFlowStateKey.From(snapshot);
 
-            if (_activeWrite != null && !_activeWrite.Origin.Equals(origin))
-                return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+            if (_activeWrite != null)
+                return RejectResult(
+                    _activeWrite.Origin.Equals(origin) ? SleepFlowCommitStatus.Duplicate : SleepFlowCommitStatus.Rejected,
+                    snapshot);
+            if (_completedOrigins.Contains(origin))
+                return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
 
-            if (_sessionRecords.TryGetValue(session, out SessionCommitRecord? existingSession))
+            RetryRecord? retry = _retryState;
+            if (retry != null && !retry.Origin.Equals(origin))
+                retry = null;
+
+            bool seen = _sessionOperations.TryGetValue(session, out long operation);
+            // Staging a replacement advances the operation counter, superseding all previous retry rights.
+            if (seen && (retry == null || operation != _nextOperationId))
+                return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
+            if (retry != null)
             {
-                if (!existingSession.Origin.Equals(origin) ||
-                    !existingSession.RetryOpen ||
-                    !existingSession.RetryFrom.Equals(flowKey))
+                if (retry.FromHostGate)
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+                if (!retry.RetryFrom.Equals(flowKey))
                     return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
-
-                if (existingSession.Recovery != night.Recovery ||
-                    !TryValidateFatigue(fatigue, out _) ||
-                    !AreFatigueEqual(existingSession.Fatigue, fatigue))
+                if (retry.Vote != voteBinding || retry.Recovery != night.Recovery)
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
-                if (night.IsCoop != existingSession.Vote.HasValue)
-                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-                if (night.IsCoop && (!existingSession.Vote.HasValue || !existingSession.Vote.Value.Equals(voteBinding!.Value)))
+                // A fresh solo session may supply new fatigue. A passed vote binds the entire coop roster.
+                if ((seen || night.IsCoop) && !AreFatigueEqual(retry.Fatigue, fatigue))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
             }
-            else
-            {
-                if (_completedOrigins.Contains(origin) ||
-                    (_activeWrite != null && _activeWrite.Origin.Equals(origin)))
-                    return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
 
-                if (_retryState != null && _retryState.Origin.Equals(origin))
-                {
-                    if (_retryState.FromHostGate)
-                        return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-                    if (!_retryState.RetryFrom.Equals(flowKey))
-                        return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
-
-                    if (!HasSessionRecordForOrigin(origin))
-                    {
-                        if (_retryState.Recovery != night.Recovery ||
-                            !TryValidateFatigue(fatigue, out _) ||
-                            !AreFatigueEqual(_retryState.Fatigue, fatigue))
-                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-                        if (night.IsCoop != _retryState.Vote.HasValue)
-                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-                        if (night.IsCoop && (!_retryState.Vote.HasValue || !_retryState.Vote.Value.Equals(voteBinding!.Value)))
-                            return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-                    }
-                }
-            }
-
-            if (night.Pending != null)
-                return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-            if (!TryValidateFatigueAgainstSession(fatigue, session, out double[] validatedValues))
+            if (night.Pending != null || !TryValidateFatigueAgainstSession(fatigue, session, out double[] values))
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
             var pureStep = RunFlow.Apply(snapshot, RunFlowInput.SleepAccepted());
             if (!pureStep.Accepted)
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.Rejected, snapshot, pureStep, null);
 
-            double[] values = existingSession?.Fatigue ?? validatedValues;
             if (!night.TrySleep(session.ElapsedDayTicks, values, vote))
                 return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
@@ -850,25 +807,19 @@ namespace Sim.Core
             long operationId = checked(++_nextOperationId);
             var writeAttempt = new SleepWriteAttempt(pending.Attempt, operationId);
 
-            SessionCommitRecord sessionRecord = existingSession ??
-                new SessionCommitRecord(origin, values, night.Recovery, voteBinding);
-            sessionRecord.RetryOpen = false;
-            _sessionRecords[session] = sessionRecord;
-
+            _sessionOperations[session] = operationId;
             _retryState = null;
             _activeWrite = new ActiveWriteRecord(
                 origin,
                 SleepFlowStateKey.From(appliedStep.Snapshot),
                 operationId,
-                pending.Attempt,
-                pending.Day,
+                pending,
                 pending.ComputeHash(),
                 values,
                 night.Recovery,
                 voteBinding,
                 session.ElapsedDayTicks,
-                fromHostGate: false,
-                sessionRecord: sessionRecord);
+                fromHostGate: false);
 
             return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, writeAttempt);
         }
@@ -902,8 +853,15 @@ namespace Sim.Core
 
             ActiveWriteRecord? active = _activeWrite;
             if (active == null ||
-                pending.Attempt != writeAttempt.Attempt ||
-                writeAttempt.OperationId != active.OperationId ||
+                writeAttempt.Attempt != active.Attempt ||
+                writeAttempt.OperationId != active.OperationId)
+                return RejectResult(SleepFlowCommitStatus.Duplicate, snapshot);
+
+            // TrySleep creates a unique immutable Pending per transition attempt, even for identical mornings.
+            if (!ReferenceEquals(active.Pending, pending) || night.IsCoop != active.Vote.HasValue)
+                return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+            if (pending.Attempt != active.Attempt ||
                 !active.Writing.Equals(SleepFlowStateKey.From(snapshot)) ||
                 pending.Day != active.PendingDay ||
                 pending.ComputeHash() != active.PendingHash)
@@ -920,8 +878,6 @@ namespace Sim.Core
             {
                 _completedOrigins.Add(active.Origin);
                 _retryState = null;
-                if (active.SessionRecord != null)
-                    active.SessionRecord.RetryOpen = false;
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveConfirmed, appliedStep.Snapshot, appliedStep, night.Confirmed);
             }
 
@@ -934,31 +890,18 @@ namespace Sim.Core
                 active.Vote,
                 active.ElapsedDayTicks,
                 active.FromHostGate);
-            if (active.SessionRecord != null)
-            {
-                active.SessionRecord.RetryOpen = true;
-                active.SessionRecord.RetryFrom = retryKey;
-            }
             return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveRetryAllowed, appliedStep.Snapshot, appliedStep, null);
         }
 
-        private bool HasSessionRecordForOrigin(SleepRunOrigin origin)
-        {
-            foreach (SessionCommitRecord record in _sessionRecords.Values)
-            {
-                if (record.Origin.Equals(origin))
-                    return true;
-            }
-            return false;
-        }
-
-        private static bool IsValidCoopSleepVote(VoteSnapshot? vote) =>
+        private static bool IsValidCoopSleepVote(VoteSnapshot? vote, int participantCount) =>
             vote.HasValue &&
             vote.Value.Status == VoteStatus.Passed &&
             vote.Value.Proposal.Category == VoteCategory.IrreversibleSharedAction &&
             string.Equals(vote.Value.Proposal.TargetId, NightSaveTransition.SleepVoteTarget, StringComparison.Ordinal) &&
             vote.Value.YesCount >= 1 &&
-            vote.Value.VotingPoolCount >= vote.Value.YesCount;
+            vote.Value.VotingPoolCount >= vote.Value.YesCount &&
+            vote.Value.EligibleCount >= vote.Value.VotingPoolCount &&
+            participantCount >= vote.Value.EligibleCount;
 
         private static bool TryValidateFatigue(IReadOnlyList<double> fatigue, out double[] copy)
         {
