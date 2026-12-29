@@ -316,6 +316,101 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(any("create" in c for c in self.calls))
         self.assertIn("PR #123", self.output.getvalue())
 
+    def test_post_submit_retry_only_confirms_exact_pr(self):
+        self.pulls = [dict(self.pull(), body=self.body.replace("\n", "\r\n") + "\r\n")]
+        for status in ("submitted", "review"):
+            with self.subTest(status=status), patch("builtins.input", side_effect=AssertionError):
+                self.task.update(status=status, pr=123, sha=HEAD, expiresAt=0)
+                self.output.seek(0)
+                self.output.truncate()
+                pr.main(self.dev)
+                self.assert_no_writes()
+                self.assertFalse(any("publish" in c for c in self.calls))
+                self.assertIn("https://github.com/cl4uneck/pig-game-development/pull/123", self.output.getvalue())
+                self.assertIn("PR #123\nHEAD SHA: " + HEAD, self.output.getvalue())
+                self.assertNotIn("flow.py submit", self.output.getvalue())
+
+    def test_post_submit_rejects_stale_evidence_or_conflicting_pr_without_writes(self):
+        row = self.pull()
+        for status in ("submitted", "review"):
+            self.task.update(status=status, pr=123, sha=HEAD, expiresAt=0)
+            for bad in (dict(title="New title"), dict(body=self.body + "\nNew evidence"),
+                        dict(body=self.body.replace("abcdef", "123456")),
+                        dict(body=self.body.replace("SERAFYM-lab", "other")),
+                        dict(user={"login": "other"}), dict(number=124),
+                        dict(head=dict(row["head"], sha="c" * 40)),
+                        dict(head=dict(row["head"], ref="task/42-other")),
+                        dict(base=dict(row["base"], repo={"full_name": "other/repo"})), None):
+                self.pulls = [dict(row, **bad)] if bad else []
+                with self.subTest(status=status, bad=bad), self.assertRaises(ValueError):
+                    pr.main(self.dev + ["--yes"])
+            self.pulls = [row]
+            for changes in (dict(sha="d" * 40), dict(pr=None), dict(pr=124), dict(number=41),
+                            dict(id="other"), dict(fence=4), dict(owner="other")):
+                with self.subTest(status=status, changes=changes), patch.dict(self.task, changes), \
+                        self.assertRaises(ValueError):
+                    pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+        self.assertFalse(any("publish" in c for c in self.calls))
+
+    def test_expired_write_lease_stops_before_publication(self):
+        for status in ("working", "rework"):
+            for expires in (0, 1):
+                self.task.update(status=status, expiresAt=expires)
+                with self.subTest(status=status, expires=expires), self.assertRaisesRegex(ValueError, "assignment"):
+                    pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+
+    def test_rework_assignment_changes_during_remote_lookup_stop_before_push(self):
+        self.task.update(status="rework", pr=123, sha=HEAD)
+        self.pulls = [self.pull()]
+        for changes in (dict(status="review", expiresAt=0), dict(fence=4), dict(sha="c" * 40),
+                        dict(pr=124), dict(expiresAt=0)):
+            def lookup(*args):
+                self.task.update(changes)
+                return HEAD
+
+            with self.subTest(changes=changes), patch.dict(self.task), \
+                    patch.object(relay, "remote_head", side_effect=lookup), self.assertRaises(ValueError):
+                pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+
+    def test_review_between_preflight_and_push_blocks_even_a_fast_forward(self):
+        self.remote_sha = old = "c" * 40
+        self.task.update(status="rework", pr=123, sha=old)
+        self.pulls = [self.pull(old)]
+
+        def confirm(prompt):
+            self.task.update(status="review", sha=HEAD, expiresAt=0)
+            return "yes"
+
+        with patch("builtins.input", side_effect=confirm), self.assertRaisesRegex(ValueError, "assignment"):
+            pr.main(self.dev)
+        self.assert_no_writes()
+
+    def test_losing_lease_after_each_write_blocks_the_next_command(self):
+        for existing in (False, True):
+            if existing:
+                self.task.update(status="rework", pr=123, sha="c" * 40)
+                self.pulls = [self.pull(self.task["sha"])]
+            for stop_after in ("push", "publish", "--import-bundle"):
+                self.calls.clear()
+                self.remote_sha = self.task.get("sha")
+
+                def command(cmd, *args, **kwargs):
+                    result = self.command(cmd, *args, **kwargs)
+                    if stop_after in cmd and "--check" not in cmd:
+                        self.task.update(status="review", expiresAt=0, sha=HEAD, pr=123)
+                    return result
+
+                with self.subTest(existing=existing, stop_after=stop_after), patch.dict(self.task), \
+                        patch.object(relay, "run", side_effect=command):
+                    with self.assertRaisesRegex(ValueError, "assignment"):
+                        pr.main(self.dev + ["--yes"])
+                    writes = [c for c in self.calls if "--check" not in c and
+                              any(op in c for op in ("push", "publish", "--import-bundle", "edit", "create"))]
+                    self.assertIn(stop_after, writes[-1])
+
     def test_ambiguous_creation_reconciles_exact_existing_pr(self):
         self.lost_response = True
         with self.assertRaises(subprocess.CalledProcessError):

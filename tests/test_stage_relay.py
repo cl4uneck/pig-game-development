@@ -170,6 +170,17 @@ class StageTests(unittest.TestCase):
         upload.assert_not_called()
         self.assertIsNotNone(self.record)
 
+    def test_submit_during_remote_lookup_stops_mirror_push_and_upload(self):
+        def lookup(*args):
+            self.task.update(status="submitted", sha="a" * 40, pr=123, expiresAt=0)
+            return None
+
+        with patch.object(stage, "upload") as upload, patch.object(relay, "remote_head", side_effect=lookup), \
+                self.assertRaisesRegex(ValueError, "assignment"):
+            stage.main(self.dev)
+        upload.assert_not_called()
+        self.assertFalse(any("push" in c or "hook" in c for c in self.calls))
+
     def test_base_checks_optional_session_parent_and_content(self):
         misplaced = self.root / self.log.name
         misplaced.write_bytes(self.log.read_bytes())

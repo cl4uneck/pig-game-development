@@ -71,7 +71,7 @@ def relay_binding(lease, manifest):
     return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
 
 
-def relay_task(manifest, team, *, staging=False, publisher=None):
+def relay_task(manifest, team, *, staging=False, publisher=None, allow_confirmation=False):
     branch = manifest["branch"]
     match = BRANCH.fullmatch("refs/heads/" + branch)
     author = manifest["author_handle"].lower()
@@ -89,7 +89,11 @@ def relay_task(manifest, team, *, staging=False, publisher=None):
     if task["status"] in {"working", "rework"}:
         require(type(task["expiresAt"]) is int and task["expiresAt"] > time.time_ns() // 1_000_000)
     else:
-        require(not staging and task["status"] in {"submitted", "review"} and task["sha"] == manifest["head_sha"])
+        # Only the PR reader may reconcile a submitted task. The push hook
+        # always requires a live write lease, even on a same-head retry.
+        require(allow_confirmation and not staging and publisher is not None)
+        require(task["status"] in {"submitted", "review"} and task["sha"] == manifest["head_sha"])
+        require(type(task["pr"]) is int and task["pr"] > 0)
     return task
 
 

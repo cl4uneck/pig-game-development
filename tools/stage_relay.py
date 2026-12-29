@@ -158,7 +158,8 @@ def main(argv=None):
         if args.dry_run:
             print("Dry run: nothing pushed or uploaded.")
         else:
-            relay.push_or_recheck(args, args.remote, "HEAD", manifest["head_sha"], env=args.git_env)
+            relay.push_or_recheck(args, args.remote, "HEAD", manifest["head_sha"], env=args.git_env,
+                                  before_push=lambda: relay.current_task(args, manifest))
             relay.current_task(args, manifest)
             upload(args, directory)
             print(f"Staged {manifest['head_sha']} for {manifest['author_handle']}.")

@@ -120,9 +120,12 @@ def open_pr(root, repo, manifest):
     raise ValueError("Conflicting PR for the relay branch")
 
 
-def preflight(args, repo, manifest, body, integrator):
+def normalized_body(body):
+    return body.replace("\r\n", "\n").rstrip("\n")
+
+
+def preflight(args, repo, manifest, body, integrator, task):
     root = args.repo_root
-    task = relay.current_task(args, manifest, publisher=integrator)
     number, previous = task.get("pr"), task.get("sha")
     head = manifest["head_sha"]
     pr = open_pr(root, repo, manifest)
@@ -143,11 +146,11 @@ def preflight(args, repo, manifest, body, integrator):
                 or pr["head"]["sha"] not in (previous, head)):
             raise ValueError("Flow PR or previous head mismatch")
         relay.run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", previous, head], root)
-    elif pr:
-        # Creation may have succeeded before gh lost its reply. Only reconcile
-        # this publisher's exact submission, never adopt an unrelated PR.
+    # A lost create response and a post-submit retry can only be reconciled
+    # against the exact submission, including Session-ID and all evidence.
+    if args.repo == "dev" and pr and (number is None or task["status"] in {"submitted", "review"}):
         if (pr["head"]["sha"] != head or pr.get("title") != manifest["pr_title"]
-                or pr["body"].replace("\r\n", "\n").rstrip("\n") != body.rstrip("\n")):
+                or normalized_body(pr["body"]) != normalized_body(body)):
             raise ValueError("Open PR does not match this submission")
     return (pr["number"], pr["head"]["sha"]) if pr else (None, None)
 
@@ -174,6 +177,13 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
     remote = args.github_remote
     relay.push_url(args, remote, mirror=False)
     repo = "cl4uneck/" + relay.REPOS[args.repo]
+    task = relay.current_task(args, manifest, publisher=integrator, allow_confirmation=True).copy()
+    number, old = preflight(args, repo, manifest, body, integrator, task)
+    if task.get("status") in {"submitted", "review"}:
+        print(f"PR URL: https://github.com/{repo}/pull/{number}\nPR #{number}\nHEAD SHA: {old}")
+        print("Already submitted. Verified read-only.")
+        return
+
     commands = []
     log = directory / relay.session_path(manifest["session_id"], manifest["author_handle"])
     if args.repo == "dev" or log.is_file():
@@ -184,7 +194,6 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
         commands.append(relay.log_command(log, root, check=False) + ["--github-remote", remote])
     if (directory / "analytics.bundle").is_file():
         commands.append(relay.analytics("import", directory, args.dev_root))
-    number, old = preflight(args, repo, manifest, body, integrator)
     fields = ["--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md")]
     if number:
         change = ["gh", "pr", "edit", str(number), "--repo", repo, *fields]
@@ -205,16 +214,27 @@ def publish(args, directory, manifest, body, ref, integrator, reviewer):
     if not args.yes and input(prompt).strip().lower() not in {"y", "yes"}:
         print("Cancelled.")
         return
-    if preflight(args, repo, manifest, body, integrator) != (number, old):
+    if preflight(args, repo, manifest, body, integrator, task) != (number, old):
         raise ValueError("PR changed during review")
+
+    def require_write():
+        # Each external write has its own check. Flow and GitHub do not
+        # provide a shared transaction spanning the check and the command.
+        live = relay.current_task(args, manifest, publisher=integrator)
+        if any(live.get(key) != task.get(key) for key in ("status", "baseSha", "pr", "sha")):
+            raise ValueError("Flow assignment changed during publication")
+
     env = dict(os.environ)
     if args.repo == "dev":
         env["PIG_RELAY_PUBLISH_DIR"] = str(directory)
-    relay.push_or_recheck(args, remote, ref, manifest["head_sha"], env=env, expected=old)
+    relay.push_or_recheck(args, remote, ref, manifest["head_sha"], env=env, expected=old,
+                          before_push=require_write)
     for command in commands:
+        require_write()
         relay.run(command, root)
         if "--import-bundle" in command:
             print("Analytics imported into", args.dev_root / "logs/analytics/events")
+    require_write()
     url = relay.run(change, root)
     match = re.fullmatch(rf"https://github\.com/{repo}/pull/([1-9][0-9]*)/?", url)
     if not match or (number is not None and number != int(match[1])):

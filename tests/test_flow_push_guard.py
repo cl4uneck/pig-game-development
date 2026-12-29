@@ -132,6 +132,12 @@ class FlowPushGuard(unittest.TestCase):
 
     def test_mirror_rejects_other_refs_mixed_push_and_rewritten_history(self):
         self.git("remote", "set-url", "origin", MIRROR)
+        self.check_push(ok=True, renew=True, remote="pig-vps", url=MIRROR,
+                        lines=self.update.replace(self.base, self.head))
+        for lines in ("", self.update * 2, self.update.replace(REF, "refs/heads/a/b"),
+                      self.update.replace(REF, REF + "/nested")):
+            with self.subTest(lines=lines):
+                self.check_push(remote="pig-vps", url=MIRROR, lines=lines)
         for ref in ("refs/heads/main", "refs/heads/gh/task/73", "refs/tags/v1"):
             other = self.update.replace(REF, ref)
             for lines in (other, self.update + other):
@@ -168,7 +174,7 @@ class FlowPushGuard(unittest.TestCase):
     def test_relay_uses_read_only_flow_and_is_bound_to_one_ref(self):
         self.prepare_relay()
         self.check_push(ok=True, cwd=self.main)
-        self.check_push(ok=True, status="review", sha=self.head)
+        self.check_push(ok=True, status="rework", sha=self.base)
         for lines in (self.update * 2, self.update.replace(self.head, self.base),
                       self.update.replace("refs/relay/", "refs/heads/"),
                       self.update.replace(REF, "refs/heads/main"), self.update.replace(REF, "refs/heads/feature"),
@@ -178,6 +184,17 @@ class FlowPushGuard(unittest.TestCase):
         self.check_push(remote="pig-vps", url=MIRROR)
         self.git("update-ref", "refs/relay/" + BRANCH, self.base)
         self.check_push()
+
+    def test_relay_hook_requires_write_lease_even_for_matching_submitted_head(self):
+        self.prepare_relay()
+        for status in ("submitted", "review"):
+            for expires in (0, self.task["expiresAt"]):
+                with self.subTest(status=status, expires=expires):
+                    self.check_push(status=status, pr=123, sha=self.head, expiresAt=expires)
+        for status in ("working", "rework"):
+            for expires in (0, 1):
+                with self.subTest(status=status, expires=expires):
+                    self.check_push(status=status, expiresAt=expires)
 
     def test_relay_via_named_github_remote_uses_its_tracked_main_and_lfs(self):
         self.prepare_relay()

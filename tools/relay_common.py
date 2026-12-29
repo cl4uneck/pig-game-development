@@ -49,7 +49,7 @@ def summary(manifest):
     print(json.dumps({k: manifest[k] for k in public if k in manifest}, indent=2))
 
 
-def current_task(args, manifest, *, publisher=None):
+def current_task(args, manifest, *, publisher=None, allow_confirmation=False):
     if args.repo == "base":
         return {}
     try:
@@ -59,7 +59,8 @@ def current_task(args, manifest, *, publisher=None):
                 guard.require(lease["id"] == args.flow_task)
             binding = guard.relay_binding(lease, manifest)
             guard.require(manifest.setdefault("assignment", binding) == binding)
-        task = guard.relay_task(manifest, gate.load_humans(), staging=publisher is None, publisher=publisher)
+        task = guard.relay_task(manifest, gate.load_humans(), staging=publisher is None, publisher=publisher,
+                                allow_confirmation=allow_confirmation)
         base = task["baseSha"]
         guard.require(isinstance(base, str) and re.fullmatch("[0-9a-f]{40}", base))
         run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", base, manifest["head_sha"]],
@@ -95,7 +96,7 @@ def remote_head(root, url, ref, env):
     return match[1]
 
 
-def push_or_recheck(args, remote, source, head, *, env, expected=None):
+def push_or_recheck(args, remote, source, head, *, env, before_push, expected=None):
     root = args.repo_root
     ref = "refs/heads/" + args.branch
     url = push_url(args, remote, mirror=source == "HEAD")
@@ -104,6 +105,7 @@ def push_or_recheck(args, remote, source, head, *, env, expected=None):
         raise ValueError("Remote branch differs from the open PR")
     if run(["git", "rev-parse", source], root) != head:
         raise ValueError("Local ref changed during review")
+    before_push()
     if old != head:
         run(["git", "push", remote, f"{source}:{ref}"], root, env=env)
     else:
