@@ -56,11 +56,12 @@ namespace Sim.Core
         private readonly SortedSet<int> _inSafeZone = new SortedSet<int>();
         private readonly int _generation;
         private readonly int _day;
+        private readonly int _stage;
         private HostDayClock? _host;
         private RunFlowSnapshot _flow;
         private long _tick;
         private bool _gathered;
-        private bool _votePending;
+        private object? _pendingVoteId;
 
         /// <summary>Live host flow when created with <see cref="CreateForHost"/>, otherwise the last synchronized snapshot.</summary>
         public RunFlowSnapshot Flow => _host != null ? _host.Flow : _flow;
@@ -72,8 +73,7 @@ namespace Sim.Core
 
         /// <summary>True only while an active fork vote is open in the current run's ForkVote state and unlocked.</summary>
         public bool IsVoteOpen =>
-            IsCurrentRun(Flow) && Flow.State == RunFlowState.ForkVote && !IsLocked &&
-            _vote.Status == VoteStatus.Active;
+            OwnsVote(Flow) && !IsLocked && _vote.Status == VoteStatus.Active;
 
         public bool IsLocked => _fork.IsLocked;
 
@@ -87,13 +87,14 @@ namespace Sim.Core
             if (initialTick < 0) throw new ArgumentOutOfRangeException(nameof(initialTick));
             _generation = flow.Generation;
             _day = flow.Day;
+            _stage = flow.Stage;
             _tick = initialTick;
             _vote = new CoopVoteSession(initialTick);
             _fork = new IrreversibleForkState(ForkId, ServiceBranchId, YardBranchId);
         }
 
         /// <summary>
-        /// Binds the fork coordinator to a <see cref="HostDayClock"/> for one run day so phase boundaries
+        /// Binds the fork coordinator to a <see cref="HostDayClock"/> for one stage and day so phase boundaries
         /// and external flow transitions remain authoritative on the host clock.
         /// </summary>
         public static ForkZoneFlowCommit CreateForHost(HostDayClock host)
@@ -107,7 +108,11 @@ namespace Sim.Core
         }
 
         private bool IsCurrentRun(RunFlowSnapshot flow) =>
-            flow.Generation == _generation && flow.Day == _day;
+            flow.Generation == _generation && flow.Day == _day && flow.Stage == _stage;
+
+        private bool OwnsVote(RunFlowSnapshot flow) =>
+            _pendingVoteId != null && ReferenceEquals(_pendingVoteId, flow.ForkVoteId) &&
+            flow.State == RunFlowState.ForkVote && IsCurrentRun(flow);
 
         private RunFlowStep ApplyFlow(RunFlowSnapshot flow, RunFlowInput input) =>
             _host != null ? _host.Apply(input) : RunFlow.Apply(flow, input);
@@ -119,10 +124,9 @@ namespace Sim.Core
                 _flow = flow;
 
             bool currentRun = IsCurrentRun(flow);
-            bool hadPendingVote = _votePending || _vote.Status == VoteStatus.Active;
-            if (hadPendingVote && (!currentRun || flow.State != RunFlowState.ForkVote))
+            if (_pendingVoteId != null && !OwnsVote(flow))
             {
-                _votePending = false;
+                _pendingVoteId = null;
                 _gathered = false;
                 _vote.CancelVote();
                 externalDeparture = true;
@@ -180,15 +184,31 @@ namespace Sim.Core
         public bool ReconnectParticipant(int playerSlot) => _vote.ReconnectParticipant(playerSlot);
 
         private bool CanChoose(int playerSlot) =>
-            IsCurrentRun(Flow) && _gathered && Flow.State == RunFlowState.ForkVote && _fork.IsOpened &&
+            OwnsVote(Flow) && _gathered && _fork.IsOpened &&
             !_fork.IsLocked && AllActivePlayersInSafeZone && _inSafeZone.Contains(playerSlot) &&
             !_vote.IsDisconnected(playerSlot);
+
+        private void AdvanceVote(long tick)
+        {
+            if (tick <= _tick) return;
+            _vote.Step(tick);
+            _tick = tick;
+        }
+
+        // Process elapsed ticks (including queued deadline input) before immediate input.
+        // Only Step publishes a resolution to RunFlow.
+        private bool PrepareChoice(int playerSlot)
+        {
+            if (!CanChoose(playerSlot)) return false;
+            if (_host != null) AdvanceVote(_host.TotalTicks);
+            return true;
+        }
 
         /// <summary>The first choice proposes a branch. Later choices support or oppose that proposal.</summary>
         public bool ChooseBranch(int playerSlot, string branchId)
         {
             string? target = BranchTarget(branchId);
-            if (target == null || !CanChoose(playerSlot)) return false;
+            if (target == null || !PrepareChoice(playerSlot)) return false;
             if (_vote.Status == VoteStatus.Idle &&
                 !_vote.TryStartVote(new VoteProposal(VoteCategory.IrreversibleFork, target)))
                 return false;
@@ -207,17 +227,22 @@ namespace Sim.Core
         }
 
         public bool WithdrawVote(int playerSlot) =>
-            CanChoose(playerSlot) && _vote.CastVote(playerSlot, VoteChoice.None);
+            PrepareChoice(playerSlot) && _vote.CastVote(playerSlot, VoteChoice.None);
 
         /// <summary>Start a fresh proposal without carrying over any choices, including the initiator's.</summary>
         public bool TryRevote(int playerSlot, string branchId)
         {
             string? target = BranchTarget(branchId);
-            return target != null && CanChoose(playerSlot) &&
+            return target != null && PrepareChoice(playerSlot) &&
                 _vote.TryRevote(new VoteProposal(VoteCategory.IrreversibleFork, target));
         }
 
-        public bool CancelVote() => _vote.CancelVote();
+        public bool CancelVote()
+        {
+            if (!IsVoteOpen) return false;
+            if (_host != null) AdvanceVote(_host.TotalTicks);
+            return _vote.CancelVote();
+        }
 
         /// <summary>
         /// Opens the fork and moves RunFlow through ForkZoneGathered when the zone just completed,
@@ -251,12 +276,13 @@ namespace Sim.Core
             if (!zoneStep.Accepted)
                 return new ForkZoneFlowCommitResult(flow, vote);
 
+            if (_host != null) AdvanceVote(_host.TotalTicks);
             _vote.ResetForGathering();
             _fork.TryOpen(allActivePlayersInSafeArea: true);
             if (_host == null)
                 _flow = zoneStep.Snapshot;
             _gathered = true;
-            _votePending = true;
+            _pendingVoteId = zoneStep.Snapshot.ForkVoteId;
             return new ForkZoneFlowCommitResult(zoneStep.Snapshot, _vote.GetSnapshot(), zoneStep: zoneStep, opened: true);
         }
 
@@ -277,15 +303,18 @@ namespace Sim.Core
         /// and, when the vote passed, locks exactly one branch through <see cref="FeedYardVoteCommit"/>
         /// and sends VoteResolved to <see cref="RunFlow"/>. A cancelled or uncommittable passed vote
         /// returns the flow with VoteResolved(false). Equal ticks poll the state without advancing.
+        /// Host-bound callers must supply the current HostDayClock.TotalTicks.
         /// </summary>
         public ForkZoneFlowCommitResult Step(long tick) => StepCore(Flow, tick);
 
         private ForkZoneFlowCommitResult StepCore(RunFlowSnapshot flow, long tick)
         {
+            if (_host != null && tick != _host.TotalTicks)
+                throw new ArgumentOutOfRangeException(nameof(tick), "Tick must match the host clock.");
             if (tick < _tick)
                 throw new ArgumentOutOfRangeException(nameof(tick), "Tick must not go backwards.");
 
-            bool currentRun = SyncFlow(flow, out bool externalDeparture);
+            SyncFlow(flow, out bool externalDeparture);
             ForkZoneFlowCommitResult gathered = externalDeparture
                 ? new ForkZoneFlowCommitResult(flow, _vote.GetSnapshot())
                 : TryGatherZoneCore(flow);
@@ -293,17 +322,12 @@ namespace Sim.Core
             RunFlowStep? zoneStep = gathered.ZoneStep;
             bool opened = gathered.Opened;
 
-            bool voting = !externalDeparture && currentRun && _fork.IsOpened && !_fork.IsLocked &&
-                          flow.State == RunFlowState.ForkVote;
+            bool voting = OwnsVote(flow) && _fork.IsOpened && !_fork.IsLocked;
             bool zoneLostBeforeCommit = voting && !_gathered;
             if (zoneLostBeforeCommit)
                 _vote.CancelVote();
 
-            if (tick > _tick)
-            {
-                _vote.Step(tick);
-                _tick = tick;
-            }
+            AdvanceVote(tick);
 
             RunFlowStep? resolveStep = null;
             bool committed = false;
@@ -319,7 +343,7 @@ namespace Sim.Core
                     flow = resolved.Snapshot;
                     if (_host == null)
                         _flow = flow;
-                    _votePending = false;
+                    _pendingVoteId = null;
                     resolveStep = resolved;
                 }
             }
@@ -338,7 +362,16 @@ namespace Sim.Core
         public ulong ComputeHash()
         {
             Span<byte> buf = stackalloc byte[16];
-            ulong hash = Flow.ComputeHash();
+            RunFlowSnapshot flow = Flow;
+            ulong hash = flow.ComputeHash();
+
+            BinaryPrimitives.WriteInt32LittleEndian(buf, _generation);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), _day);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(8), _stage);
+            // Hash the binding relationship, never the process-local token itself.
+            buf[12] = IsCurrentRun(flow) ? (byte)1 : (byte)0;
+            buf[13] = OwnsVote(flow) ? (byte)1 : (byte)0;
+            hash = StableHash.Fnv1a64(buf.Slice(0, 14), hash);
 
             buf[0] = _fork.IsOpened ? (byte)1 : (byte)0;
             buf[1] = _fork.IsLocked ? (byte)1 : (byte)0;
@@ -346,7 +379,7 @@ namespace Sim.Core
             buf[3] = AllActivePlayersInSafeZone ? (byte)1 : (byte)0;
             BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), _activePlayers.Count);
             BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(8), _inSafeZone.Count);
-            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(12), _votePending ? 1 : 0);
+            BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(12), _pendingVoteId != null ? 1 : 0);
             hash = StableHash.Fnv1a64(buf, hash);
 
             BinaryPrimitives.WriteUInt64LittleEndian(buf.Slice(0, 8), StableHash.Fnv1a64(_fork.LockedBranchId));

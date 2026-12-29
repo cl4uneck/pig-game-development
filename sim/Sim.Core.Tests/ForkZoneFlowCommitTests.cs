@@ -880,6 +880,156 @@ public class ForkZoneFlowCommitTests
 
     private static DayPhaseClock TestPhaseClock() => new DayPhaseClock(10, 10, 10, 10);
 
+    private static ForkZoneFlowCommit HostFork(HostDayClock host)
+    {
+        var commit = ForkZoneFlowCommit.CreateForHost(host);
+        commit.SetParticipant(0, ControllerKind.Local);
+        commit.SetInSafeZone(0, true);
+        return commit;
+    }
+
+    [Fact]
+    public void LateGatherCommitsAtSameInstant()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = ForkZoneFlowCommit.CreateForHost(host);
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 90);
+        commit.SetParticipant(0, ControllerKind.Local);
+        commit.SetInSafeZone(0, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        Assert.Equal(90, commit.Vote.OpenedAtTick);
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 89);
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        host.Step(PlayMode.Solo, overlayOpen: false);
+        Assert.True(commit.Step(host.TotalTicks).Committed);
+    }
+
+    [Fact]
+    public void HostBound_LateAgreementStartsFullCountdownAtInputTick()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetInSafeZone(1, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 90);
+        Assert.True(commit.ChooseBranch(1, Service));
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        Assert.Equal(90, commit.Vote.RemainingCountdownTicks);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 90);
+        Assert.True(commit.Step(host.TotalTicks).Committed);
+    }
+
+    [Fact]
+    public void VoteAgesDuringPauseIfFutureTickProvided()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        host.Step(PlayMode.Solo, overlayOpen: true, ticks: 90);
+        Assert.Equal(0, host.TotalTicks);
+        ulong before = commit.ComputeHash();
+        Assert.Throws<ArgumentOutOfRangeException>(() => commit.Step(90));
+        Assert.Equal(before, commit.ComputeHash());
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        Assert.Equal(RunFlowState.ForkVote, host.Flow.State);
+    }
+
+    [Fact]
+    public void ReentryAdoptsWrongVote()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 89);
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        Assert.True(host.Apply(RunFlowInput.VoteResolved(false)).Accepted);
+        Assert.True(host.Apply(RunFlowInput.ForkZoneGathered()).Accepted);
+        var replacement = host.Flow;
+        host.Step(PlayMode.Solo, overlayOpen: false);
+        var result = commit.Step(host.TotalTicks);
+        Assert.False(result.Committed);
+        Assert.Null(result.ResolveStep);
+        Assert.Same(replacement, host.Flow);
+        Assert.False(commit.IsLocked);
+        Assert.False(commit.ChooseBranch(0, Service));
+        Assert.Equal(VoteStatus.Cancelled, commit.Vote.Status);
+        Assert.True(commit.Step(host.TotalTicks).IsNoOp);
+    }
+
+    [Fact]
+    public void HostBound_ReplacementInvalidatesInputAndHashBeforeNextPoll()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        ulong before = commit.ComputeHash();
+        Assert.True(host.Apply(RunFlowInput.VoteResolved(false)).Accepted);
+        Assert.True(host.Apply(RunFlowInput.ForkZoneGathered()).Accepted);
+        Assert.NotEqual(before, commit.ComputeHash());
+        Assert.False(commit.IsVoteOpen);
+        Assert.False(commit.ChooseBranch(0, Service));
+        Assert.False(commit.QueueBranchChoice(0, Service, 1));
+        Assert.False(commit.TryRevote(0, Service));
+        Assert.True(commit.TryGatherZone().IsNoOp);
+        Assert.True(commit.Step(0).IsNoOp);
+        Assert.Equal(RunFlowState.ForkVote, host.Flow.State);
+    }
+
+    [Fact]
+    public void HostBound_QueuedDeadlineObjectionPrecedesTimerDuringCatchUp()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.True(commit.QueueBranchChoice(0, Service, 90));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 90);
+        Assert.True(commit.ChooseBranch(0, Yard));
+        Assert.False(commit.Step(host.TotalTicks).Committed);
+        Assert.Equal(VoteChoice.Yes, commit.GetVote(0));
+        Assert.Equal(90, commit.Vote.RemainingCountdownTicks);
+    }
+
+    [Fact]
+    public void StaleSnapshotResolvesDifferentStage()
+    {
+        var commit = CoopCommit(1, out _);
+        var gathered = commit.TryGatherZone();
+        Assert.True(commit.ChooseBranch(0, Yard));
+        var cancel = RunFlow.Apply(gathered.Flow, RunFlowInput.VoteResolved(false));
+        var stage = RunFlow.Apply(cancel.Snapshot, RunFlowInput.StageTransition(byVote: true));
+        Assert.Equal(2, stage.Snapshot.Stage);
+        var replacement = RunFlow.Apply(stage.Snapshot, RunFlowInput.ForkZoneGathered()).Snapshot;
+        var result = commit.Step(replacement, 90);
+        Assert.False(result.Committed);
+        Assert.Null(result.ResolveStep);
+        Assert.Same(replacement, result.Flow);
+        Assert.False(commit.IsLocked);
+        Assert.False(commit.TryGatherZone(stage.Snapshot).Opened);
+    }
+
+    [Fact]
+    public void LostOriginInHash()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var stale = HostFork(host);
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 40);
+        Assert.True(host.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.True(stale.Step(host.TotalTicks).IsNoOp);
+        var fresh = HostFork(host);
+        Assert.NotEqual(stale.ComputeHash(), fresh.ComputeHash());
+        Assert.False(stale.TryGatherZone().Opened);
+        Assert.True(fresh.TryGatherZone().Opened);
+    }
+
     [Fact]
     public void HostBound_PhaseBoundaryDuringForkVote_PreservesNewPhaseDayStageAndWariness()
     {
@@ -956,7 +1106,8 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.ChooseBranch(0, Service));
 
         Assert.True(host.Apply(RunFlowInput.HostExited()).Accepted);
-        var result = commit.Step(host.TotalTicks + 10);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 10);
+        var result = commit.Step(host.TotalTicks);
 
         Assert.False(result.Committed);
         Assert.Null(result.ResolveStep);
@@ -1008,7 +1159,8 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(2, host.Flow.Generation);
         Assert.Equal(RunFlowState.StageDay, host.Flow.State);
 
-        var result = commit.Step(host.TotalTicks + CoopVoteSession.UnanimousCountdownTicks);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        var result = commit.Step(host.TotalTicks);
         Assert.False(result.Committed);
         Assert.False(result.Opened);
         Assert.Null(result.ResolveStep);
@@ -1030,8 +1182,10 @@ public class ForkZoneFlowCommitTests
         Assert.True(commit.CancelVote());
         Assert.False(commit.IsVoteOpen);
 
-        Assert.Equal(RunFlowState.StageDay, commit.Step(host.TotalTicks + 1).Flow.State);
-        var repeat = commit.Step(host.TotalTicks + 2);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false);
+        Assert.Equal(RunFlowState.StageDay, commit.Step(host.TotalTicks).Flow.State);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false);
+        var repeat = commit.Step(host.TotalTicks);
         Assert.True(repeat.IsNoOp);
         Assert.Equal(RunFlowState.StageDay, host.Flow.State);
     }

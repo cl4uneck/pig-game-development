@@ -150,6 +150,10 @@ namespace Sim.Core
 
         public DayPhase Phase { get; }
 
+        // Host-local identity only. A restored snapshot cannot resume a coordinator's pending vote.
+        // Phase boundaries within ForkVote retain the token, every new gathering gets a fresh one.
+        internal object? ForkVoteId { get; private set; }
+
         /// <summary>Raised by every failed escape that returned the pig (R30).</summary>
         public int Wariness { get; }
 
@@ -179,7 +183,10 @@ namespace Sim.Core
             DayPhase? phase = null, int? wariness = null, bool? groupEnding = null,
             RunEndReason? endReason = null) =>
             new RunFlowSnapshot(state, Generation, stage ?? Stage, day ?? Day, phase ?? Phase,
-                wariness ?? Wariness, KillTestNotCounted, groupEnding ?? GroupEnding, endReason ?? EndReason);
+                wariness ?? Wariness, KillTestNotCounted, groupEnding ?? GroupEnding, endReason ?? EndReason)
+            {
+                ForkVoteId = state == RunFlowState.ForkVote ? ForkVoteId ?? new object() : null
+            };
 
         /// <summary>Fixed little-endian layout, independent of platform and process.</summary>
         public byte[] Serialize()
