@@ -27,7 +27,17 @@ class RelayTests(unittest.TestCase):
         self.dev = ["--repo", "dev", "--branch", BRANCH, "--repo-root", str(self.root)]
         self.manifest = dict(schema_version=1, repo="dev", branch=BRANCH, slug="task__42-fix",
                              author_handle="Serafym-lab", pr_title="Test title", session_id=SID,
-                             head_sha=HEAD, flow_task_id="t1", has_analytics_bundle=True)
+                             head_sha=HEAD, has_analytics_bundle=True)
+        self.task = dict(id="private-task", fence=3, branch=BRANCH, number=42, status="working",
+                         owner="Serafym-lab", expiresAt=4102444800000, handoffRequired=False, baseSha="b" * 40)
+        self.manifest["assignment"] = relay.guard.relay_binding(self.task, self.manifest)
+        self.start_mock(patch.object(relay.guard, "coordinate",
+                                     return_value=dict(active=True, actor="cl4uneck", tasks=[self.task])))
+        self.remote_sha = None
+        self.pulls = []
+        self.fail_log = False
+        self.lost_response = False
+        self.final_sha = HEAD
         self.body = f"Closes #42\nRelay-Author: SERAFYM-lab\nSession-ID: {SID}"
         self.calls = []
         self.login = "cl4uneck"
@@ -56,27 +66,48 @@ class RelayTests(unittest.TestCase):
         if self.manifest["has_analytics_bundle"] if self.bundle is None else self.bundle:
             (directory / "analytics.bundle").write_bytes(b"bundle")
 
+    def pull(self, sha=HEAD):
+        repo = {"full_name": "cl4uneck/" + relay.REPOS[self.manifest["repo"]]}
+        return dict(number=123, state="open", user={"login": self.login}, title=self.manifest["pr_title"],
+                    body=self.body, head=dict(repo=repo, ref=BRANCH, sha=sha), base=dict(repo=repo, ref="main"))
+
     def command(self, cmd, root=None, **kwargs):
         self.calls.append(cmd)
         if self.fail in cmd:
             raise subprocess.CalledProcessError(1, cmd)
         if cmd[:2] == ["gh", "api"]:
-            return self.login
+            if cmd[2] == "user":
+                return self.login
+            self.assertIn("/pulls?state=open&head=cl4uneck:" + BRANCH, cmd[2])
+            return json.dumps(self.pulls)
         if cmd[:2] == ["gh", "pr"]:
-            return f"https://github.com/{cmd[4]}/pull/123"
+            self.pulls = [self.pull(self.final_sha)]
+            if self.lost_response:
+                raise subprocess.CalledProcessError(1, cmd)
+            return f"https://github.com/{cmd[cmd.index('--repo') + 1]}/pull/123"
         if cmd[0] == "git":
             if cmd[1] == "remote":
-                self.assertEqual(cmd[2:5], ["get-url", "--push", "--all"])
+                self.assertIn(cmd[2:-1], (["get-url", "--push", "--all"], ["get-url", "--all"]))
                 return self.remotes.get(cmd[-1], f"git@github.com:cl4uneck/{relay.REPOS[self.manifest['repo']]}.git")
-            if cmd[1] == "push":
+            if cmd[1] == "--no-replace-objects":
+                return ""
+            if cmd[1] == "ls-remote":
+                return f"{self.remote_sha}\t{cmd[-1]}" if self.remote_sha else ""
+            if cmd[1] in ("push", "hook"):
+                self.remote_sha = HEAD
+                if cmd[1] == "hook":
+                    record = Path(cmd[3].split("=", 1)[1]).read_bytes()
+                    self.assertEqual(record, f"{REF} {HEAD} refs/heads/{BRANCH} {HEAD}\n".encode())
                 if self.manifest["repo"] == "dev":
                     directory = Path(kwargs["env"]["PIG_RELAY_PUBLISH_DIR"])
                     self.assertTrue((directory / "manifest.json").is_file())
                 else:
-                    self.assertNotIn("env", kwargs)
+                    self.assertNotIn("PIG_RELAY_PUBLISH_DIR", kwargs["env"])
             return {"for-each-ref": self.existing, "fetch": "", "rev-parse": self.head, "log": "stat",
-                    "push": "", "merge-base": "", "update-ref": ""}[cmd[1]]
+                    "push": "", "hook": "", "merge-base": "", "update-ref": ""}[cmd[1]]
         if "publish" in cmd:
+            if self.fail_log and "--check" not in cmd:
+                raise subprocess.CalledProcessError(1, cmd)
             path = Path(cmd[cmd.index("--session") + 1])
             self.assertEqual(path.parts[-3:], ("logs", "sessions", SID + ".json"))
             self.assertTrue(path.is_file())
@@ -89,6 +120,8 @@ class RelayTests(unittest.TestCase):
             self.assertNotIn("push", cmd)
             self.assertNotIn("--import-bundle", cmd)
             self.assertNotIn("create", cmd)
+            self.assertNotIn("edit", cmd)
+            self.assertNotIn("hook", cmd)
             if "publish" in cmd:
                 self.assertIn("--check", cmd)
 
@@ -109,16 +142,18 @@ class RelayTests(unittest.TestCase):
     def test_default_no_and_confirmation(self):
         with patch("builtins.input", return_value="") as prompt:
             pr.main(self.dev)
-        prompt.assert_called_once_with("Publish branch, session log, and open PR on GitHub? [y/N]: ")
+        prompt.assert_called_once_with("Publish branch, session log, and create or update PR on GitHub? [y/N]: ")
         self.assert_no_writes()
         self.assertEqual(self.calls[-1][1], "update-ref")
         self.calls.clear()
         self.remotes["origin"] = "pig-git@pig-vps:/srv/pig-mirror/repos/pig-game-development.git"
         with patch("builtins.input", return_value="y"):
             pr.main(self.dev + ["--github-remote", "github"])
-        push, publish, analytics, create, cleanup = self.calls[-5:]
+        push, publish, analytics, create, cleanup = [c for c in self.calls
+            if c[1] in ("push", "update-ref", "pr") or ("publish" in c and "--check" not in c)
+            or "--import-bundle" in c]
         self.assertEqual(push, ["git", "push", "github", f"{REF}:refs/heads/{BRANCH}"])
-        self.assertEqual([c[-1] for c in self.calls if c[:2] == ["git", "remote"]], ["github"])
+        self.assertEqual({c[-1] for c in self.calls if c[:2] == ["git", "remote"]}, {"github"})
         self.assertIn(["git", "log", "--stat", f"github/main..{REF}"], self.calls)
         self.assertEqual(publish[-2:], ["--github-remote", "github"])
         self.assertIn("publish", publish)
@@ -131,18 +166,112 @@ class RelayTests(unittest.TestCase):
                                        "--base", "main", "--head", BRANCH, "--title", "Test title", "--body-file"])
         self.assertEqual(create[-2:], ["--reviewer", "o-e-lytvynskyi"])
         self.assertEqual(cleanup, ["git", "update-ref", "-d", REF, HEAD])
-        for value in ("PR #123", "HEAD SHA: " + HEAD, "t1",
+        for private in ("private-task", "flow_task_id", "flow_fence", self.manifest["assignment"]):
+            self.assertNotIn(private, self.output.getvalue())
+        for value in ("PR #123", "HEAD SHA: " + HEAD,
                       'python3 tools/flow.py submit --input "$SUBMIT_REQUEST" --worktree "$TASK_WORKTREE"'):
             self.assertIn(value, self.output.getvalue())
 
     def test_base_yes_skips_session_and_absent_analytics(self):
-        self.manifest.update(repo="base", session_id=None, has_analytics_bundle=False)
+        self.manifest.update(repo="base", has_analytics_bundle=False)
         self.with_log = False
-        self.body = self.body.split("Session-ID")[0]
         with patch("builtins.input", side_effect=AssertionError):
             pr.main(["--repo", "base", *self.dev[2:], "--yes", "--reviewer", "o-e-lytvynskyi"])
         self.assertFalse(any("publish" in cmd or "--import-bundle" in cmd for cmd in self.calls))
-        self.assertIn("cl4uneck/pig-game-base", self.calls[-2])
+        relay.guard.coordinate.assert_not_called()
+        for value in ("https://github.com/cl4uneck/pig-game-base/pull/123", "PR #123", HEAD,
+                      "agreed pig-game-base submission process"):
+            self.assertIn(value, self.output.getvalue())
+        self.assertNotIn("flow.py submit", self.output.getvalue())
+
+    def test_both_repos_require_one_matching_session_id(self):
+        original = self.body
+        for repo in ("dev", "base"):
+            self.manifest["repo"] = repo
+            for self.body in (original.split("Session-ID")[0], original + "\nSession-ID: " + SID,
+                              original.replace(SID, SID.replace("Serafym-lab", "cl4uneck")),
+                              original.replace("abcdef", "aaaaaa")):
+                with self.subTest(repo=repo, body=self.body), self.assertRaisesRegex(ValueError, "Session-ID"):
+                    pr.main(["--repo", repo, *self.dev[2:], "--yes"])
+        self.assertEqual(self.calls, [])
+
+    def test_retry_after_log_failure_rechecks_guard_and_continues(self):
+        self.fail_log = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.main(self.dev + ["--yes"])
+        self.fail_log = False
+        pr.main(self.dev + ["--yes"])
+        for op in ("push", "hook", "create"):
+            self.assertEqual(sum(op in c for c in self.calls), 1)
+        self.assertEqual(sum("publish" in c and "--check" not in c for c in self.calls), 2)
+
+    def test_guard_rejects_lost_lease_on_noop(self):
+        self.remote_sha = HEAD
+        self.fail = "pre-push"
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.main(self.dev + ["--yes"])
+        self.assertTrue(any("hook" in c for c in self.calls))
+        self.assertFalse(any("create" in c or ("publish" in c and "--check" not in c) for c in self.calls))
+
+    def test_same_owner_reassigned_after_staging_fails_before_writes(self):
+        self.remote_sha = HEAD
+        self.task["fence"] += 1
+        with self.assertRaisesRegex(ValueError, "assignment"):
+            pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+
+    def test_rework_updates_existing_number_and_checks_ancestry(self):
+        self.remote_sha = old = "c" * 40
+        self.task.update(pr=123, sha=old, status="rework")
+        self.pulls = [dict(self.pull(old), title="Previous", body=self.body.replace("abcdef", "123456"))]
+        pr.main(self.dev + ["--yes"])
+        self.assertIn(["git", "--no-replace-objects", "merge-base", "--is-ancestor", old, HEAD], self.calls)
+        edit, = [c for c in self.calls if "edit" in c]
+        self.assertEqual(edit[:4], ["gh", "pr", "edit", "123"])
+        self.assertIn("--title", edit)
+        self.assertIn("--body-file", edit)
+        self.assertFalse(any("create" in c for c in self.calls))
+        self.assertIn("PR #123", self.output.getvalue())
+
+    def test_ambiguous_creation_reconciles_exact_existing_pr(self):
+        self.lost_response = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.main(self.dev + ["--yes"])
+        self.lost_response = False
+        pr.main(self.dev + ["--yes"])
+        self.assertEqual(sum("create" in c for c in self.calls), 1)
+        self.assertEqual(sum("edit" in c for c in self.calls), 1)
+
+    def test_first_publication_rejects_ambiguous_or_conflicting_matches(self):
+        for self.pulls in ([self.pull(), self.pull()], [dict(self.pull(), user={"login": "other"})],
+                           [dict(self.pull(), body=self.body + "\nOther")], [self.pull("d" * 40)]):
+            with self.assertRaises(ValueError):
+                pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+
+    def test_mismatched_or_closed_pr_and_diverged_history_stop_before_writes(self):
+        old = self.remote_sha = "c" * 40
+        self.task.update(pr=123, sha=old, status="rework")
+        row = self.pull(old)
+        foreign = {"full_name": "other/pig-game-development"}
+        for bad in (dict(number=321), dict(state="closed"), dict(body="Relay-Author: other"),
+                    dict(base=dict(row["base"], repo=foreign)), dict(base=dict(row["base"], ref="next")),
+                    dict(head=dict(row["head"], repo=foreign)), dict(head=dict(row["head"], ref="task/42-other")),
+                    dict(head=dict(row["head"], sha="d" * 40)), None):
+            self.pulls = [dict(row, **bad)] if bad else []
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pr.main(self.dev + ["--yes"])
+        self.pulls = [row]
+        self.fail = old
+        with self.assertRaises(subprocess.CalledProcessError):
+            pr.main(self.dev + ["--yes"])
+        self.assert_no_writes()
+
+    def test_verify_final_head_before_reporting_success(self):
+        self.final_sha = "d" * 40
+        with self.assertRaisesRegex(ValueError, "Published PR"):
+            pr.main(self.dev + ["--yes"])
+        self.assertNotIn("flow.py submit", self.output.getvalue())
 
     def test_bundle_mismatch_in_either_direction(self):
         for self.bundle in (False, True):
@@ -197,7 +326,7 @@ class RelayTests(unittest.TestCase):
         self.assert_no_writes()
 
     def test_mirror_or_session_mismatch_always_cleans_up(self):
-        for changes in ({"head_sha": "b" * 40}, {"session_id": "other"}, {}):
+        for changes in ({"head_sha": "b" * 40}, {}):
             self.with_log = bool(changes)
             with patch.dict(self.manifest, changes), self.assertRaises(ValueError):
                 pr.main(self.dev + ["--yes"])

@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,37 @@ def coordinate(op, *args):
     return response
 
 
+def relay_binding(lease, manifest):
+    # Never transport the private receipt. Recompute against the current assignment.
+    require(isinstance(lease.get("id"), str) and lease["id"])
+    require(type(lease.get("fence")) is int and 0 < lease["fence"] < 2**53)
+    fields = [lease["id"], lease["fence"], manifest["branch"], manifest["head_sha"],
+              manifest["author_handle"].lower()]
+    return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
+
+
+def relay_task(manifest, team, *, staging=False, publisher=None):
+    branch = manifest["branch"]
+    match = BRANCH.fullmatch("refs/heads/" + branch)
+    author = manifest["author_handle"].lower()
+    response = coordinate("list")
+    actor = response["actor"]
+    require(match and response["active"] is True and isinstance(actor, str) and actor
+            and actor.lower() in team and author in team)
+    require((actor.lower() == author) == staging)
+    if publisher is not None:
+        require(actor.lower() == publisher.lower())
+    task, = (row for row in response["tasks"] if type(row["number"]) is int and row["number"] == int(match[1]))
+    require(relay_binding(task, manifest) == manifest.get("assignment"))
+    require(isinstance(task["owner"], str) and task["owner"].lower() == author and task["branch"] == branch)
+    require(task["handoffRequired"] is False)
+    if task["status"] in {"working", "rework"}:
+        require(type(task["expiresAt"]) is int and task["expiresAt"] > time.time_ns() // 1_000_000)
+    else:
+        require(not staging and task["status"] in {"submitted", "review"} and task["sha"] == manifest["head_sha"])
+    return task
+
+
 def validate_relay(lines, remote, url):
     # The hook materializes only trusted main modules beside this script.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -95,20 +127,7 @@ def validate_relay(lines, remote, url):
             for line in git("cat-file", "blob", main + ":docs/team/humans.txt").splitlines()}
     require(author in team)
 
-    response = coordinate("list")
-    actor = response["actor"]
-    require(response["active"] is True and isinstance(actor, str) and actor
-            and actor.lower() in team and actor.lower() != author)
-    task, = (row for row in response["tasks"] if type(row["number"]) is int and row["number"] == int(match[1]))
-    if manifest.get("flow_task_id") is not None:
-        require(isinstance(task["id"], str) and task["id"] and task["id"] == manifest["flow_task_id"])
-    require(isinstance(task["owner"], str) and task["owner"].lower() == author and task["branch"] == branch)
-    require(task["handoffRequired"] is False)
-    if task["status"] in {"working", "rework"}:
-        require(type(task["expiresAt"]) is int and task["expiresAt"] > time.time_ns() // 1_000_000)
-    else:
-        # Flow moves a submitted task to review. Never replace the submitted head.
-        require(task["status"] in {"submitted", "review"} and task["sha"] == head)
+    task = relay_task(manifest, team)
     base = task.get("baseSha") or main
     require(re.fullmatch("[0-9a-f]{40}", base))
     git("merge-base", "--is-ancestor", base, head)

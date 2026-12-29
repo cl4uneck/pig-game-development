@@ -5,6 +5,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -12,6 +13,10 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+import tempfile
+
+import flow_push_guard as guard
+from session_usage import mirror_urls
 
 import session_pr_gate as gate
 
@@ -35,7 +40,81 @@ def parser(description, *, staging):
 
 def run(cmd, root=None, **kwargs):
     return subprocess.run(cmd, cwd=root, check=True, stdout=subprocess.PIPE,
-                          encoding="utf-8", **kwargs).stdout.strip()
+                          encoding="utf-8", **kwargs).stdout.removesuffix("\n")
+
+
+def summary(manifest):
+    public = ("repo", "branch", "slug", "head_sha", "base_sha", "author_handle", "session_id",
+              "pr_title", "has_analytics_bundle", "has_unity_report", "created_at_utc")
+    print(json.dumps({k: manifest[k] for k in public if k in manifest}, indent=2))
+
+
+def current_task(args, manifest, *, publisher=None):
+    if args.repo == "base":
+        return {}
+    try:
+        if publisher is None:
+            _, lease = guard.receipt()
+            if args.flow_task is not None:
+                guard.require(lease["id"] == args.flow_task)
+            binding = guard.relay_binding(lease, manifest)
+            guard.require(manifest.setdefault("assignment", binding) == binding)
+        task = guard.relay_task(manifest, gate.load_humans(), staging=publisher is None, publisher=publisher)
+        base = task["baseSha"]
+        guard.require(isinstance(base, str) and re.fullmatch("[0-9a-f]{40}", base))
+        run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", base, manifest["head_sha"]],
+            args.repo_root)
+        return task
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, subprocess.SubprocessError):
+        raise ValueError("Unable to verify current Flow assignment. Check the lease and stage again.") from None
+
+
+def push_url(args, remote, *, mirror):
+    repo = REPOS[args.repo]
+    url = run(["git", "remote", "get-url", "--push", "--all", remote], args.repo_root)
+    if mirror:
+        if remote != "pig-vps" or url not in mirror_urls(repo):
+            raise ValueError("Expected the official pig-vps mirror push URL")
+    else:
+        github = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                            + "cl4uneck/" + repo + r"(?:\.git)?")
+        if not github.fullmatch(url):
+            raise ValueError(f"Expected one GitHub push URL for {repo} on {remote}")
+        if not github.fullmatch(run(["git", "remote", "get-url", "--all", remote], args.repo_root)):
+            raise ValueError("Expected one GitHub fetch URL")
+    return url
+
+
+def remote_head(root, url, ref, env):
+    line = run(["git", "ls-remote", "--refs", url, ref], root, env=env)
+    if not line:
+        return None
+    match = re.fullmatch(r"([0-9a-f]{40})\t" + re.escape(ref), line)
+    if not match or not int(match[1], 16):
+        raise ValueError("Unexpected remote branch response")
+    return match[1]
+
+
+def push_or_recheck(args, remote, source, head, *, env, expected=None):
+    root = args.repo_root
+    ref = "refs/heads/" + args.branch
+    url = push_url(args, remote, mirror=source == "HEAD")
+    old = remote_head(root, url, ref, env)
+    if expected is not None and old != expected:
+        raise ValueError("Remote branch differs from the open PR")
+    if run(["git", "rev-parse", source], root) != head:
+        raise ValueError("Local ref changed during review")
+    if old != head:
+        run(["git", "push", remote, f"{source}:{ref}"], root, env=env)
+    else:
+        # Git sends no records for a no-op push. Replay one exact LF record through
+        # the installed hook, including the trusted main verifier and LFS.
+        with tempfile.TemporaryDirectory(prefix="pig-recheck-") as tmp:
+            record = Path(tmp) / "refs"
+            record.write_bytes(f"{source} {head} {ref} {head}\n".encode())
+            run(["git", "hook", "run", f"--to-stdin={record}", "pre-push", "--", remote, url], root, env=env)
+    if remote_head(root, url, ref, env) != head:
+        raise ValueError("Remote branch changed during publication")
 
 
 def ssh_binary():

@@ -336,7 +336,7 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         (fake_repo / "logs/contributors").mkdir(parents=True)
         (fake_repo / "logs/contributors/l.json").write_text("{}")
         def fake_git(root, *args):
-            if args == ("remote", "get-url", "origin"):
+            if args == ("remote", "get-url", "--all", "origin"):
                 return b"https://github.com/cl4uneck/pig-game-development.git"
             return str(fake_repo / ".git").encode()
         real_bind = session_usage.bind

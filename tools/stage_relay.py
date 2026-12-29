@@ -78,12 +78,10 @@ def stage(args, directory):
     base = relay.run(["git", "rev-parse", "origin/main"], root)
     check_commits(root, author, team)
     sid = gate.session_id(text)
+    relative = relay.session_path(sid, author)
     if args.repo == "dev" and not args.session:
         raise ValueError("--session is required for dev")
     if args.session:
-        if args.repo == "base" and sid is None:
-            sid = args.session.stem
-        relative = relay.session_path(sid, author)
         session = args.session.expanduser().absolute()
         for entry in (session, session.parent, session.parent.parent):
             if is_link(entry):
@@ -103,9 +101,10 @@ def stage(args, directory):
         if not (directory / "analytics.bundle").is_file():
             raise ValueError("Missing analytics export")
     manifest = dict(schema_version=1, repo=args.repo, branch=args.branch, slug=args.slug,
-                    head_sha=head, base_sha=base, author_handle=author, flow_task_id=args.flow_task,
+                    head_sha=head, base_sha=base, author_handle=author,
                     session_id=sid, pr_title=args.title, has_analytics_bundle=args.export_analytics,
                     has_unity_report=bool(args.unity_report), created_at_utc=datetime.now(timezone.utc).isoformat())
+    relay.current_task(args, manifest)
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -146,22 +145,21 @@ def main(argv=None):
     p.add_argument("--author")
     p.add_argument("--unity-report", type=Path)
     p.add_argument("--export-analytics", action="store_true")
-    p.add_argument("--remote", default="origin")
+    p.add_argument("--remote", default="pig-vps")
     args = p.parse_args(argv)
     relay.prepare(args, args.remote, staging=True)
     with tempfile.TemporaryDirectory(prefix="pig-stage-") as tmp:
         directory = Path(tmp)
         manifest = stage(args, directory)
-        print(json.dumps(manifest, indent=2))
+        relay.summary(manifest)
         push = ["git", "push", args.remote, f"HEAD:refs/heads/{args.branch}"]
         print(" ".join(push))
         print(f"Upload via SSH tar to {args.vps_host}:{args.target}/")
         if args.dry_run:
             print("Dry run: nothing pushed or uploaded.")
         else:
-            if relay.run(["git", "rev-parse", "HEAD"], args.repo_root) != manifest["head_sha"]:
-                raise ValueError("HEAD changed during staging")
-            relay.run(push, args.repo_root, env=args.git_env)
+            relay.push_or_recheck(args, args.remote, "HEAD", manifest["head_sha"], env=args.git_env)
+            relay.current_task(args, manifest)
             upload(args, directory)
             print(f"Staged {manifest['head_sha']} for {manifest['author_handle']}.")
         print(f"python3 tools/relay_pr.py --repo {args.repo} --branch {args.branch}")

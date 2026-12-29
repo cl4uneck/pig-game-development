@@ -1,4 +1,5 @@
 """Offline pre-push integration using a temporary repository and a synthetic renewal."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -157,8 +158,10 @@ class FlowPushGuard(unittest.TestCase):
         self.env["PIG_RELAY_PUBLISH_DIR"] = str(self.root)
         self.git("update-ref", "refs/relay/" + BRANCH, self.head)
         self.update = self.update.replace(REF, "refs/relay/" + BRANCH, 1)
+        fields = ["DEMO", 3, BRANCH, self.head, "member"]
+        binding = hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
         self.manifest = dict(repo="dev", branch=BRANCH, head_sha=self.head, author_handle="Member",
-                             flow_task_id="DEMO")
+                             assignment=binding)
         (self.root / "manifest.json").write_text(json.dumps(self.manifest))
         (self.root / "PR_BODY.md").write_text("Relay-Author: MEMBER\n")
 
@@ -193,11 +196,21 @@ class FlowPushGuard(unittest.TestCase):
             self.check_push()
         self.actor = "publisher"
         for changes in (dict(repo="base"), dict(branch="task/73-other"), dict(head_sha=self.base),
-                        dict(author_handle="outsider"), dict(flow_task_id="OTHER")):
+                        dict(author_handle="outsider"), dict(assignment=None)):
             (self.root / "manifest.json").write_text(json.dumps({**self.manifest, **changes}))
             self.check_push()
         (self.root / "manifest.json").write_text(json.dumps(self.manifest))
         (self.root / "PR_BODY.md").write_text("Relay-Author: publisher\n")
+        self.check_push()
+
+    def test_same_head_retry_still_requires_the_original_generation(self):
+        self.prepare_relay()
+        self.update = self.update.replace(self.base, self.head)
+        self.check_push(ok=True)
+        for change in (dict(fence=4), dict(fence=True), dict(fence=0), dict(fence=-1), dict(id="other")):
+            with self.subTest(change=change):
+                self.check_push(**change)
+        del self.task["fence"]
         self.check_push()
 
     def test_relay_requires_live_matching_flow_task(self):

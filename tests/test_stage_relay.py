@@ -37,6 +37,14 @@ class StageTests(unittest.TestCase):
         self.dirty = ""
         self.commits = "Serafym\0abc@example.org"
         self.calls = []
+        self.remote_sha = None
+        self.record = None
+        self.lease = dict(id="private-task", fence=3)
+        self.task = dict(**self.lease, branch=BRANCH, owner="Serafym-lab", status="working", number=42,
+                         baseSha="b" * 40, expiresAt=4102444800000, handoffRequired=False)
+        self.enter_patch(patch.object(relay.guard, "receipt", return_value=(None, self.lease)))
+        self.enter_patch(patch.object(relay.guard, "coordinate",
+                                      return_value=dict(actor="Serafym-lab", active=True, tasks=[self.task])))
         self.real_run = relay.run
         self.enter_patch(patch.object(relay, "run", side_effect=self.run_command))
         self.enter_patch(patch.object(stage.gate, "load_humans", return_value={"serafym-lab", "cl4uneck"}))
@@ -49,6 +57,18 @@ class StageTests(unittest.TestCase):
     def run_command(self, cmd, root=None, **kwargs):
         self.calls.append(cmd)
         if cmd[0] == "git":
+            if cmd[1] == "remote":
+                repo = "development" if "--check" in sum(self.calls, []) else "base"
+                return f"pig-git@pig-vps:/srv/pig-mirror/repos/pig-game-{repo}.git"
+            if cmd[1] == "ls-remote":
+                return f"{self.remote_sha}\t{cmd[-1]}" if self.remote_sha else ""
+            if cmd[1] == "push":
+                self.remote_sha = "a" * 40
+            if cmd[1] == "hook":
+                self.record = Path(cmd[3].split("=", 1)[1]).read_bytes()
+                return ""
+            if cmd[1] == "--no-replace-objects":
+                return ""
             if cmd[1] == "rev-parse":
                 return ("a" if cmd[2] == "HEAD" else "b") * 40
             return {"branch": self.branch, "status": self.dirty, "log": self.commits, "push": ""}[cmd[1]]
@@ -87,7 +107,7 @@ class StageTests(unittest.TestCase):
             (reports / name).write_text("ok", encoding="utf-8")
 
         def inspect(args, directory):
-            self.assertEqual(self.calls[-1], ["git", "push", "mirror", f"HEAD:refs/heads/{BRANCH}"])
+            self.assertIn(["git", "push", "pig-vps", f"HEAD:refs/heads/{BRANCH}"], self.calls)
             self.assertEqual(str(args.target), "/srv/pig-mirror/submissions/dev/task__42-fix")
             self.assertEqual((directory / "logs/sessions" / self.log.name).read_bytes(), self.log.read_bytes())
             self.assertEqual((directory / "PR_BODY.md").read_bytes(), self.body.read_bytes())
@@ -96,19 +116,59 @@ class StageTests(unittest.TestCase):
                              {"gate.json", "tests.xml", "a.log", "b.txt", "c.md"})
             data = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(data["session_id"], SID)
-            self.assertEqual(data["flow_task_id"], "t1")
+            self.assertEqual(data["assignment"], relay.guard.relay_binding(self.lease, data))
+            for private in ("private-task", "fence", "flow_task_id", data["assignment"]):
+                self.assertNotIn(private, self.output.getvalue())
+            self.assertNotIn("private-task", json.dumps(data))
             self.assertEqual(data["base_sha"], "b" * 40)
             self.assertTrue(data["has_analytics_bundle"] and data["has_unity_report"])
 
         with patch.object(stage, "upload", side_effect=inspect) as upload:
-            stage.main(self.dev + ["--flow-task", "t1", "--remote", "mirror", "--export-analytics",
+            stage.main(self.dev + ["--flow-task", "private-task", "--remote", "pig-vps", "--export-analytics",
                                    "--unity-report", str(reports)])
         upload.assert_called_once()
 
     def test_base_needs_no_session(self):
-        self.body.write_text("Closes #42\nRelay-Author: Serafym-lab", encoding="utf-8")
         stage.main(self.args + ["--repo", "base", "--dry-run"])
-        self.assertIn('"session_id": null', self.output.getvalue())
+        self.assertIn(f'"session_id": "{SID}"', self.output.getvalue())
+        relay.guard.receipt.assert_not_called()
+
+    def test_base_requires_one_matching_sid_even_with_optional_file(self):
+        for body in (BODY.split("Session-ID")[0], BODY + "Session-ID: " + SID,
+                     BODY.replace(SID, SID.replace("Serafym-lab", "cl4uneck"))):
+            self.body.write_text(body, encoding="utf-8")
+            for opt in ([], ["--session", str(self.log)]):
+                with self.subTest(body=body, opt=opt), self.assertRaises(ValueError):
+                    stage.main(self.args + ["--repo", "base", "--dry-run", *opt])
+
+    def test_ssh_failure_retries_with_one_guard_record(self):
+        with patch.object(stage, "upload", side_effect=[OSError(), None]) as upload:
+            with self.assertRaises(OSError):
+                stage.main(self.dev)
+            stage.main(self.dev)
+        self.assertEqual(upload.call_count, 2)
+        self.assertEqual(sum(c[1] == "push" for c in self.calls), 1)
+        self.assertEqual(self.record, f"HEAD {'a' * 40} refs/heads/{BRANCH} {'a' * 40}\n".encode())
+
+    def test_reject_reassigned_task_and_bad_fences_before_upload(self):
+        with patch.object(stage, "upload") as upload:
+            for fence in (4, True, 0, -1, None):
+                self.task["fence"] = fence
+                with self.subTest(fence=fence), self.assertRaisesRegex(ValueError, "assignment"):
+                    stage.main(self.dev)
+            self.task["fence"] = 3
+            with self.assertRaisesRegex(ValueError, "assignment"):
+                stage.main(self.dev + ["--flow-task", "other"])
+        upload.assert_not_called()
+        self.assertFalse(any("push" in c for c in self.calls))
+
+    def test_changed_remote_after_recheck_stops_upload(self):
+        with patch.object(stage, "upload") as upload, \
+                patch.object(relay, "remote_head", side_effect=["a" * 40, "b" * 40]), \
+                self.assertRaisesRegex(ValueError, "Remote branch changed"):
+            stage.main(self.dev)
+        upload.assert_not_called()
+        self.assertIsNotNone(self.record)
 
     def test_base_checks_optional_session_parent_and_content(self):
         misplaced = self.root / self.log.name
@@ -192,7 +252,6 @@ class StageTests(unittest.TestCase):
             with tarfile.open(fileobj=stdin) as archive:
                 self.assertIn("./manifest.json", archive.getnames())
 
-        self.body.write_text("Refs #42\nRelay-Author: Serafym-lab", encoding="utf-8")
         with patch.object(subprocess, "run", side_effect=inspect) as ssh:
             stage.main(self.args + ["--repo", "base", "--ssh-key", str(self.body)])
         ssh.assert_called_once()

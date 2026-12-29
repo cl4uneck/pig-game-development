@@ -69,7 +69,14 @@ def read_submission(args, directory, team):
     if bool(manifest.get("has_analytics_bundle")) != (directory / "analytics.bundle").is_file():
         raise ValueError("Analytics bundle does not match manifest")
     body = (directory / "PR_BODY.md").read_text(encoding="utf-8")
-    relay.author_from_body(body, manifest["author_handle"], team)
+    author = relay.author_from_body(body, manifest["author_handle"], team)
+    sid = gate.session_id(body)
+    relative = relay.session_path(sid, author)
+    if sid != manifest.get("session_id"):
+        raise ValueError("Session-ID mismatch")
+    logs = list((directory / "logs/sessions").glob("*.json"))
+    if logs and logs != [directory / relative]:
+        raise ValueError("Unexpected session log")
     return manifest, body
 
 
@@ -87,14 +94,48 @@ def participants(team, author, reviewer):
     return integrator, reviewer
 
 
-def github_remote(args):
-    repo = "cl4uneck/" + relay.REPOS[args.repo]
-    remote = args.github_remote
-    url = relay.run(["git", "remote", "get-url", "--push", "--all", remote], args.repo_root)
-    if not re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-                        + re.escape(repo) + r"(?:\.git)?", url):
-        raise ValueError(f"Expected one GitHub push URL for {repo} on {remote}")
-    return remote
+def open_pr(root, repo, manifest):
+    # Do not filter by base: a PR targeting the wrong branch is a conflict.
+    branch = manifest["branch"]
+    endpoint = f"repos/{repo}/pulls?state=open&head=cl4uneck:{branch}&per_page=2"
+    rows = json.loads(relay.run(["gh", "api", endpoint], root), object_pairs_hook=relay.guard.unique_fields)
+    if not isinstance(rows, list) or len(rows) > 1:
+        raise ValueError("Ambiguous open PRs for the relay branch")
+    if not rows:
+        return None
+    pr = rows[0]
+    try:
+        if (type(pr["number"]) is int and pr["number"] > 0 and pr["state"] == "open"
+                and pr["base"]["repo"]["full_name"] == pr["head"]["repo"]["full_name"] == repo
+                and pr["base"]["ref"] == "main" and pr["head"]["ref"] == branch
+                and re.fullmatch("[0-9a-f]{40}", pr["head"]["sha"])
+                and (gate.relay_author(pr["body"]) or "").lower() == manifest["author_handle"].lower()):
+            return pr
+    except (KeyError, TypeError, AttributeError):
+        pass
+    raise ValueError("Conflicting PR for the relay branch")
+
+
+def preflight(args, repo, manifest, body, integrator):
+    root = args.repo_root
+    task = relay.current_task(args, manifest, publisher=integrator)
+    number, previous = task.get("pr"), task.get("sha")
+    head = manifest["head_sha"]
+    pr = open_pr(root, repo, manifest)
+    if number is not None or previous is not None:
+        if (type(number) is not int or number <= 0 or not isinstance(previous, str)
+                or not re.fullmatch("[0-9a-f]{40}", previous) or not pr or pr["number"] != number
+                or pr["head"]["sha"] not in (previous, head)):
+            raise ValueError("Flow PR or previous head mismatch")
+        relay.run(["git", "--no-replace-objects", "merge-base", "--is-ancestor", previous, head], root)
+    elif pr:
+        # Creation may have succeeded before gh lost its reply. Only reconcile
+        # this publisher's exact submission, never adopt an unrelated PR.
+        if (pr["head"]["sha"] != head or pr.get("title") != manifest["pr_title"]
+                or (pr.get("user") or {}).get("login", "").lower() != integrator
+                or pr["body"].replace("\r\n", "\n").rstrip("\n") != body.rstrip("\n")):
+            raise ValueError("Open PR does not match this submission")
+    return (pr["number"], pr["head"]["sha"]) if pr else (None, None)
 
 
 def review_log(root, ref, manifest, remote):
@@ -116,52 +157,62 @@ def review_log(root, ref, manifest, remote):
 
 def publish(args, directory, manifest, body, ref, integrator, reviewer):
     root = args.repo_root
-    remote = github_remote(args)
-    commands = [["git", "push", remote, f"{ref}:refs/heads/{args.branch}"]]
+    remote = args.github_remote
+    relay.push_url(args, remote, mirror=False)
+    repo = "cl4uneck/" + relay.REPOS[args.repo]
+    commands = []
+    log = directory / relay.session_path(manifest["session_id"], manifest["author_handle"])
+    if args.repo == "dev" or log.is_file():
+        if not log.is_file():
+            raise ValueError("Missing session log")
+        relay.run(relay.log_command(log, args.dev_root, check=True), root)
     if args.repo == "dev":
-        sid = gate.session_id(body)
-        log = directory / relay.session_path(sid, manifest["author_handle"])
-        if sid != manifest.get("session_id") or not log.is_file():
-            raise ValueError("Missing session log or Session-ID mismatch")
-        relay.run(relay.log_command(log, root, check=True), root)
         commands.append(relay.log_command(log, root, check=False) + ["--github-remote", remote])
     if (directory / "analytics.bundle").is_file():
         commands.append(relay.analytics("import", directory, args.dev_root))
-    repo = "cl4uneck/" + relay.REPOS[args.repo]
-    commands.append(["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", args.branch,
-                     "--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md"),
-                     "--reviewer", reviewer])
-    print(json.dumps(manifest, indent=2))
+    number, old = preflight(args, repo, manifest, body, integrator)
+    fields = ["--title", manifest["pr_title"], "--body-file", str(directory / "PR_BODY.md")]
+    if number:
+        change = ["gh", "pr", "edit", str(number), "--repo", repo, *fields]
+    else:
+        change = ["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", args.branch,
+                  *fields, "--reviewer", reviewer]
+    relay.summary(manifest)
     review_log(root, ref, manifest, remote)
     print("PR_BODY.md\n" + body)
     print(f"Integrator: {integrator}\nRelay author: {manifest['author_handle']}\nReviewer: {reviewer}")
-    for command in commands:
+    print(f"git push {remote} {ref}:refs/heads/{args.branch}")
+    for command in [*commands, change]:
         print(shlex.join(command))
     if args.dry_run:
         print("Dry run: no GitHub writes.")
         return
-    prompt = "Publish branch, session log, and open PR on GitHub? [y/N]: "
+    prompt = "Publish branch, session log, and create or update PR on GitHub? [y/N]: "
     if not args.yes and input(prompt).strip().lower() not in {"y", "yes"}:
         print("Cancelled.")
         return
-    if relay.run(["git", "rev-parse", ref], root) != manifest["head_sha"]:
-        raise ValueError("Relay ref changed during review")
+    if preflight(args, repo, manifest, body, integrator) != (number, old):
+        raise ValueError("PR changed during review")
+    env = dict(os.environ)
     if args.repo == "dev":
-        relay.run(commands[0], root, env=dict(os.environ, PIG_RELAY_PUBLISH_DIR=str(directory)))
-    else:
-        relay.run(commands[0], root)
-    for command in commands[1:-1]:
+        env["PIG_RELAY_PUBLISH_DIR"] = str(directory)
+    relay.push_or_recheck(args, remote, ref, manifest["head_sha"], env=env, expected=old)
+    for command in commands:
         relay.run(command, root)
         if "--import-bundle" in command:
             print("Analytics imported into", args.dev_root / "logs/analytics/events")
-    url = relay.run(commands[-1], root)
-    print("PR URL:", url)
+    url = relay.run(change, root)
     match = re.fullmatch(rf"https://github\.com/{repo}/pull/([1-9][0-9]*)/?", url)
-    if not match:
+    if not match or (number is not None and number != int(match[1])):
         raise ValueError("Unexpected gh response. Verify the PR before retrying")
-    print(f"PR #{match[1]}\nHEAD SHA: {manifest['head_sha']}")
-    print(f"{manifest['author_handle']}: use this PR and SHA with the current fence for "
-          f"{manifest.get('flow_task_id') or 'your Flow task'} in the private request:")
+    final = open_pr(root, repo, manifest)
+    if not final or final["number"] != int(match[1]) or final["head"]["sha"] != manifest["head_sha"]:
+        raise ValueError("Published PR head or number mismatch")
+    print(f"PR URL: {url}\nPR #{match[1]}\nHEAD SHA: {manifest['head_sha']}")
+    if args.repo == "base":
+        print("Follow the agreed pig-game-base submission process.")
+        return
+    print(f"{manifest['author_handle']}: use this PR and SHA in the private submission request.")
     print('python3 tools/flow.py submit --input "$SUBMIT_REQUEST" --worktree "$TASK_WORKTREE"')
 
 
