@@ -140,7 +140,8 @@ namespace Sim.Core
         /// or <see cref="ControllerKind.Bot"/>, matching <see cref="FarmBoundaryCrossing"/>) or an NPC
         /// (<see cref="ControllerKind.Ai"/>). NPCs never count as active participants and never vote.
         /// Unknown <see cref="ControllerKind"/> values throw <see cref="ArgumentOutOfRangeException"/>.
-        /// Removing a participant also drops its safe-zone mark.
+        /// Removing a participant also drops its safe-zone mark. A new seat outside the zone
+        /// invalidates the gathering immediately, even if removed again before the next Step.
         /// </summary>
         public void SetParticipant(int playerSlot, ControllerKind kind, bool isActive = true)
         {
@@ -158,7 +159,10 @@ namespace Sim.Core
             ResetGatherIfIncomplete();
         }
 
-        /// <summary>Reports whether the player is inside the safe zone of node feed_yard.choice.</summary>
+        /// <summary>
+        /// Reports presence at feed_yard.choice. Leaving before the deadline cancels the vote
+        /// even if the player returns before Step. Step resolves the loss before a new gathering.
+        /// </summary>
         public void SetInSafeZone(int playerSlot, bool inSafeZone)
         {
             if (inSafeZone && _activePlayers.Contains(playerSlot))
@@ -167,20 +171,19 @@ namespace Sim.Core
             }
             else if (_inSafeZone.Remove(playerSlot))
             {
-                // Honor a deadline already reached at exit, then stop any active countdown
-                // before a roster update can advance it again. Step publishes the result.
+                // Honor a deadline already reached at exit before invalidating the gathering.
                 if (_host != null && OwnsVote(Flow)) AdvanceVote(_host.TotalTicks);
-                _vote.CancelVote();
             }
             ResetGatherIfIncomplete();
         }
 
         private void ResetGatherIfIncomplete()
         {
-            // Latch every exit until Step resolves the old gathering. Returning between
-            // ticks must not allow the old countdown to commit.
-            if (!AllActivePlayersInSafeZone)
-                _gathered = false;
+            if (AllActivePlayersInSafeZone) return;
+            _gathered = false;
+            // Another roster update can advance the host clock before Step publishes the loss.
+            // Cancel only an active countdown, preserving a vote that already passed.
+            _vote.CancelVote();
         }
 
         public bool IsEligibleVoter(int playerSlot) => _vote.IsEligibleVoter(playerSlot);
@@ -341,9 +344,7 @@ namespace Sim.Core
             bool opened = gathered.Opened;
 
             bool voting = OwnsVote(flow) && _fork.IsOpened && !_fork.IsLocked;
-            bool zoneLostBeforeCommit = voting && !_gathered;
-            if (zoneLostBeforeCommit && !_vote.CancelVote() && _vote.Status == VoteStatus.Passed)
-                zoneLostBeforeCommit = false;
+            bool zoneLostBeforeCommit = voting && !_gathered && _vote.Status != VoteStatus.Passed;
 
             AdvanceVote(tick);
 

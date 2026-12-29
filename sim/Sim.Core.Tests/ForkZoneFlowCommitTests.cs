@@ -1509,7 +1509,31 @@ public class ForkZoneFlowCommitTests
     }
 
     [Fact]
-    public void HostBound_SetParticipantJoin_StartsSilenceWindowAtHostTick()
+    public void HostBound_IncompleteRosterBetweenSteps_CannotPassOnNextRosterRefresh()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+
+        commit.SetParticipant(1, ControllerKind.Remote);
+        commit.SetParticipant(1, ControllerKind.Remote, isActive: false);
+        host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        commit.SetParticipant(0, ControllerKind.Local);
+
+        var lost = commit.Step(host.TotalTicks);
+        Assert.False(lost.Committed);
+        Assert.Equal(VoteStatus.Cancelled, lost.Vote.Status);
+        Assert.Equal(RunFlowState.StageDay, lost.Flow.State);
+        var fresh = commit.Step(host.TotalTicks);
+        Assert.True(fresh.Opened);
+        Assert.Null(fresh.ResolveStep);
+        Assert.Equal(VoteStatus.Idle, fresh.Vote.Status);
+        Assert.True(commit.ChooseBranch(0, Yard));
+    }
+
+    [Fact]
+    public void HostBound_SetParticipantJoin_RestartsSilenceWindowAtFreshGathering()
     {
         var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
         var commit = HostFork(host);
@@ -1521,6 +1545,11 @@ public class ForkZoneFlowCommitTests
         host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 500);
 
         commit.SetParticipant(2, ControllerKind.Remote);
+        commit.SetInSafeZone(2, true);
+        Assert.Equal(VoteStatus.Cancelled, commit.Step(host.TotalTicks).Vote.Status);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        Assert.True(commit.ChooseBranch(1, Yard));
 
         host.Step(PlayMode.OnlineHost, overlayOpen: false, ticks: 400);
         Assert.True(commit.DisconnectParticipant(2));
