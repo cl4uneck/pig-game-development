@@ -250,6 +250,12 @@ class ParallelTestRunnerTests(unittest.TestCase):
                 return tests
         """, """
             def load_tests(loader, tests, pattern):
+                from . import test_pass, test_empty
+                for module in (test_pass, test_empty):
+                    tests.addTests(loader.loadTestsFromModule(module))
+                return tests
+        """, """
+            def load_tests(loader, tests, pattern):
                 return loader.loadTestsFromNames(["nested.test_pass", "nested.test_empty"])
         """):
             with self.subTest(hook=hook):
@@ -260,6 +266,20 @@ class ParallelTestRunnerTests(unittest.TestCase):
                 result, = report["results"]
                 self.assertEqual(result["tests_run"], 1)
                 self.assertIn("nested/test_empty.py ran 0 tests", result["failure_tail"])
+
+                code, report = self.run_cli()
+                self.assertEqual(code, 0, report)
+                self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_full_gate_credits_module_reexporting_a_test_case(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/__init__", "")
+        self.write_suite("nested/helper", PASSING_SUITE)
+        self.write_suite("nested/test_shared", "from .helper import Suite")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
 
     def test_full_gate_allows_package_and_named_case_or_method(self):
         (self.tests / "nested/sub").mkdir(parents=True)

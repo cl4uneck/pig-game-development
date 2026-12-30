@@ -50,31 +50,48 @@ path, test_dir = map(Path, sys.argv[1:3])
 pattern = sys.argv[3]
 full_gate = len(sys.argv) > 4 and sys.argv.pop() == "--full-gate"
 sys.path[:0] = [str(test_dir), str(test_dir.parent)]
-empty_modules = []
-
-class ModuleSuite(unittest.TestSuite):
-    def __init__(self, filename, tests):
-        super().__init__([tests])
-        self.filename = filename
-
-    def run(self, result, debug=False):
-        before = result.testsRun
-        super().run(result, debug)
-        if result.testsRun == before:
-            empty_modules.append(self.filename)
-        return result
+runner = unittest.TextTestRunner()
+executed_modules = set()
 
 class GateLoader(unittest.TestLoader):
-    def loadTestsFromModule(self, module, *, pattern=None):
-        tests = super().loadTestsFromModule(module, pattern=pattern)
-        # Packages may delegate discovery. unittest already filters files
-        # during discovery, and explicit module loads can omit the pattern.
-        if hasattr(module, "__path__"):
-            return tests
-        return ModuleSuite(module.__name__.replace(".", "/") + ".py", tests)
+    def __init__(self):
+        super().__init__()
+        self.loaded_modules = set()
+        self._origins = {}
+
+    def loadTestsFromModule(self, module, *args, **kwargs):
+        suite = super().loadTestsFromModule(module, *args, **kwargs)
+        if getattr(module, "__path__", None) is None:
+            self.loaded_modules.add(module.__name__)
+            self._record_origins(suite, module.__name__)
+        return suite
+
+    def _record_origins(self, test, name):
+        # Package hooks can unpack suites with addTests() and re-export cases.
+        if isinstance(test, unittest.BaseTestSuite):
+            for child in test:
+                self._record_origins(child, name)
+        else:
+            # Keep each leaf alive so its identity cannot be reused.
+            self._origins.setdefault(id(test), (test, set()))[1].add(name)
+
+    def modules_for_test(self, test):
+        origin = self._origins.get(id(test))
+        return origin[1] if origin else ()
+
+class GateResult(runner.resultclass):
+    def startTest(self, test):
+        super().startTest(test)
+        executed_modules.update(loader.modules_for_test(test))
+        # Dynamic suites may construct new cases at run time.
+        name = type(test).__module__
+        if name in loader.loaded_modules:
+            executed_modules.add(name)
 
 if path.is_dir():
     loader = GateLoader() if full_gate else unittest.defaultTestLoader
+    if full_gate:
+        runner.resultclass = GateResult
     suite = loader.discover(
         str(path), pattern=pattern, top_level_dir=str(test_dir)
     )
@@ -88,12 +105,15 @@ else:
         if Path(module.__file__).resolve() != path.resolve():
             raise ImportError(f"Expected {path}, imported {module.__file__}")
         suite = unittest.defaultTestLoader.loadTestsFromModule(module, pattern=pattern)
-result = unittest.TextTestRunner().run(suite)
+result = runner.run(suite)
 count_path.write_text(str(result.testsRun), encoding="ascii")
-if result.wasSuccessful() and empty_modules:
-    for filename in empty_modules:
+if result.wasSuccessful() and full_gate and path.is_dir():
+    empty_modules = loader.loaded_modules - executed_modules
+    for name in sorted(empty_modules):
+        filename = name.replace(".", "/") + ".py"
         print(f"Full gate: {filename} ran 0 tests", file=sys.stderr)
-    sys.exit(1)
+    if empty_modules:
+        sys.exit(1)
 sys.exit(not result.wasSuccessful())
 """
 
