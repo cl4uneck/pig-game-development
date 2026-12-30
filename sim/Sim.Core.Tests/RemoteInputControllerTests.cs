@@ -330,6 +330,49 @@ public sealed class RemoteInputControllerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DirectRoundTripAfterCollectionInvalidatesConfirmation()
+    {
+        var host = new Host();
+        var remote = host.BindRemote(PigA, SlotA);
+        var stale = Cmd(1, SlotA, 0, 9);
+        Assert.True(remote.TryReceive(PeerA, stale));
+        host.Assignments.BeginTick();
+        var queue = new CommandQueue();
+        host.Assignments.CollectCommands(queue);
+        Assert.Equal(1, queue.Count);
+
+        host.World.ChangeController(PigA, NewPeer);
+        host.World.ChangeController(PigA, PeerA);
+        Assert.False(remote.TryConfirmApplied(stale));
+        Assert.Null(host.Confirmed(PigA));
+    }
+
+    [Theory]
+    [InlineData(NewPeer)]
+    [InlineData(0UL)]
+    public void DirectRoundTripBetweenTicksInvalidatesInputEvenWhenThePeerReturns(ulong interimPeer)
+    {
+        var host = new Host();
+        var remote = host.BindRemote(PigA, SlotA);
+        Assert.True(remote.TryReceive(PeerA, Cmd(1, SlotA, 0, 9)));
+        var hash = host.Hash();
+        host.World.ChangeController(PigA, interimPeer);
+        host.World.ChangeController(PigA, PeerA);
+        Assert.Equal(hash, host.Hash());
+        Assert.Empty(host.Step());
+        Assert.Null(host.Confirmed(PigA));
+
+        // A smaller stale payload must not win the same tick and sequence in the next assignment.
+        Assert.True(remote.TryReceive(PeerA, Cmd(2, SlotA, 0, 1)));
+        host.World.ChangeController(PigA, interimPeer);
+        host.World.ChangeController(PigA, PeerA);
+        var fresh = Cmd(2, SlotA, 0, 2);
+        Assert.True(remote.TryReceive(PeerA, fresh));
+        Assert.Equal(new[] { fresh }, host.Step());
+        Assert.Equal(2, host.Confirmed(PigA));
+    }
+
+    [Fact]
     public void CollectionDropsBufferedInputWhenTheWorldChangesPeerDirectly()
     {
         var host = new Host();

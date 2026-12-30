@@ -14,7 +14,8 @@ namespace Sim.Core
     /// <remarks>
     /// Buffered input belongs to one assignment. When the peer changes, ControllerAssignments
     /// resets the incoming controller before collection, even if the new peer sends nothing.
-    /// A missed tick or an applied snapshot also invalidates buffered input on reuse.
+    /// The pig's ownership generation also detects a direct change away and back between ticks.
+    /// A missed tick or an applied snapshot invalidates buffered input on reuse.
     /// Collection is deterministic and does not change the world: the same buffered input yields the
     /// same commands, and delivery order or repeated delivery does not change them.
     /// </remarks>
@@ -29,6 +30,7 @@ namespace Sim.Core
         private readonly SortedDictionary<long, SortedDictionary<uint, SimCommand>> _buffer =
             new SortedDictionary<long, SortedDictionary<uint, SimCommand>>();
         private ulong _bufferPeer;
+        private ulong _bufferOwnershipGeneration;
         private long? _lastCollectedTick;
         private long? _lastBoundTick;
         private int _applyGeneration;
@@ -82,17 +84,17 @@ namespace Sim.Core
         /// </returns>
         public bool TryReceive(ulong senderPeerId, SimCommand command)
         {
-            if (!IsAuthorized(senderPeerId)) return false;
+            if (!IsAuthorized(senderPeerId, out var ownershipGeneration)) return false;
             if (command.PlayerSlot != PlayerSlot) return false;
             if (command.Tick <= _world.Tick || command.Tick - _world.Tick > _maxTicksAhead) return false;
 
             DropIfRebound(_world.Tick);
             _lastBoundTick = _world.Tick;
-            if (_bufferPeer != senderPeerId)
+            if (_bufferPeer != senderPeerId || _bufferOwnershipGeneration != ownershipGeneration)
             {
-                // Input of a previous peer belongs to another assignment.
                 _buffer.Clear();
                 _bufferPeer = senderPeerId;
+                _bufferOwnershipGeneration = ownershipGeneration;
             }
 
             if (!_buffer.TryGetValue(command.Tick, out var commands))
@@ -138,7 +140,8 @@ namespace Sim.Core
             }
 
             if (_buffer.Count == 0) return;
-            if (!_world.TryGetPig(PigId, out var pig) || pig.ControllerPeerId != _bufferPeer)
+            if (!_world.TryGetPig(PigId, out var pig, out var ownershipGeneration) ||
+                pig.ControllerPeerId != _bufferPeer || ownershipGeneration != _bufferOwnershipGeneration)
             {
                 // The world can also change owners directly, outside ControllerAssignments.
                 ResetInput();
@@ -161,7 +164,8 @@ namespace Sim.Core
         {
             if (applied.PlayerSlot != PlayerSlot || applied.Tick != _world.Tick) return false;
             if (_lastCollectedTick != applied.Tick || _applyGeneration != _world.ApplyGeneration) return false;
-            if (!IsAuthorized(_bufferPeer)) return false;
+            if (!IsAuthorized(_bufferPeer, out var ownershipGeneration) ||
+                ownershipGeneration != _bufferOwnershipGeneration) return false;
             if (!_buffer.TryGetValue(applied.Tick, out var commands) ||
                 !commands.TryGetValue(applied.Sequence, out var buffered) || !buffered.Equals(applied))
             {
@@ -173,10 +177,10 @@ namespace Sim.Core
         }
 
         /// <summary>The sender is the pig's current non-AI peer and this instance is its bound controller.</summary>
-        private bool IsAuthorized(ulong senderPeerId)
+        private bool IsAuthorized(ulong senderPeerId, out ulong ownershipGeneration)
         {
-            if (senderPeerId == 0) return false;
-            if (!_world.TryGetPig(PigId, out var pig) || pig.ControllerPeerId != senderPeerId) return false;
+            if (!_world.TryGetPig(PigId, out var pig, out ownershipGeneration) ||
+                senderPeerId == 0 || pig.ControllerPeerId != senderPeerId) return false;
             try
             {
                 return ReferenceEquals(_assignments.GetController(PigId), this);
@@ -208,6 +212,7 @@ namespace Sim.Core
         {
             _buffer.Clear();
             _bufferPeer = 0;
+            _bufferOwnershipGeneration = 0;
             _lastCollectedTick = null;
             _lastBoundTick = null;
             _applyGeneration = _world.ApplyGeneration;
