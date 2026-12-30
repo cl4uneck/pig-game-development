@@ -39,6 +39,7 @@ MACOS_PYTHON_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 RUNNER_PATH = Path(__file__).resolve()
 # Import unittest before adding the PR tree to sys.path.
 RUN_PYTHON_SUITE = """
+import fnmatch
 import importlib
 import os
 import sys
@@ -48,9 +49,35 @@ from pathlib import Path
 count_path = Path(os.environ.pop("PIG_TESTS_RUN_FILE"))
 path, test_dir = map(Path, sys.argv[1:3])
 pattern = sys.argv[3]
+full_gate = len(sys.argv) > 4 and sys.argv.pop() == "--full-gate"
 sys.path[:0] = [str(test_dir), str(test_dir.parent)]
+empty_modules = []
+
+class ModuleSuite(unittest.TestSuite):
+    def __init__(self, filename, tests):
+        super().__init__([tests])
+        self.filename = filename
+
+    def run(self, result, debug=False):
+        before = result.testsRun
+        super().run(result, debug)
+        if result.testsRun == before:
+            empty_modules.append(self.filename)
+        return result
+
+class GateLoader(unittest.TestLoader):
+    def loadTestsFromModule(self, module, *, pattern=None):
+        tests = super().loadTestsFromModule(module, pattern=pattern)
+        # Package hooks own recursion and may select a different pattern.
+        filename = getattr(module, "__file__", None)
+        if (pattern and filename and not hasattr(module, "__path__")
+                and fnmatch.fnmatch(Path(filename).name, pattern)):
+            return ModuleSuite(module.__name__.replace(".", "/") + ".py", tests)
+        return tests
+
 if path.is_dir():
-    suite = unittest.defaultTestLoader.discover(
+    loader = GateLoader() if full_gate else unittest.defaultTestLoader
+    suite = loader.discover(
         str(path), pattern=pattern, top_level_dir=str(test_dir)
     )
 else:
@@ -65,6 +92,10 @@ else:
         suite = unittest.defaultTestLoader.loadTestsFromModule(module, pattern=pattern)
 result = unittest.TextTestRunner().run(suite)
 count_path.write_text(str(result.testsRun), encoding="ascii")
+if result.wasSuccessful() and empty_modules:
+    for filename in empty_modules:
+        print(f"Full gate: {filename} ran 0 tests", file=sys.stderr)
+    sys.exit(1)
 sys.exit(not result.wasSuccessful())
 """
 
@@ -304,6 +335,11 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
 def run_suites_parallel(suites: list[dict], workers: int, timeout_sec: int, *, full_gate: bool = False) -> dict:
     wall_start = time.monotonic()
     results: list[dict] = []
+    if full_gate:
+        suites = [
+            dict(suite, command=[*suite["command"], "--full-gate"]) if suite.get("unittest") else suite
+            for suite in suites
+        ]
     parallel = [suite for suite in suites if suite.get("isolation", "parallel") == "parallel"]
     exclusive = [suite for suite in suites if suite.get("isolation") == "exclusive"]
     max_workers = max(1, min(workers, len(parallel)))

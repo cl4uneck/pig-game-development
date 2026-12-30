@@ -196,11 +196,13 @@ class ParallelTestRunnerTests(unittest.TestCase):
 
     def test_discovery_includes_unknown_files_and_nested_packages(self):
         self.write_suite("test_unknown", PASSING_SUITE)
-        self.write_suite("testlegacy", PASSING_SUITE + """
+        marker = self.root / "pattern.txt"
+        self.write_suite("testlegacy", dedent(PASSING_SUITE) + dedent(f"""
             def load_tests(loader, tests, pattern):
-                assert pattern == "test*.py"
+                from pathlib import Path
+                Path({str(marker)!r}).write_text(pattern, encoding="utf-8")
                 return tests
-        """)
+        """))
         package = self.tests / "nested"
         package.mkdir()
         (package / "__init__.py").write_text("", encoding="utf-8")
@@ -215,6 +217,52 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(report["suites_total"], 3)
         self.assertEqual(report["failed_suites"], ["nested/"])
         self.assertIn("nested failure", report["results"][0]["failure_tail"])
+        self.assertEqual(marker.read_text(encoding="utf-8"), "test*.py")
+
+    def test_full_gate_checks_each_discovered_module_in_a_package(self):
+        (self.tests / "game_tools/sub").mkdir(parents=True)
+        self.write_suite("game_tools/__init__", "")
+        self.write_suite("game_tools/sub/__init__", "")
+        self.write_suite("game_tools/sub/test_pass", PASSING_SUITE)
+        self.write_suite("game_tools/sub/test_empty", "")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["game_tools/"])
+        result, = report["results"]
+        self.assertEqual(result["tests_run"], 1)
+        self.assertIn("test_empty.py", result["failure_tail"])
+        self.assertIn("0 tests", result["failure_tail"])
+
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_package_load_tests_controls_discovery_and_pattern(self):
+        (self.tests / "game_tools").mkdir()
+        self.write_suite("game_tools/__init__", """
+            from pathlib import Path
+            def load_tests(loader, tests, pattern):
+                return loader.discover(str(Path(__file__).parent), pattern="check_*.py")
+        """)
+        self.write_suite("game_tools/helper", "")
+        self.write_suite("game_tools/test_ignored", "")
+        self.write_suite("game_tools/check_pass", PASSING_SUITE)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+        self.write_suite("game_tools/check_empty", """
+            import unittest
+            class NoTests(unittest.TestSuite):
+                def run(self, result):
+                    return result
+            def load_tests(loader, tests, pattern):
+                return NoTests([unittest.FunctionTestCase(lambda: None)])
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertIn("check_empty.py", report["results"][0]["failure_tail"])
 
     def test_discovery_parallel_safe_package(self):
         safe_pkg = self.tests / "game_tools"
