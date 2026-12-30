@@ -7,10 +7,11 @@ import os
 import shlex
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Callable
 from unittest import mock
@@ -179,6 +180,71 @@ class GateCase(unittest.TestCase):
 
     def gate_json(self) -> dict:
         return json.loads((self.report_dir / "gate.json").read_text(encoding="utf-8"))
+
+
+class ArchiveArgvTest(GateCase):
+    def test_all_archive_sizes_keep_every_sanitized_command(self):
+        self.gate().run()
+        raw = self.gate_json()
+        commands = raw["steps"][0]["commands"]
+        commands.append({"exit_code": 0, "argv": ["unity", "recompile", "--strict"]})
+        commands[0]["argv"] = ["unity", "open", "--project-path", r"C:\Users\Private Name\game",
+                               "--out=/home/private/build", "-accessToken", "fake value",
+                               "--hubSessionId=fake-session", "--hostname", "fake-host"]
+        source = self.report_dir / "gate.json"
+        source.write_text(json.dumps(raw), encoding="utf-8")
+        full = self.repo / "full.tar.xz"
+        tight = self.repo / "tight.tar.xz"
+        args = ["--pack-report", str(self.report_dir)]
+        self.assertEqual(unity_gate.main([*args, str(full)]), 0)
+        limit = full.stat().st_size - 1
+        self.assertEqual(unity_gate.main([*args, str(tight), "--max-archive-bytes", str(limit)]), 0)
+        self.assertLessEqual(tight.stat().st_size, limit)
+        self.assertEqual(self.gate_json(), raw)
+        packed_args = []
+        for path in (full, tight):
+            with self.subTest(path=path.name), tarfile.open(path, "r:xz") as archive:
+                self.assertIn("editmode.xml", archive.getnames())
+                report = json.load(archive.extractfile("gate.json"))
+                unity_gate.validate_archive_report(report)
+                self.assertEqual("duration_s" in report, path == full)
+                args_by_step = [[c["argv"] for c in s["commands"]] for s in report["steps"]]
+                self.assertEqual(args_by_step[0][0], ["unity", "open", "--project-path", "***",
+                                                     "--out=***", "-accessToken", "***",
+                                                     "--hubSessionId=***", "--hostname", "***"])
+                self.assertEqual(args_by_step[0][-1], ["unity", "recompile", "--strict"])
+                self.assertEqual([len(cmds) for cmds in args_by_step], [len(s["commands"]) for s in raw["steps"]])
+                packed_args.append(args_by_step)
+        self.assertEqual(packed_args[0], packed_args[1])
+
+    def test_invalid_or_private_argv_rejected_even_after_valid_command(self):
+        good = {"exit_code": 0, "argv": ["unity", "test", "--password", "***"]}
+        step = {"name": "editmode", "status": "pass", "commands": [good]}
+        report = {"head": self.HEAD, "dirty": False, "status": "pass", "exit_code": 0, "steps": [step]}
+        unity_gate.validate_archive_report(report)
+        for value in (None, [], "unity", 1, [1], ["unity", None], [" "], ["unity", ""], ["unity", "/home/test/game"],
+                      ["unity", r"C:\Users\Private\game"], ["unity", "-accessToken", "fake value"],
+                      ["unity", "--password=fake"], ["unity", "--hostname", "fake-host"],
+                      ["unity", "ghp_" + "x" * 36]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                step["commands"] = [good, {"exit_code": 0, "argv": value}]
+                unity_gate.validate_archive_report(report)
+        step["commands"] = [good, {"exit_code": 0}]
+        with self.assertRaises(ValueError):
+            unity_gate.validate_archive_report(report)
+
+    def test_packing_refuses_missing_argv_or_impossible_budget_without_output(self):
+        self.gate().run()
+        dest = self.repo / "report.tar.xz"
+        args = ["--pack-report", str(self.report_dir), str(dest)]
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(unity_gate.main([*args, "--max-archive-bytes", "1"]), 1)
+            self.assertFalse(dest.exists())
+            report = self.gate_json()
+            del report["steps"][-1]["commands"][0]["argv"]
+            (self.report_dir / "gate.json").write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(unity_gate.main(args), 1)
+            self.assertFalse(dest.exists())
 
 
 class ClassifyTest(unittest.TestCase):

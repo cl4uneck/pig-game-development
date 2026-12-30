@@ -2,6 +2,7 @@
 """unity-gate: the Unity gate for one worktree, one editor at a time (A6b, roadmap 1.11f).
 
     python3 tools/checks/unity_gate.py [--project <abs path to game>] [--steps recompile,editmode,playmode,build]
+    python3 tools/checks/unity_gate.py --pack-report <report directory> <new.tar.xz> [--max-archive-bytes N]
 
 Steps, in order, each through the Unity CLI (AGENTS.md section 10; architecture/unity/toolchain.md):
   1. recompile  unity open --batchmode --until-ready (own -logFile) -> unity command script eval (request a clean
@@ -50,12 +51,15 @@ import argparse
 import datetime as dt
 import errno
 import hashlib
+import io
 import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -64,9 +68,11 @@ from typing import Callable
 
 TOOLS = Path(__file__).resolve().parents[1]
 try:
+    from . import unity_proof_privacy as privacy
     from .common import finding, git
 except ImportError:  # run as a script
     sys.path.insert(0, str(TOOLS))
+    from checks import unity_proof_privacy as privacy
     from checks.common import finding, git  # type: ignore[no-redef]
 
 STEPS = ("recompile", "editmode", "playmode", "build")
@@ -1013,6 +1019,64 @@ class Gate:
                                                    encoding="utf-8")
 
 
+def validate_archive_report(report: dict) -> None:
+    """Reject malformed or unsanitized gate.json evidence. This does not certify a passing gate."""
+    if not isinstance(report, dict) or not isinstance(report.get("steps"), list):
+        raise ValueError("Invalid gate steps.")
+    for step in report["steps"]:
+        if not isinstance(step, dict) or not isinstance(step.get("commands"), list):
+            raise ValueError("Invalid gate commands.")
+        for command in step["commands"]:
+            argv = command.get("argv") if isinstance(command, dict) else None
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) and arg.strip() for arg in argv):
+                raise ValueError("Invalid command argv.")
+
+    raw = json.dumps(report, ensure_ascii=False, allow_nan=False)
+    identity = privacy.identities({"gate.json": raw}, [])
+    if (json.loads(privacy.clean_file("gate.json", raw, identity)) != report
+            or any(pattern.search(raw) for _, pattern in privacy.PATTERNS)
+            or any(identity.search(part) or privacy.licensing_residual(part)
+                   for part in privacy.identity_sources("gate.json", raw))):
+        raise ValueError("Unsafe gate report.")
+
+
+def pack_report(source: Path, dest: Path, max_bytes: int | None = None) -> None:
+    """Pack only privacy-checked evidence. Never truncate commands, XML or logs to fit."""
+    with tempfile.TemporaryDirectory() as temp:
+        clean = Path(temp) / "unity"
+        privacy.process(source, clean, [], prepare=True)
+        report = json.loads((clean / "gate.json").read_bytes())
+        for minimal in (False, True):
+            if minimal:
+                # Drop local context and timings, retaining the original command objects in order.
+                for key in ("project", "report_dir", "locks", "slot", "preflight", "started_utc", "finished_utc",
+                            "duration_s"):
+                    report.pop(key, None)
+                for step in report["steps"]:
+                    step.pop("duration_s", None)
+                    for command in step["commands"]:
+                        command.pop("duration_s", None)
+            validate_archive_report(report)
+            data = json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            output = io.BytesIO()
+            with tarfile.open(fileobj=output, mode="w:xz") as archive:
+                # Build headers from scratch: filesystem owner names are private too.
+                for path in sorted(clean.iterdir()):
+                    entry = tarfile.TarInfo(path.name)
+                    if path.name == "gate.json":
+                        entry.size = len(data)
+                        archive.addfile(entry, io.BytesIO(data))
+                    else:
+                        entry.size = path.stat().st_size
+                        with path.open("rb") as stream:
+                            archive.addfile(entry, stream)
+            if max_bytes is None or output.tell() <= max_bytes:
+                with dest.open("xb") as target:
+                    target.write(output.getbuffer())
+                return
+        raise ValueError("Unity evidence exceeds the archive budget.")
+
+
 def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1140,11 +1204,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lock-timeout", type=float, default=SLOT_TIMEOUT,
                         help="seconds to wait while another gate run holds the project or report directory")
     parser.add_argument("--json", action="store_true", help="print gate.json instead of the summary")
+    parser.add_argument("--pack-report", nargs=2, type=Path, metavar=("SOURCE", "DEST"),
+                        help="sanitize and pack an existing report as tar.xz without running Unity")
+    parser.add_argument("--max-archive-bytes", type=int, help="size limit for --pack-report")
     parser.add_argument("--red-fixture", action="store_true", help="isolated negative fixture only; never a full gate")
     try:
         args = parser.parse_args(argv)
+        if args.max_archive_bytes is not None and (not args.pack_report or args.max_archive_bytes < 1):
+            parser.error("--max-archive-bytes requires --pack-report and a positive byte count")
     except SystemExit as exc:
         return EXIT["usage"] if exc.code else 0
+    if args.pack_report:
+        try:
+            pack_report(*args.pack_report, max_bytes=args.max_archive_bytes)
+        except (OSError, ValueError, TypeError, KeyError, ET.ParseError, RuntimeError, tarfile.TarError):
+            # Paths and parse errors may contain sensitive values.
+            print("Cannot pack Unity evidence. Check privacy, report format, size limit and destination.",
+                  file=sys.stderr)
+            return EXIT["fail"]
+        return 0
     steps = tuple(s.strip() for s in args.steps.split(",") if s.strip())
     unknown = [s for s in steps if s not in STEPS]
     if not steps or unknown:
