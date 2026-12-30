@@ -1615,4 +1615,107 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(RunFlowState.StageDay, host.Flow.State);
         Assert.False(commit.IsLocked);
     }
+
+    [Fact]
+    public void HostBound_LockedBranchPersistsAcrossNightWithinSameStage_AndResetsOnNewStageOrGeneration()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var day1 = HostFork(host);
+        Assert.True(day1.TryGatherZone().Opened);
+        Assert.True(day1.ChooseBranch(0, Service));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        var firstCommit = day1.Step(host.TotalTicks);
+        Assert.True(firstCommit.Committed);
+        Assert.Equal(Service, day1.LockedBranchId);
+
+        // Advance to FreeTime on day 1 and transition through night to day 2 of the same stage.
+        while (host.Phase < DayPhase.FreeTime)
+            host.Step(PlayMode.Solo, overlayOpen: false, ticks: 10);
+        Assert.True(host.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.Equal(1, host.Flow.Generation);
+        Assert.Equal(1, host.Flow.Stage);
+        Assert.Equal(2, host.Flow.Day);
+
+        // A new host-bound coordinator on day 2 of the same stage must keep the locked branch.
+        var day2 = HostFork(host);
+        Assert.True(day2.IsOpened);
+        Assert.True(day2.IsLocked);
+        Assert.Equal(Service, day2.LockedBranchId);
+        Assert.True(day2.IsBranchOpen(Service));
+        Assert.False(day2.IsBranchOpen(Yard));
+        Assert.False(day2.IsVoteOpen);
+
+        var secondGather = day2.TryGatherZone();
+        Assert.True(secondGather.IsNoOp);
+        Assert.False(secondGather.Opened);
+        Assert.False(day2.ChooseBranch(0, Yard));
+        Assert.False(day2.TryRevote(0, Yard));
+        Assert.False(day2.QueueBranchChoice(0, Yard, host.TotalTicks + 1));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        var secondCommit = day2.Step(host.TotalTicks);
+        Assert.False(secondCommit.Committed);
+        Assert.Equal(Service, day2.LockedBranchId);
+        Assert.True(day2.IsBranchOpen(Service));
+        Assert.False(day2.IsBranchOpen(Yard));
+        Assert.False(day2.TryPassThrough(0, Yard));
+        Assert.True(day2.TryPassThrough(0, Service));
+
+        // Advancing to the next stage resets the lock cleanly.
+        Assert.True(host.Apply(RunFlowInput.StageTransition(byVote: true)).Accepted);
+        Assert.Equal(2, host.Flow.Stage);
+        var stage2 = HostFork(host);
+        Assert.False(stage2.IsLocked);
+        Assert.True(stage2.TryGatherZone().Opened);
+        Assert.True(stage2.ChooseBranch(0, Yard));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        var stage2Commit = stage2.Step(host.TotalTicks);
+        Assert.True(stage2Commit.Committed);
+        Assert.Equal(Yard, stage2.LockedBranchId);
+
+        // Starting a new generation resets the lock cleanly.
+        Assert.True(host.Apply(RunFlowInput.AbandonRunAccepted()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.LegacyRecorded(continueLineage: true)).Accepted);
+        Assert.True(host.Apply(RunFlowInput.LayoutAccepted()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.PrologueCompleted()).Accepted);
+        Assert.Equal(2, host.Flow.Generation);
+        Assert.Equal(1, host.Flow.Stage);
+        var gen2 = HostFork(host);
+        Assert.False(gen2.IsLocked);
+        Assert.True(gen2.TryGatherZone().Opened);
+        Assert.True(gen2.ChooseBranch(0, Service));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        Assert.True(gen2.Step(host.TotalTicks).Committed);
+        Assert.Equal(Service, gen2.LockedBranchId);
+    }
+
+    [Fact]
+    public void HostBound_ComputeHash_IncludesLiveHostTickBeforeStep()
+    {
+        var clock = new DayPhaseClock(1000, 1000, 1000, 1000);
+        var host89 = new HostDayClock(clock, initialFlow: StageDay());
+        var host90 = new HostDayClock(clock, initialFlow: StageDay());
+        var commit89 = HostFork(host89);
+        var commit90 = HostFork(host90);
+
+        Assert.True(commit89.TryGatherZone().Opened);
+        Assert.True(commit90.TryGatherZone().Opened);
+        Assert.True(commit89.ChooseBranch(0, Service));
+        Assert.True(commit90.ChooseBranch(0, Service));
+        Assert.Equal(commit89.ComputeHash(), commit90.ComputeHash());
+
+        host89.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks - 1);
+        host90.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        Assert.Equal(host89.Phase, host90.Phase);
+        Assert.NotEqual(commit89.ComputeHash(), commit90.ComputeHash());
+
+        commit89.SetInSafeZone(0, false);
+        commit90.SetInSafeZone(0, false);
+        var res89 = commit89.Step(host89.TotalTicks);
+        var res90 = commit90.Step(host90.TotalTicks);
+        Assert.Equal(VoteStatus.Cancelled, res89.Vote.Status);
+        Assert.False(res89.Committed);
+        Assert.Equal(VoteStatus.Passed, res90.Vote.Status);
+        Assert.True(res90.Committed);
+    }
 }

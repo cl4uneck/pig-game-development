@@ -95,7 +95,8 @@ namespace Sim.Core
 
         /// <summary>
         /// Binds the fork coordinator to a <see cref="HostDayClock"/> for one stage and day so phase boundaries
-        /// and external flow transitions remain authoritative on the host clock.
+        /// and external flow transitions remain authoritative on the host clock. Restores any branch already
+        /// locked for the host's current generation and stage.
         /// </summary>
         public static ForkZoneFlowCommit CreateForHost(HostDayClock host)
         {
@@ -104,7 +105,16 @@ namespace Sim.Core
             {
                 _host = host
             };
+            commit.SyncStageForkLock(host.Flow);
             return commit;
+        }
+
+        private void SyncStageForkLock(RunFlowSnapshot flow)
+        {
+            if (_host == null || _fork.IsLocked || !IsCurrentRun(flow)) return;
+            string? lockedBranch = _host.GetLockedForkBranch(flow.Generation, flow.Stage, ForkId);
+            if (lockedBranch != null)
+                _fork.RestoreLockedBranch(lockedBranch);
         }
 
         private bool IsCurrentRun(RunFlowSnapshot flow) =>
@@ -123,6 +133,7 @@ namespace Sim.Core
             if (_host == null)
                 _flow = flow;
 
+            SyncStageForkLock(flow);
             bool currentRun = IsCurrentRun(flow);
             if (_pendingVoteId != null && !OwnsVote(flow))
             {
@@ -362,6 +373,8 @@ namespace Sim.Core
                     flow = resolved.Snapshot;
                     if (_host == null)
                         _flow = flow;
+                    else if (committed)
+                        _host.LockForkBranch(_generation, _stage, ForkId, _fork.LockedBranchId);
                     _pendingVoteId = null;
                     resolveStep = resolved;
                 }
@@ -377,7 +390,7 @@ namespace Sim.Core
 
         public bool HasPlayerPassed(int playerSlot) => _fork.HasPlayerPassed(playerSlot);
 
-        /// <summary>Platform-stable FNV-1a 64-bit hash of flow, fork, vote and zone state.</summary>
+        /// <summary>Platform-stable FNV-1a 64-bit hash of flow, fork, vote, zone, and live host tick state.</summary>
         public ulong ComputeHash()
         {
             Span<byte> buf = stackalloc byte[16];
@@ -436,7 +449,21 @@ namespace Sim.Core
             hash = _vote.AppendParticipantHash(hash);
             hash = _fork.AppendPassageHash(hash);
             BinaryPrimitives.WriteInt64LittleEndian(buf, _tick);
-            hash = StableHash.Fnv1a64(buf.Slice(0, 8), hash);
+            if (_host != null)
+            {
+                buf[8] = 1;
+                buf[9] = 0;
+                buf[10] = 0;
+                buf[11] = 0;
+                hash = StableHash.Fnv1a64(buf.Slice(0, 12), hash);
+                BinaryPrimitives.WriteInt64LittleEndian(buf, _host.TotalTicks);
+                hash = StableHash.Fnv1a64(buf.Slice(0, 8), hash);
+            }
+            else
+            {
+                buf[8] = 0;
+                hash = StableHash.Fnv1a64(buf.Slice(0, 9), hash);
+            }
             return hash;
         }
 

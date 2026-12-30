@@ -166,6 +166,19 @@ namespace Sim.Core
         }
 
         /// <summary>
+        /// Restores an already committed branch lock for the current generation and stage.
+        /// </summary>
+        internal void RestoreLockedBranch(string branchId)
+        {
+            if (string.IsNullOrEmpty(branchId) || !_branches.Contains(branchId))
+                throw new ArgumentException("Branch id must match a declared branch.", nameof(branchId));
+            if (IsLocked && !string.Equals(LockedBranchId, branchId, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Fork '{ForkId}' is already locked to '{LockedBranchId}'.");
+            IsOpened = true;
+            LockedBranchId = branchId;
+        }
+
+        /// <summary>
         /// Returns true if the given branch is open for passage.
         /// Before locking, no branch is locked-in; after locking, only the chosen branch is open,
         /// and it remains open for all players (never locks out trailing players).
