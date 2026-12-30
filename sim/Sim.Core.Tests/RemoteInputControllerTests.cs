@@ -302,6 +302,70 @@ public sealed class RemoteInputControllerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SameInstanceReturningFromASilentPeerDoesNotReplayOldInput()
+    {
+        var host = new Host();
+        var remote = host.BindRemote(PigA, SlotA);
+        var stale = Cmd(2, SlotA, 0, 9);
+        Assert.True(remote.TryReceive(PeerA, stale));
+        Assert.True(host.Assignments.TryScheduleControllerChange(1, PigA, NewPeer, remote));
+        Assert.True(host.Assignments.TryScheduleControllerChange(2, PigA, PeerA, remote));
+
+        Assert.Empty(host.Step());
+        Assert.True(host.World.TryGetPig(PigA, out var silent));
+        Assert.Equal(NewPeer, silent.ControllerPeerId);
+
+        var applied = host.Step();
+        Assert.True(host.World.TryGetPig(PigA, out var returned));
+        Assert.Equal(PeerA, returned.ControllerPeerId);
+        Assert.Null(host.Confirmed(PigA));
+        Assert.Empty(applied);
+        Assert.False(remote.TryConfirmApplied(stale));
+        Assert.Equal(Vector3.Zero, returned.Position);
+
+        var fresh = Cmd(3, SlotA, 0, 1);
+        Assert.True(remote.TryReceive(PeerA, fresh));
+        Assert.Equal(new[] { fresh }, host.Step());
+        Assert.Equal(3, host.Confirmed(PigA));
+    }
+
+    [Fact]
+    public void CollectionDropsBufferedInputWhenTheWorldChangesPeerDirectly()
+    {
+        var host = new Host();
+        var remote = host.BindRemote(PigA, SlotA);
+        Assert.True(remote.TryReceive(PeerA, Cmd(2, SlotA, 0, 9)));
+
+        host.World.ChangeController(PigA, NewPeer);
+        Assert.Empty(host.Step());
+        host.World.ChangeController(PigA, PeerA);
+        Assert.Empty(host.Step());
+        Assert.Null(host.Confirmed(PigA));
+    }
+
+    [Fact]
+    public void HandoverClearsInputBeforeCollectionAndPreservesTheNewOwnersCommands()
+    {
+        var host = new Host();
+        var remote = host.BindRemote(PigA, SlotA);
+        Assert.True(remote.TryReceive(PeerA, Cmd(2, SlotA, 0, 1)));
+        Assert.True(host.Assignments.TryScheduleControllerChange(1, PigA, NewPeer, remote));
+        Assert.Equal(1, host.Assignments.BeginTick());
+        Assert.Equal(0, remote.BufferedCount);
+
+        var hash = host.Hash();
+        var fresh = Cmd(2, SlotA, 0, 2);
+        Assert.False(remote.TryReceive(PeerA, fresh));
+        Assert.True(remote.TryReceive(NewPeer, fresh));
+        Assert.Equal(hash, host.Hash());
+
+        // Reaffirming the same peer on the same instance does not interrupt ownership.
+        Assert.True(host.Assignments.TryScheduleControllerChange(2, PigA, NewPeer, remote));
+        Assert.Equal(new[] { fresh }, host.Step());
+        Assert.Equal(2, host.Confirmed(PigA));
+    }
+
+    [Fact]
     public void SameInstanceHandedToAnotherPeerDropsThePreviousPeersInput()
     {
         var host = new Host();

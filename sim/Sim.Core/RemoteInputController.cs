@@ -12,13 +12,9 @@ namespace Sim.Core
     /// controller's player slot. The pig ID and the player slot are independent numbers.
     /// </summary>
     /// <remarks>
-    /// One instance stands for one assignment. Input buffered for a future tick stays with this
-    /// instance: a controller change at that tick binds another source, so the buffered input never
-    /// reaches it, even when the same peer gets the pig back after AI. If the host binds this same
-    /// instance again after it missed at least one tick, or after a snapshot is applied, the buffer
-    /// starts empty. The missed tick is counted from the last tick this instance was seen bound: the
-    /// last collection or, before the first collection, the world tick of the last accepted command. Input buffered from one peer is dropped when another peer is accepted, and only
-    /// input from the pig's current peer is collected or confirmed.
+    /// Buffered input belongs to one assignment. When the peer changes, ControllerAssignments
+    /// resets the incoming controller before collection, even if the new peer sends nothing.
+    /// A missed tick or an applied snapshot also invalidates buffered input on reuse.
     /// Collection is deterministic and does not change the world: the same buffered input yields the
     /// same commands, and delivery order or repeated delivery does not change them.
     /// </remarks>
@@ -141,11 +137,14 @@ namespace Sim.Core
                 _buffer.Remove(first);
             }
 
-            if (!_world.TryGetPig(PigId, out var pig) || pig.ControllerPeerId == 0 ||
-                pig.ControllerPeerId != _bufferPeer || !_buffer.TryGetValue(tick, out var commands))
+            if (_buffer.Count == 0) return;
+            if (!_world.TryGetPig(PigId, out var pig) || pig.ControllerPeerId != _bufferPeer)
             {
+                // The world can also change owners directly, outside ControllerAssignments.
+                ResetInput();
                 return;
             }
+            if (!_buffer.TryGetValue(tick, out var commands)) return;
             foreach (var command in commands.Values) queue.TryEnqueue(command);
         }
 
@@ -201,6 +200,12 @@ namespace Sim.Core
                 (_lastBoundTick.HasValue &&
                     (tick < _lastBoundTick.Value || tick > _lastBoundTick.Value + 1));
             if (!rebound) return;
+            ResetInput();
+        }
+
+        /// <summary>Starts a new assignment without carrying over commands or confirmations.</summary>
+        internal void ResetInput()
+        {
             _buffer.Clear();
             _bufferPeer = 0;
             _lastCollectedTick = null;

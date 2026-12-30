@@ -79,7 +79,9 @@ namespace Sim.Core.Snapshot
             {
                 _pending.Remove(entry.Key);
                 int pigId = entry.Key.PigId;
-                if (entry.Key.Tick < tick || !_world.TryGetPig(pigId, out _)) continue;
+                if (entry.Key.Tick < tick || !_world.TryGetPig(pigId, out var pig)) continue;
+                if (pig.ControllerPeerId != entry.Value.PeerId && entry.Value.Controller is RemoteInputController remote)
+                    remote.ResetInput();
                 _controllers[pigId] = entry.Value.Controller;
                 _world.ChangeController(pigId, entry.Value.PeerId);
             }
