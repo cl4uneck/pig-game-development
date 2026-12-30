@@ -291,6 +291,8 @@ namespace Sim.Core
         public SleepVoteBinding? Vote { get; }
         public long ElapsedDayTicks { get; }
         public bool FromHostGate { get; }
+        public long GateDecisionId { get; }
+        internal HostDayClock? GateHost { get; }
 
         internal SleepPendingWriteState(
             SleepRunOrigin origin,
@@ -302,7 +304,9 @@ namespace Sim.Core
             double recovery,
             SleepVoteBinding? vote,
             long elapsedDayTicks,
-            bool fromHostGate)
+            bool fromHostGate,
+            HostDayClock? gateHost = null,
+            long gateDecisionId = 0)
         {
             Origin = origin;
             Writing = writing;
@@ -316,6 +320,8 @@ namespace Sim.Core
             Vote = vote;
             ElapsedDayTicks = elapsedDayTicks;
             FromHostGate = fromHostGate;
+            GateHost = gateHost;
+            GateDecisionId = gateDecisionId;
         }
     }
 
@@ -329,6 +335,8 @@ namespace Sim.Core
         public SleepVoteBinding? Vote { get; }
         public long ElapsedDayTicks { get; }
         public bool FromHostGate { get; }
+        public long GateDecisionId { get; }
+        internal HostDayClock? GateHost { get; }
 
         internal SleepRetryWriteState(
             SleepRunOrigin origin,
@@ -337,7 +345,9 @@ namespace Sim.Core
             double recovery,
             SleepVoteBinding? vote,
             long elapsedDayTicks,
-            bool fromHostGate)
+            bool fromHostGate,
+            HostDayClock? gateHost = null,
+            long gateDecisionId = 0)
         {
             Origin = origin;
             RetryFrom = retryFrom;
@@ -346,6 +356,8 @@ namespace Sim.Core
             Vote = vote;
             ElapsedDayTicks = elapsedDayTicks;
             FromHostGate = fromHostGate;
+            GateHost = gateHost;
+            GateDecisionId = gateDecisionId;
         }
     }
 
@@ -377,6 +389,8 @@ namespace Sim.Core
             public readonly SleepVoteBinding? Vote;
             public readonly long ElapsedDayTicks;
             public readonly bool FromHostGate;
+            public readonly HostDayClock? GateHost;
+            public readonly long GateDecisionId;
             public readonly NightSave Pending;
 
             public ActiveWriteRecord(
@@ -389,7 +403,9 @@ namespace Sim.Core
                 double recovery,
                 SleepVoteBinding? vote,
                 long elapsedDayTicks,
-                bool fromHostGate)
+                bool fromHostGate,
+                HostDayClock? gateHost = null,
+                long gateDecisionId = 0)
             {
                 Origin = origin;
                 Writing = writing;
@@ -402,11 +418,13 @@ namespace Sim.Core
                 Vote = vote;
                 ElapsedDayTicks = elapsedDayTicks;
                 FromHostGate = fromHostGate;
+                GateHost = gateHost;
+                GateDecisionId = gateDecisionId;
             }
 
             public SleepPendingWriteState ToSnapshot() =>
                 new SleepPendingWriteState(Origin, Writing, Token.OperationId, Pending, PendingHash,
-                    CopyArray(Fatigue), Recovery, Vote, ElapsedDayTicks, FromHostGate);
+                    CopyArray(Fatigue), Recovery, Vote, ElapsedDayTicks, FromHostGate, GateHost, GateDecisionId);
         }
 
         private sealed class RetryRecord
@@ -418,6 +436,8 @@ namespace Sim.Core
             public readonly SleepVoteBinding? Vote;
             public readonly long ElapsedDayTicks;
             public readonly bool FromHostGate;
+            public readonly HostDayClock? GateHost;
+            public readonly long GateDecisionId;
 
             public RetryRecord(
                 SleepRunOrigin origin,
@@ -426,7 +446,9 @@ namespace Sim.Core
                 double recovery,
                 SleepVoteBinding? vote,
                 long elapsedDayTicks,
-                bool fromHostGate)
+                bool fromHostGate,
+                HostDayClock? gateHost = null,
+                long gateDecisionId = 0)
             {
                 Origin = origin;
                 RetryFrom = retryFrom;
@@ -435,11 +457,13 @@ namespace Sim.Core
                 Vote = vote;
                 ElapsedDayTicks = elapsedDayTicks;
                 FromHostGate = fromHostGate;
+                GateHost = gateHost;
+                GateDecisionId = gateDecisionId;
             }
 
             public SleepRetryWriteState ToSnapshot() =>
                 new SleepRetryWriteState(Origin, RetryFrom, CopyArray(Fatigue), Recovery, Vote,
-                    ElapsedDayTicks, FromHostGate);
+                    ElapsedDayTicks, FromHostGate, GateHost, GateDecisionId);
         }
 
         // Only the latest failed session may retry. Older decisions keep their own origin.
@@ -510,7 +534,9 @@ namespace Sim.Core
                     aw.Recovery,
                     aw.Vote,
                     aw.ElapsedDayTicks,
-                    aw.FromHostGate);
+                    aw.FromHostGate,
+                    aw.GateHost,
+                    aw.GateDecisionId);
             }
 
             if (state.RetryState != null)
@@ -523,7 +549,9 @@ namespace Sim.Core
                     rs.Recovery,
                     rs.Vote,
                     rs.ElapsedDayTicks,
-                    rs.FromHostGate);
+                    rs.FromHostGate,
+                    rs.GateHost,
+                    rs.GateDecisionId);
             }
 
             return commit;
@@ -558,10 +586,12 @@ namespace Sim.Core
         /// Host-clock + <see cref="SleepEligibilityGate"/> path (#1445 -&gt; #1444):
         /// <list type="bullet">
         /// <item><description>When <paramref name="clock"/> is already in <see cref="RunFlowState.NightWrite"/>
-        /// (transitioned by <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/>), stages the night save
-        /// WITHOUT calling <see cref="RunFlowInput.SleepAccepted"/> again. If a host-gate retry is open for the same
-        /// origin, it is superseded only when the clock advanced past the failed attempt (and, in co-op, with a
-        /// strictly newer vote).</description></item>
+        /// (transitioned by <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/>), requires the active
+        /// host gate decision to match the run origin, flow state key, elapsed day ticks, mode, and vote, then
+        /// stages the night save WITHOUT calling <see cref="RunFlowInput.SleepAccepted"/> again. If a host-gate
+        /// retry is open for the same origin, it is superseded only by a strictly newer gate decision on the same
+        /// host clock (or, on a different clock instance, after the clock advanced past the failed attempt); in
+        /// co-op, the replacement vote must also be strictly newer.</description></item>
         /// <item><description>When <paramref name="clock"/> is in <see cref="RunFlowState.StageDay"/> after a failed
         /// write, accepts a retry only from the exact returned snapshot with matching fatigue, recovery, vote,
         /// elapsed day ticks and schedule, then applies <see cref="RunFlowInput.SleepAccepted"/> to <paramref name="clock"/>
@@ -589,18 +619,21 @@ namespace Sim.Core
                         _activeWrite.Origin.Equals(origin) ? SleepFlowCommitStatus.Duplicate : SleepFlowCommitStatus.Rejected,
                         snapshot);
 
+                HostSleepGateDecision? decision = clock.PendingSleepGateDecision;
+                if (decision == null ||
+                    !ReferenceEquals(decision.Host, clock) ||
+                    !decision.Origin.Equals(origin) ||
+                    !decision.Writing.Equals(flowKey) ||
+                    decision.ElapsedDayTicks != clock.ElapsedDayTicks ||
+                    decision.IsCoop != night.IsCoop ||
+                    decision.IsCoop != vote.HasValue)
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
                 if (snapshot.Phase != DayPhase.FreeTime || !clock.CanSleep ||
                     snapshot.Day == int.MaxValue || RunScoringCalculator.IsDayLimitReached(snapshot.Day) ||
                     night.Day != snapshot.Day || night.Pending != null ||
-                    !night.Clock.HasSameSchedule(clock.PhaseClock))
-                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
-
-                // A failed decision can be retried from StageDay, or superseded only by a strictly newer
-                // host-gate NightWrite decision after the clock advances past the failed attempt.
-                RetryRecord? retry = _retryState;
-                if ((retry != null && retry.Origin.Equals(origin) &&
-                        !CanSupersedeExpiredHostRetry(retry, clock, vote)) ||
-                    night.IsCoop != vote.HasValue || !TryValidateFatigue(fatigue, out double[] values))
+                    !night.Clock.HasSameSchedule(clock.PhaseClock) ||
+                    !TryValidateFatigue(fatigue, out double[] values))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 SleepVoteBinding? voteBinding = null;
@@ -609,7 +642,20 @@ namespace Sim.Core
                     if (!IsValidCoopSleepVote(vote, fatigue.Count))
                         return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                     voteBinding = new SleepVoteBinding(vote!.Value);
+                    if (!decision.Vote.HasValue || !decision.Vote.Value.Equals(voteBinding.Value))
+                        return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
                 }
+                else if (decision.Vote.HasValue)
+                {
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+                }
+
+                // A failed decision can be retried from StageDay, or superseded only by a strictly newer
+                // decision from the bound SleepEligibilityGate.
+                RetryRecord? retry = _retryState;
+                if (retry != null && retry.Origin.Equals(origin) &&
+                    !CanSupersedeHostRetry(retry, clock, decision, voteBinding))
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 if (!night.TrySleep(clock.ElapsedDayTicks, values, vote))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
@@ -628,7 +674,9 @@ namespace Sim.Core
                     night.Recovery,
                     voteBinding,
                     clock.ElapsedDayTicks,
-                    fromHostGate: true);
+                    fromHostGate: true,
+                    gateHost: decision.Host,
+                    gateDecisionId: decision.DecisionId);
 
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, snapshot, null, pending, _activeWrite.Token);
             }
@@ -693,7 +741,9 @@ namespace Sim.Core
                     night.Recovery,
                     voteBinding,
                     clock.ElapsedDayTicks,
-                    fromHostGate: true);
+                    fromHostGate: true,
+                    gateHost: retry.GateHost,
+                    gateDecisionId: retry.GateDecisionId);
 
                 return new SleepFlowCommitResult(SleepFlowCommitStatus.NightWriteRequested, appliedStep.Snapshot, appliedStep, pending, _activeWrite.Token);
             }
@@ -897,23 +947,25 @@ namespace Sim.Core
                 active.Recovery,
                 active.Vote,
                 active.ElapsedDayTicks,
-                active.FromHostGate);
+                active.FromHostGate,
+                active.GateHost,
+                active.GateDecisionId);
             return new SleepFlowCommitResult(SleepFlowCommitStatus.SaveRetryAllowed, appliedStep.Snapshot, appliedStep, null);
         }
 
-        private static bool CanSupersedeExpiredHostRetry(
-            RetryRecord retry, HostDayClock clock, VoteSnapshot? vote)
+        private static bool CanSupersedeHostRetry(
+            RetryRecord retry, HostDayClock clock, HostSleepGateDecision decision, SleepVoteBinding? vote)
         {
-            if (!retry.FromHostGate || clock.ElapsedDayTicks <= retry.ElapsedDayTicks)
-                return false;
-
-            if (retry.Vote.HasValue != vote.HasValue)
+            if (!retry.FromHostGate || retry.Vote.HasValue != vote.HasValue)
                 return false;
 
             if (retry.Vote.HasValue && vote!.Value.OpenedAtTick <= retry.Vote.Value.OpenedAtTick)
                 return false;
 
-            return true;
+            if (retry.GateHost != null && ReferenceEquals(retry.GateHost, clock))
+                return decision.DecisionId > retry.GateDecisionId;
+
+            return clock.ElapsedDayTicks > retry.ElapsedDayTicks;
         }
 
         private static bool IsValidCoopSleepVote(VoteSnapshot? vote, int participantCount) =>

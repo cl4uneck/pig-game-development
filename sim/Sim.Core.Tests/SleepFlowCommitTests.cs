@@ -1625,6 +1625,161 @@ public class SleepFlowCommitTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StaleDay1Vote_OnDay2NightWrite_IsRejectedWithoutChangingPendingOrHash_AndActualRosterConfirms(bool restore)
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(clock.Flow.Day, isCoop: true, clock: clock.PhaseClock);
+
+        // Day 1: 2 players vote and confirm sleep.
+        var gate1 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock);
+        gate1.SetPlayer(0, isNpc: false);
+        gate1.SetPlayer(1, isNpc: false);
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, UnlockTicks);
+        gate1.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate1.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate1.LieDown(1));
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate1.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(gate1.TryConsumeSleepDecision(out VoteSnapshot? day1Vote));
+        Assert.Equal(2, day1Vote!.Value.EligibleCount);
+
+        var day1Fatigue = new[] { 75.0, 50.0 };
+        var day1Staged = commit.AcceptSleep(clock, night, day1Fatigue, day1Vote);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, day1Staged.Status);
+        var day1Confirmed = commit.CompleteWrite(clock, night, day1Staged.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, day1Confirmed.Status);
+        Assert.Equal(2, clock.Flow.Day);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+
+        // Day 2: new gate accepts 3 players and moves host into NightWrite.
+        var gate2 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock);
+        gate2.SetPlayer(0, isNpc: false);
+        gate2.SetPlayer(1, isNpc: false);
+        gate2.SetPlayer(2, isNpc: false);
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, UnlockTicks);
+        gate2.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate2.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate2.LieDown(1));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate2.LieDown(2));
+        clock.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate2.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.True(gate2.TryConsumeSleepDecision(out VoteSnapshot? day2Vote));
+        Assert.Equal(3, day2Vote!.Value.EligibleCount);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+        Assert.Equal(2, clock.Flow.Day);
+
+        if (restore) commit = SleepFlowCommit.Restore(commit.CaptureState());
+
+        ulong nightWriteHash = clock.Flow.ComputeHash();
+
+        // Late Day 1 vote + fatigue must be rejected without touching Pending or flow hash.
+        var stale = commit.AcceptSleep(clock, night, day1Fatigue, day1Vote);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, stale.Status);
+        Assert.False(stale.Changed);
+        Assert.Same(clock.Flow, stale.Snapshot);
+        Assert.Equal(nightWriteHash, clock.Flow.ComputeHash());
+        Assert.Null(night.Pending);
+        Assert.Null(commit.CaptureState().ActiveWrite);
+
+        // Day 1's 2-player fatigue paired with Day 2's 3-player vote must also be rejected.
+        var shortFatigue = commit.AcceptSleep(clock, night, day1Fatigue, day2Vote);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, shortFatigue.Status);
+        Assert.Null(night.Pending);
+        Assert.Equal(nightWriteHash, clock.Flow.ComputeHash());
+
+        // Current Day 2 vote + 3-player fatigue stages and confirms Day 3 with all 3 participants.
+        var day2Fatigue = new[] { 80.0, 70.0, 60.0 };
+        var day2Staged = commit.AcceptSleep(clock, night, day2Fatigue, day2Vote);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, day2Staged.Status);
+        Assert.Null(day2Staged.Step);
+        Assert.NotNull(night.Pending);
+        Assert.Equal(3, night.Pending!.Day);
+        Assert.Equal(new[] { 20.0, 10.0, 0.0 }, night.Pending.Fatigue);
+
+        var day2Confirmed = commit.CompleteWrite(clock, night, day2Staged.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, day2Confirmed.Status);
+        Assert.Equal(3, clock.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock.Phase);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+        Assert.Equal(new[] { 20.0, 10.0, 0.0 }, night.Confirmed!.Fatigue);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FreshSoloGateAfterFailure_OnSameTickWithoutIntermediateStep_StagesAndConfirms(bool restore)
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var gate = SleepEligibilityGate.CreateForHost(SleepSessionMode.Solo, clock);
+        gate.SetPlayer(0, isNpc: false);
+        clock.Step(PlayMode.Solo, overlayOpen: false, UnlockTicks);
+        gate.AdvanceTo(clock.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.Slept, gate.LieDown(0));
+        Assert.True(gate.TryConsumeSleepDecision(out _));
+
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(1, isCoop: false, clock: clock.PhaseClock);
+        var fatigue = new[] { 75.0 };
+        var first = commit.AcceptSleep(clock, night, fatigue);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, first.Status);
+        var failed = commit.CompleteWrite(clock, night, first.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+        Assert.Equal(RunFlowState.StageDay, clock.Flow.State);
+        if (restore) commit = SleepFlowCommit.Restore(commit.CaptureState());
+
+        long elapsedAtFailure = clock.ElapsedDayTicks;
+        long totalAtFailure = clock.TotalTicks;
+
+        // No intermediate Step: a fresh solo gate makes a new decision on the exact same tick.
+        var freshGate = SleepEligibilityGate.CreateForHost(SleepSessionMode.Solo, clock);
+        freshGate.SetPlayer(0, isNpc: false);
+        Assert.Equal(SleepActionResult.Slept, freshGate.LieDown(0));
+        Assert.True(freshGate.TryConsumeSleepDecision(out VoteSnapshot? retryVote));
+        Assert.Null(retryVote);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+        Assert.Equal(elapsedAtFailure, clock.ElapsedDayTicks);
+        Assert.Equal(totalAtFailure, clock.TotalTicks);
+
+        var next = commit.AcceptSleep(clock, night, fatigue);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, next.Status);
+        Assert.Null(next.Step);
+        Assert.NotNull(night.Pending);
+        Assert.Equal(2, night.Pending!.Day);
+        Assert.Equal(elapsedAtFailure, clock.ElapsedDayTicks);
+        Assert.Equal(totalAtFailure, clock.TotalTicks);
+
+        var confirmed = commit.CompleteWrite(clock, night, next.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(2, clock.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock.Phase);
+        Assert.Equal(0, clock.ElapsedDayTicks);
+    }
+
+    [Fact]
+    public void DirectNightWriteWithoutGateDecision_IsRejectedWithoutStagingPending()
+    {
+        var clock = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        clock.Step(PlayMode.Solo, overlayOpen: false, UnlockTicks);
+        Assert.True(clock.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.Equal(RunFlowState.NightWrite, clock.Flow.State);
+
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(1, isCoop: false, clock: clock.PhaseClock);
+        ulong hash = clock.Flow.ComputeHash();
+
+        var refused = commit.AcceptSleep(clock, night, new[] { 75.0 });
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Same(clock.Flow, refused.Snapshot);
+        Assert.Equal(hash, clock.Flow.ComputeHash());
+        Assert.Null(night.Pending);
+        Assert.Null(commit.CaptureState().ActiveWrite);
+    }
+
+    [Theory]
     [InlineData(false, "sameTick")]
     [InlineData(true, "sameTick")]
     [InlineData(false, "oldVote")]

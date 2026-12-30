@@ -382,6 +382,7 @@ namespace Sim.Core
             }
 
             _decisionConsumed = true;
+            SleepVoteBinding? voteBinding = null;
             if (Mode == SleepSessionMode.Online)
             {
                 int pool = VotingPoolCount;
@@ -391,7 +392,9 @@ namespace Sim.Core
                 vote = new VoteSnapshot(VoteStatus.Passed,
                     new VoteProposal(VoteCategory.IrreversibleSharedAction, NightSaveTransition.SleepVoteTarget),
                     CountdownMode, 0, eligible, pool, yes, no, pool - yes - no, eligible - pool, _openedAtTick);
+                voteBinding = new SleepVoteBinding(vote.Value);
             }
+            _host.RecordSleepGateDecision(Mode == SleepSessionMode.Online, voteBinding);
             return true;
         }
 
