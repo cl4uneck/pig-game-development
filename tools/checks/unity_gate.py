@@ -57,6 +57,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -1019,18 +1020,77 @@ class Gate:
                                                    encoding="utf-8")
 
 
-def validate_archive_report(report: dict) -> None:
-    """Reject malformed or unsanitized gate.json evidence. This does not certify a passing gate."""
+_PRIVATE_OPTION = (rf"(?:{privacy.KEY}|host(?:[-_]?name)?|user[-_]?name|project|out|"
+                   r"(?:[\w-]+[-_]|project|build|report|test|log|junit|output|results)?"
+                   r"(?:path|file|dir|directory|output|results))")
+_PRIVATE_FLAG = re.compile(r"--?" + _PRIVATE_OPTION + r"(?=$|[\s:=])", re.I)
+_ASSIGNMENT = re.compile(r"(--?[\w-]+)([:=])(.*)", re.S)
+
+
+def _path_argument(value: str) -> bool:
+    return "/" in value or "\\" in value or ".." in value
+
+
+def _masked_argv(argv: list[str]) -> list[str]:
+    """Keep argument boundaries and option names, including for --option=value."""
+    result = []
+    for i, arg in enumerate(argv):
+        if i and _PRIVATE_FLAG.fullmatch(argv[i - 1].strip()):
+            result.append(privacy.MASK)
+        elif match := _ASSIGNMENT.fullmatch(arg):
+            option, sep, value = match.groups()
+            if _PRIVATE_FLAG.fullmatch(option) or _path_argument(value) or _PRIVATE_FLAG.search(value):
+                arg = option + sep + privacy.MASK
+            result.append(arg)
+        elif _path_argument(arg) or (_PRIVATE_FLAG.search(arg) and not _PRIVATE_FLAG.fullmatch(arg)):
+            # An embedded command line can contain quoted or whitespace-separated values.
+            result.append(privacy.MASK)
+        else:
+            result.append(arg)
+    return result
+
+
+def _check_argv(argv) -> None:
+    if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) and arg.strip() for arg in argv):
+        raise ValueError("Invalid command argv.")
+
+
+def _check_archive_structure(report: dict) -> None:
     if not isinstance(report, dict) or not isinstance(report.get("steps"), list):
         raise ValueError("Invalid gate steps.")
     for step in report["steps"]:
         if not isinstance(step, dict) or not isinstance(step.get("commands"), list):
             raise ValueError("Invalid gate commands.")
         for command in step["commands"]:
-            argv = command.get("argv") if isinstance(command, dict) else None
-            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) and arg.strip() for arg in argv):
-                raise ValueError("Invalid command argv.")
+            _check_argv(command.get("argv") if isinstance(command, dict) else None)
 
+
+def _archive_fields(value, *, mask: bool) -> None:
+    """Check keys at every depth and cover argv in preflight and needs_human too."""
+    if isinstance(value, list):
+        for item in value:
+            _archive_fields(item, mask=mask)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            # Gate field names are identifiers. Renaming private keys can cause collisions.
+            if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][\w-]*", key)
+                    or privacy.FIELD.fullmatch(key) or re.fullmatch(r"host(?:[-_]?name)?", key, re.I)):
+                raise ValueError("Unsafe gate field.")
+            if key == "argv":
+                _check_argv(item)
+                safe = _masked_argv(item)
+                if mask:
+                    value[key] = safe
+                elif item != safe:
+                    raise ValueError("Unsafe command arguments.")
+            else:
+                _archive_fields(item, mask=mask)
+
+
+def validate_archive_report(report: dict) -> None:
+    """Reject malformed or unsanitized gate.json evidence. This does not certify a passing gate."""
+    _check_archive_structure(report)
+    _archive_fields(report, mask=False)
     raw = json.dumps(report, ensure_ascii=False, allow_nan=False)
     identity = privacy.identities({"gate.json": raw}, [])
     if (json.loads(privacy.clean_file("gate.json", raw, identity)) != report
@@ -1040,11 +1100,65 @@ def validate_archive_report(report: dict) -> None:
         raise ValueError("Unsafe gate report.")
 
 
+def _check_directory(path: Path) -> None:
+    for component in reversed((path, *path.parents)):
+        info = component.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or component.is_symlink()
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Unsafe report directory.")
+
+
+def _prepare_archive(source: Path, snapshot: Path, clean: Path) -> None:
+    """Feed the privacy checker exactly the files and raw commands we inspected."""
+    _check_directory(source)
+    snapshot.mkdir(mode=0o700)
+    names = privacy.REQUIRED | (privacy.OPTIONAL & {p.name for p in source.iterdir()})
+    for name in names:
+        path = source / name
+        info = path.lstat()
+        if (path.is_symlink() or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Unsafe report file.")
+        with path.open("rb") as stream, (snapshot / name).open("xb") as target:
+            opened = os.fstat(stream.fileno())
+            if not os.path.samestat(info, opened) or opened.st_nlink != 1:
+                raise ValueError("Report file changed.")
+            shutil.copyfileobj(stream, target)
+
+    gate = snapshot / "gate.json"
+    raw = gate.read_text(encoding="utf-8-sig")
+    report = json.loads(raw)
+    _check_archive_structure(report)
+    # Preserve accounts learned from paths even when we mask those arguments first.
+    accounts = [name.strip() for part in privacy.identity_sources("gate.json", raw)
+                for name in privacy.HOME.findall(part)]
+    _archive_fields(report, mask=True)
+    gate.write_text(json.dumps(report, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    privacy.process(snapshot, clean, accounts, prepare=True)
+
+
+def _publish_archive(dest: Path, data: memoryview) -> None:
+    _check_directory(dest.parent)
+    if dest.is_symlink() or os.path.lexists(dest):
+        raise FileExistsError("Archive destination already exists.")
+    tmp = tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".unity-gate-pack-", suffix=".tmp", delete=False)
+    try:
+        with tmp:
+            if tmp.write(data) != len(data):
+                raise OSError("Incomplete archive write.")
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        # A concurrent creator (including a dangling symlink) wins without being overwritten.
+        os.link(tmp.name, dest)
+    finally:
+        os.unlink(tmp.name)
+
+
 def pack_report(source: Path, dest: Path, max_bytes: int | None = None) -> None:
     """Pack only privacy-checked evidence. Never truncate commands, XML or logs to fit."""
     with tempfile.TemporaryDirectory() as temp:
         clean = Path(temp) / "unity"
-        privacy.process(source, clean, [], prepare=True)
+        _prepare_archive(source, Path(temp) / "source", clean)
         report = json.loads((clean / "gate.json").read_bytes())
         for minimal in (False, True):
             if minimal:
@@ -1071,8 +1185,7 @@ def pack_report(source: Path, dest: Path, max_bytes: int | None = None) -> None:
                         with path.open("rb") as stream:
                             archive.addfile(entry, stream)
             if max_bytes is None or output.tell() <= max_bytes:
-                with dest.open("xb") as target:
-                    target.write(output.getbuffer())
+                _publish_archive(dest, output.getbuffer())
                 return
         raise ValueError("Unity evidence exceeds the archive budget.")
 
@@ -1193,15 +1306,15 @@ def print_summary(record: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="unity_gate.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--repo", type=Path, default=TOOLS.parent, help="repository root (default: this checkout)")
+    parser.add_argument("--repo", type=Path, help="repository root (default: this checkout)")
     parser.add_argument("--project", type=Path, help="absolute path to the Unity project (default: <repo>/game)")
-    parser.add_argument("--steps", default=",".join(STEPS), help="comma-separated subset of " + ",".join(STEPS))
+    parser.add_argument("--steps", help="comma-separated subset of " + ",".join(STEPS))
     parser.add_argument("--report-dir", type=Path, help="default: <repo>/Reports/runs/<HEAD sha>/unity")
     parser.add_argument("--build-target", choices=sorted(BUILD_TARGETS), help="default: StandaloneWindows64")
     parser.add_argument("--unity", help="Unity CLI binary (default: unity on PATH)")
-    parser.add_argument("--slot-timeout", type=float, default=SLOT_TIMEOUT, help="seconds to wait for a Unity slot")
+    parser.add_argument("--slot-timeout", type=float, help="seconds to wait for a Unity slot")
     parser.add_argument("--no-slot", action="store_true", help="do not take a tools/unity_slot.py lease")
-    parser.add_argument("--lock-timeout", type=float, default=SLOT_TIMEOUT,
+    parser.add_argument("--lock-timeout", type=float,
                         help="seconds to wait while another gate run holds the project or report directory")
     parser.add_argument("--json", action="store_true", help="print gate.json instead of the summary")
     parser.add_argument("--pack-report", nargs=2, type=Path, metavar=("SOURCE", "DEST"),
@@ -1210,6 +1323,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--red-fixture", action="store_true", help="isolated negative fixture only; never a full gate")
     try:
         args = parser.parse_args(argv)
+        if args.pack_report:
+            for name, value in vars(args).items():
+                if name not in {"pack_report", "max_archive_bytes"} and value is not None and value is not False:
+                    parser.error(f"--pack-report cannot be combined with --{name.replace('_', '-')}")
         if args.max_archive_bytes is not None and (not args.pack_report or args.max_archive_bytes < 1):
             parser.error("--max-archive-bytes requires --pack-report and a positive byte count")
     except SystemExit as exc:
@@ -1223,13 +1340,13 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return EXIT["fail"]
         return 0
-    steps = tuple(s.strip() for s in args.steps.split(",") if s.strip())
+    steps = STEPS if args.steps is None else tuple(s.strip() for s in args.steps.split(",") if s.strip())
     unknown = [s for s in steps if s not in STEPS]
     if not steps or unknown:
         print(f"unity_gate.py: unknown or empty --steps {unknown or ''}; choose from {', '.join(STEPS)}",
               file=sys.stderr)
         return EXIT["usage"]
-    repo = args.repo.resolve()
+    repo = (args.repo or TOOLS.parent).resolve()
     project = (args.project or repo / "game").resolve()
     report_dir = args.report_dir.resolve() if args.report_dir else None
     if args.red_fixture and (steps != ("recompile", "editmode") or report_dir is None
@@ -1237,8 +1354,9 @@ def main(argv: list[str] | None = None) -> int:
         print("unity_gate.py: --red-fixture requires recompile,editmode and a separate unity-red/<run> report directory", file=sys.stderr)
         return EXIT["usage"]
     gate = build_gate(repo, project, steps=steps, report_dir=report_dir, build_target=args.build_target,
-                      unity=args.unity, use_slot=not args.no_slot, slot_timeout=args.slot_timeout,
-                      lock_timeout=args.lock_timeout)
+                      unity=args.unity, use_slot=not args.no_slot,
+                      slot_timeout=SLOT_TIMEOUT if args.slot_timeout is None else args.slot_timeout,
+                      lock_timeout=SLOT_TIMEOUT if args.lock_timeout is None else args.lock_timeout)
     gate.red_fixture = args.red_fixture
     record = gate.run()
     if args.json:
