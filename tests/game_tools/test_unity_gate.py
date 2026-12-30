@@ -184,6 +184,43 @@ class GateCase(unittest.TestCase):
 
 
 class ArchiveArgvTest(GateCase):
+    def test_archive_masks_relative_report_paths(self):
+        self.gate().run()
+        report = self.gate_json()
+        report.update(project=r"..\confidential\Game", report_dir="../confidential/Reports",
+                      locks=["confidential/game.lock", r"confidential\report.lock"],
+                      changed_by_unity=[" M game/Assets/Example.cs"], build_target="StandaloneWindows64")
+        step = report["steps"][0]
+        step["editor_log"]["path"] = "confidential/Editor.log"
+        step["reports"] = ["editmode.xml", "confidential/test.xml"]
+        step["build"] = {"output": r"confidential\player", "log": "../confidential/build.log"}
+        (self.report_dir / "gate.json").write_text(json.dumps(report), encoding="utf-8")
+        dest = self.repo / "report.tar.xz"
+        unity_gate.pack_report(self.report_dir, dest)
+        with tarfile.open(dest, "r:xz") as archive:
+            for member in archive:
+                self.assertNotIn(b"confidential", archive.extractfile(member).read())
+            packed = json.load(archive.extractfile("gate.json"))
+        unity_gate.validate_archive_report(packed)
+        for key in ("project", "report_dir"):
+            self.assertEqual(packed[key], "***")
+        self.assertEqual(packed["locks"], ["***", "***"])
+        self.assertEqual(packed["steps"][0]["reports"], ["editmode.xml", "***"])
+        self.assertEqual(packed["steps"][0]["name"], step["name"])
+        for key in ("schema", "gate", "head", "status", "exit_code", "started_utc", "finished_utc",
+                    "changed_by_unity", "build_target"):
+            self.assertEqual(packed[key], report[key])
+
+    def test_validator_rejects_relative_report_paths(self):
+        report = {"head": self.HEAD, "status": "pass", "exit_code": 0, "steps": [{"commands": []}]}
+        unity_gate.validate_archive_report(report)
+        for key, value in (("project", r"..\confidential\Game"), ("report_dir", "../confidential/Reports"),
+                           ("locks", ["***", "confidential/game.lock"]), ("output", r"build\player"),
+                           ("log", "logs/build.log"), ("xml", "../tests.xml"), ("path", ".."),
+                           ("reports", ["editmode.xml", "local/test.xml"])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                unity_gate.validate_archive_report({**report, key: value})
+
     def test_archive_masks_and_validator_rejects_paths_and_private_flags(self):
         self.gate().run()
         report = self.gate_json()

@@ -1065,6 +1065,20 @@ def _check_archive_structure(report: dict) -> None:
             _check_argv(command.get("argv") if isinstance(command, dict) else None)
 
 
+_EVIDENCE_FIELDS = {"path", "log", "xml", "reports", "editor_log"}
+_REPORT_PATH_FIELDS = {"project", "report_dir", "locks", "output"} | _EVIDENCE_FIELDS
+_ARCHIVE_NAMES = privacy.REQUIRED | privacy.OPTIONAL
+
+
+def _masked_report_path(key: str, value):
+    # Only published evidence filenames are safe, even for single-component relative paths.
+    if isinstance(value, list):
+        return [_masked_report_path(key, item) for item in value]
+    if value is None or (key in _EVIDENCE_FIELDS and isinstance(value, str) and value in _ARCHIVE_NAMES):
+        return value
+    return privacy.MASK
+
+
 def _archive_fields(value, *, mask: bool) -> None:
     """Check keys at every depth and cover argv in preflight and needs_human too."""
     if isinstance(value, list):
@@ -1083,6 +1097,12 @@ def _archive_fields(value, *, mask: bool) -> None:
                     value[key] = safe
                 elif item != safe:
                     raise ValueError("Unsafe command arguments.")
+            elif key in _REPORT_PATH_FIELDS and not (key == "editor_log" and isinstance(item, dict)):
+                safe = _masked_report_path(key, item)
+                if mask:
+                    value[key] = safe
+                elif item != safe:
+                    raise ValueError("Unsafe gate report path.")
             else:
                 _archive_fields(item, mask=mask)
 
