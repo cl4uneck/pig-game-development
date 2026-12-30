@@ -82,7 +82,10 @@ class GateLoader(unittest.TestLoader):
 class GateResult(runner.resultclass):
     def startTest(self, test):
         super().startTest(test)
-        executed_modules.update(loader.modules_for_test(test))
+        origins = loader.modules_for_test(test)
+        if origins:
+            executed_modules.update(origins)
+            return
         # Dynamic suites may construct new cases at run time.
         name = type(test).__module__
         if name in loader.loaded_modules:

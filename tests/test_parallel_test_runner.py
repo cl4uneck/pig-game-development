@@ -271,6 +271,31 @@ class ParallelTestRunnerTests(unittest.TestCase):
                 self.assertEqual(code, 0, report)
                 self.assertEqual(report["results"][0]["tests_run"], 1)
 
+    def test_reexport_does_not_hide_empty_source_module(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/__init__", "")
+        self.write_suite("nested/test_source", """
+            import unittest
+
+            class SharedCase(unittest.TestCase):
+                def test_pass(self):
+                    pass
+
+            def load_tests(loader, tests, pattern):
+                return unittest.TestSuite()
+        """)
+        self.write_suite("nested/test_shared", "from .test_source import SharedCase")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        result, = report["results"]
+        self.assertEqual(result["tests_run"], 1)
+        self.assertIn("nested/test_source.py ran 0 tests", result["failure_tail"])
+
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
     def test_full_gate_credits_module_reexporting_a_test_case(self):
         (self.tests / "nested").mkdir()
         self.write_suite("nested/__init__", "")
