@@ -68,19 +68,19 @@ namespace Sim.Core
         public void StoreIn(SimWorldState world)
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
+            if (!CommittedPosition.HasValue && _committedAttemptIds.Length != 0)
+                throw new InvalidOperationException(
+                    "Missing escape RNG position. Pass EscapeAttemptCommit.CommittedAttemptIds directly without copying.");
+            // Before the first attempt, even a pre-advanced stream is valid. Afterwards only
+            // the captured position can witness history, since the shared RNG may be rewound.
+            ulong state = CommittedPosition ?? world.Rng?.Get(RunScoringCalculator.DefaultEscapeStreamName).State
+                ?? throw new ArgumentException("World has no shared RNG streams.", nameof(world));
             byte[] history = CanonicalBytes();
+            Span<byte> position = stackalloc byte[2 * sizeof(ulong)];
+            BinaryPrimitives.WriteUInt64LittleEndian(position, state);
+            BinaryPrimitives.WriteUInt64LittleEndian(position.Slice(sizeof(ulong)), HistoryHash(position, history));
             world.RemovePrivateState(LegacySectionKey);
             world.SetPrivateState(SectionKey, history);
-            if (!CommittedPosition.HasValue)
-            {
-                world.RemovePrivateState(PositionKey);
-                return;
-            }
-
-            // The shared RNG could already have been rewound. Use only the committed position.
-            Span<byte> position = stackalloc byte[2 * sizeof(ulong)];
-            BinaryPrimitives.WriteUInt64LittleEndian(position, CommittedPosition.Value);
-            BinaryPrimitives.WriteUInt64LittleEndian(position.Slice(sizeof(ulong)), HistoryHash(position, history));
             world.SetPrivateState(PositionKey, position);
         }
 
@@ -105,6 +105,8 @@ namespace Sim.Core
                 history = section.Data;
             }
             if (!history.HasValue) throw new FormatException($"Missing private section '{SectionKey}'.");
+            if (!legacy && !position.HasValue)
+                throw new FormatException($"Missing private section '{PositionKey}'.");
             ulong? state = null;
             if (position.HasValue)
             {
@@ -163,14 +165,13 @@ namespace Sim.Core
             return SaveOperationResult<(string, EscapeRunSnapshot)>.Success((result.Value, run));
         }
 
-        internal bool MatchesPosition(RngStreams streams) => _committedAttemptIds.Length == 0 ||
+        internal bool MatchesPosition(RngStreams streams) =>
             CommittedPosition == streams.Get(RunScoringCalculator.DefaultEscapeStreamName).State;
 
-        // V1 had no independent position. Preserve its shared stream after checking every
-        // draw implied by the flow. All subsequent loads check the exact v2 position.
+        // V1 has no independent position witness. It cannot detect erased IDs after a
+        // resolved death or rollbacks above the minimum. Anchor the surviving state in v2.
         private EscapeRunSnapshot MigrateV1(RngStreams streams, ScoringConfig scoring)
         {
-            if (_committedAttemptIds.Length == 0) return this;
             ulong savedState = streams.Get(RunScoringCalculator.DefaultEscapeStreamName).State;
             long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
             bool oneRollDeathPossible = false;
@@ -216,8 +217,6 @@ namespace Sim.Core
             int idsOffset = HeaderSize + RunFlowSnapshot.SerializedSize;
             int count = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(idsOffset, 4));
             idsOffset += 4;
-            if (count == 0 && position.HasValue)
-                throw new FormatException("Escape RNG position without a committed attempt.");
             if ((long)count * sizeof(long) != data.Length - idsOffset || !IsPossibleCount(flow, count))
                 throw new FormatException($"Bad escape attempt count {count}.");
 

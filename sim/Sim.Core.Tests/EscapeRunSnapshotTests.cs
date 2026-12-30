@@ -105,7 +105,57 @@ public sealed class EscapeRunSnapshotTests
     }
 
     [Fact]
-    public void ResolvedDeathCannotLoseItsIdAndLeaveAnOrphanPosition()
+    public void RollbackBetweenAttemptsCannotOverwriteTheCommittedPosition()
+    {
+        var world = NewWorld(seed: 4);
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        byte[] initial = world.Rng!.ExportState();
+        var first = commit.Commit(StartDay(), 101);
+        Assert.Equal(EscapeAttemptOutcome.Returned, first.Attempt?.Outcome);
+        byte[] afterFirst = world.Rng.ExportState();
+
+        world.Rng.RestoreState(initial);
+        Assert.Throws<InvalidOperationException>(() => commit.Commit(first.Snapshot, 102));
+        Assert.Equal(initial, world.Rng.ExportState());
+        Assert.Equal(101L, Assert.Single(commit.CommittedAttemptIds));
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+        AssertRejectedWithoutMutation(world, NewWorld());
+
+        world.Rng.RestoreState(afterFirst);
+        Assert.Equal(EscapeAttemptOutcome.Escaped, commit.Commit(first.Snapshot, 102).Attempt?.Outcome);
+    }
+
+    [Fact]
+    public void CopiedIdsFailBeforeStoreChangesTheWorld()
+    {
+        var world = NewWorld();
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var first = commit.Commit(StartDay(), 101);
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+        var copied = new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds.ToArray());
+        ulong before = world.Capture().ComputeWorldHash();
+        var error = Assert.Throws<InvalidOperationException>(() => copied.StoreIn(world));
+        Assert.Contains("CommittedAttemptIds", error.Message);
+        Assert.Equal(before, world.Capture().ComputeWorldHash());
+    }
+
+    [Fact]
+    public void EmptyHistoryRequiresTheExactSavedPosition()
+    {
+        var world = NewWorld();
+        var stream = world.Rng!.Get(RunScoringCalculator.DefaultEscapeStreamName);
+        stream.NextUInt();
+        new EscapeRunSnapshot(StartDay()).StoreIn(world);
+        stream.NextUInt();
+        AssertRejectedWithoutMutation(world, NewWorld());
+        Assert.True(world.RemovePrivateState("escape.rng.v1"));
+        Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(world.Capture()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvedDeathCannotLoseItsIdEvenIfPositionIsDeleted(bool removePosition)
     {
         var world = NewWorld(seed: 3);
         var commit = new EscapeAttemptCommit(world.Rng!);
@@ -117,6 +167,7 @@ public sealed class EscapeRunSnapshotTests
         int countOffset = section.Length - sizeof(long) - sizeof(int);
         BinaryPrimitives.WriteInt32LittleEndian(section.AsSpan(countOffset), 0);
         world.SetPrivateState(EscapeRunSnapshot.SectionKey, section.AsSpan(0, countOffset + sizeof(int)));
+        if (removePosition) Assert.True(world.RemovePrivateState("escape.rng.v1"));
         AssertRejectedWithoutMutation(world, NewWorld(seed: 3));
     }
 
@@ -353,8 +404,8 @@ public sealed class EscapeRunSnapshotTests
         {
             var resolved = Apply(next, RunFlowInput.EscapeResolved(outcome));
             Assert.Throws<ArgumentException>(() => new EscapeRunSnapshot(resolved, new long[] { 1 }));
-            new EscapeRunSnapshot(resolved, new long[] { 1, 2 }).StoreIn(world);
-            Assert.Equal(resolved.Serialize(), EscapeRunSnapshot.Restore(world.Capture()).Flow.Serialize());
+            var snapshot = new EscapeRunSnapshot(resolved, new long[] { 1, 2 });
+            Assert.Equal(2, snapshot.CommittedAttemptIds.Count);
         }
     }
 
@@ -418,14 +469,14 @@ public sealed class EscapeRunSnapshotTests
     [Fact]
     public void CommittedAttemptIdsAreStoredCanonically()
     {
-        var world = NewWorld();
-        var flow = StartDay();
-        var snapshot = new EscapeRunSnapshot(flow, new long[] { 30, -5, 10, 20 });
-
-        snapshot.StoreIn(world);
+        var world = NewWorld(seed: 329);
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var first = commit.Commit(StartDay(), 30);
+        var flow = commit.Commit(first.Snapshot, -5).Snapshot;
+        new EscapeRunSnapshot(flow, commit.CommittedAttemptIds).StoreIn(world);
         var restored = EscapeRunSnapshot.Restore(world.Capture());
 
-        Assert.Equal(new long[] { -5, 10, 20, 30 }, restored.CommittedAttemptIds);
+        Assert.Equal(new long[] { -5, 30 }, restored.CommittedAttemptIds);
         Assert.Equal(flow.Serialize(), restored.Flow.Serialize());
     }
 
@@ -663,11 +714,13 @@ public sealed class EscapeRunSnapshotTests
     [Fact]
     public void EscapeRunSnapshotRejectsMissingTruncatedAndMalformedSections()
     {
-        var world = NewWorld();
+        var world = NewWorld(seed: 329);
         Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(world.Capture()));
 
-        var flow = StartDay();
-        new EscapeRunSnapshot(flow, new long[] { 12, 34 }).StoreIn(world);
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var first = commit.Commit(StartDay(), 12);
+        var flow = commit.Commit(first.Snapshot, 34).Snapshot;
+        new EscapeRunSnapshot(flow, commit.CommittedAttemptIds).StoreIn(world);
         byte[] valid = world.Capture().PrivateState
             .Single(section => section.Key == EscapeRunSnapshot.SectionKey).Data.ToArray();
         int idsOffset = 4 + 1 + RunFlowSnapshot.SerializedSize + 4;

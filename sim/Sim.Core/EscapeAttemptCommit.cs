@@ -99,6 +99,10 @@ namespace Sim.Core
 
             var rng = _streams.Get(RunScoringCalculator.DefaultEscapeStreamName);
             ulong previousRngState = rng.State;
+            // Once attempts start, only this commit may advance the run's escape stream.
+            // PCG states are not ordered. Require exact continuity before consuming any draws.
+            if (_committedPosition.HasValue && previousRngState != _committedPosition.Value)
+                throw new InvalidOperationException("Escape RNG changed since the last committed position.");
             try
             {
                 var inProgress = boundary.Snapshot;
