@@ -1,0 +1,784 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38",
+  "date": "2026-12-30",
+  "started_at": "2026-12-30T05:14:30.637256+00:00",
+  "contributor": "o-e-lytvynskyi",
+  "milestone": "M3",
+  "branch": "m3-pr-rework",
+  "worktree": true,
+  "base_sha": "cdd54f08516f743d9576756dc70986ae41e0c87a",
+  "orchestrator_model": "gpt-6.3-astra",
+  "orchestrator_effort": "xhigh",
+  "tasks": [
+    {
+      "at": "2026-12-30T05:36:17.871425+00:00",
+      "task_id": "M3-PR-CONTROL",
+      "title": "Сверка шести PR с назначениями Flow",
+      "summary": "Пять авторских задач в rework без активной аренды. Serafym-lab запросил CHANGES_REQUESTED по dev #1511, #1522, #1524. На #1518 и #1520 статус COMMENTED без блокеров, нужна синхронизация с main. Чужой base #196 на 46ca6d63 повторяет прежнее замечание о PIG_ROOT.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:0:0",
+          "at": "2026-12-30T05:36:17.871425+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:36:17.940957+00:00",
+      "task_id": "M3-PR-SCOPE",
+      "title": "Проверка полномочий на исправления",
+      "summary": "По AGENTS, ADR-021 и Scope and checks автоматические правки sim/ и docs/ не разрешены. Проверены пять чистых деревьев и порядок возобновления в клиенте 1.6.3. Рабочие ветки, аренды и статусы не менялись.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:1:0",
+          "at": "2026-12-30T05:36:17.940957+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:38:17.894316+00:00",
+      "task_id": "M3-SIM-VOTE-RUN-ACTIONS",
+      "title": "P1 #1511. Отказ от забега во время концовки",
+      "summary": "До исправления 10 регрессий, после 191/191. Полный sim на фикстуре с main — 2384 прошли, 2 штатных пропуска. Проверка изолирована, Unity не запускали, рабочая ветка без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:2:0",
+          "at": "2026-12-30T05:38:17.894316+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:38:17.962644+00:00",
+      "task_id": "M3-SIM-NIGHT-STORE",
+      "title": "P1 #1522. Сохранение более нового тика",
+      "summary": "До исправления 2 падения, после 62/62. Полный sim на фикстуре с main — 2407 прошли, 2 штатных пропуска. Проверка изолирована, Unity не запускали, рабочая ветка без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:3:0",
+          "at": "2026-12-30T05:38:17.962644+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:38:18.030088+00:00",
+      "task_id": "M3-SIM-HOST-DAYCLOCK-BIND",
+      "title": "P1 #1524. Остановка голосования при выходе хоста",
+      "summary": "До исправления 4 падения, после 21/21. Полный sim на фикстуре с main — 2366 прошли, 2 штатных пропуска. Проверка изолирована, Unity не запускали, рабочая ветка без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:4:0",
+          "at": "2026-12-30T05:38:18.030088+00:00",
+          "role": "gameplay-programmer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:38:18.098232+00:00",
+      "task_id": "2.10",
+      "title": "QA #1518. Сверка замеров и прогноза LFS",
+      "summary": "Пробное слияние с cdd54f08 чистое. Замеры и прогноз LFS 66 851 426 байт подтверждены. Принятая база уже в опубликованном HEAD. Проверка изолирована, Unity не запускали, рабочая ветка без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:5:0",
+          "at": "2026-12-30T05:38:18.098232+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:38:18.165269+00:00",
+      "task_id": "M2-SIM-SAFE-JOIN-GATE.1",
+      "title": "QA #1520. Проверка LobbyAdmission",
+      "summary": "Пробное слияние с cdd54f08 чистое. LobbyAdmission 29/29. Принятая база уже в опубликованном HEAD. Проверка изолирована, Unity не запускали, рабочая ветка без изменений.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:6:0",
+          "at": "2026-12-30T05:38:18.165269+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-30T05:40:17.248741+00:00",
+      "task_id": "M3-PR-INTEGRATION-QA",
+      "title": "Совместная изолированная проверка трёх исправлений P1",
+      "summary": "Совмещены #1511, #1522, #1524 с cdd54f08516f743d9576756dc70986ae41e0c87a и тремя предложениями P1 без конфликтов. dotnet test sim/Sim.sln — 2467 успешно, 0 ошибок, 2 пропуска E03/E06, exit 0. Распаковка ZIP и SHA256SUMS проверены. #1464 не входил. Unity не запускалась. Рабочие ветки и Flow не менялись. Все пять задач в rework без lease. Пауза до решения владельца по scope.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2026-12-30_o-e-lytvynskyi_M3_9fca38:7:0",
+          "at": "2026-12-30T05:40:17.248741+00:00",
+          "role": "qa-tester",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "qa-tester",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "git",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "o-mac",
+  "vendor": "codex",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T00:21:36.542170+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "o-e-lytvynskyi",
+      "machine": "m-6fc251a6b2e8",
+      "providers": {
+        "Antigravity 1": "enabled",
+        "Claude 1": "unknown",
+        "Codex 1": "disabled",
+        "Codex 2": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown",
+        "Pi 2": "disabled"
+      },
+      "rates_date": "2026-12-29",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [
+        "deepseek-v4.1-flash"
+      ],
+      "daily": [
+        {
+          "day": "2026-12-22",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 401277,
+          "cached": 332544,
+          "output": 12186,
+          "priced": 3,
+          "micro_usd": 438870,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 1797648,
+          "cached": 1616567,
+          "output": 38845,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-22",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 252941,
+          "cached": 195747,
+          "output": 3544,
+          "priced": 2,
+          "micro_usd": 9449,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-hydrogen",
+          "turns": 17,
+          "complete": 7,
+          "partial": 0,
+          "input": 632537,
+          "cached": 485017,
+          "output": 12088,
+          "priced": 7,
+          "micro_usd": 348316,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 40,
+          "complete": 40,
+          "partial": 0,
+          "input": 21088259,
+          "cached": 20124023,
+          "output": 226262,
+          "priced": 40,
+          "micro_usd": 9305240,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-haiku-5-5",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 1032381,
+          "cached": 842675,
+          "output": 14024,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-5",
+          "turns": 3,
+          "complete": 3,
+          "partial": 0,
+          "input": 3011285,
+          "cached": 2792966,
+          "output": 32080,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Claude 1",
+          "model": "claude-sonnet-5-6",
+          "turns": 5,
+          "complete": 5,
+          "partial": 0,
+          "input": 9142150,
+          "cached": 8771586,
+          "output": 59192,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6-luna",
+          "turns": 11,
+          "complete": 11,
+          "partial": 0,
+          "input": 1633295,
+          "cached": 1304157,
+          "output": 21081,
+          "priced": 11,
+          "micro_usd": 56497,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 5,
+          "complete": 4,
+          "partial": 1,
+          "input": 650943,
+          "cached": 542857,
+          "output": 8931,
+          "priced": 5,
+          "micro_usd": 179884,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-23",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 23,
+          "complete": 22,
+          "partial": 1,
+          "input": 22512915,
+          "cached": 21730933,
+          "output": 85850,
+          "priced": 23,
+          "micro_usd": 18382230,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-24",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 2,
+          "complete": 2,
+          "partial": 0,
+          "input": 314943,
+          "cached": 264718,
+          "output": 9880,
+          "priced": 2,
+          "micro_usd": 338583,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-25",
+          "provider": "Claude 1",
+          "model": "claude-opus-5-6",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 8466181,
+          "cached": 8167153,
+          "output": 62805,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Antigravity 1",
+          "model": "gemini-4-neon",
+          "turns": 1,
+          "complete": 1,
+          "partial": 0,
+          "input": 738642,
+          "cached": 662559,
+          "output": 18806,
+          "priced": 1,
+          "micro_usd": 609723,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 48,
+          "complete": 48,
+          "partial": 0,
+          "input": 19789658,
+          "cached": 18039667,
+          "output": 149238,
+          "priced": 48,
+          "micro_usd": 3398162,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-26",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 247,
+          "complete": 246,
+          "partial": 1,
+          "input": 312798243,
+          "cached": 304568500,
+          "output": 1225974,
+          "priced": 247,
+          "micro_usd": 236704309,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 8,
+          "complete": 8,
+          "partial": 0,
+          "input": 3084502,
+          "cached": 2800419,
+          "output": 19248,
+          "priced": 8,
+          "micro_usd": 520344,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 165,
+          "complete": 165,
+          "partial": 0,
+          "input": 253025210,
+          "cached": 247752782,
+          "output": 755951,
+          "priced": 165,
+          "micro_usd": 171518576,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-27",
+          "provider": "OpenCode 1",
+          "model": "deepseek-v4.1-flash",
+          "turns": 1,
+          "complete": 0,
+          "partial": 0,
+          "input": 0,
+          "cached": 0,
+          "output": 0,
+          "priced": 0,
+          "micro_usd": 0,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-28",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 25,
+          "complete": 25,
+          "partial": 0,
+          "input": 8896858,
+          "cached": 8280507,
+          "output": 50663,
+          "priced": 25,
+          "micro_usd": 1283691,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-28",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 39,
+          "complete": 39,
+          "partial": 0,
+          "input": 20714911,
+          "cached": 19906438,
+          "output": 75035,
+          "priced": 39,
+          "micro_usd": 17431762,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-29",
+          "provider": "Codex 2",
+          "model": "gpt-6.1-terra",
+          "turns": 6,
+          "complete": 6,
+          "partial": 0,
+          "input": 2472462,
+          "cached": 2153612,
+          "output": 16918,
+          "priced": 6,
+          "micro_usd": 511121,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-29",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 107,
+          "complete": 107,
+          "partial": 0,
+          "input": 94566653,
+          "cached": 92185469,
+          "output": 366328,
+          "priced": 107,
+          "micro_usd": 70576782,
+          "codex_log": 0,
+          "pi_log": 0
+        },
+        {
+          "day": "2026-12-30",
+          "provider": "Codex 2",
+          "model": "gpt-6.3-astra",
+          "turns": 14,
+          "complete": 14,
+          "partial": 0,
+          "input": 16024701,
+          "cached": 15342420,
+          "output": 60050,
+          "priced": 14,
+          "micro_usd": 13997218,
+          "codex_log": 0,
+          "pi_log": 0
+        }
+      ]
+    }
+  },
+  "swarm_events": [
+    {
+      "type": "checkpoint",
+      "at": "2026-12-30T05:36:18Z",
+      "repo": "cl4uneck/pig-game-development",
+      "issue": null,
+      "pr": null,
+      "task_id": "M3-PR-SCOPE",
+      "actor": "o-e-lytvynskyi",
+      "machine": "o-mac",
+      "details": {
+        "scope": "local_only",
+        "reason": "blocked",
+        "pr_numbers": [
+          1511,
+          1518,
+          1520,
+          1522,
+          1524
+        ],
+        "flow_update": false
+      }
+    }
+  ],
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "needs-human-only",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-30T05:40:17.317137+00:00"
+}
