@@ -39,7 +39,6 @@ MACOS_PYTHON_DIRS = ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin")
 RUNNER_PATH = Path(__file__).resolve()
 # Import unittest before adding the PR tree to sys.path.
 RUN_PYTHON_SUITE = """
-import fnmatch
 import importlib
 import os
 import sys
@@ -68,12 +67,11 @@ class ModuleSuite(unittest.TestSuite):
 class GateLoader(unittest.TestLoader):
     def loadTestsFromModule(self, module, *, pattern=None):
         tests = super().loadTestsFromModule(module, pattern=pattern)
-        # Package hooks own recursion and may select a different pattern.
-        filename = getattr(module, "__file__", None)
-        if (pattern and filename and not hasattr(module, "__path__")
-                and fnmatch.fnmatch(Path(filename).name, pattern)):
-            return ModuleSuite(module.__name__.replace(".", "/") + ".py", tests)
-        return tests
+        # Packages may delegate discovery. unittest already filters files
+        # during discovery, and explicit module loads can omit the pattern.
+        if hasattr(module, "__path__"):
+            return tests
+        return ModuleSuite(module.__name__.replace(".", "/") + ".py", tests)
 
 if path.is_dir():
     loader = GateLoader() if full_gate else unittest.defaultTestLoader

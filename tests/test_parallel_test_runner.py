@@ -238,6 +238,45 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertEqual(report["results"][0]["tests_run"], 1)
 
+    def test_full_gate_checks_modules_explicitly_loaded_by_package(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/test_pass", PASSING_SUITE)
+        self.write_suite("nested/test_empty", "")
+        for hook in ("""
+            def load_tests(loader, tests, pattern):
+                from . import test_pass, test_empty
+                for module in (test_pass, test_empty):
+                    tests.addTest(loader.loadTestsFromModule(module))
+                return tests
+        """, """
+            def load_tests(loader, tests, pattern):
+                return loader.loadTestsFromNames(["nested.test_pass", "nested.test_empty"])
+        """):
+            with self.subTest(hook=hook):
+                self.write_suite("nested/__init__", hook)
+                code, report = self.run_cli("--full-gate")
+                self.assertEqual(code, 1, report)
+                self.assertEqual(report["failed_suites"], ["nested/"])
+                result, = report["results"]
+                self.assertEqual(result["tests_run"], 1)
+                self.assertIn("nested/test_empty.py ran 0 tests", result["failure_tail"])
+
+    def test_full_gate_allows_package_and_named_case_or_method(self):
+        (self.tests / "nested/sub").mkdir(parents=True)
+        self.write_suite("nested/sub/__init__", "")
+        self.write_suite("nested/sub/test_pass", PASSING_SUITE)
+        self.write_suite("nested/__init__", """
+            def load_tests(loader, tests, pattern):
+                return loader.loadTestsFromNames([
+                    "nested.sub",
+                    "nested.sub.test_pass.Suite",
+                    "nested.sub.test_pass.Suite.test_pass",
+                ])
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 2)
+
     def test_package_load_tests_controls_discovery_and_pattern(self):
         (self.tests / "game_tools").mkdir()
         self.write_suite("game_tools/__init__", """
