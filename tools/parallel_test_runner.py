@@ -40,10 +40,12 @@ RUNNER_PATH = Path(__file__).resolve()
 # Import unittest before adding the PR tree to sys.path.
 RUN_PYTHON_SUITE = """
 import importlib
+import os
 import sys
 import unittest
 from pathlib import Path
 
+count_path = Path(os.environ.pop("PIG_TESTS_RUN_FILE"))
 path, test_dir = map(Path, sys.argv[1:3])
 pattern = sys.argv[3]
 sys.path[:0] = [str(test_dir), str(test_dir.parent)]
@@ -56,11 +58,14 @@ else:
         module = importlib.import_module(path.stem)
     except unittest.SkipTest as exc:
         print(f"Skipped {path.name}: {exc}")
-        sys.exit(0)
-    if Path(module.__file__).resolve() != path.resolve():
-        raise ImportError(f"Expected {path}, imported {module.__file__}")
-    suite = unittest.defaultTestLoader.loadTestsFromModule(module, pattern=pattern)
-sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful())
+        suite = unittest.TestSuite()
+    else:
+        if Path(module.__file__).resolve() != path.resolve():
+            raise ImportError(f"Expected {path}, imported {module.__file__}")
+        suite = unittest.defaultTestLoader.loadTestsFromModule(module, pattern=pattern)
+result = unittest.TextTestRunner().run(suite)
+count_path.write_text(str(result.testsRun), encoding="ascii")
+sys.exit(not result.wasSuccessful())
 """
 
 # Classification only. Discovery always supplies the complete list of suites.
@@ -144,6 +149,7 @@ def discover_python_suites(test_dir: Path) -> list[dict]:
         suites.append(
             {
                 "name": name,
+                "unittest": True,
                 "command": [
                     # -I ignores PYTHONUTF8. Match the parent's decoding of CLI output.
                     sys.executable, "-I", "-B", "-X", f"utf8={sys.flags.utf8_mode}", "-c", RUN_PYTHON_SUITE,
@@ -239,6 +245,7 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     cwd = suite.get("cwd") or os.getcwd()
     start = time.monotonic()
     prefix_name = re.sub(r"[^\w.-]", "_", name)[:80]
+    tests_run = None
     try:
         temp_dir = tempfile.mkdtemp(prefix=f"pig-test-{prefix_name}-")
         try:
@@ -254,6 +261,10 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
                 PYTHONDONTWRITEBYTECODE="1",
                 PIG_SESSION_LOG=str(session_log),
             )
+            # Read unittest's count separately from arbitrary test output.
+            count_path = Path(temp_dir) / "tests_run" if suite.get("unittest") else None
+            if count_path:
+                env["PIG_TESTS_RUN_FILE"] = str(count_path)
             proc = subprocess.run(
                 cmd,
                 cwd=cwd,
@@ -264,6 +275,11 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
                 errors="replace",
                 timeout=timeout_sec,
             )
+            if count_path and count_path.is_file():
+                count = count_path.read_text(encoding="ascii")
+                if not count.isdecimal():
+                    raise ValueError("Invalid unittest count")
+                tests_run = int(count)
         finally:
             _rmtree_force(temp_dir)
         returncode = proc.returncode
@@ -272,11 +288,12 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     except subprocess.TimeoutExpired:
         returncode = 124
         tail = f"TIMEOUT after {timeout_sec}s"
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         returncode = 1
         tail = f"Suite execution error: {exc}"
     return {
         "name": name,
+        "tests_run": tests_run,
         "passed": returncode == 0,
         "returncode": returncode,
         "duration_sec": round(time.monotonic() - start, 3),
@@ -284,7 +301,7 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
     }
 
 
-def run_suites_parallel(suites: list[dict], workers: int, timeout_sec: int) -> dict:
+def run_suites_parallel(suites: list[dict], workers: int, timeout_sec: int, *, full_gate: bool = False) -> dict:
     wall_start = time.monotonic()
     results: list[dict] = []
     parallel = [suite for suite in suites if suite.get("isolation", "parallel") == "parallel"]
@@ -302,11 +319,18 @@ def run_suites_parallel(suites: list[dict], workers: int, timeout_sec: int) -> d
         except OSError as exc:
             results.append({
                 "name": suite["name"],
+                "tests_run": None,
                 "passed": False,
                 "returncode": 124 if isinstance(exc, TimeoutError) else 1,
                 "duration_sec": 0,
                 "failure_tail": str(exc),
             })
+
+    if full_gate:
+        for result in results:
+            if result["passed"] and not result["tests_run"]:
+                reason = "missing unittest result" if result["tests_run"] is None else "ran 0 tests"
+                result.update(passed=False, returncode=1, failure_tail=f"Full gate: {reason}")
 
     results.sort(key=lambda r: r["name"])
     wall_sec = round(time.monotonic() - wall_start, 3)
@@ -488,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=300, help="Per-suite timeout in seconds.")
     parser.add_argument("--json-out", help="Optional path to save full JSON report.")
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--full-gate", action="store_true", help="Run all discovered suites (full check before merging a PR).")
+    selection.add_argument("--full-gate", action="store_true", help="Run all discovered suites and fail if any runs 0 tests.")
     selection.add_argument("--only", help="Comma-separated suite names to run.")
     selection.add_argument("--rerun-failed", type=Path, help="Run failed suites from a JSON report.")
     selection.add_argument("--changed-files", help="Comma-separated changed paths from the repo root.")
@@ -531,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.changed_files is not None:
         suites = select_affected_suites(suites, [file.strip() for file in args.changed_files.split(",")], test_dir)
 
-    report = run_suites_parallel(suites, args.workers, args.timeout)
+    report = run_suites_parallel(suites, args.workers, args.timeout, full_gate=args.full_gate)
     try:
         root = Path(__file__).resolve().parent.parent
         if test_dir == root / "tests" and (root / ".git").exists():

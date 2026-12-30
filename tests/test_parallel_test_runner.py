@@ -196,7 +196,7 @@ class ParallelTestRunnerTests(unittest.TestCase):
 
     def test_discovery_includes_unknown_files_and_nested_packages(self):
         self.write_suite("test_unknown", PASSING_SUITE)
-        self.write_suite("testlegacy", """
+        self.write_suite("testlegacy", PASSING_SUITE + """
             def load_tests(loader, tests, pattern):
                 assert pattern == "test*.py"
                 return tests
@@ -271,6 +271,82 @@ class ParallelTestRunnerTests(unittest.TestCase):
             with self.subTest(flag=flag), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 self.run_cli("--full-gate", flag, "unused")
             self.assertEqual(error.exception.code, 2)
+
+    def test_full_gate_rejects_empty_module_and_reports_count(self):
+        self.write_suite("test_empty", "")
+        self.write_suite("test_passes", PASSING_SUITE)
+        report_path = self.root / "report.json"
+        code, report = self.run_cli("--full-gate", "--json-out", str(report_path))
+        self.assertEqual(code, 1, report)
+        self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), report)
+        self.assertEqual(report["failed_suites"], ["test_empty"])
+        self.assertEqual((report["suites_failed"], report["suites_passed"]), (1, 1))
+        empty, passing = report["results"]
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["returncode"], 1)
+        self.assertEqual(empty["tests_run"], 0)
+        self.assertIn("0 tests", empty["failure_tail"])
+        self.assertEqual(passing["tests_run"], 1)
+
+        code, report = self.run_cli("--only", "test_empty")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 0)
+
+    def test_full_gate_counts_passing_skipped_and_subtests_like_unittest(self):
+        self.write_suite("test_passes", PASSING_SUITE)
+        self.write_suite("test_skipped", """
+            import unittest
+            @unittest.skip("not supported")
+            class Suite(unittest.TestCase):
+                def test_skip(self): pass
+        """)
+        self.write_suite("test_subtests", """
+            import unittest
+            class Suite(unittest.TestCase):
+                def test_values(self):
+                    for n in range(3):
+                        with self.subTest(n=n):
+                            self.assertGreaterEqual(n, 0)
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["failed_suites"], [])
+        self.assertEqual([r["tests_run"] for r in report["results"]], [1, 1, 1])
+
+    def test_full_gate_rejects_import_skip_and_early_success_without_result(self):
+        self.write_suite("test_skip", "import unittest\nraise unittest.SkipTest('unavailable')\n")
+        self.write_suite("test_exit", "raise SystemExit(0)\n")
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["test_exit", "test_skip"])
+        early_exit, skipped = report["results"]
+        self.assertIsNone(early_exit["tests_run"])
+        self.assertIn("missing", early_exit["failure_tail"].lower())
+        self.assertEqual(skipped["tests_run"], 0)
+
+    def test_full_gate_preserves_errors_before_first_test(self):
+        self.write_suite("test_import", "raise ImportError('broken import')\n")
+        self.write_suite("test_setup", """
+            import unittest
+            def setUpModule():
+                raise RuntimeError("broken setup")
+            class Suite(unittest.TestCase):
+                def test_unreachable(self): pass
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["test_import", "test_setup"])
+        import_error, setup_error = report["results"]
+        self.assertIsNone(import_error["tests_run"])
+        self.assertIn("broken import", import_error["failure_tail"])
+        self.assertEqual(setup_error["tests_run"], 0)
+        self.assertIn("broken setup", setup_error["failure_tail"])
+
+    def test_ci_runs_full_gate_on_tests_directory(self):
+        workflow = Path(runner.__file__).resolve().parents[1] / ".github/workflows/checks.yml"
+        self.assertRegex(workflow.read_text(encoding="utf-8"),
+                         r"(?m)^ +run: python3 tools/parallel_test_runner\.py "
+                         r"--full-gate --tests-dir tests(?: --workers \d+)? *$")
 
     def test_full_gate_rejects_a_missing_result(self):
         self.write_suite("test_missing", PASSING_SUITE)
