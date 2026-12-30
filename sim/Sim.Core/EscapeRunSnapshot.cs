@@ -14,6 +14,7 @@ namespace Sim.Core
     public sealed class EscapeRunSnapshot
     {
         public const string SectionKey = "escape.run.v1";
+        private const string PositionKey = "escape.rng.v1";
 
         private const byte FormatVersion = 1;
         private const int HeaderSize = 4 + 1;
@@ -60,6 +61,17 @@ namespace Sim.Core
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
             world.SetPrivateState(SectionKey, CanonicalBytes());
+            if (_committedAttemptIds.Length == 0 || world.Rng == null)
+            {
+                world.RemovePrivateState(PositionKey);
+                return;
+            }
+
+            // Bind the accepted history to its exact stream position, including any prior draws.
+            Span<byte> position = stackalloc byte[sizeof(ulong)];
+            BinaryPrimitives.WriteUInt64LittleEndian(position,
+                world.Rng.Get(RunScoringCalculator.DefaultEscapeStreamName).State);
+            world.SetPrivateState(PositionKey, position);
         }
 
         /// <summary>Reads the section back; missing, truncated or non-canonical data throws <see cref="FormatException"/>.</summary>
@@ -79,8 +91,13 @@ namespace Sim.Core
         /// cannot replace the live world or advance its RNG. Bind a fresh commit only on success.
         /// </summary>
         public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
-            SaveEnvelope envelope, SimWorldState world)
+            SaveEnvelope envelope, SimWorldState world) => RestoreRunSave(envelope, world, ScoringConfig.Default);
+
+        /// <summary>Use the run's scoring configuration when it permits one-roll deaths before stage four.</summary>
+        public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
+            SaveEnvelope envelope, SimWorldState world, ScoringConfig scoring)
         {
+            if (scoring == null) throw new ArgumentNullException(nameof(scoring));
             if (world == null) throw new ArgumentNullException(nameof(world));
             if (world.Rng == null)
                 throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
@@ -103,25 +120,47 @@ namespace Sim.Core
                     SaveErrorCode.InvariantViolation, error.Message);
             }
 
-            if (!run.HasEnoughEscapeDraws(streams))
+            if (!run.MatchesEscapeStream(snapshot, streams, scoring))
                 return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(
-                    SaveErrorCode.InvariantViolation, "Escape RNG precedes the saved attempts.");
+                    SaveErrorCode.InvariantViolation, "Escape RNG does not match the saved attempts.");
 
             world.Apply(snapshot);
             return SaveOperationResult<(string, EscapeRunSnapshot)>.Success((result.Value, run));
         }
 
-        private bool HasEnoughEscapeDraws(RngStreams streams)
+        private bool MatchesEscapeStream(SimSnapshot snapshot, RngStreams streams, ScoringConfig scoring)
         {
-            // Each accepted crossing draws once, and every Returned draws a second time.
-            // Death may take one or two draws and the stream may already have advanced.
-            // Reject only the impossible prefix, walking a separate generator from the seed.
-            long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
-            if (minimum == 0) return true;
-
+            if (_committedAttemptIds.Length == 0) return true;
             const string name = RunScoringCalculator.DefaultEscapeStreamName;
             ulong savedState = streams.Get(name).State;
-            var probe = RngStreams.Create(streams.RunSeed, name);
+            foreach (var section in snapshot.PrivateState)
+            {
+                if (section.Key != PositionKey) continue;
+                if (section.Data.Length != sizeof(ulong) ||
+                    BinaryPrimitives.ReadUInt64LittleEndian(section.Data.Span) != savedState) return false;
+                return HasRequiredDraws(streams.RunSeed, savedState, scoring);
+            }
+            // A legacy history without a position cannot prove that no roll was lost.
+            return false;
+        }
+
+        private bool HasRequiredDraws(ulong seed, ulong savedState, ScoringConfig scoring)
+        {
+            // StoreIn can also be given an already mismatched world. Each return took two
+            // rolls. So did every death until a stage with guaranteed death on failure.
+            long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
+            bool oneRollDeathPossible = false;
+            for (int stage = 1; stage <= Flow.Stage; stage++)
+                oneRollDeathPossible |= RunScoringCalculator.IsDeathCertainOnFailure(stage, scoring.GetFailDeathProb(stage));
+            if (!oneRollDeathPossible)
+            {
+                // A solo escape ends attempts. Closing or abandoning can interrupt that ending.
+                bool possibleEscape = !Flow.GroupEnding && (Flow.State == RunFlowState.Ending ||
+                    Flow.State == RunFlowState.RunEnded || Flow.State == RunFlowState.SessionClosed);
+                minimum = Math.Max(minimum, 2L * _committedAttemptIds.Length - (possibleEscape ? 1 : 0));
+            }
+
+            var probe = RngStreams.Create(seed, RunScoringCalculator.DefaultEscapeStreamName);
             for (long i = 0; i < minimum; i++)
             {
                 if (probe.State == savedState) return false;

@@ -22,6 +22,7 @@ public sealed class EscapeRunSnapshotTests
     [InlineData(4UL, 1, EscapeAttemptOutcome.Returned)]
     [InlineData(2UL, 0, EscapeAttemptOutcome.Escaped)]
     [InlineData(1UL, 0, EscapeAttemptOutcome.Died)]
+    [InlineData(3UL, 1, EscapeAttemptOutcome.Died)]
     public void RejectsTooFewEscapeDrawsBeforeApplyingSave(ulong seed, int draws, EscapeAttemptOutcome outcome)
     {
         var source = NewWorld(seed);
@@ -37,6 +38,95 @@ public sealed class EscapeRunSnapshotTests
         var live = NewWorld(seed);
         live.Rng!.Get("herd").NextUInt();
         AssertRejectedWithoutMutation(mismatched, live);
+    }
+
+    [Fact]
+    public void TwoDrawDeathRejectsOneDrawRollbackAndRestoresExactNextAttempt()
+    {
+        const ulong seed = 3;
+        var world = NewWorld(seed);
+        var commit = new EscapeAttemptCommit(world.Rng!, _scoring);
+        var first = commit.Commit(StartDay(), 101);
+        Assert.Equal(EscapeAttemptOutcome.Died, first.Attempt?.Outcome);
+        Assert.NotNull(first.Attempt?.FailRoll);
+        Assert.Equal(0, first.Snapshot.Wariness);
+
+        var probe = new RngStreams(seed);
+        var escape = probe.Get(RunScoringCalculator.DefaultEscapeStreamName);
+        escape.NextFloat01();
+        byte[] afterOneDraw = probe.ExportState();
+        escape.NextFloat01();
+        Assert.Equal(probe.ExportState(), world.Rng!.ExportState());
+
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+        var valid = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var live = NewWorld(seed);
+        var loaded = EscapeRunSnapshot.RestoreRunSave(valid, live);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(world.Capture().ComputeWorldHash(), live.Capture().ComputeWorldHash());
+        Assert.Equal(first.Snapshot.Serialize(), loaded.Value.Run.Flow.Serialize());
+
+        var rolledBack = NewWorld(seed);
+        rolledBack.Apply(world.Capture());
+        rolledBack.Rng!.RestoreState(afterOneDraw);
+        AssertRejectedWithoutMutation(rolledBack, NewWorld(seed));
+        Assert.Equal(EscapeAttemptOutcome.Escaped,
+            _scoring.ResolveEscapeAttempt(1, 0, rolledBack.Rng).Outcome);
+
+        var restored = EscapeAttemptCommit.Restore(live, loaded.Value.Run, _scoring);
+        var next = commit.Commit(Apply(first.Snapshot, RunFlowInput.DeathResolved()), 102);
+        var resumed = restored.Commit(Apply(loaded.Value.Run.Flow, RunFlowInput.DeathResolved()), 102);
+        Assert.Equal(EscapeAttemptOutcome.Died, next.Attempt?.Outcome);
+        Assert.Equal(next.Attempt, resumed.Attempt);
+        Assert.Equal(next.Snapshot.Serialize(), resumed.Snapshot.Serialize());
+        Assert.Equal(world.Rng.ExportState(), live.Rng!.ExportState());
+    }
+
+    [Fact]
+    public void MissingOrTruncatedPositionCannotBypassValidation()
+    {
+        var world = NewWorld();
+        var commit = new EscapeAttemptCommit(world.Rng!);
+        var first = commit.Commit(StartDay(), 101);
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+        Assert.True(world.RemovePrivateState("escape.rng.v1"));
+        AssertRejectedWithoutMutation(world, NewWorld());
+        world.SetPrivateState("escape.rng.v1", new byte[7]);
+        AssertRejectedWithoutMutation(world, NewWorld());
+    }
+
+    [Fact]
+    public void GuaranteedDeathUsesOneDrawAndRestoresWithTheRunsScoringConfig()
+    {
+        var config = new ScoringConfig(failDeathProbs: new[] { 1.0, 1.0, 1.0, 1.0 });
+        var world = NewWorld(seed: 3);
+        var commit = new EscapeAttemptCommit(world.Rng!, new RunScoringCalculator(config));
+        var first = commit.Commit(StartDay(), 101);
+        Assert.Equal(EscapeAttemptOutcome.Died, first.Attempt?.Outcome);
+        Assert.Null(first.Attempt?.FailRoll);
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+
+        var valid = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var live = NewWorld(seed: 3);
+        var loaded = EscapeRunSnapshot.RestoreRunSave(valid, live, config);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(world.Capture().ComputeWorldHash(), live.Capture().ComputeWorldHash());
+    }
+
+    [Fact]
+    public void EscapePositionIncludesDrawsBeforeTheFirstAttempt()
+    {
+        var world = NewWorld();
+        var stream = world.Rng!.Get(RunScoringCalculator.DefaultEscapeStreamName);
+        for (int i = 0; i < 3; i++) stream.NextUInt();
+        byte[] beforeAttempt = world.Rng.ExportState();
+        var commit = new EscapeAttemptCommit(world.Rng);
+        var first = commit.Commit(StartDay(), 101);
+        new EscapeRunSnapshot(first.Snapshot, commit.CommittedAttemptIds).StoreIn(world);
+
+        // Even three draws are above the minimum for one attempt.
+        world.Rng.RestoreState(beforeAttempt);
+        AssertRejectedWithoutMutation(world, NewWorld());
     }
 
     [Fact]
