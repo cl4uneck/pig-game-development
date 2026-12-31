@@ -409,9 +409,9 @@ class CaptureVerifySanitizeTests(unittest.TestCase):
         self.assertTrue(ver["ok"], ver["errors"])
         # Sanitize strips local paths and usernames, and passes strict --require-sanitized verification.
         san_dir = self.root / "sanitized"
-        count = ve.sanitize_bundle(self.report_dir, san_dir, extra_names=["serafym_fpv"])
+        count = ve.sanitize_bundle(self.report_dir, san_dir, extra_names=["alice_dev"])
         self.assertEqual(count, 3)
-        san_ver = ve.verify_report(san_dir, expected_head=self.HEAD, require_sanitized=True, extra_names=["serafym_fpv"])
+        san_ver = ve.verify_report(san_dir, expected_head=self.HEAD, require_sanitized=True, extra_names=["alice_dev"])
         self.assertTrue(san_ver["ok"], san_ver["errors"])
         san_report = json.loads((san_dir / ve.REPORT_NAME).read_text(encoding="utf-8"))
         self.assertEqual(san_report["shots"][0]["path"], "frames/hero.png")
