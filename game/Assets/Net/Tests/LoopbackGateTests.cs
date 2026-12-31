@@ -79,8 +79,10 @@ namespace Pig.Net.Tests
             var args = new[] { "--role", "client", "--connect", "127.0.0.1:7901", "--lobby-key", "fixture" };
             Assert.That(new LoopbackTestApi(args).Port, Is.EqualTo(7901));
             _host = LoopbackTestApi.StartFromArguments("--role", "host", "--port", "0", "--lobby-key", "fixture");
+            Assert.That(_host, Is.Not.Null);
             args[3] = $"127.0.0.1:{_host.Port}";
             _guest = LoopbackTestApi.StartFromArguments(args);
+            Assert.That(_guest, Is.Not.Null);
             yield return Until(() => _guest.ControllerPeerId != 0 && _guest.LatestSnapshot != null);
             Assert.That(_guest.ControllerPeerId, Is.EqualTo(_host.ControllerPeerId));
         }

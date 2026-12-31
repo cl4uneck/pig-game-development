@@ -62,6 +62,8 @@ namespace Pig.Net
 
         public static LoopbackPeer StartFromArguments(params string[] args)
         {
+            // LoopbackJournalEntry owns startup and validation for test sessions.
+            if (Array.IndexOf(args, "--test-session") >= 0) return null;
             int role = Array.IndexOf(args, "--role");
             if (role < 0 || Array.IndexOf(args, "--lobby-key") < 0) return null;
             var api = new LoopbackTestApi(args);
