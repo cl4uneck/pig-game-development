@@ -45,8 +45,10 @@ namespace Pig.UI.M3
         public const string VoteOpenKey = "a11y.sub.sfx.vote.open";
         public const string VoteResultKey = "a11y.sub.sfx.vote.result.res";
 
-        /// <summary>Default hold duration matching game/Assets/Audio/stub-m2.json (vote.result.res uses 2.5 s).</summary>
+        /// <summary>Default hold duration matching game/Assets/Audio/stub-m2.json (worker.alarm and vote.result.res use 2.5 s per ZR-20.7).</summary>
         public const double DisplaySeconds = 2.0;
+        /// <summary>Hold duration for worker.alarm (ZR-20.7 / Sim.Core.CaptionBandScheduler.AlarmHoldMs).</summary>
+        public const double AlarmHoldSeconds = 2.5;
         /// <summary>Default dedupe window matching game/Assets/Audio/stub-m2.json (vote.* use 0 s).</summary>
         public const double DedupSeconds = 3.0;
         /// <summary>Maximum wait for a queued normal-priority caption while a high-priority caption owns the band (ZR-20.7).</summary>
@@ -71,12 +73,13 @@ namespace Pig.UI.M3
         };
 
         /// <summary>
-        /// Built-in defaults mirrored from game/Assets/Audio/stub-m2.json.
+        /// Built-in defaults aligned with ZR-20.7, Sim.Core.CaptionBandScheduler, and game/Assets/Audio/stub-m2.json.
+        /// worker.alarm holds for 2.5 s per ZR-20.7 / CaptionBandScheduler.AlarmHoldMs; stub-m2.json follow-up is tracked outside game/Assets/UI/**.
         /// feeding.signal is intentionally absent (not approved for gameplay_critical).
         /// </summary>
         static readonly Dictionary<string, M3CaptionRule> DefaultRules = new Dictionary<string, M3CaptionRule>
         {
-            { WorkerAlarmKey, new M3CaptionRule(WorkerAlarmKey, M3CaptionPriority.High, 3.0, 2.0, false) },
+            { WorkerAlarmKey, new M3CaptionRule(WorkerAlarmKey, M3CaptionPriority.High, 3.0, AlarmHoldSeconds, false) },
             { VoteOpenKey, new M3CaptionRule(VoteOpenKey, M3CaptionPriority.High, 0.0, 2.0, false) },
             { VoteResultKey, new M3CaptionRule(VoteResultKey, M3CaptionPriority.High, 0.0, 2.5, false) },
             { WorkerNearKey, new M3CaptionRule(WorkerNearKey, M3CaptionPriority.Normal, 3.0, 2.0, true) },
@@ -99,13 +102,22 @@ namespace Pig.UI.M3
         readonly Dictionary<string, double> _lastShown = new Dictionary<string, double>();
         readonly List<PendingCaption> _queue = new List<PendingCaption>();
 
+        bool _enabled = true;
         string _currentKey;
         M3CaptionRule _currentRule;
         double _shownAt = double.NegativeInfinity;
         double _expiresAt = double.NegativeInfinity;
         int _seq;
 
-        public bool Enabled { get; set; } = true;
+        public bool Enabled
+        {
+            get => _enabled;
+            set
+            {
+                _enabled = value;
+                if (!value) Clear();
+            }
+        }
         public bool IsShowing { get; private set; }
         public string CurrentKey => _currentKey;
         public M3Direction4? CurrentDirection { get; private set; }
@@ -293,6 +305,11 @@ namespace Pig.UI.M3
 
         public void Tick()
         {
+            if (!_enabled)
+            {
+                Clear();
+                return;
+            }
             AdvancePast(_clock());
         }
 
@@ -305,6 +322,11 @@ namespace Pig.UI.M3
 
         void AdvancePast(double now)
         {
+            if (!_enabled)
+            {
+                Clear();
+                return;
+            }
             while (true)
             {
                 int expiryIndex = -1;
@@ -341,6 +363,11 @@ namespace Pig.UI.M3
 
         void DrainAt(double showTime)
         {
+            if (!_enabled)
+            {
+                Clear();
+                return;
+            }
             int bestIndex = -1;
             long bestRank = long.MaxValue;
             for (int i = 0; i < _queue.Count; i++)

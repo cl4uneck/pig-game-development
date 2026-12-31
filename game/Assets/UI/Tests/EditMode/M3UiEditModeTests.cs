@@ -140,7 +140,10 @@ namespace Pig.UI.M3.Tests
                 Assert.IsTrue(M3SoundCaptionsController.TryGetDefaultRule(kv.Key, out var builtIn), kv.Key);
                 Assert.AreEqual(kv.Value.Priority, builtIn.Priority, kv.Key + " priority");
                 Assert.AreEqual(kv.Value.DedupeSeconds, builtIn.DedupeSeconds, 1e-6, kv.Key + " dedupe");
-                Assert.AreEqual(kv.Value.HoldSeconds, builtIn.HoldSeconds, 1e-6, kv.Key + " hold");
+                if (kv.Key == M3SoundCaptionsController.WorkerAlarmKey)
+                    Assert.AreEqual(M3SoundCaptionsController.AlarmHoldSeconds, builtIn.HoldSeconds, 1e-6, kv.Key + " hold (ZR-20.7)");
+                else
+                    Assert.AreEqual(kv.Value.HoldSeconds, builtIn.HoldSeconds, 1e-6, kv.Key + " hold");
                 Assert.AreEqual(kv.Value.UsesDirection, builtIn.UsesDirection, kv.Key + " direction");
             }
             Assert.IsFalse(bankRules.ContainsKey("a11y.sub.sfx.feeding.signal"));
@@ -166,7 +169,7 @@ namespace Pig.UI.M3.Tests
             Assert.IsTrue(c.IsShowing);
             Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
             Assert.AreEqual("alarm", c.CurrentIconKind);
-            _now += 2.0 + 0.05;                                                             // alarm hold (2.0s) expires -> stale normal dropped
+            _now += 2.5 + 0.05;                                                             // alarm hold (2.5s) expires -> stale normal dropped
             c.Tick();
             Assert.IsFalse(c.IsShowing);
             Assert.IsTrue(c.Post(M3SoundCaptionsController.VoteOpenKey));
@@ -176,21 +179,23 @@ namespace Pig.UI.M3.Tests
         public void RepeatingAlarmEverySecond_ReappearsAfterDedupeWindow_InsteadOfStarving()
         {
             var c = Make(out _);
-            Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 100, shown (_lastShown = 100, expires 102)
+            Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 100, shown (_lastShown = 100, expires 102.5)
             _now += 1.0;
             Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 101, dedup (must not refresh _lastShown)
             _now += 1.0;
-            Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerAlarmKey));               // t = 102, expired; inside 3s dedupe from 100
+            Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 102, still active within 2.5s hold (dedup)
+            _now += 0.6;
+            Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerAlarmKey));               // t = 102.6, expired; inside 3s dedupe from 100
             Assert.IsFalse(c.IsShowing);
-            _now += 1.0;                                                                    // t = 103 (>= 100 + 3.0)
+            _now += 0.4;                                                                    // t = 103 (>= 100 + 3.0)
             Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // must reappear!
             Assert.IsTrue(c.IsShowing);
             Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
             _now += 1.0;
             Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 104, dedup
-            _now += 1.0;
-            Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerAlarmKey));               // t = 105, expired; inside 3s dedupe from 103
-            _now += 1.0;
+            _now += 1.6;
+            Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerAlarmKey));               // t = 105.6, expired; inside 3s dedupe from 103
+            _now += 0.4;
             Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));                // t = 106, reappears again!
             Assert.IsTrue(c.IsShowing);
         }
@@ -222,22 +227,27 @@ namespace Pig.UI.M3.Tests
             Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerNearKey, M3Direction8.E));// queued (normal, deadline 100.6)
             Assert.AreEqual(3, c.QueuedCount);
 
-            _now += 2.0;                                                                    // t = 102.1: vote.open ended at 102.0; alarm runs 102..104
+            _now += 2.0;                                                                    // t = 102.1: vote.open ended at 102.0; alarm runs 102..104.5
             c.Tick();
             Assert.IsTrue(c.IsShowing);
             Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
 
-            _now += 2.0;                                                                    // t = 104.1: alarm ended at 104.0; vote.result runs 104..106.5
+            _now += 2.0;                                                                    // t = 104.1: alarm hold is 2.5s (still active until 104.5)
+            c.Tick();
+            Assert.IsTrue(c.IsShowing);
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
+
+            _now += 0.5;                                                                    // t = 104.6: alarm ended at 104.5; vote.result runs 104.5..107.0
             c.Tick();
             Assert.IsTrue(c.IsShowing);
             Assert.AreEqual(M3SoundCaptionsController.VoteResultKey, c.CurrentKey);
             Assert.AreEqual(M3VoteOutcome.Passed, c.CurrentVoteOutcome);
             Assert.AreEqual("vote-passed", c.CurrentIconKind);
 
-            _now += 2.0;                                                                    // t = 106.1: vote.result hold is 2.5s (ends 106.5)
+            _now += 2.0;                                                                    // t = 106.6: vote.result hold is 2.5s (ends 107.0)
             c.Tick();
             Assert.IsTrue(c.IsShowing);
-            _now += 0.5;                                                                    // t = 106.6: expired; stale worker.near was dropped
+            _now += 0.5;                                                                    // t = 107.1: expired; stale worker.near was dropped
             c.Tick();
             Assert.IsFalse(c.IsShowing);
             Assert.AreEqual(0, c.QueuedCount);
@@ -302,6 +312,9 @@ namespace Pig.UI.M3.Tests
             Assert.IsFalse(c.Post(M3SoundCaptionsController.VoteResultKey, voteOutcome: M3VoteOutcome.Rejected));
             _now += 2.1;
             c.Tick();
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
+            _now += 0.5;
+            c.Tick();
             Assert.AreEqual(M3SoundCaptionsController.VoteResultKey, c.CurrentKey);
             Assert.AreEqual(M3VoteOutcome.Rejected, c.CurrentVoteOutcome);
             Assert.AreEqual("vote-rejected", c.CurrentIconKind);
@@ -317,6 +330,68 @@ namespace Pig.UI.M3.Tests
             c.Clear();
             Assert.IsTrue(c.Post(M3SoundCaptionsController.VoteOpenKey));
             Assert.IsTrue(c.IsShowing);
+        }
+
+        [Test]
+        public void DisablingCaptions_ClearsActiveAndQueued_AndDoesNotShowAfterReenable()
+        {
+            var c = Make(out _);
+            Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));
+            Assert.IsFalse(c.Post(M3SoundCaptionsController.VoteOpenKey));
+            Assert.AreEqual(1, c.QueuedCount);
+
+            c.Enabled = false;
+            Assert.IsFalse(c.IsShowing);
+            Assert.AreEqual(0, c.QueuedCount);
+            Assert.IsNull(c.CurrentKey);
+            Assert.IsTrue(c.Bar.ClassListContains(M3ScreenController.HiddenClass));
+
+            _now += 2.1;
+            c.Tick();
+            Assert.IsFalse(c.IsShowing);
+            Assert.AreEqual(0, c.QueuedCount);
+            Assert.IsNull(c.CurrentKey);
+
+            _now += 0.5;
+            c.Tick();
+            Assert.IsFalse(c.IsShowing);
+            Assert.AreEqual(0, c.QueuedCount);
+            Assert.IsNull(c.CurrentKey);
+
+            c.Enabled = true;
+            c.Tick();
+            Assert.IsFalse(c.IsShowing);
+            Assert.AreEqual(0, c.QueuedCount);
+            Assert.IsNull(c.CurrentKey);
+        }
+
+        [Test]
+        public void WorkerAlarm_Holds2500ms_SoWorkerNearAt1700msExpiresBeforeBandFrees()
+        {
+            var c = Make(out _);
+            _now = 0.0;
+            Assert.IsTrue(c.Post(M3SoundCaptionsController.WorkerAlarmKey));
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
+
+            _now = 1.7;
+            Assert.IsFalse(c.Post(M3SoundCaptionsController.WorkerNearKey, M3Direction8.W));
+            Assert.AreEqual(1, c.QueuedCount);
+
+            _now = 2.0;
+            c.Tick();
+            Assert.IsTrue(c.IsShowing);
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
+
+            _now = 2.2;
+            c.Tick();
+            Assert.IsTrue(c.IsShowing);
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, c.CurrentKey);
+
+            _now = 2.5;
+            c.Tick();
+            Assert.IsFalse(c.IsShowing);
+            Assert.IsNull(c.CurrentKey);
+            Assert.AreEqual(0, c.QueuedCount);
         }
     }
 }

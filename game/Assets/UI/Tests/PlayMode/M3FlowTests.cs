@@ -192,6 +192,9 @@ namespace Pig.UI.M3.Tests
             Assert.IsFalse(cap.Post(M3SoundCaptionsController.VoteOpenKey)); // high queues behind active alarm (not lost)
             now += 2.1; cap.Tick();
             Assert.IsTrue(M3ScreenController.IsVisible(cap.Bar));
+            Assert.AreEqual(M3SoundCaptionsController.WorkerAlarmKey, cap.CurrentKey); // alarm hold is 2.5s (ZR-20.7)
+            now += 0.5; cap.Tick();
+            Assert.IsTrue(M3ScreenController.IsVisible(cap.Bar));
             Assert.AreEqual(M3SoundCaptionsController.VoteOpenKey, cap.CurrentKey);
             Assert.AreEqual("[Vote started]", tree.Q<Label>("caption-text").text);
             now += 2.1; cap.Tick();
