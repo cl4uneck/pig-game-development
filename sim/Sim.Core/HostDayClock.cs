@@ -189,13 +189,6 @@ namespace Sim.Core
             return step;
         }
 
-        internal string? GetLockedForkBranch(int generation, int stage, string forkId)
-        {
-            var locked = Flow.StageForkLock;
-            if (!locked.HasValue || Flow.Generation != generation || Flow.Stage != stage) return null;
-            return string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal) ? locked.Value.BranchId : null;
-        }
-
         internal void LockForkBranch(int generation, int stage, string forkId, string branchId)
         {
             if (generation != Flow.Generation || stage != Flow.Stage)
@@ -206,8 +199,10 @@ namespace Sim.Core
                 throw new ArgumentException("Branch id must not be empty.", nameof(branchId));
 
             var locked = Flow.StageForkLock;
-            if (locked.HasValue && string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal))
+            if (locked.HasValue)
             {
+                if (!string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Stage already has a locked fork '{locked.Value.ForkId}'.");
                 if (!string.Equals(locked.Value.BranchId, branchId, StringComparison.Ordinal))
                     throw new InvalidOperationException($"Fork '{forkId}' is already locked to '{locked.Value.BranchId}'.");
                 return;

@@ -127,13 +127,20 @@ namespace Sim.Core
         private RunFlowStep ApplyFlow(RunFlowSnapshot flow, RunFlowInput input) =>
             _host != null ? _host.Apply(input) : RunFlow.Apply(flow, input);
 
-        private bool SyncFlow(RunFlowSnapshot flow, out bool externalDeparture)
+        private bool SyncFlow(ref RunFlowSnapshot flow, out bool externalDeparture)
         {
             externalDeparture = false;
-            if (_host == null)
-                _flow = flow;
-
             SyncStageForkLock(flow);
+            if (_host == null)
+            {
+                if (_fork.IsLocked && !flow.StageForkLock.HasValue &&
+                    flow.Generation == _generation && flow.Stage == _stage)
+                {
+                    flow = flow.WithForkLock(ForkId, _fork.LockedBranchId);
+                }
+                _flow = flow;
+            }
+
             bool currentRun = IsCurrentRun(flow);
             if (_pendingVoteId != null && !OwnsVote(flow))
             {
@@ -293,7 +300,7 @@ namespace Sim.Core
 
         private ForkZoneFlowCommitResult TryGatherZoneCore(RunFlowSnapshot flow)
         {
-            bool currentRun = SyncFlow(flow, out bool externalDeparture);
+            bool currentRun = SyncFlow(ref flow, out bool externalDeparture);
             VoteSnapshot vote = _vote.GetSnapshot();
             if (!AllActivePlayersInSafeZone)
             {
@@ -346,7 +353,7 @@ namespace Sim.Core
             if (tick < _tick)
                 throw new ArgumentOutOfRangeException(nameof(tick), "Tick must not go backwards.");
 
-            SyncFlow(flow, out bool externalDeparture);
+            SyncFlow(ref flow, out bool externalDeparture);
             ForkZoneFlowCommitResult gathered = externalDeparture
                 ? new ForkZoneFlowCommitResult(flow, _vote.GetSnapshot())
                 : TryGatherZoneCore(flow);
@@ -382,6 +389,7 @@ namespace Sim.Core
                         {
                             flow = flow.WithForkLock(ForkId, _fork.LockedBranchId);
                         }
+                        resolved = resolved.WithSnapshot(flow);
                     }
                     if (_host == null)
                         _flow = flow;

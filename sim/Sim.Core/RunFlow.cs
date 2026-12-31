@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Text;
 
 namespace Sim.Core
 {
@@ -136,6 +137,10 @@ namespace Sim.Core
     {
         public const int SerializedSize = 4 * 7 + 3;
         public const byte LayoutVersion = 1;
+        public const byte LockLayoutVersion = 2;
+        private const int MaxForkLockStringBytes = 256;
+        private static readonly UTF8Encoding Utf8Strict =
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
         public RunFlowState State { get; }
 
@@ -154,9 +159,9 @@ namespace Sim.Core
         // Phase boundaries within ForkVote retain the token, every new gathering gets a fresh one.
         internal object? ForkVoteId { get; private set; }
 
-        // Host-local, not serialized. The branch irreversibly locked for this generation and stage (R28).
-        // Carried by every transition inside the stage (days, phases, votes) and dropped when the stage
-        // or generation changes. Restoring a coordinator or HostDayClock from a live snapshot keeps it.
+        // The branch irreversibly locked for this generation and stage (R28).
+        // Carried by every transition inside the stage (days, phases, votes), persisted via layout v2,
+        // and dropped when the stage or generation changes. Restoring a coordinator or HostDayClock keeps it.
         internal (string ForkId, string BranchId)? StageForkLock { get; private set; }
 
         /// <summary>Raised by every failed escape that returned the pig (R30).</summary>
@@ -194,18 +199,46 @@ namespace Sim.Core
                 StageForkLock = (stage ?? Stage) == Stage ? StageForkLock : null
             };
 
-        internal RunFlowSnapshot WithForkLock(string forkId, string branchId) =>
-            new RunFlowSnapshot(State, Generation, Stage, Day, Phase, Wariness, KillTestNotCounted,
+        internal RunFlowSnapshot WithForkLock(string forkId, string branchId)
+        {
+            if (Stage == 0 || Day == 0)
+                throw new InvalidOperationException("Cannot lock a fork branch before day one.");
+            if (string.IsNullOrEmpty(forkId))
+                throw new ArgumentException("Fork id must not be empty.", nameof(forkId));
+            if (string.IsNullOrEmpty(branchId))
+                throw new ArgumentException("Branch id must not be empty.", nameof(branchId));
+            if (Utf8Strict.GetByteCount(forkId) > MaxForkLockStringBytes)
+                throw new ArgumentException($"Fork id exceeds {MaxForkLockStringBytes} UTF-8 bytes.", nameof(forkId));
+            if (Utf8Strict.GetByteCount(branchId) > MaxForkLockStringBytes)
+                throw new ArgumentException($"Branch id exceeds {MaxForkLockStringBytes} UTF-8 bytes.", nameof(branchId));
+
+            return new RunFlowSnapshot(State, Generation, Stage, Day, Phase, Wariness, KillTestNotCounted,
                 GroupEnding, EndReason)
             {
                 ForkVoteId = ForkVoteId,
                 StageForkLock = (forkId, branchId)
             };
+        }
 
-        /// <summary>Fixed little-endian layout, independent of platform and process.</summary>
+        /// <summary>
+        /// Little-endian layout, independent of platform and process.
+        /// Unlocked snapshots use the fixed 31-byte v1 layout; locked snapshots use v2 with length-prefixed UTF-8 fork/branch IDs.
+        /// </summary>
         public byte[] Serialize()
         {
-            var bytes = new byte[SerializedSize];
+            byte[]? forkIdBytes = null;
+            byte[]? branchIdBytes = null;
+            int totalSize = SerializedSize;
+            byte layoutVersion = LayoutVersion;
+            if (StageForkLock.HasValue)
+            {
+                forkIdBytes = Utf8Strict.GetBytes(StageForkLock.Value.ForkId);
+                branchIdBytes = Utf8Strict.GetBytes(StageForkLock.Value.BranchId);
+                totalSize = checked(SerializedSize + 4 + forkIdBytes.Length + 4 + branchIdBytes.Length);
+                layoutVersion = LockLayoutVersion;
+            }
+
+            var bytes = new byte[totalSize];
             var span = bytes.AsSpan();
             BinaryPrimitives.WriteInt32LittleEndian(span, (int)State);
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(4), Generation);
@@ -216,20 +249,42 @@ namespace Sim.Core
             BinaryPrimitives.WriteInt32LittleEndian(span.Slice(24), EndReason.HasValue ? (int)EndReason.Value : -1);
             bytes[28] = KillTestNotCounted ? (byte)1 : (byte)0;
             bytes[29] = GroupEnding ? (byte)1 : (byte)0;
-            bytes[30] = LayoutVersion;
+            bytes[30] = layoutVersion;
+
+            if (forkIdBytes != null && branchIdBytes != null)
+            {
+                int offset = SerializedSize;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(offset, 4), forkIdBytes.Length);
+                offset += 4;
+                forkIdBytes.AsSpan().CopyTo(span.Slice(offset));
+                offset += forkIdBytes.Length;
+                BinaryPrimitives.WriteInt32LittleEndian(span.Slice(offset, 4), branchIdBytes.Length);
+                offset += 4;
+                branchIdBytes.AsSpan().CopyTo(span.Slice(offset));
+            }
+
             return bytes;
         }
 
         /// <summary>
-        /// Reads the fixed layout written by <see cref="Serialize"/>. Truncated bytes, unknown
+        /// Reads the v1 or v2 layout written by <see cref="Serialize"/>. Truncated bytes, trailing bytes, unknown
         /// discriminants and states unreachable through <see cref="RunFlow"/> throw <see cref="FormatException"/>.
         /// </summary>
         public static RunFlowSnapshot Deserialize(ReadOnlySpan<byte> data)
         {
-            if (data.Length != SerializedSize)
-                throw new FormatException($"RunFlow snapshot must be {SerializedSize} bytes, got {data.Length}.");
-            if (data[30] != LayoutVersion)
-                throw new FormatException($"Unsupported RunFlow snapshot layout version {data[30]}.");
+            var snapshot = DeserializePrefix(data, out int bytesRead);
+            if (bytesRead != data.Length)
+                throw new FormatException($"RunFlow snapshot must be {bytesRead} bytes, got {data.Length}.");
+            return snapshot;
+        }
+
+        internal static RunFlowSnapshot DeserializePrefix(ReadOnlySpan<byte> data, out int bytesRead)
+        {
+            if (data.Length < SerializedSize)
+                throw new FormatException($"RunFlow snapshot must be at least {SerializedSize} bytes, got {data.Length}.");
+            byte version = data[30];
+            if (version != LayoutVersion && version != LockLayoutVersion)
+                throw new FormatException($"Unsupported RunFlow snapshot layout version {version}.");
             if (data[28] > 1 || data[29] > 1)
                 throw new FormatException("RunFlow snapshot flags must be 0 or 1.");
 
@@ -258,8 +313,46 @@ namespace Sim.Core
             bool killTestNotCounted = data[28] == 1;
             bool groupEnding = data[29] == 1;
             ValidateSerialized(state, generation, stage, day, phase, wariness, killTestNotCounted, groupEnding, endReason);
+
+            int offset = SerializedSize;
+            (string ForkId, string BranchId)? stageForkLock = null;
+            if (version == LockLayoutVersion)
+            {
+                if (stage == 0 || day == 0)
+                    throw new FormatException("RunFlow snapshot cannot carry a stage fork lock before day one.");
+                string forkId = ReadLockString(data, ref offset, "fork id");
+                string branchId = ReadLockString(data, ref offset, "branch id");
+                stageForkLock = (forkId, branchId);
+            }
+
+            bytesRead = offset;
             return new RunFlowSnapshot(state, generation, stage, day, phase, wariness, killTestNotCounted,
-                groupEnding, endReason);
+                groupEnding, endReason)
+            {
+                StageForkLock = stageForkLock
+            };
+        }
+
+        private static string ReadLockString(ReadOnlySpan<byte> data, ref int offset, string label)
+        {
+            if (data.Length - offset < 4)
+                throw new FormatException($"RunFlow snapshot is truncated before {label} length.");
+            int byteLength = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset, 4));
+            offset += 4;
+            if (byteLength <= 0 || byteLength > MaxForkLockStringBytes)
+                throw new FormatException($"RunFlow snapshot {label} length {byteLength} is out of range.");
+            if (data.Length - offset < byteLength)
+                throw new FormatException($"RunFlow snapshot is truncated in {label}.");
+            try
+            {
+                string value = Utf8Strict.GetString(data.Slice(offset, byteLength));
+                offset += byteLength;
+                return value;
+            }
+            catch (DecoderFallbackException error)
+            {
+                throw new FormatException($"RunFlow snapshot {label} is not valid UTF-8.", error);
+            }
         }
 
         private static void ValidateSerialized(RunFlowState state, int generation, int stage, int day,
@@ -342,10 +435,21 @@ namespace Sim.Core
         public IReadOnlyList<RunFlowOutput> Outputs { get; }
 
         internal RunFlowStep(RunFlowSnapshot snapshot, RunFlowRejection rejection, RunFlowOutput[] outputs)
+            : this(snapshot, rejection, Array.AsReadOnly(outputs))
+        {
+        }
+
+        private RunFlowStep(RunFlowSnapshot snapshot, RunFlowRejection rejection, IReadOnlyList<RunFlowOutput> outputs)
         {
             Snapshot = snapshot;
             Rejection = rejection;
-            Outputs = Array.AsReadOnly(outputs);
+            Outputs = outputs;
+        }
+
+        internal RunFlowStep WithSnapshot(RunFlowSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            return new RunFlowStep(snapshot, Rejection, Outputs);
         }
     }
 
