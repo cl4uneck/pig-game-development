@@ -1718,4 +1718,93 @@ public class ForkZoneFlowCommitTests
         Assert.Equal(VoteStatus.Passed, res90.Vote.Status);
         Assert.True(res90.Committed);
     }
+
+    private static RunFlowSnapshot LockedServiceFlow(out string locked)
+    {
+        var commit = SoloCommit(out _);
+        commit.SetInSafeZone(0, true);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        var result = commit.Step(CoopVoteSession.UnanimousCountdownTicks);
+        Assert.True(result.Committed);
+        locked = commit.LockedBranchId;
+        return result.Flow;
+    }
+
+    private static void AssertYardStaysClosed(ForkZoneFlowCommit restored)
+    {
+        Assert.True(restored.IsLocked);
+        Assert.Equal(Service, restored.LockedBranchId);
+        Assert.True(restored.IsBranchOpen(Service));
+        Assert.False(restored.IsBranchOpen(Yard));
+        restored.SetParticipant(0, ControllerKind.Local);
+        restored.SetInSafeZone(0, true);
+        var regather = restored.TryGatherZone();
+        Assert.False(regather.Opened);
+        Assert.False(restored.ChooseBranch(0, Yard));
+        Assert.False(restored.TryRevote(0, Yard));
+        Assert.False(restored.TryPassThrough(0, Yard));
+        Assert.True(restored.TryPassThrough(0, Service));
+    }
+
+    [Fact]
+    public void RunFlowSnapshotRestore_NextDay_KeepsIrreversibleLock()
+    {
+        RunFlowSnapshot committed = LockedServiceFlow(out string locked);
+        Assert.Equal(Service, locked);
+
+        RunFlowSnapshot day2 = AdvanceToDay(committed, 2);
+        Assert.Equal(2, day2.Day);
+        Assert.Equal(committed.Stage, day2.Stage);
+
+        AssertYardStaysClosed(new ForkZoneFlowCommit(day2));
+    }
+
+    [Fact]
+    public void HostRecreatedFromFlow_NextDay_KeepsIrreversibleLock()
+    {
+        var host = new HostDayClock(TestPhaseClock(), initialFlow: StageDay());
+        var commit = HostFork(host);
+        Assert.True(commit.TryGatherZone().Opened);
+        Assert.True(commit.ChooseBranch(0, Service));
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: CoopVoteSession.UnanimousCountdownTicks);
+        Assert.True(commit.Step(host.TotalTicks).Committed);
+
+        host.Step(PlayMode.Solo, overlayOpen: false, ticks: 30);
+        Assert.Equal(DayPhase.FreeTime, host.Phase);
+        Assert.True(host.Apply(RunFlowInput.SleepAccepted()).Accepted);
+        Assert.True(host.Apply(RunFlowInput.SaveWritten()).Accepted);
+        Assert.Equal(2, host.Flow.Day);
+
+        var recreated = new HostDayClock(TestPhaseClock(), initialFlow: host.Flow);
+        var restored = ForkZoneFlowCommit.CreateForHost(recreated);
+        AssertYardStaysClosed(restored);
+    }
+
+    [Fact]
+    public void LockedSnapshot_StageChange_ResetsLock()
+    {
+        RunFlowSnapshot committed = LockedServiceFlow(out _);
+        RunFlowSnapshot nextStage = RunFlow.Apply(committed, RunFlowInput.StageTransition(byVote: true)).Snapshot;
+        Assert.Equal(committed.Stage + 1, nextStage.Stage);
+
+        var fresh = new ForkZoneFlowCommit(nextStage);
+        Assert.False(fresh.IsLocked);
+        Assert.Equal(string.Empty, fresh.LockedBranchId ?? string.Empty);
+        fresh.SetParticipant(0, ControllerKind.Local);
+        fresh.SetInSafeZone(0, true);
+        Assert.True(fresh.TryGatherZone().Opened);
+        Assert.True(fresh.ChooseBranch(0, Yard));
+        Assert.True(fresh.Step(CoopVoteSession.UnanimousCountdownTicks).Committed);
+        Assert.Equal(Yard, fresh.LockedBranchId);
+    }
+
+    [Fact]
+    public void SerializedSnapshot_CarriesNoLock()
+    {
+        RunFlowSnapshot committed = LockedServiceFlow(out _);
+        RunFlowSnapshot loaded = RunFlowSnapshot.Deserialize(committed.Serialize());
+        Assert.False(new ForkZoneFlowCommit(loaded).IsLocked);
+        Assert.Equal(committed.ComputeHash(), loaded.ComputeHash());
+    }
 }

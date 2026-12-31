@@ -59,7 +59,6 @@ namespace Sim.Core
 
         public long TotalTicks => SimTick.Current;
         public long ElapsedDayTicks { get; private set; }
-        private (int Generation, int Stage, string ForkId, string BranchId)? _lockedFork;
         public DayPhaseState DayPhaseState => PhaseClock.GetState(ElapsedDayTicks);
         public DayPhase Phase => DayPhaseState.Phase;
         public long? TicksUntilNextBoundary => DayPhaseState.TicksUntilNextBoundary;
@@ -180,11 +179,6 @@ namespace Sim.Core
             if (!step.Accepted) return step;
 
             Flow = step.Snapshot;
-            if (_lockedFork.HasValue &&
-                (Flow.Generation != _lockedFork.Value.Generation || Flow.Stage != _lockedFork.Value.Stage))
-            {
-                _lockedFork = null;
-            }
             if (input.Kind == RunFlowInputKind.SaveWritten ||
                 input.Kind == RunFlowInputKind.PrologueCompleted ||
                 (input.Kind == RunFlowInputKind.LegacyRecorded && input.Flag))
@@ -197,10 +191,9 @@ namespace Sim.Core
 
         internal string? GetLockedForkBranch(int generation, int stage, string forkId)
         {
-            if (!_lockedFork.HasValue) return null;
-            var locked = _lockedFork.Value;
-            if (locked.Generation != generation || locked.Stage != stage) return null;
-            return string.Equals(locked.ForkId, forkId, StringComparison.Ordinal) ? locked.BranchId : null;
+            var locked = Flow.StageForkLock;
+            if (!locked.HasValue || Flow.Generation != generation || Flow.Stage != stage) return null;
+            return string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal) ? locked.Value.BranchId : null;
         }
 
         internal void LockForkBranch(int generation, int stage, string forkId, string branchId)
@@ -212,19 +205,15 @@ namespace Sim.Core
             if (string.IsNullOrEmpty(branchId))
                 throw new ArgumentException("Branch id must not be empty.", nameof(branchId));
 
-            if (_lockedFork.HasValue)
+            var locked = Flow.StageForkLock;
+            if (locked.HasValue && string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal))
             {
-                var locked = _lockedFork.Value;
-                if (locked.Generation == generation && locked.Stage == stage &&
-                    string.Equals(locked.ForkId, forkId, StringComparison.Ordinal))
-                {
-                    if (!string.Equals(locked.BranchId, branchId, StringComparison.Ordinal))
-                        throw new InvalidOperationException($"Fork '{forkId}' is already locked to '{locked.BranchId}'.");
-                    return;
-                }
+                if (!string.Equals(locked.Value.BranchId, branchId, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Fork '{forkId}' is already locked to '{locked.Value.BranchId}'.");
+                return;
             }
 
-            _lockedFork = (generation, stage, forkId, branchId);
+            Flow = Flow.WithForkLock(forkId, branchId);
         }
 
         /// <summary>Platform-stable FNV-1a 64-bit hash of the clock, flow, phase, and optional vote state.</summary>
@@ -282,16 +271,16 @@ namespace Sim.Core
                 hash = StableHash.Fnv1a64(buf.Slice(0, 1), hash);
             }
 
-            if (_lockedFork.HasValue)
+            if (Flow.StageForkLock.HasValue)
             {
-                var locked = _lockedFork.Value;
+                var locked = Flow.StageForkLock.Value;
                 buf[0] = 1;
                 buf[1] = 0;
                 buf[2] = 0;
                 buf[3] = 0;
-                BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), locked.Generation);
+                BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), Flow.Generation);
                 hash = StableHash.Fnv1a64(buf, hash);
-                BinaryPrimitives.WriteInt32LittleEndian(buf, locked.Stage);
+                BinaryPrimitives.WriteInt32LittleEndian(buf, Flow.Stage);
                 BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4), 0);
                 hash = StableHash.Fnv1a64(buf, hash);
                 BinaryPrimitives.WriteUInt64LittleEndian(buf, StableHash.Fnv1a64(locked.ForkId));

@@ -91,6 +91,7 @@ namespace Sim.Core
             _tick = initialTick;
             _vote = new CoopVoteSession(initialTick);
             _fork = new IrreversibleForkState(ForkId, ServiceBranchId, YardBranchId);
+            SyncStageForkLock(flow);
         }
 
         /// <summary>
@@ -105,16 +106,15 @@ namespace Sim.Core
             {
                 _host = host
             };
-            commit.SyncStageForkLock(host.Flow);
             return commit;
         }
 
         private void SyncStageForkLock(RunFlowSnapshot flow)
         {
-            if (_host == null || _fork.IsLocked || !IsCurrentRun(flow)) return;
-            string? lockedBranch = _host.GetLockedForkBranch(flow.Generation, flow.Stage, ForkId);
-            if (lockedBranch != null)
-                _fork.RestoreLockedBranch(lockedBranch);
+            if (_fork.IsLocked || !IsCurrentRun(flow)) return;
+            var locked = flow.StageForkLock;
+            if (locked.HasValue && string.Equals(locked.Value.ForkId, ForkId, StringComparison.Ordinal))
+                _fork.RestoreLockedBranch(locked.Value.BranchId);
         }
 
         private bool IsCurrentRun(RunFlowSnapshot flow) =>
@@ -371,10 +371,20 @@ namespace Sim.Core
                 if (resolved.Accepted)
                 {
                     flow = resolved.Snapshot;
+                    if (committed)
+                    {
+                        if (_host != null)
+                        {
+                            _host.LockForkBranch(_generation, _stage, ForkId, _fork.LockedBranchId);
+                            flow = _host.Flow;
+                        }
+                        else
+                        {
+                            flow = flow.WithForkLock(ForkId, _fork.LockedBranchId);
+                        }
+                    }
                     if (_host == null)
                         _flow = flow;
-                    else if (committed)
-                        _host.LockForkBranch(_generation, _stage, ForkId, _fork.LockedBranchId);
                     _pendingVoteId = null;
                     resolveStep = resolved;
                 }

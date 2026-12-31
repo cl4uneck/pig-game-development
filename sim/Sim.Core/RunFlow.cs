@@ -154,6 +154,11 @@ namespace Sim.Core
         // Phase boundaries within ForkVote retain the token, every new gathering gets a fresh one.
         internal object? ForkVoteId { get; private set; }
 
+        // Host-local, not serialized. The branch irreversibly locked for this generation and stage (R28).
+        // Carried by every transition inside the stage (days, phases, votes) and dropped when the stage
+        // or generation changes. Restoring a coordinator or HostDayClock from a live snapshot keeps it.
+        internal (string ForkId, string BranchId)? StageForkLock { get; private set; }
+
         /// <summary>Raised by every failed escape that returned the pig (R30).</summary>
         public int Wariness { get; }
 
@@ -185,7 +190,16 @@ namespace Sim.Core
             new RunFlowSnapshot(state, Generation, stage ?? Stage, day ?? Day, phase ?? Phase,
                 wariness ?? Wariness, KillTestNotCounted, groupEnding ?? GroupEnding, endReason ?? EndReason)
             {
-                ForkVoteId = state == RunFlowState.ForkVote ? ForkVoteId ?? new object() : null
+                ForkVoteId = state == RunFlowState.ForkVote ? ForkVoteId ?? new object() : null,
+                StageForkLock = (stage ?? Stage) == Stage ? StageForkLock : null
+            };
+
+        internal RunFlowSnapshot WithForkLock(string forkId, string branchId) =>
+            new RunFlowSnapshot(State, Generation, Stage, Day, Phase, Wariness, KillTestNotCounted,
+                GroupEnding, EndReason)
+            {
+                ForkVoteId = ForkVoteId,
+                StageForkLock = (forkId, branchId)
             };
 
         /// <summary>Fixed little-endian layout, independent of platform and process.</summary>
