@@ -162,8 +162,10 @@ namespace Sim.Core
         public RunEndReason? EndReason { get; }
 
         internal RunFlowSnapshot(RunFlowState state, int generation, int stage, int day, DayPhase phase,
-            int wariness, bool killTestNotCounted, bool groupEnding, RunEndReason? endReason)
+            int wariness, bool killTestNotCounted, bool groupEnding, RunEndReason? endReason,
+            RunFlowSnapshot? previous = null)
         {
+            _votePath = new VotePath(state, previous?._votePath);
             State = state;
             Generation = generation;
             Stage = stage;
@@ -175,11 +177,45 @@ namespace Sim.Core
             EndReason = endReason;
         }
 
+        // Host-only ancestry, never serialized. Keep small links, not earlier snapshots.
+        // A new run, restore, stage change or accepted sleep starts a new vote context.
+        private sealed class VotePath
+        {
+            internal readonly VotePath? Previous;
+            internal readonly RunFlowState State;
+
+            internal VotePath(RunFlowState state, VotePath? previous)
+            {
+                State = state;
+                Previous = previous;
+            }
+        }
+
+        private readonly VotePath _votePath;
+
+        internal bool IsVoteContinuationOf(RunFlowSnapshot earlier, RunFlowInputKind action)
+        {
+            // A batch may cross multiple phases or leave and re-enter StageDay between polls.
+            for (VotePath? cursor = _votePath; cursor != null; cursor = cursor.Previous)
+            {
+                if (action == RunFlowInputKind.GroupEndingAccepted && cursor.State != RunFlowState.StageDay)
+                    return false;
+                if (ReferenceEquals(cursor, earlier._votePath)) return true;
+            }
+            return false;
+        }
+
         internal RunFlowSnapshot With(RunFlowState state, int? stage = null, int? day = null,
             DayPhase? phase = null, int? wariness = null, bool? groupEnding = null,
-            RunEndReason? endReason = null) =>
-            new RunFlowSnapshot(state, Generation, stage ?? Stage, day ?? Day, phase ?? Phase,
-                wariness ?? Wariness, KillTestNotCounted, groupEnding ?? GroupEnding, endReason ?? EndReason);
+            RunEndReason? endReason = null)
+        {
+            bool continues = RunFlow.IsGameState(State) && RunFlow.IsGameState(state)
+                && state != RunFlowState.NightWrite
+                && (State == RunFlowState.Prologue || (!stage.HasValue && !day.HasValue));
+            return new RunFlowSnapshot(state, Generation, stage ?? Stage, day ?? Day, phase ?? Phase,
+                wariness ?? Wariness, KillTestNotCounted, groupEnding ?? GroupEnding, endReason ?? EndReason,
+                continues ? this : null);
+        }
 
         /// <summary>Fixed little-endian layout, independent of platform and process.</summary>
         public byte[] Serialize()
@@ -394,7 +430,7 @@ namespace Sim.Core
                     return Reject(s, RunFlowRejection.NotAllowedInState);
                 case RunFlowState.ForkVote:
                     if (input.Kind == RunFlowInputKind.PhaseBoundary)
-                        return NextPhase(s, input.Phase, RunFlowState.ForkVote);
+                        return NextPhase(s, input.Phase);
                     if (input.Kind == RunFlowInputKind.VoteResolved)
                         return Accept(s.With(RunFlowState.StageDay),
                             input.Flag ? RunFlowOutput.ForkActionApplied : RunFlowOutput.ForkVoteCancelled);
@@ -410,7 +446,7 @@ namespace Sim.Core
                 case RunFlowState.DeathTag:
                     // Co-op: the death clip is local (R34), the group day clock keeps running (R13).
                     if (input.Kind == RunFlowInputKind.PhaseBoundary)
-                        return NextPhase(s, input.Phase, RunFlowState.DeathTag);
+                        return NextPhase(s, input.Phase);
                     return input.Kind == RunFlowInputKind.DeathResolved
                         ? Accept(s.With(RunFlowState.StageDay), RunFlowOutput.DayResumed)
                         : Reject(s, RunFlowRejection.NotAllowedInState);
@@ -448,7 +484,7 @@ namespace Sim.Core
             switch (input.Kind)
             {
                 case RunFlowInputKind.PhaseBoundary:
-                    return NextPhase(s, input.Phase, RunFlowState.StageDay);
+                    return NextPhase(s, input.Phase);
                 case RunFlowInputKind.SleepAccepted:
                     // R14: lying down is allowed only after cleaning, i.e. in free time.
                     if (RunScoringCalculator.IsDayLimitReached(s.Day))
@@ -483,12 +519,12 @@ namespace Sim.Core
             }
         }
 
-        private static RunFlowStep NextPhase(RunFlowSnapshot s, DayPhase next, RunFlowState stayIn)
+        private static RunFlowStep NextPhase(RunFlowSnapshot s, DayPhase next)
         {
             // R13: phases advance one by one; free time has no time boundary (the day ends by sleep, R14).
             if (s.Phase == DayPhase.FreeTime || next != s.Phase + 1)
                 return Reject(s, RunFlowRejection.PhaseOutOfOrder);
-            return Accept(s.With(stayIn, phase: next), RunFlowOutput.PhaseChanged);
+            return Accept(s.With(s.State, phase: next), RunFlowOutput.PhaseChanged);
         }
 
         private static RunFlowStep EndRun(RunFlowSnapshot s, RunEndReason reason) =>
