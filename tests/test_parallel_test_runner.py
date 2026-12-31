@@ -196,11 +196,13 @@ class ParallelTestRunnerTests(unittest.TestCase):
 
     def test_discovery_includes_unknown_files_and_nested_packages(self):
         self.write_suite("test_unknown", PASSING_SUITE)
-        self.write_suite("testlegacy", """
+        marker = self.root / "pattern.txt"
+        self.write_suite("testlegacy", dedent(PASSING_SUITE) + dedent(f"""
             def load_tests(loader, tests, pattern):
-                assert pattern == "test*.py"
+                from pathlib import Path
+                Path({str(marker)!r}).write_text(pattern, encoding="utf-8")
                 return tests
-        """)
+        """))
         package = self.tests / "nested"
         package.mkdir()
         (package / "__init__.py").write_text("", encoding="utf-8")
@@ -215,6 +217,136 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(report["suites_total"], 3)
         self.assertEqual(report["failed_suites"], ["nested/"])
         self.assertIn("nested failure", report["results"][0]["failure_tail"])
+        self.assertEqual(marker.read_text(encoding="utf-8"), "test*.py")
+
+    def test_full_gate_checks_each_discovered_module_in_a_package(self):
+        (self.tests / "game_tools/sub").mkdir(parents=True)
+        self.write_suite("game_tools/__init__", "")
+        self.write_suite("game_tools/sub/__init__", "")
+        self.write_suite("game_tools/sub/test_pass", PASSING_SUITE)
+        self.write_suite("game_tools/sub/test_empty", "")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["game_tools/"])
+        result, = report["results"]
+        self.assertEqual(result["tests_run"], 1)
+        self.assertIn("test_empty.py", result["failure_tail"])
+        self.assertIn("0 tests", result["failure_tail"])
+
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_full_gate_checks_modules_explicitly_loaded_by_package(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/test_pass", PASSING_SUITE)
+        self.write_suite("nested/test_empty", "")
+        for hook in ("""
+            def load_tests(loader, tests, pattern):
+                from . import test_pass, test_empty
+                for module in (test_pass, test_empty):
+                    tests.addTest(loader.loadTestsFromModule(module))
+                return tests
+        """, """
+            def load_tests(loader, tests, pattern):
+                from . import test_pass, test_empty
+                for module in (test_pass, test_empty):
+                    tests.addTests(loader.loadTestsFromModule(module))
+                return tests
+        """, """
+            def load_tests(loader, tests, pattern):
+                return loader.loadTestsFromNames(["nested.test_pass", "nested.test_empty"])
+        """):
+            with self.subTest(hook=hook):
+                self.write_suite("nested/__init__", hook)
+                code, report = self.run_cli("--full-gate")
+                self.assertEqual(code, 1, report)
+                self.assertEqual(report["failed_suites"], ["nested/"])
+                result, = report["results"]
+                self.assertEqual(result["tests_run"], 1)
+                self.assertIn("nested/test_empty.py ran 0 tests", result["failure_tail"])
+
+                code, report = self.run_cli()
+                self.assertEqual(code, 0, report)
+                self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_reexport_does_not_hide_empty_source_module(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/__init__", "")
+        self.write_suite("nested/test_source", """
+            import unittest
+
+            class SharedCase(unittest.TestCase):
+                def test_pass(self):
+                    pass
+
+            def load_tests(loader, tests, pattern):
+                return unittest.TestSuite()
+        """)
+        self.write_suite("nested/test_shared", "from .test_source import SharedCase")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        result, = report["results"]
+        self.assertEqual(result["tests_run"], 1)
+        self.assertIn("nested/test_source.py ran 0 tests", result["failure_tail"])
+
+        code, report = self.run_cli()
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_full_gate_credits_module_reexporting_a_test_case(self):
+        (self.tests / "nested").mkdir()
+        self.write_suite("nested/__init__", "")
+        self.write_suite("nested/helper", PASSING_SUITE)
+        self.write_suite("nested/test_shared", "from .helper import Suite")
+
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+    def test_full_gate_allows_package_and_named_case_or_method(self):
+        (self.tests / "nested/sub").mkdir(parents=True)
+        self.write_suite("nested/sub/__init__", "")
+        self.write_suite("nested/sub/test_pass", PASSING_SUITE)
+        self.write_suite("nested/__init__", """
+            def load_tests(loader, tests, pattern):
+                return loader.loadTestsFromNames([
+                    "nested.sub",
+                    "nested.sub.test_pass.Suite",
+                    "nested.sub.test_pass.Suite.test_pass",
+                ])
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 2)
+
+    def test_package_load_tests_controls_discovery_and_pattern(self):
+        (self.tests / "game_tools").mkdir()
+        self.write_suite("game_tools/__init__", """
+            from pathlib import Path
+            def load_tests(loader, tests, pattern):
+                return loader.discover(str(Path(__file__).parent), pattern="check_*.py")
+        """)
+        self.write_suite("game_tools/helper", "")
+        self.write_suite("game_tools/test_ignored", "")
+        self.write_suite("game_tools/check_pass", PASSING_SUITE)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 1)
+
+        self.write_suite("game_tools/check_empty", """
+            import unittest
+            class NoTests(unittest.TestSuite):
+                def run(self, result):
+                    return result
+            def load_tests(loader, tests, pattern):
+                return NoTests([unittest.FunctionTestCase(lambda: None)])
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertIn("check_empty.py", report["results"][0]["failure_tail"])
 
     def test_discovery_parallel_safe_package(self):
         safe_pkg = self.tests / "game_tools"
@@ -271,6 +403,82 @@ class ParallelTestRunnerTests(unittest.TestCase):
             with self.subTest(flag=flag), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 self.run_cli("--full-gate", flag, "unused")
             self.assertEqual(error.exception.code, 2)
+
+    def test_full_gate_rejects_empty_module_and_reports_count(self):
+        self.write_suite("test_empty", "")
+        self.write_suite("test_passes", PASSING_SUITE)
+        report_path = self.root / "report.json"
+        code, report = self.run_cli("--full-gate", "--json-out", str(report_path))
+        self.assertEqual(code, 1, report)
+        self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), report)
+        self.assertEqual(report["failed_suites"], ["test_empty"])
+        self.assertEqual((report["suites_failed"], report["suites_passed"]), (1, 1))
+        empty, passing = report["results"]
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["returncode"], 1)
+        self.assertEqual(empty["tests_run"], 0)
+        self.assertIn("0 tests", empty["failure_tail"])
+        self.assertEqual(passing["tests_run"], 1)
+
+        code, report = self.run_cli("--only", "test_empty")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["results"][0]["tests_run"], 0)
+
+    def test_full_gate_counts_passing_skipped_and_subtests_like_unittest(self):
+        self.write_suite("test_passes", PASSING_SUITE)
+        self.write_suite("test_skipped", """
+            import unittest
+            @unittest.skip("not supported")
+            class Suite(unittest.TestCase):
+                def test_skip(self): pass
+        """)
+        self.write_suite("test_subtests", """
+            import unittest
+            class Suite(unittest.TestCase):
+                def test_values(self):
+                    for n in range(3):
+                        with self.subTest(n=n):
+                            self.assertGreaterEqual(n, 0)
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 0, report)
+        self.assertEqual(report["failed_suites"], [])
+        self.assertEqual([r["tests_run"] for r in report["results"]], [1, 1, 1])
+
+    def test_full_gate_rejects_import_skip_and_early_success_without_result(self):
+        self.write_suite("test_skip", "import unittest\nraise unittest.SkipTest('unavailable')\n")
+        self.write_suite("test_exit", "raise SystemExit(0)\n")
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["test_exit", "test_skip"])
+        early_exit, skipped = report["results"]
+        self.assertIsNone(early_exit["tests_run"])
+        self.assertIn("missing", early_exit["failure_tail"].lower())
+        self.assertEqual(skipped["tests_run"], 0)
+
+    def test_full_gate_preserves_errors_before_first_test(self):
+        self.write_suite("test_import", "raise ImportError('broken import')\n")
+        self.write_suite("test_setup", """
+            import unittest
+            def setUpModule():
+                raise RuntimeError("broken setup")
+            class Suite(unittest.TestCase):
+                def test_unreachable(self): pass
+        """)
+        code, report = self.run_cli("--full-gate")
+        self.assertEqual(code, 1, report)
+        self.assertEqual(report["failed_suites"], ["test_import", "test_setup"])
+        import_error, setup_error = report["results"]
+        self.assertIsNone(import_error["tests_run"])
+        self.assertIn("broken import", import_error["failure_tail"])
+        self.assertEqual(setup_error["tests_run"], 0)
+        self.assertIn("broken setup", setup_error["failure_tail"])
+
+    def test_ci_runs_full_gate_on_tests_directory(self):
+        workflow = Path(runner.__file__).resolve().parents[1] / ".github/workflows/checks.yml"
+        self.assertRegex(workflow.read_text(encoding="utf-8"),
+                         r"(?m)^ +run: python3 tools/parallel_test_runner\.py "
+                         r"--full-gate --tests-dir tests(?: --workers \d+)? *$")
 
     def test_full_gate_rejects_a_missing_result(self):
         self.write_suite("test_missing", PASSING_SUITE)

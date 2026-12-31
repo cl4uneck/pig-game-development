@@ -247,6 +247,28 @@ namespace Sim.Core
             return step;
         }
 
+        internal void LockForkBranch(int generation, int stage, string forkId, string branchId)
+        {
+            if (generation != Flow.Generation || stage != Flow.Stage)
+                throw new InvalidOperationException("Cannot lock a fork branch for a different generation or stage.");
+            if (string.IsNullOrEmpty(forkId))
+                throw new ArgumentException("Fork id must not be empty.", nameof(forkId));
+            if (string.IsNullOrEmpty(branchId))
+                throw new ArgumentException("Branch id must not be empty.", nameof(branchId));
+
+            var locked = Flow.StageForkLock;
+            if (locked.HasValue)
+            {
+                if (!string.Equals(locked.Value.ForkId, forkId, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Stage already has a locked fork '{locked.Value.ForkId}'.");
+                if (!string.Equals(locked.Value.BranchId, branchId, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Fork '{forkId}' is already locked to '{locked.Value.BranchId}'.");
+                return;
+            }
+
+            Flow = Flow.WithForkLock(forkId, branchId);
+        }
+
         internal HostSleepGateDecision RecordSleepGateDecision(bool isCoop, SleepVoteBinding? vote)
         {
             long id = checked(++_sleepGateDecisionCounter);
@@ -309,6 +331,29 @@ namespace Sim.Core
 
                 ulong targetHash = StableHash.Fnv1a64(v.Proposal.TargetId ?? string.Empty);
                 BinaryPrimitives.WriteUInt64LittleEndian(buf, targetHash);
+                hash = StableHash.Fnv1a64(buf, hash);
+            }
+            else
+            {
+                buf[0] = 0;
+                hash = StableHash.Fnv1a64(buf.Slice(0, 1), hash);
+            }
+
+            if (Flow.StageForkLock.HasValue)
+            {
+                var locked = Flow.StageForkLock.Value;
+                buf[0] = 1;
+                buf[1] = 0;
+                buf[2] = 0;
+                buf[3] = 0;
+                BinaryPrimitives.WriteInt32LittleEndian(buf.Slice(4), Flow.Generation);
+                hash = StableHash.Fnv1a64(buf, hash);
+                BinaryPrimitives.WriteInt32LittleEndian(buf, Flow.Stage);
+                BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4), 0);
+                hash = StableHash.Fnv1a64(buf, hash);
+                BinaryPrimitives.WriteUInt64LittleEndian(buf, StableHash.Fnv1a64(locked.ForkId));
+                hash = StableHash.Fnv1a64(buf, hash);
+                BinaryPrimitives.WriteUInt64LittleEndian(buf, StableHash.Fnv1a64(locked.BranchId));
                 hash = StableHash.Fnv1a64(buf, hash);
             }
             else
