@@ -583,39 +583,18 @@ namespace Sim.Core
         }
 
         /// <summary>
-        /// Host-clock + <see cref="SleepEligibilityGate"/> path (#1445 -&gt; #1444):
-        /// <list type="bullet">
-        /// <item><description>When <paramref name="clock"/> is already in <see cref="RunFlowState.NightWrite"/>
-        /// (transitioned by <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/>), requires the active
-        /// host gate decision to match the run origin, flow state key, elapsed day ticks, mode, and vote, then
-        /// stages the night save WITHOUT calling <see cref="RunFlowInput.SleepAccepted"/> again. If a host-gate
-        /// retry is open for the same origin, it is superseded only by a strictly newer gate decision on the same
-        /// host clock (or, on a different clock instance, after the clock advanced past the failed attempt); in
-        /// co-op, the replacement vote must also be strictly newer.</description></item>
-        /// <item><description>When <paramref name="clock"/> is in <see cref="RunFlowState.StageDay"/> after a failed
-        /// write, accepts a retry only from the exact returned snapshot with matching fatigue, recovery, vote,
-        /// elapsed day ticks and schedule, then applies <see cref="RunFlowInput.SleepAccepted"/> to <paramref name="clock"/>
-        /// and stages the retry.</description></item>
-        /// </list>
-        /// </summary>
-        public SleepFlowCommitResult AcceptSleep(HostDayClock clock, NightSaveTransition night,
-            IReadOnlyList<double> fatigue, VoteSnapshot? vote = null) =>
-            AcceptSleepFromHostGate(clock, night, fatigue, vote, null, requireToken: false);
-
-        /// <summary>
         /// Host-gate path that binds the incoming event to the concrete decision returned by
         /// <see cref="SleepEligibilityGate.TryConsumeSleepDecision(out VoteSnapshot?, out SleepDecisionToken?)"/>.
         /// While <paramref name="clock"/> is in <see cref="RunFlowState.NightWrite"/>, a missing token or a token of
         /// any other decision (earlier day, earlier gate, or a recreated host clock) is rejected before
-        /// <c>night.TrySleep</c>, leaving <c>Pending</c> and every hash untouched. Otherwise identical to the
-        /// tokenless overload.
+        /// <c>night.TrySleep</c>, leaving <c>Pending</c> and every hash untouched. The token is mandatory: there is no tokenless host-gate overload.
         /// </summary>
         public SleepFlowCommitResult AcceptSleep(HostDayClock clock, NightSaveTransition night,
             IReadOnlyList<double> fatigue, VoteSnapshot? vote, SleepDecisionToken? decisionToken) =>
-            AcceptSleepFromHostGate(clock, night, fatigue, vote, decisionToken, requireToken: true);
+            AcceptSleepFromHostGate(clock, night, fatigue, vote, decisionToken);
 
         private SleepFlowCommitResult AcceptSleepFromHostGate(HostDayClock clock, NightSaveTransition night,
-            IReadOnlyList<double> fatigue, VoteSnapshot? vote, SleepDecisionToken? decisionToken, bool requireToken)
+            IReadOnlyList<double> fatigue, VoteSnapshot? vote, SleepDecisionToken? decisionToken)
         {
             if (clock == null) throw new ArgumentNullException(nameof(clock));
             if (night == null) throw new ArgumentNullException(nameof(night));
@@ -645,7 +624,7 @@ namespace Sim.Core
                     decision.IsCoop != vote.HasValue)
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
-                if (requireToken && (decisionToken == null || !ReferenceEquals(decisionToken.Decision, decision)))
+                if (decisionToken == null || !ReferenceEquals(decisionToken.Decision, decision))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 if (snapshot.Phase != DayPhase.FreeTime || !clock.CanSleep ||
