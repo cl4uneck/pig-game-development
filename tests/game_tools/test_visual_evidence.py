@@ -411,19 +411,69 @@ class CaptureVerifySanitizeTests(unittest.TestCase):
         log_text = (self.report_dir / ve.EDITOR_LOG_NAME).read_text(encoding="utf-8")
         self.assertNotIn("SECRET_TOKEN_12345", log_text)
         self.assertIn("<redacted by unity-gate>", log_text)
-        # Verify succeeds on raw report.
-        ver = ve.verify_report(self.report_dir, expected_head=self.HEAD, require_shots=["hero"])
-        self.assertTrue(ver["ok"], ver["errors"])
-        # Sanitize strips local paths and usernames, and passes strict --require-sanitized verification.
+        # Sanitize strips local paths and usernames, and passes strict --require-sanitized verification
+        # even when TemporaryDirectory lives inside a user's home directory (e.g. Windows %LOCALAPPDATA%\Temp).
         san_dir = self.root / "sanitized"
         count = ve.sanitize_bundle(self.report_dir, san_dir, extra_names=["alice_dev"])
         self.assertEqual(count, 3)
-        san_ver = ve.verify_report(san_dir, expected_head=self.HEAD, require_sanitized=True, extra_names=["alice_dev"])
+        san_ver = ve.verify_report(
+            san_dir,
+            expected_head=self.HEAD,
+            require_shots=["hero"],
+            require_sanitized=True,
+            extra_names=["alice_dev"],
+        )
         self.assertTrue(san_ver["ok"], san_ver["errors"])
         san_report = json.loads((san_dir / ve.REPORT_NAME).read_text(encoding="utf-8"))
         self.assertEqual(san_report["shots"][0]["path"], "frames/hero.png")
         self.assertEqual(san_report["shots"][0]["scene"], "Assets/Probes/hello/Hello.unity")
         self.assertEqual(san_report["shots"][0]["sha256"], rec["shots"][0]["sha256"])
+
+    def test_verify_and_sanitize_under_home_temp_dir(self):
+        # Simulate Windows %LOCALAPPDATA%\Temp where TemporaryDirectory is under a user home path.
+        home_temp = self.root / "Users" / "alice_win" / "AppData" / "Local" / "Temp"
+        repo = home_temp / "repo"
+        project = repo / "game"
+        (project / "ProjectSettings").mkdir(parents=True)
+        (project / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.3.30f1\n", encoding="utf-8")
+        report_dir = home_temp / "report"
+        saved_project = self.project
+        self.project = project
+        try:
+            cli, _ = self._fake_cli()
+            rec = ve.VisualEvidenceCapture(
+                repo=repo,
+                project=project,
+                shots=[ve.ShotSpec("hero", camera="Main Camera", scene="Assets/Probes/hello/Hello.unity", width=128, height=96)],
+                report_dir=report_dir,
+                cli=cli,
+                env_probe=self._good_env,
+                slot=None,
+                lock_dir=self.lock_dir,
+            ).run()
+        finally:
+            self.project = saved_project
+        self.assertEqual(rec["status"], "pass")
+        # Raw report must still be rejected by the privacy guard when paths contain a home directory.
+        raw_ver = ve.verify_report(report_dir, expected_head=self.HEAD, require_shots=["hero"])
+        self.assertFalse(raw_ver["ok"])
+        self.assertTrue(any("local home path" in e for e in raw_ver["errors"]), raw_ver["errors"])
+        # After sanitizing, strict verification and CLI exit code must succeed.
+        san_dir = home_temp / "sanitized"
+        count = ve.sanitize_bundle(report_dir, san_dir, extra_names=["alice_win"])
+        self.assertEqual(count, 3)
+        san_ver = ve.verify_report(
+            san_dir,
+            expected_head=self.HEAD,
+            require_shots=["hero"],
+            require_sanitized=True,
+            extra_names=["alice_win"],
+        )
+        self.assertTrue(san_ver["ok"], san_ver["errors"])
+        self.assertEqual(
+            ve.main(["verify", str(san_dir), "--expected-head", self.HEAD, "--require-sanitized"]),
+            0,
+        )
 
     def test_sanitize_refuses_dest_inside_source(self):
         cli, _ = self._fake_cli()
@@ -572,7 +622,7 @@ class CaptureVerifySanitizeTests(unittest.TestCase):
     def test_cli_verify_and_sanitize_exit_codes(self):
         cli, _ = self._fake_cli()
         self._runner(cli).run()
-        self.assertEqual(ve.main(["verify", str(self.report_dir), "--expected-head", self.HEAD]), 0)
+        # Sanitize before verify so tests pass even when TemporaryDirectory is inside a user home path.
         san_dir = self.root / "cli_sanitized"
         self.assertEqual(ve.main(["sanitize", str(self.report_dir), str(san_dir)]), 0)
         self.assertEqual(ve.main(["verify", str(san_dir), "--expected-head", self.HEAD, "--require-sanitized"]), 0)
