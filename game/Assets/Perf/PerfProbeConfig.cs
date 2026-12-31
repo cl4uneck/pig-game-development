@@ -5,7 +5,6 @@ using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Pig.Perf
 {
@@ -20,14 +19,12 @@ namespace Pig.Perf
     public sealed class PerfProbeOptions
     {
         public const int RequiredRuns = 3;
-        public const string DefaultBuildSha = "0000000";
         public const string DefaultScenario = "player-perf-probe";
         public const double DefaultWarmupSeconds = 60.0;
         public const double DefaultWindowSeconds = 900.0;
         public const double DefaultTailSeconds = 1.0;
 
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-        private static readonly Regex ShaPattern = new Regex(@"\A[0-9a-f]{7,64}\z");
 
         public string OutputPath { get; private set; }
         public string WorkDir { get; private set; }
@@ -51,7 +48,7 @@ namespace Pig.Perf
         public double TargetEndSeconds => WarmupSeconds + WindowSeconds + TailSeconds;
 
         public static bool IsValidBuildSha(string value) =>
-            value != null && ShaPattern.IsMatch(value);
+            PerfCapture.IsValidBuildSha(value);
 
         /// <summary>
         /// Parses PerfProbe CLI flags (accepting both <c>-perf-*</c> and <c>--perf-*</c>).
@@ -85,7 +82,7 @@ namespace Pig.Perf
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var parsed = new PerfProbeOptions
             {
-                BuildSha = DefaultBuildSha,
+                BuildSha = null,
                 HasExplicitBuildSha = false,
                 Scenario = DefaultScenario,
                 Seed = 0,
@@ -173,8 +170,8 @@ namespace Pig.Perf
 
                 if (string.IsNullOrWhiteSpace(parsed.OutputPath))
                     throw new ArgumentException("Missing required flag: -perf-out <path>.");
-                if (!IsValidBuildSha(parsed.BuildSha))
-                    throw new ArgumentException($"Invalid -perf-build-sha '{parsed.BuildSha}': expected 7 to 64 lowercase hex characters.");
+                if (parsed.HasExplicitBuildSha && !IsValidBuildSha(parsed.BuildSha))
+                    throw new ArgumentException($"Invalid -perf-build-sha '{parsed.BuildSha}': expected 7 to 64 lowercase hex characters (not all zeros).");
                 if (string.IsNullOrWhiteSpace(parsed.Scenario))
                     throw new ArgumentException("-perf-scenario must not be empty.");
                 if (parsed.DeviceOverride != null && string.IsNullOrWhiteSpace(parsed.DeviceOverride))
@@ -757,12 +754,15 @@ namespace Pig.Perf
                 throw new InvalidDataException($"Missing frames_ms section in {path}.");
             if (GetRequired(header, "schema_version", path) != "1")
                 throw new InvalidDataException($"Unsupported staging schema_version in {path}.");
+            string buildSha = GetRequired(header, "build_sha", path);
+            if (!PerfProbeOptions.IsValidBuildSha(buildSha))
+                throw new InvalidDataException($"Invalid build_sha '{buildSha}' in {path}.");
 
             return new PerfProbeRunData
             {
                 RunIndex = int.Parse(GetRequired(header, "run_index", path), NumberStyles.Integer, Invariant),
                 TotalRuns = int.Parse(GetRequired(header, "total_runs", path), NumberStyles.Integer, Invariant),
-                BuildSha = GetRequired(header, "build_sha", path),
+                BuildSha = buildSha,
                 Scenario = GetRequired(header, "scenario", path),
                 Seed = long.Parse(GetRequired(header, "seed", path), NumberStyles.Integer, Invariant),
                 Device = GetRequired(header, "device", path),

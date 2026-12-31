@@ -50,7 +50,7 @@ namespace Pig.Perf.Tests
             Assert.IsNull(err);
             Assert.AreEqual(Path.GetFullPath(OutPath), defaults.OutputPath);
             Assert.AreEqual(Path.Combine(Path.GetFullPath(_tempDir), "perf.runs"), defaults.WorkDir);
-            Assert.AreEqual(PerfProbeOptions.DefaultBuildSha, defaults.BuildSha);
+            Assert.IsNull(defaults.BuildSha);
             Assert.IsFalse(defaults.HasExplicitBuildSha);
             Assert.AreEqual(PerfProbeOptions.DefaultScenario, defaults.Scenario);
             Assert.AreEqual(0L, defaults.Seed);
@@ -113,6 +113,9 @@ namespace Pig.Perf.Tests
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", "unknown" },
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", "ABCDEF1" },
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", "abc123" },
+                new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", "0000000" },
+                new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", new string('0', 40) },
+                new[] { "-perf-probe", "-perf-out", OutPath, "-perf-build-sha", new string('0', 64) },
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-warmup-s", "-1" },
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-window-s", "0" },
                 new[] { "-perf-probe", "-perf-out", OutPath, "-perf-window-s", "NaN" },
@@ -283,6 +286,49 @@ namespace Pig.Perf.Tests
             StringAssert.Contains("\"zero_returns\": 1", json);
             StringAssert.Contains("\"duplicate_returns\": 1", json);
             StringAssert.Contains("\"system_used_memory_peak_bytes\": 2000", json);
+        }
+
+        [Test]
+        public void BuildSha_RejectsMissingEmptyAndAllZeroAcrossPerfLayer()
+        {
+            var invalidShas = new[] { null, "", "   ", "0000000", new string('0', 40), new string('0', 64) };
+            foreach (var invalid in invalidShas)
+            {
+                Assert.IsFalse(PerfProbeOptions.IsValidBuildSha(invalid), $"Expected invalid SHA: '{invalid}'");
+                Assert.Throws<ArgumentException>(
+                    () => PerfCapture.Write(
+                        OutPath,
+                        new IReadOnlyList<double>[] { new[] { 10.0, 10.0 }, new[] { 10.0, 10.0 }, new[] { 10.0, 10.0 } },
+                        invalid, "unit-test", 1, "test-device", 1280, 720, 0.0, 0.02),
+                    $"PerfCapture.Write should reject '{invalid}'");
+                Assert.IsFalse(File.Exists(OutPath));
+
+                var run = MakeRun(1, new[] { 10.0, 10.0, 10.0 }, warmupS: 0.0, windowS: 0.02);
+                run.BuildSha = invalid;
+                Assert.Throws<ArgumentException>(
+                    () => PerfProbeRunStore.SaveRun(WorkDir, run),
+                    $"SaveRun should reject '{invalid}'");
+            }
+
+            Assert.IsTrue(PerfProbeOptions.IsValidBuildSha("abcdef0"));
+            Assert.IsTrue(PerfProbeOptions.IsValidBuildSha("0000001"));
+            Assert.IsTrue(PerfProbeOptions.IsValidBuildSha(Sha));
+
+            // Staging files tampered with an all-zero or empty build_sha must be rejected on load and aggregation.
+            PerfProbeRunStore.SaveRun(WorkDir, MakeRun(1, new[] { 10.0, 10.0, 10.0 }, warmupS: 0.0, windowS: 0.02));
+            PerfProbeRunStore.SaveRun(WorkDir, MakeRun(2, new[] { 10.0, 10.0, 10.0 }, warmupS: 0.0, windowS: 0.02));
+            PerfProbeRunStore.SaveRun(WorkDir, MakeRun(3, new[] { 10.0, 10.0, 10.0 }, warmupS: 0.0, windowS: 0.02));
+            string run2Path = PerfProbeRunStore.RunFilePath(WorkDir, 2);
+            foreach (var bad in new[] { "0000000", new string('0', 40), "" })
+            {
+                string tampered = File.ReadAllText(run2Path).Replace($"build_sha={Sha}", $"build_sha={bad}");
+                File.WriteAllText(run2Path, tampered);
+                Assert.Throws<InvalidDataException>(() => PerfProbeRunStore.LoadRun(run2Path), $"LoadRun should reject '{bad}'");
+                Assert.IsFalse(PerfProbeRunStore.TryAggregateAndWrite(WorkDir, OutPath, 3, out _, out var err));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(err));
+                Assert.IsFalse(File.Exists(OutPath));
+                File.WriteAllText(run2Path, tampered.Replace($"build_sha={bad}", $"build_sha={Sha}"));
+            }
         }
 
         [Test]

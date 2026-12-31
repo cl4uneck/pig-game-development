@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -36,6 +37,40 @@ namespace Pig.Perf.Tests
             var probe = PerfProbe.Create(new[] { "-batchmode", "-nographics" });
             Assert.IsNull(probe);
             Assert.IsNull(Object.FindAnyObjectByType<PerfProbe>());
+        }
+
+        [Test]
+        public void Create_WithoutBuildSha_ReturnsNullAndCreatesNoObject()
+        {
+            string outPath = Path.Combine(_tempDir, "perf-no-sha.json");
+            LogAssert.Expect(LogType.Error, new Regex("Missing or invalid build SHA"));
+            var probe = PerfProbe.Create(new[]
+            {
+                "-perf-probe",
+                "-perf-out", outPath,
+                "-perf-no-quit"
+            });
+            Assert.IsNull(probe);
+            Assert.IsNull(Object.FindAnyObjectByType<PerfProbe>());
+        }
+
+        [Test]
+        public void Create_WithAllZeroBuildSha_ReturnsNullAndCreatesNoObject()
+        {
+            string outPath = Path.Combine(_tempDir, "perf-zero-sha.json");
+            foreach (var zeroSha in new[] { "0000000", new string('0', 40) })
+            {
+                LogAssert.Expect(LogType.Error, new Regex("Invalid arguments:"));
+                var probe = PerfProbe.Create(new[]
+                {
+                    "-perf-probe",
+                    "-perf-out", outPath,
+                    "-perf-build-sha", zeroSha,
+                    "-perf-no-quit"
+                });
+                Assert.IsNull(probe, $"Expected null for build SHA '{zeroSha}'");
+                Assert.IsNull(Object.FindAnyObjectByType<PerfProbe>());
+            }
         }
 
         [UnityTest]

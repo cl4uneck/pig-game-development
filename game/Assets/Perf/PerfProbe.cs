@@ -70,17 +70,44 @@ namespace Pig.Perf
                 return null;
             }
 
+            string resolvedBuildSha = ResolveBuildSha(options);
+            if (!PerfProbeOptions.IsValidBuildSha(resolvedBuildSha))
+            {
+                Debug.LogError(
+                    $"[PerfProbe] Missing or invalid build SHA: pass -perf-build-sha <hex> or embed non-zero '{EmbeddedBuildShaResource}' resource (ADR-011).");
+                if (!Application.isEditor && !HasFlag(args, "perf-no-quit"))
+                {
+                    Application.Quit(2);
+                }
+                return null;
+            }
+
             var go = new GameObject("PerfProbe");
             DontDestroyOnLoad(go);
             var probe = go.AddComponent<PerfProbe>();
-            probe.Initialize(options);
+            probe.Initialize(options, resolvedBuildSha);
             return probe;
         }
 
         public void Initialize(PerfProbeOptions options)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
-            _resolvedBuildSha = ResolveBuildSha(options);
+            string resolvedBuildSha = ResolveBuildSha(options);
+            if (!PerfProbeOptions.IsValidBuildSha(resolvedBuildSha))
+            {
+                LastError = $"Missing or invalid build SHA: pass -perf-build-sha <hex> or embed non-zero '{EmbeddedBuildShaResource}' resource (ADR-011).";
+                ExitCode = 2;
+                Completed = true;
+                _completed = true;
+                throw new InvalidOperationException(LastError);
+            }
+            Initialize(options, resolvedBuildSha);
+        }
+
+        private void Initialize(PerfProbeOptions options, string resolvedBuildSha)
+        {
+            _options = options;
+            _resolvedBuildSha = resolvedBuildSha;
             _accumulator = new PerfProbeAccumulator();
             _accumulator.SetFrameTimingEnabled(FrameTimingManager.IsFeatureEnabled());
             _frameTimings = new FrameTiming[4];
@@ -328,9 +355,13 @@ namespace Pig.Perf
 
         private static string ResolveBuildSha(PerfProbeOptions options)
         {
+            if (options == null)
+            {
+                return null;
+            }
             if (options.HasExplicitBuildSha)
             {
-                return options.BuildSha;
+                return PerfProbeOptions.IsValidBuildSha(options.BuildSha) ? options.BuildSha : null;
             }
             var embedded = Resources.Load<TextAsset>(EmbeddedBuildShaResource);
             if (embedded != null)
@@ -341,7 +372,7 @@ namespace Pig.Perf
                     return candidate;
                 }
             }
-            return options.BuildSha;
+            return null;
         }
 
         private static string BuildDeviceString() =>
