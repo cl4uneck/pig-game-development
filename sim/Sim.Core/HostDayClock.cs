@@ -45,6 +45,58 @@ namespace Sim.Core
     }
 
     /// <summary>
+    /// Host-only binding for the active sleep decision delivered by <see cref="SleepEligibilityGate.TryConsumeSleepDecision"/>.
+    /// Excluded from <see cref="HostDayClock.ComputeHash"/> so host and observer hashes stay identical.
+    /// </summary>
+    internal sealed class HostSleepGateDecision
+    {
+        public HostDayClock Host { get; }
+        public SleepRunOrigin Origin { get; }
+        public long DecisionId { get; }
+        public SleepFlowStateKey Writing { get; }
+        public long ElapsedDayTicks { get; }
+        public bool IsCoop { get; }
+        public SleepVoteBinding? Vote { get; }
+        public SleepDecisionToken Token { get; }
+
+        public HostSleepGateDecision(
+            HostDayClock host,
+            SleepRunOrigin origin,
+            long decisionId,
+            SleepFlowStateKey writing,
+            long elapsedDayTicks,
+            bool isCoop,
+            SleepVoteBinding? vote)
+        {
+            Host = host;
+            Origin = origin;
+            DecisionId = decisionId;
+            Writing = writing;
+            ElapsedDayTicks = elapsedDayTicks;
+            IsCoop = isCoop;
+            Vote = vote;
+            Token = new SleepDecisionToken(this);
+        }
+    }
+
+    /// <summary>
+    /// Opaque, deterministic proof of one concrete host sleep decision returned by
+    /// <see cref="SleepEligibilityGate.TryConsumeSleepDecision(out VoteSnapshot?, out SleepDecisionToken?)"/>.
+    /// Identity is the decision instance on the host clock instance that issued it, so a stale event from an
+    /// earlier day, an earlier gate or a recreated <see cref="HostDayClock"/> never matches the current decision,
+    /// even when day, tick and vote binding coincide. Holds no wall-clock or random data and is never serialized.
+    /// </summary>
+    public sealed class SleepDecisionToken
+    {
+        internal HostSleepGateDecision Decision { get; }
+
+        internal SleepDecisionToken(HostSleepGateDecision decision)
+        {
+            Decision = decision;
+        }
+    }
+
+    /// <summary>
     /// Host-authoritative day and timer coordinator (R13-R17, R27, killtest-spec section 10).
     /// Connects <see cref="PausePolicy"/>, <see cref="SimTick"/>, <see cref="DayPhaseClock"/>,
     /// <see cref="DayPhaseDriver"/>, <see cref="RunFlow"/>, and an optional active <see cref="CoopVoteSession"/>.
@@ -52,6 +104,11 @@ namespace Sim.Core
     /// </summary>
     public sealed class HostDayClock
     {
+        private long _sleepGateDecisionCounter;
+        private HostSleepGateDecision? _pendingSleepGateDecision;
+
+        internal HostSleepGateDecision? PendingSleepGateDecision => _pendingSleepGateDecision;
+
         public SimTick SimTick { get; }
         public DayPhaseClock PhaseClock { get; }
         public CoopVoteSession? VoteSession { get; }
@@ -179,6 +236,7 @@ namespace Sim.Core
             if (!step.Accepted) return step;
 
             Flow = step.Snapshot;
+            _pendingSleepGateDecision = null;
             if (input.Kind == RunFlowInputKind.SaveWritten ||
                 input.Kind == RunFlowInputKind.PrologueCompleted ||
                 (input.Kind == RunFlowInputKind.LegacyRecorded && input.Flag))
@@ -209,6 +267,21 @@ namespace Sim.Core
             }
 
             Flow = Flow.WithForkLock(forkId, branchId);
+        }
+
+        internal HostSleepGateDecision RecordSleepGateDecision(bool isCoop, SleepVoteBinding? vote)
+        {
+            long id = checked(++_sleepGateDecisionCounter);
+            var decision = new HostSleepGateDecision(
+                this,
+                SleepRunOrigin.From(Flow),
+                id,
+                SleepFlowStateKey.From(Flow),
+                ElapsedDayTicks,
+                isCoop,
+                vote);
+            _pendingSleepGateDecision = decision;
+            return decision;
         }
 
         /// <summary>Platform-stable FNV-1a 64-bit hash of the clock, flow, phase, and optional vote state.</summary>
