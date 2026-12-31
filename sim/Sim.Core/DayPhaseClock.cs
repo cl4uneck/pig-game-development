@@ -67,5 +67,12 @@ namespace Sim.Core
 
             return new DayPhaseState(DayPhase.FreeTime, null);
         }
+
+        internal bool HasSameSchedule(DayPhaseClock other) =>
+            other != null &&
+            _feedingEnd == other._feedingEnd &&
+            _inspectionEnd == other._inspectionEnd &&
+            _freedomEnd == other._freedomEnd &&
+            _cleaningEnd == other._cleaningEnd;
     }
 }
