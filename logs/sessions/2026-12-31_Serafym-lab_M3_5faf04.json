@@ -1,0 +1,210 @@
+{
+  "schema_version": 2,
+  "session_id": "2026-12-31_Serafym-lab_M3_5faf04",
+  "date": "2026-12-31",
+  "started_at": "2026-12-31T12:57:16.469099+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2026-12-31T13:19:21.813051+00:00",
+      "task_id": "#1530",
+      "title": "FIX-1526-PEER",
+      "summary": "PR #1577 sha d4c1d4c2, приложен unity-1530-d4c1d4c2.tar.xz",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-31_Serafym-lab_M3_5faf04:0:0",
+          "at": "2026-12-31T13:19:21.813051+00:00",
+          "role": "gameplay-programmer",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-31T13:19:21.886135+00:00",
+      "task_id": "#1447",
+      "title": "M3-SIM-FORK-ZONE-COMMIT",
+      "summary": "PR #1464 sha 9dc8ad71, P1 fix + Unity gate + submit",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-31_Serafym-lab_M3_5faf04:1:0",
+          "at": "2026-12-31T13:19:21.886135+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-31T13:19:21.956470+00:00",
+      "task_id": "#1444",
+      "title": "M3-SIM-SLEEP-COMMIT",
+      "summary": "PR #1462 sha bd55ccd5, P1 fix + AcceptSleep hardening + Unity gate + submit",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-31_Serafym-lab_M3_5faf04:2:0",
+          "at": "2026-12-31T13:19:21.956470+00:00",
+          "role": "gameplay-programmer",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2026-12-31T13:31:10.639422+00:00",
+      "task_id": "1.11+.3",
+      "title": "Локальные визуальные доказательства на GPU автора (#91)",
+      "summary": "PR #1579 @ bb24bc342193be44b0c3197be819d2156887ff2b, visual-91-bb24bc34.tar.xz sha256=458341c1f444c6137c149405953f82febfc08b6e97199c5a10b471c68f338525 (12 parts), flow submit ok",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2026-12-31_Serafym-lab_M3_5faf04:3:0",
+          "at": "2026-12-31T13:31:10.639422+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "antigravity",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "unknown",
+        "Antigravity 2": "disabled",
+        "Antigravity 3": "enabled",
+        "Antigravity 4": "disabled",
+        "Antigravity 5": "disabled",
+        "Claude 1": "disabled",
+        "Codex 1": "enabled",
+        "Codex 2": "disabled",
+        "Codex 3": "disabled",
+        "Codex 4": "disabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "rates_date": "2026-12-31",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2026-12-31T13:39:03.257720+00:00"
+}
