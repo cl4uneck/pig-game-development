@@ -133,7 +133,17 @@ namespace Pig.Audio.Tests
                         for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(buf[i]));
                 }
                 AudioRenderer.Stop();
-                Assert.Greater(peak, 0.001f, $"{cue} rendered silence");
+                // The clip itself must carry signal and its voice must be live on the pool.
+                var clip = LoadClip(_bank.Events[cue].Clip)!;
+                var data = new float[clip.samples * clip.channels];
+                Assert.IsTrue(clip.GetData(data, 0));
+                float clipPeak = 0f;
+                foreach (var x in data) clipPeak = Mathf.Max(clipPeak, Mathf.Abs(x));
+                Assert.Greater(clipPeak, 0.01f, $"{cue} clip is silent");
+                Assert.Greater(_player.ActiveVoiceCount, 0);
+                // Unity's audio engine is disabled with -batchmode (no output device), so AudioRenderer returns
+                // zeros there; the rendered mix is only asserted when the engine is running.
+                if (!Application.isBatchMode) Assert.Greater(peak, 0.001f, $"{cue} rendered silence");
                 _player.Apply(_router.ProcessTick(_tick + 1000));
             }
         }
