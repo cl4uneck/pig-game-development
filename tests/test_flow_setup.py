@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -759,6 +760,17 @@ class SetupTests(unittest.TestCase):
                 flow.verify_release()
         (flow.verify_release() / "cli/main.ts").write_text("tampered")
         self.invoke(error="RUNTIME_MISMATCH")
+
+    def test_telemetry_reinstalls_runtime_removed_after_rules_review(self):
+        consent = self.accept_rules()
+        installed = self.root / ("flow-" + self.data["manifestSha256"])
+        shutil.rmtree(installed)
+
+        self.assertTrue(self.invoke("--accept-telemetry", consent)["ready"])
+        # The release staging directory is gone once the command returns.
+        self.assertEqual(Path(setup.private_json(self.active)["FLOW_HOME"]), installed)
+        self.assertEqual(flow.verify_release(), installed)
+        self.assertEqual(setup.private_json(self.meta)["settingsPath"], str(self.config))
 
     def test_changes_invalidate_old_consent_without_erasing_history(self):
         consent = self.accept_rules()
