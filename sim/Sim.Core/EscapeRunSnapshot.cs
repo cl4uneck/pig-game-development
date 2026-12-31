@@ -122,6 +122,8 @@ namespace Sim.Core
         /// <summary>
         /// RunSave treats private sections as opaque. Stage the load so a malformed escape section
         /// cannot replace the live world or advance its RNG. Bind a fresh commit only on success.
+        /// Legacy saves are migrated with <see cref="ScoringConfig.Default"/>. For a run using a
+        /// custom scoring configuration, pass that configuration to the overload accepting scoring.
         /// </summary>
         public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
             SaveEnvelope envelope, SimWorldState world) => RestoreRunSave(envelope, world, ScoringConfig.Default);
