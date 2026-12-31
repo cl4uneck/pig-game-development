@@ -183,6 +183,7 @@ namespace Pig.UI.M3.Tests
             var sw = Stopwatch.StartNew();
             Assert.IsTrue(cap.Post("a11y.sub.sfx.worker.alarm", M3Direction8.SW));
             sw.Stop();
+            yield return Frames();
             Assert.LessOrEqual(sw.Elapsed.TotalMilliseconds, M3SoundCaptionsController.MaxShowLatencyMs);
             Assert.LessOrEqual(cap.LastShowLatencyMs, M3SoundCaptionsController.MaxShowLatencyMs);
             Assert.AreEqual(M3Direction4.W, cap.CurrentDirection);

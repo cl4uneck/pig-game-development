@@ -144,7 +144,7 @@ namespace Pig.UI.M3.Tests
                 host.Root.Add(offscreen);
                 yield return Frames();
                 var r = M3LayoutOverflowDetector.Analyze(host.Root);
-                Assert.Greater(r.overflows, 0, "detector must catch the broken layout");
+                Assert.Greater(r.overflows, 0, $"detector must catch the broken layout; checked={r.checkedElements} other={r.otherIssues} root={host.Root.worldBound} label={label.worldBound}/{label.resolvedStyle.display}");
                 Assert.IsTrue(r.issues.Exists(i => i.kind == "text_overflow" && i.element == "long-label"), "text overflow");
                 Assert.IsTrue(r.issues.Exists(i => i.kind == "viewport_overflow" && i.element == "offscreen-button"), "viewport overflow");
             }

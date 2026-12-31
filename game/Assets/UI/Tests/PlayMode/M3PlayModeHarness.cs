@@ -34,6 +34,9 @@ namespace Pig.UI.M3.Tests
             Document = _go.AddComponent<UIDocument>();
             Document.panelSettings = _settings;
             _go.SetActive(true);
+            var r = Document.rootVisualElement;
+            r.style.position = Position.Absolute;
+            r.style.left = 0; r.style.top = 0; r.style.right = 0; r.style.bottom = 0;
         }
 
         public static VisualTreeAsset LoadUxml(string file)

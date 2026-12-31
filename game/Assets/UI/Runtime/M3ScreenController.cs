@@ -54,7 +54,12 @@ namespace Pig.UI.M3
         protected void FocusButton(string name)
         {
             var b = Root.Q<Button>(name);
-            if (b != null && IsVisible(b)) b.Focus();
+            if (b == null) return;
+            if (IsVisible(b)) b.Focus();
+            // Style/display of a just-shown element resolves on the next panel update: retry until focus lands.
+            int attempts = 0;
+            b.schedule.Execute(() => { if (IsVisible(b)) b.Focus(); })
+                .Every(16).Until(() => (Root.panel?.focusController?.focusedElement == b) || ++attempts > 30);
         }
 
         public void MoveFocus(bool forward)
