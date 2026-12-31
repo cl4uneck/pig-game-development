@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
 import tempfile
@@ -128,8 +129,28 @@ class ShotSpecAndPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "real"
             p.mkdir()
-            with mock.patch("os.path.samefile", return_value=True):
-                self.assertTrue(ve._same_path(str(p).replace("real", "REAL"), p))
+            other = Path(td) / "other"
+            other.mkdir()
+            self.assertFalse(ve._same_path(str(other), p))
+
+            alias = Path(td) / "alias"
+            try:
+                alias.symlink_to(p)
+            except OSError:
+                alias = p / "."
+            with mock.patch("os.path.samefile", wraps=os.path.samefile) as spy:
+                self.assertTrue(ve._same_path(str(alias), p))
+                spy.assert_called_once()
+
+            variant = str(p).replace("real", "REAL")
+            if os.path.exists(variant):
+                with mock.patch("os.path.samefile", return_value=True) as spy:
+                    self.assertTrue(ve._same_path(variant, p))
+                    spy.assert_called_once()
+            else:
+                with mock.patch("os.path.samefile", return_value=True) as spy:
+                    self.assertFalse(ve._same_path(variant, p))
+                    spy.assert_not_called()
 
 
 class PngInspectorTests(unittest.TestCase):
