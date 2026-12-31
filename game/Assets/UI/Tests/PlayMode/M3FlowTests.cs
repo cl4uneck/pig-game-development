@@ -189,8 +189,12 @@ namespace Pig.UI.M3.Tests
             Assert.AreEqual(M3Direction4.W, cap.CurrentDirection);
             Assert.AreEqual("[Alarm! Someone spotted you]", tree.Q<Label>("caption-text").text);
             Assert.IsTrue(M3ScreenController.IsVisible(cap.Bar));
-            Assert.IsFalse(cap.Post("a11y.sub.sfx.vote.open")); // lower priority, deduplicated away
-            now += 4; cap.Tick();
+            Assert.IsFalse(cap.Post(M3SoundCaptionsController.VoteOpenKey)); // high queues behind active alarm (not lost)
+            now += 2.1; cap.Tick();
+            Assert.IsTrue(M3ScreenController.IsVisible(cap.Bar));
+            Assert.AreEqual(M3SoundCaptionsController.VoteOpenKey, cap.CurrentKey);
+            Assert.AreEqual("[Vote started]", tree.Q<Label>("caption-text").text);
+            now += 2.1; cap.Tick();
             Assert.IsFalse(M3ScreenController.IsVisible(cap.Bar));
         }
     }

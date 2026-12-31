@@ -99,6 +99,30 @@
     width: 28px;
     height: 28px;
     margin-right: 12px;
+    border-radius: 4px;
+}
+
+.m3-caption-icon-alarm {
+    border-color: rgb(255, 207, 97);
+}
+
+.m3-caption-icon-vote-open {
+    border-color: rgb(255, 207, 97);
+}
+
+.m3-caption-icon-vote-passed {
+    border-radius: 14px;
+    border-color: rgb(219, 235, 201);
+}
+
+.m3-caption-icon-vote-rejected {
+    border-radius: 2px;
+    border-color: rgb(230, 122, 102);
+}
+
+.m3-caption-icon-vote-result {
+    border-radius: 14px;
+    border-color: rgb(211, 219, 205);
 }
 
 .m3-caption-text {
