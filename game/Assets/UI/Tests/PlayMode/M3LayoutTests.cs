@@ -132,13 +132,15 @@ namespace Pig.UI.M3.Tests
             {
                 yield return Frames();
                 host.Root.Clear();
+                const string overflowFixture = "Unbreakable_overflowing_text_string_that_does_not_fit";
+                const string offscreenFixture = "off-screen";
                 var narrow = new VisualElement { name = "narrow-box" };
                 narrow.style.width = 80; narrow.style.height = 40; narrow.style.overflow = Overflow.Visible;
-                var label = new Label("Unbreakable_overflowing_text_string_that_does_not_fit") { name = "long-label" };
+                var label = new Label(overflowFixture) { name = "long-label" };
                 label.style.width = 80; label.style.whiteSpace = WhiteSpace.NoWrap;
                 narrow.Add(label);
                 host.Root.Add(narrow);
-                var offscreen = new Button { text = "off-screen" , name = "offscreen-button" };
+                var offscreen = new Button { text = offscreenFixture, name = "offscreen-button" };
                 offscreen.style.position = Position.Absolute;
                 offscreen.style.left = 1280 - 10; offscreen.style.top = 10; offscreen.style.width = 200;
                 host.Root.Add(offscreen);
