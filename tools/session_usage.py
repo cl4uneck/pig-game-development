@@ -47,17 +47,9 @@ def utc(value):
     return parsed
 
 
-def mirror_urls(repo):
-    return {f"{prefix}/srv/pig-mirror/repos/{repo}{suffix}"
-            for host in ("pig-vps", "51.170.177.224")
-            for prefix in (f"pig-git@{host}:", f"ssh://pig-git@{host}")
-            for suffix in ("", ".git")}
-
-
 def trusted_origin(root):
-    # Local enrollment only. Publishing still requires check_origin's GitHub URLs.
     urls = git_bytes(root, "remote", "get-url", "--all", "origin").decode().splitlines()
-    return len(urls) == 1 and (DEV_URL.fullmatch(urls[0]) or urls[0] in mirror_urls("pig-game-development"))
+    return len(urls) == 1 and DEV_URL.fullmatch(urls[0]) is not None
 
 
 def bind(root, handle, *, data_dir=None, history=False):
