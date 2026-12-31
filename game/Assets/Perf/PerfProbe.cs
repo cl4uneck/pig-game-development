@@ -94,6 +94,9 @@ namespace Pig.Perf
             LastAggregateResult = null;
             LastTelemetrySummary = null;
 
+            // Ensure automated/unfocused player runs keep ticking frames (project default is runInBackground: 0).
+            Application.runInBackground = true;
+
             if (_options.DisableVSync)
             {
                 QualitySettings.vSyncCount = 0;
