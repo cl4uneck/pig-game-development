@@ -137,14 +137,63 @@ namespace Pig.UI.M3.Tests
             Assert.IsTrue(c.Post("a11y.sub.sfx.worker.near", M3Direction8.W));
             _now += 0.5;
             Assert.IsTrue(c.Post("a11y.sub.sfx.worker.near", M3Direction8.W)); // dedup: still the same caption
-            Assert.IsFalse(c.Post("a11y.sub.sfx.vote.open"));                  // lower priority is dropped
-            Assert.AreEqual("a11y.sub.sfx.worker.near", c.CurrentKey);
-            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));                // higher priority replaces
+            Assert.IsTrue(c.Post("a11y.sub.sfx.vote.open"));                   // higher priority (high) preempts normal
+            Assert.AreEqual("a11y.sub.sfx.vote.open", c.CurrentKey);
+            Assert.IsFalse(c.Post("a11y.sub.sfx.worker.near"));                // lower priority is dropped
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));                // highest priority replaces
             Assert.AreEqual("a11y.sub.sfx.worker.alarm", c.CurrentKey);
             _now += M3SoundCaptionsController.DisplaySeconds + 0.1;
             c.Tick();
             Assert.IsFalse(c.IsShowing);
             Assert.IsTrue(c.Post("a11y.sub.sfx.vote.open"));
+        }
+
+        [Test]
+        public void RepeatingAlarmEverySecond_ReappearsAfterClear_InsteadOfStarving()
+        {
+            var c = Make(out _);
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));                // t = 100, shown (_lastSeen = 100)
+            _now += 1.0;
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));                // t = 101, dedup (must not refresh _lastSeen)
+            _now += 1.0;
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));                // t = 102, re-displayed (_lastSeen = 102)
+            _now += 1.0;                                                       // t = 103
+            c.Clear();
+            Assert.IsFalse(c.IsShowing);
+            Assert.IsFalse(c.Post("a11y.sub.sfx.worker.alarm"));               // t = 103, inside 1.5s window from t=102; must not refresh _lastSeen
+            _now += 1.0;                                                       // t = 104 (>= 102 + 1.5)
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));
+            Assert.IsTrue(c.IsShowing);
+            Assert.AreEqual("a11y.sub.sfx.worker.alarm", c.CurrentKey);
+        }
+
+        [Test]
+        public void DroppedByHigherPriority_DoesNotPoisonDedup()
+        {
+            var c = Make(out _);
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.alarm"));
+            _now += 0.1;
+            Assert.IsFalse(c.Post("a11y.sub.sfx.vote.open"));                  // dropped while worker.alarm is active
+            Assert.AreEqual("a11y.sub.sfx.worker.alarm", c.CurrentKey);
+            _now += 0.1;
+            c.Clear();
+            Assert.IsTrue(c.Post("a11y.sub.sfx.vote.open"));                   // must show immediately; not poisoned by dropped post
+            Assert.AreEqual("a11y.sub.sfx.vote.open", c.CurrentKey);
+        }
+
+        [Test]
+        public void VoteOpenAndVoteResult_PreemptWorkerNear()
+        {
+            var c = Make(out _);
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.near", M3Direction8.W));
+            Assert.IsTrue(c.Post("a11y.sub.sfx.vote.open"));
+            Assert.AreEqual("a11y.sub.sfx.vote.open", c.CurrentKey);
+
+            c.Clear();
+            _now += M3SoundCaptionsController.DedupSeconds + 0.1;
+            Assert.IsTrue(c.Post("a11y.sub.sfx.worker.near", M3Direction8.E));
+            Assert.IsTrue(c.Post("a11y.sub.sfx.vote.result.res"));
+            Assert.AreEqual("a11y.sub.sfx.vote.result.res", c.CurrentKey);
         }
     }
 }

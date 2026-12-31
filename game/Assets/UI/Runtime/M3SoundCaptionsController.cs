@@ -23,9 +23,9 @@ namespace Pig.UI.M3
         static readonly Dictionary<string, int> Whitelist = new Dictionary<string, int>
         {
             { "a11y.sub.sfx.worker.alarm", 3 },
-            { "a11y.sub.sfx.worker.near", 2 },
-            { "a11y.sub.sfx.vote.open", 1 },
-            { "a11y.sub.sfx.vote.result.res", 1 },
+            { "a11y.sub.sfx.vote.open", 2 },
+            { "a11y.sub.sfx.vote.result.res", 2 },
+            { "a11y.sub.sfx.worker.near", 1 },
         };
 
         readonly VisualElement _bar, _icon;
@@ -82,12 +82,9 @@ namespace Pig.UI.M3
             double now = _clock();
             Tick();
             if (_lastSeen.TryGetValue(key, out double last) && now - last < DedupSeconds)
-            {
-                _lastSeen[key] = now;
                 return IsShowing && _currentKey == key;
-            }
-            _lastSeen[key] = now;
             if (IsShowing && priority < _currentPriority) return false;
+            _lastSeen[key] = now;
             _currentKey = key;
             _currentPriority = priority;
             _shownAt = now;

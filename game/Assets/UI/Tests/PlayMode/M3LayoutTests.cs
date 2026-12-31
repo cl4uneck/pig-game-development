@@ -156,12 +156,6 @@ namespace Pig.UI.M3.Tests
         {
             var json = JsonUtility.ToJson(report, true);
             File.WriteAllText(Path.Combine(Application.temporaryCachePath, "layout_report.json"), json);
-            try
-            {
-                const string dir = "/private/tmp/proof-126";
-                if (Directory.Exists(dir) || Directory.CreateDirectory(dir).Exists) File.WriteAllText(Path.Combine(dir, "layout_report.json"), json);
-            }
-            catch (Exception) { /* optional location */ }
         }
     }
 }
