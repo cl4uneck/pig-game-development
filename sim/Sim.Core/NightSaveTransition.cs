@@ -54,6 +54,11 @@ namespace Sim.Core
         private readonly double _recovery;
         private long _attempt;
 
+        internal double Recovery => _recovery;
+
+        internal bool IsCoop => _isCoop;
+
+        internal DayPhaseClock Clock => _clock;
         public int Day { get; private set; }
         public NightSave? Pending { get; private set; }
 
