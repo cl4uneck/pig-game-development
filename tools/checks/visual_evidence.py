@@ -491,8 +491,12 @@ def detect_graphics_environment(
         }
 
     if plat == "darwin":
-        rc_gui, out_gui = probe(["launchctl", "print", f"gui/{os.getuid()}"])
-        has_display = rc_gui == 0 and "type = login" in out_gui
+        uid = os.getuid() if hasattr(os, "getuid") else None
+        if uid is None:
+            has_display = False
+        else:
+            rc_gui, out_gui = probe(["launchctl", "print", f"gui/{uid}"])
+            has_display = rc_gui == 0 and "type = login" in out_gui
         rc_gpu, out_gpu = probe(["system_profiler", "SPDisplaysDataType", "-json"])
         if rc_gpu == 0 and out_gpu.strip():
             try:
@@ -649,6 +653,13 @@ def _scan_text_privacy(label: str, text: str, identity: re.Pattern | None = None
     return errors
 
 
+_REDACTED_VALUES = {privacy.MASK.lower(), "<redacted by unity-gate>", "<redacted>"}
+
+
+def _is_redacted_value(value) -> bool:
+    return isinstance(value, str) and value.strip().lower() in _REDACTED_VALUES
+
+
 def _scan_json_privacy(report: dict, identity: re.Pattern | None = None) -> list[str]:
     errors: list[str] = []
     stack = [("", report)]
@@ -662,6 +673,18 @@ def _scan_json_privacy(report: dict, identity: re.Pattern | None = None) -> list
                 stack.append((path, v))
         elif isinstance(node, list):
             for i, item in enumerate(node):
+                if isinstance(item, str):
+                    if privacy.FLAG.fullmatch(item) and i + 1 < len(node):
+                        if not _is_redacted_value(node[i + 1]):
+                            errors.append(
+                                f"privacy: unredacted value for secret flag {item!r} at {prefix}[{i + 1}]"
+                            )
+                    elif match := privacy.ASSIGNED.fullmatch(item):
+                        assigned_val = item[len(match[1]):]
+                        if not _is_redacted_value(assigned_val):
+                            errors.append(
+                                f"privacy: unredacted assigned value for secret flag at {prefix}[{i}]"
+                            )
                 stack.append((f"{prefix}[{i}]", item))
         elif isinstance(node, str):
             if prefix.endswith(".argv") or ".argv[" in prefix:
@@ -1209,6 +1232,9 @@ def verify_report(
         errors.append(f"report is blocked: {report.get('blocked')}")
     if report.get("needs_human"):
         errors.append("report requires human intervention (needs-human is not PASS)")
+    report_errors = report.get("errors")
+    if status == "pass" and (not isinstance(report_errors, list) or report_errors):
+        errors.append(f"report errors must be an empty list for status 'pass' (got {report_errors!r})")
 
     head = report.get("head")
     head_after = report.get("head_after")
@@ -1315,17 +1341,45 @@ def verify_report(
     if missing_required:
         errors.append(f"missing required shot(s): {', '.join(missing_required)}")
 
-    editor_log = report.get("editor_log") or {}
+    editor_log = report.get("editor_log") if isinstance(report.get("editor_log"), dict) else {}
     if editor_log.get("project_verified") is not True:
         errors.append("editor_log.project_verified must be true")
 
-    log_path = report_dir / EDITOR_LOG_NAME
     privacy_identity = _privacy_identity([raw_report], extra_names) if require_sanitized else None
     errors.extend(_scan_json_privacy(report, privacy_identity))
-    if log_path.is_file() and not log_path.is_symlink():
-        log_text = log_path.read_text(encoding="utf-8", errors="replace")
-        log_identity = _privacy_identity([raw_report, log_text], extra_names) if require_sanitized else None
-        errors.extend(_scan_text_privacy(EDITOR_LOG_NAME, log_text, log_identity))
+
+    log_rel_raw = editor_log.get("path")
+    log_declared = editor_log.get("project_verified") is True or bool(log_rel_raw)
+    if log_declared:
+        if log_rel_raw is None:
+            log_rel = EDITOR_LOG_NAME
+        elif isinstance(log_rel_raw, str) and log_rel_raw == EDITOR_LOG_NAME:
+            log_rel = log_rel_raw
+        else:
+            errors.append(f"editor_log.path is unsafe or unexpected: {log_rel_raw!r}")
+            log_rel = None
+        if log_rel is not None:
+            log_path = report_dir / log_rel
+            if log_path.is_symlink():
+                errors.append(f"editor_log {log_rel} must not be a symlink")
+            elif not log_path.is_file():
+                errors.append(f"missing editor_log file: {log_rel}")
+            else:
+                try:
+                    resolved_log = log_path.resolve(strict=True)
+                    resolved_log.relative_to(dir_resolved)
+                except (OSError, ValueError):
+                    errors.append(f"editor_log escapes report directory: {log_rel}")
+                else:
+                    log_text = resolved_log.read_text(encoding="utf-8", errors="replace")
+                    log_identity = _privacy_identity([raw_report, log_text], extra_names) if require_sanitized else None
+                    errors.extend(_scan_text_privacy(EDITOR_LOG_NAME, log_text, log_identity))
+    else:
+        log_path = report_dir / EDITOR_LOG_NAME
+        if log_path.is_file() and not log_path.is_symlink():
+            log_text = log_path.read_text(encoding="utf-8", errors="replace")
+            log_identity = _privacy_identity([raw_report, log_text], extra_names) if require_sanitized else None
+            errors.extend(_scan_text_privacy(EDITOR_LOG_NAME, log_text, log_identity))
 
     ok = not errors
     return {
@@ -1375,6 +1429,7 @@ def sanitize_bundle(source: Path, dest: Path, *, extra_names: list[str] | None =
             raise privacy.Unsafe("residual sensitive data in sanitized Editor.log")
 
     frame_copies: list[tuple[str, bytes]] = []
+    report_is_pass = clean_report.get("status") == "pass"
     for shot in clean_report.get("shots") or []:
         if not isinstance(shot, dict):
             continue
@@ -1382,7 +1437,19 @@ def sanitize_bundle(source: Path, dest: Path, *, extra_names: list[str] | None =
         if rel is None:
             raise privacy.Unsafe("unsafe frame path in report")
         src_frame = source / rel
-        if src_frame.is_symlink() or not src_frame.is_file():
+        if src_frame.is_symlink():
+            raise privacy.Unsafe(f"missing or unsafe frame {rel}")
+        require_frame = (
+            report_is_pass
+            or shot.get("status") == "pass"
+            or (shot.get("bytes") or 0) > 0
+            or shot.get("sha256") is not None
+        )
+        if not src_frame.exists():
+            if require_frame:
+                raise privacy.Unsafe(f"missing or unsafe frame {rel}")
+            continue
+        if not src_frame.is_file():
             raise privacy.Unsafe(f"missing or unsafe frame {rel}")
         frame_bytes = src_frame.read_bytes()
         frame_copies.append((rel, frame_bytes))

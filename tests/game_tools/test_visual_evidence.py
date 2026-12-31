@@ -555,6 +555,201 @@ class CaptureVerifySanitizeTests(unittest.TestCase):
         # Bad shot spec returns usage code 2.
         self.assertEqual(ve.main(["capture", "--shot", "../bad"]), 2)
 
+    def test_sanitize_allows_red_reports_without_png_and_rejects_unsafe_or_pass_missing(self):
+        # 1. missing-scene (fail, shot failed, bytes=0, sha256=None, no PNG on disk)
+        for case, status, exit_code, shots in (
+            (
+                "missing-scene",
+                "fail",
+                1,
+                [{
+                    "name": "missing",
+                    "path": "frames/missing.png",
+                    "scene": "Assets/Nope.unity",
+                    "status": "fail",
+                    "bytes": 0,
+                    "sha256": None,
+                    "errors": ["scene not found in /Users/alice/work/project"],
+                }],
+            ),
+            ("ci-blocked", "blocked", 3, []),
+            ("needs-human", "needs-human", 4, []),
+        ):
+            with self.subTest(case=case):
+                src = self.root / f"red_{case}"
+                src.mkdir(parents=True, exist_ok=True)
+                report = {
+                    "schema": ve.SCHEMA_VERSION,
+                    "gate": ve.GATE_NAME,
+                    "status": status,
+                    "exit_code": exit_code,
+                    "head": self.HEAD,
+                    "head_after": self.HEAD,
+                    "dirty": False,
+                    "dirty_after": False,
+                    "repo": "/Users/alice/work/project",
+                    "shots": shots,
+                    "required_shots": [{"name": "missing", "required": True}] if shots else [],
+                    "errors": ["err in /Users/alice/work/project"] if status == "fail" else [],
+                    "editor_log": {"path": None, "project_verified": False},
+                }
+                (src / ve.REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+                dst = self.root / f"san_{case}"
+                count = ve.sanitize_bundle(src, dst, extra_names=["alice"])
+                self.assertEqual(count, 1)
+                clean = json.loads((dst / ve.REPORT_NAME).read_text(encoding="utf-8"))
+                self.assertEqual(clean["privacy"], {"sanitized": True})
+                self.assertNotIn("/Users/alice", json.dumps(clean))
+                self.assertNotIn("alice", json.dumps(clean).lower())
+
+        # 2. Must still refuse missing PNG when report or shot claims pass/bytes/sha256.
+        for label, mutate in (
+            ("report_pass", lambda r: r.update(status="pass", exit_code=0)),
+            ("shot_pass", lambda r: r["shots"][0].update(status="pass")),
+            ("shot_bytes", lambda r: r["shots"][0].update(bytes=123)),
+            ("shot_sha256", lambda r: r["shots"][0].update(sha256="a" * 64)),
+            ("unsafe_traversal", lambda r: r["shots"][0].update(path="../escape.png")),
+        ):
+            with self.subTest(reject=label):
+                src = self.root / f"bad_{label}"
+                src.mkdir(parents=True, exist_ok=True)
+                report = {
+                    "schema": ve.SCHEMA_VERSION,
+                    "gate": ve.GATE_NAME,
+                    "status": "fail",
+                    "exit_code": 1,
+                    "head": self.HEAD,
+                    "head_after": self.HEAD,
+                    "shots": [{
+                        "name": "missing",
+                        "path": "frames/missing.png",
+                        "status": "fail",
+                        "bytes": 0,
+                        "sha256": None,
+                        "errors": ["failed"],
+                    }],
+                    "errors": [],
+                }
+                mutate(report)
+                (src / ve.REPORT_NAME).write_text(json.dumps(report), encoding="utf-8")
+                with self.assertRaises(privacy.Unsafe):
+                    ve.sanitize_bundle(src, self.root / f"bad_out_{label}")
+
+        # 3. Symlink at missing failed frame path must be rejected.
+        src_sym = self.root / "bad_symlink"
+        (src_sym / "frames").mkdir(parents=True, exist_ok=True)
+        outside = self.root / "outside_red.png"
+        outside.write_bytes(good_png(64, 64))
+        (src_sym / "frames" / "missing.png").symlink_to(outside)
+        (src_sym / ve.REPORT_NAME).write_text(json.dumps({
+            "schema": ve.SCHEMA_VERSION,
+            "gate": ve.GATE_NAME,
+            "status": "fail",
+            "exit_code": 1,
+            "head": self.HEAD,
+            "head_after": self.HEAD,
+            "shots": [{"name": "missing", "path": "frames/missing.png", "status": "fail", "bytes": 0, "sha256": None}],
+            "errors": [],
+        }), encoding="utf-8")
+        with self.assertRaises(privacy.Unsafe):
+            ve.sanitize_bundle(src_sym, self.root / "bad_out_symlink")
+
+    def test_detect_graphics_environment_darwin_without_getuid(self):
+        orig_getuid = getattr(ve.os, "getuid", None)
+        if orig_getuid is None:
+            info = ve.detect_graphics_environment(
+                env={},
+                platform_name="darwin",
+                probe=lambda argv: (0, json.dumps({"SPDisplaysDataType": [{"spdisplays_model": "Apple M4 Pro"}]})),
+            )
+            self.assertFalse(info["has_display"])
+            self.assertTrue(info["headless"])
+            return
+        delattr(ve.os, "getuid")
+        try:
+            info = ve.detect_graphics_environment(
+                env={},
+                platform_name="darwin",
+                probe=lambda argv: (0, json.dumps({"SPDisplaysDataType": [{"spdisplays_model": "Apple M4 Pro"}]})),
+            )
+        finally:
+            ve.os.getuid = orig_getuid
+        self.assertFalse(info["has_display"])
+        self.assertTrue(info["headless"])
+
+    def test_verify_rejects_non_empty_errors_on_pass(self):
+        cli, _ = self._fake_cli()
+        self._runner(cli).run()
+        report_path = self.report_dir / ve.REPORT_NAME
+        base = json.loads(report_path.read_text(encoding="utf-8"))
+        for bad_errors in (["capture warning"], None, "boom"):
+            with self.subTest(errors=bad_errors):
+                copy = json.loads(json.dumps(base))
+                copy["errors"] = bad_errors
+                report_path.write_text(json.dumps(copy), encoding="utf-8")
+                res = ve.verify_report(self.report_dir, expected_head=self.HEAD)
+                self.assertFalse(res["ok"])
+                self.assertTrue(any("errors" in e for e in res["errors"]), res["errors"])
+
+    def test_verify_requires_editor_log_file_on_disk_and_checks_traversal_and_symlink(self):
+        cli, _ = self._fake_cli()
+        self._runner(cli).run()
+        report_path = self.report_dir / ve.REPORT_NAME
+        log_path = self.report_dir / ve.EDITOR_LOG_NAME
+        base = json.loads(report_path.read_text(encoding="utf-8"))
+        saved_log = log_path.read_bytes()
+
+        # Deleted Editor.log must fail verify.
+        log_path.unlink()
+        res_missing = ve.verify_report(self.report_dir, expected_head=self.HEAD)
+        self.assertFalse(res_missing["ok"])
+        self.assertTrue(any("Editor.log" in e for e in res_missing["errors"]), res_missing["errors"])
+
+        # Symlink Editor.log must fail verify.
+        outside_log = self.root / "outside_Editor.log"
+        outside_log.write_bytes(saved_log)
+        log_path.symlink_to(outside_log)
+        res_sym = ve.verify_report(self.report_dir, expected_head=self.HEAD)
+        self.assertFalse(res_sym["ok"])
+        self.assertTrue(any("symlink" in e for e in res_sym["errors"]), res_sym["errors"])
+
+        # Traversal in editor_log.path must fail verify.
+        log_path.unlink()
+        log_path.write_bytes(saved_log)
+        copy = json.loads(json.dumps(base))
+        copy["editor_log"]["path"] = "../outside_Editor.log"
+        report_path.write_text(json.dumps(copy), encoding="utf-8")
+        res_trav = ve.verify_report(self.report_dir, expected_head=self.HEAD)
+        self.assertFalse(res_trav["ok"])
+        self.assertTrue(any("editor_log.path" in e for e in res_trav["errors"]), res_trav["errors"])
+
+    def test_scan_json_privacy_catches_argv_secret_pairs_and_assigned_values(self):
+        # Flag + next value pair leaks must be rejected.
+        for bad_argv in (
+            ["unity", "-accessToken", "SECRET_VALUE"],
+            ["unity", "-hubSessionId", "HUB_SESSION_XYZ"],
+            ["unity", "--password", "hunter2"],
+            ["unity", "-accessToken=SECRET_VALUE"],
+        ):
+            with self.subTest(argv=bad_argv):
+                errs = ve._scan_json_privacy({"commands": [{"argv": bad_argv}]})
+                self.assertTrue(errs, f"expected privacy error for {bad_argv}")
+
+        # Masked values must be allowed.
+        for ok_argv in (
+            ["unity", "-accessToken", "***"],
+            ["unity", "-accessToken", "<REDACTED>"],
+            ["unity", "-hubSessionId", "<redacted by unity-gate>"],
+            ["unity", "-accessToken=***"],
+        ):
+            with self.subTest(ok_argv=ok_argv):
+                errs = ve._scan_json_privacy({"commands": [{"argv": ok_argv}]})
+                self.assertEqual(errs, [], f"unexpected privacy error for {ok_argv}: {errs}")
+
+        # Generic list of strings with secret flag pair must also be caught.
+        errs_generic = ve._scan_json_privacy({"args": ["-accessToken", "TOP_SECRET"]})
+        self.assertTrue(errs_generic)
+
 
 if __name__ == "__main__":
     unittest.main()
