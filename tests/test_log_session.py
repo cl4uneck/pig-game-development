@@ -56,18 +56,13 @@ class TestInitWorktree(unittest.TestCase):
                                         t3={"status": "not_installed"})).encode())
         return log
 
-    @patch.object(log_session, "check_origin")
-    def test_publish_uses_selected_remote_for_fetch_push_and_tracking(self, check):
-        bare = str(self.tmp / "remote.git")
-        git(self.clone, "remote", "add", "github", bare)
-        git(self.clone, "remote", "set-url", "origin", str(self.tmp / "unreachable"))
-        log = self.finished("relay")
-        with patch.object(log_session, "_dispatch", return_value="pending"):
-            result = log_session.publish(self.clone, log, "github")
-            self.assertTrue(log_session.publish(self.clone, log, "github")["already_published"])
-        check.assert_called_with(self.clone, git(self.clone, "remote", "get-url", "--push", "github"), "github")
-        self.assertEqual(git(self.clone, "rev-parse", "github/session-logs"), result["sha"])
-        self.assertEqual(git(self.clone, "for-each-ref", "refs/remotes/origin/session-logs"), "")
+    def test_publish_rejects_multiple_fetch_urls(self):
+        url = "https://github.com/cl4uneck/pig-game-development.git"
+        git(self.clone, "remote", "set-url", "origin", url)
+        git(self.clone, "remote", "set-url", "--push", "origin", url)
+        git(self.clone, "remote", "set-url", "--add", "origin", url)
+        with self.assertRaisesRegex(ValueError, "expected development origin"):
+            log_session.check_origin(self.clone, url)
 
     @patch.object(log_session, "check_origin")  # local bare fixture, URLs tested in test_guard_main
     def test_publish_race_retry_and_idempotence(self, _origin):
