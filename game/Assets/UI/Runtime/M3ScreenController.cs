@@ -82,12 +82,12 @@ namespace Pig.UI.M3
             if (forward == null) return;
             MoveFocus(forward.Value);
             evt.StopPropagation();
-            evt.PreventDefault();
+            Root.panel?.focusController?.IgnoreEvent(evt);
         }
 
         void OnNavigationCancelInternal(NavigationCancelEvent evt)
         {
-            if (OnCancel()) { evt.StopPropagation(); evt.PreventDefault(); }
+            if (OnCancel()) { evt.StopPropagation(); Root.panel?.focusController?.IgnoreEvent(evt); }
         }
 
         /// <summary>Return true when the cancel request was consumed.</summary>
