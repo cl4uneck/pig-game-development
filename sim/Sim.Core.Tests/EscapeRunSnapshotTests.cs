@@ -556,6 +556,67 @@ public sealed class EscapeRunSnapshotTests
             EscapeAttemptCommit.Restore(new SimWorldState(), new EscapeRunSnapshot(flow), _scoring));
     }
 
+    [Fact]
+    public void LockedRunFlow_RoundTripsThroughEscapeRunSnapshotAndRunSave_AndRejectsMalformedV2()
+    {
+        var day = StartDay();
+        var forkCommit = new ForkZoneFlowCommit(day);
+        forkCommit.SetParticipant(0, ControllerKind.Local);
+        forkCommit.SetInSafeZone(0, true);
+        Assert.True(forkCommit.TryGatherZone().Opened);
+        Assert.True(forkCommit.ChooseBranch(0, ForkZoneFlowCommit.ServiceBranchId));
+        var committed = forkCommit.Step(CoopVoteSession.UnanimousCountdownTicks);
+        Assert.True(committed.Committed);
+
+        RunFlowSnapshot lockedFlow = committed.Flow;
+        byte[] lockedBytes = lockedFlow.Serialize();
+        Assert.True(lockedBytes.Length > RunFlowSnapshot.SerializedSize);
+        Assert.NotEqual(day.ComputeHash(), lockedFlow.ComputeHash());
+
+        var world = NewWorld(seed: 4);
+        var escapeCommit = new EscapeAttemptCommit(world.Rng!, _scoring);
+        var returned = escapeCommit.Commit(lockedFlow, attemptId: 42);
+        Assert.Equal(EscapeAttemptOutcome.Returned, returned.Attempt?.Outcome);
+        new EscapeRunSnapshot(returned.Snapshot, escapeCommit.CommittedAttemptIds).StoreIn(world);
+
+        var envelope = RunSaveSnapshot.Create(world, Layout, ContentVersion, GameVersion, CreatedUtc);
+        var target = NewWorld(seed: 4);
+        var loaded = EscapeRunSnapshot.RestoreRunSave(envelope, target);
+        Assert.True(loaded.IsSuccess, loaded.ErrorMessage);
+        Assert.Equal(new long[] { 42 }, loaded.Value.Run.CommittedAttemptIds);
+        Assert.Equal(returned.Snapshot.Serialize(), loaded.Value.Run.Flow.Serialize());
+        Assert.Equal(returned.Snapshot.ComputeHash(), loaded.Value.Run.Flow.ComputeHash());
+
+        var restoredFork = new ForkZoneFlowCommit(loaded.Value.Run.Flow);
+        Assert.True(restoredFork.IsLocked);
+        Assert.Equal(ForkZoneFlowCommit.ServiceBranchId, restoredFork.LockedBranchId);
+        Assert.True(restoredFork.IsBranchOpen(ForkZoneFlowCommit.ServiceBranchId));
+        Assert.False(restoredFork.IsBranchOpen(ForkZoneFlowCommit.YardBranchId));
+
+        // Malformed v2 RunFlowSnapshot cases.
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize([.. lockedBytes, 0]));
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(lockedBytes.AsSpan(0, RunFlowSnapshot.SerializedSize + 2)));
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(lockedBytes.AsSpan(0, lockedBytes.Length - 1)));
+
+        byte[] zeroForkLen = (byte[])lockedBytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(zeroForkLen.AsSpan(RunFlowSnapshot.SerializedSize), 0);
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(zeroForkLen));
+
+        byte[] badUtf8 = (byte[])lockedBytes.Clone();
+        badUtf8[RunFlowSnapshot.SerializedSize + 4] = 0xFF;
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(badUtf8));
+
+        byte[] v2BeforeDayOne = FlowBytes(RunFlowState.Prologue, stage: 0, day: 0, layout: 2);
+        byte[] v2BeforeDayOneWithStrings = [.. v2BeforeDayOne, .. lockedBytes.AsSpan(RunFlowSnapshot.SerializedSize)];
+        Assert.Throws<FormatException>(() => RunFlowSnapshot.Deserialize(v2BeforeDayOneWithStrings));
+
+        // Truncated v2 EscapeRunSnapshot section is rejected cleanly without mutating the snapshot.
+        byte[] validSection = world.Capture().PrivateState
+            .Single(section => section.Key == EscapeRunSnapshot.SectionKey).Data.ToArray();
+        world.SetPrivateState(EscapeRunSnapshot.SectionKey, validSection.AsSpan(0, 5 + RunFlowSnapshot.SerializedSize + 6));
+        Assert.Throws<FormatException>(() => EscapeRunSnapshot.Restore(world.Capture()));
+    }
+
     private static RunFlowSnapshot StartDay(int generation = 1, bool killTestNotCounted = false)
     {
         RunFlowSnapshot flow = RunFlow.Start(generation);
