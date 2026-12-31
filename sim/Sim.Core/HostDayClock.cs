@@ -57,6 +57,7 @@ namespace Sim.Core
         public long ElapsedDayTicks { get; }
         public bool IsCoop { get; }
         public SleepVoteBinding? Vote { get; }
+        public SleepDecisionToken Token { get; }
 
         public HostSleepGateDecision(
             HostDayClock host,
@@ -74,6 +75,24 @@ namespace Sim.Core
             ElapsedDayTicks = elapsedDayTicks;
             IsCoop = isCoop;
             Vote = vote;
+            Token = new SleepDecisionToken(this);
+        }
+    }
+
+    /// <summary>
+    /// Opaque, deterministic proof of one concrete host sleep decision returned by
+    /// <see cref="SleepEligibilityGate.TryConsumeSleepDecision(out VoteSnapshot?, out SleepDecisionToken?)"/>.
+    /// Identity is the decision instance on the host clock instance that issued it, so a stale event from an
+    /// earlier day, an earlier gate or a recreated <see cref="HostDayClock"/> never matches the current decision,
+    /// even when day, tick and vote binding coincide. Holds no wall-clock or random data and is never serialized.
+    /// </summary>
+    public sealed class SleepDecisionToken
+    {
+        internal HostSleepGateDecision Decision { get; }
+
+        internal SleepDecisionToken(HostSleepGateDecision decision)
+        {
+            Decision = decision;
         }
     }
 

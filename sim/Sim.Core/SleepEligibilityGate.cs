@@ -368,9 +368,19 @@ namespace Sim.Core
         /// in NightWrite. Forward the returned vote to the writer and let it own write retries.
         /// A rejected transition cancels the attempt so players can make a fresh decision.
         /// </summary>
-        public bool TryConsumeSleepDecision(out VoteSnapshot? vote)
+        public bool TryConsumeSleepDecision(out VoteSnapshot? vote) =>
+            TryConsumeSleepDecision(out vote, out _);
+
+        /// <summary>
+        /// Same as <see cref="TryConsumeSleepDecision(out VoteSnapshot?)"/> and additionally returns the
+        /// <see cref="SleepDecisionToken"/> of the concrete decision. Present it to
+        /// <see cref="SleepFlowCommit.AcceptSleep(HostDayClock, NightSaveTransition, IReadOnlyList{double}, VoteSnapshot?, SleepDecisionToken?)"/>
+        /// so late events from another day, gate or recreated host clock are rejected.
+        /// </summary>
+        public bool TryConsumeSleepDecision(out VoteSnapshot? vote, out SleepDecisionToken? token)
         {
             vote = null;
+            token = null;
             if (_host == null)
                 throw new InvalidOperationException("Use CreateForHost to deliver a sleep decision.");
             if (Status != SleepSessionStatus.Asleep || _decisionConsumed) return false;
@@ -394,7 +404,7 @@ namespace Sim.Core
                     CountdownMode, 0, eligible, pool, yes, no, pool - yes - no, eligible - pool, _openedAtTick);
                 voteBinding = new SleepVoteBinding(vote.Value);
             }
-            _host.RecordSleepGateDecision(Mode == SleepSessionMode.Online, voteBinding);
+            token = _host.RecordSleepGateDecision(Mode == SleepSessionMode.Online, voteBinding).Token;
             return true;
         }
 

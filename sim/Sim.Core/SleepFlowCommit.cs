@@ -599,7 +599,23 @@ namespace Sim.Core
         /// </list>
         /// </summary>
         public SleepFlowCommitResult AcceptSleep(HostDayClock clock, NightSaveTransition night,
-            IReadOnlyList<double> fatigue, VoteSnapshot? vote = null)
+            IReadOnlyList<double> fatigue, VoteSnapshot? vote = null) =>
+            AcceptSleepFromHostGate(clock, night, fatigue, vote, null, requireToken: false);
+
+        /// <summary>
+        /// Host-gate path that binds the incoming event to the concrete decision returned by
+        /// <see cref="SleepEligibilityGate.TryConsumeSleepDecision(out VoteSnapshot?, out SleepDecisionToken?)"/>.
+        /// While <paramref name="clock"/> is in <see cref="RunFlowState.NightWrite"/>, a missing token or a token of
+        /// any other decision (earlier day, earlier gate, or a recreated host clock) is rejected before
+        /// <c>night.TrySleep</c>, leaving <c>Pending</c> and every hash untouched. Otherwise identical to the
+        /// tokenless overload.
+        /// </summary>
+        public SleepFlowCommitResult AcceptSleep(HostDayClock clock, NightSaveTransition night,
+            IReadOnlyList<double> fatigue, VoteSnapshot? vote, SleepDecisionToken? decisionToken) =>
+            AcceptSleepFromHostGate(clock, night, fatigue, vote, decisionToken, requireToken: true);
+
+        private SleepFlowCommitResult AcceptSleepFromHostGate(HostDayClock clock, NightSaveTransition night,
+            IReadOnlyList<double> fatigue, VoteSnapshot? vote, SleepDecisionToken? decisionToken, bool requireToken)
         {
             if (clock == null) throw new ArgumentNullException(nameof(clock));
             if (night == null) throw new ArgumentNullException(nameof(night));
@@ -627,6 +643,9 @@ namespace Sim.Core
                     decision.ElapsedDayTicks != clock.ElapsedDayTicks ||
                     decision.IsCoop != night.IsCoop ||
                     decision.IsCoop != vote.HasValue)
+                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+
+                if (requireToken && (decisionToken == null || !ReferenceEquals(decisionToken.Decision, decision)))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
 
                 if (snapshot.Phase != DayPhase.FreeTime || !clock.CanSleep ||
