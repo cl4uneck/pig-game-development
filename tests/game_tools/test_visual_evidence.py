@@ -229,18 +229,25 @@ class EnvironmentDetectionTests(unittest.TestCase):
                 }]
             })
 
-        info = ve.detect_graphics_environment(env={}, platform_name="darwin", probe=probe)
+        with mock.patch("os.getuid", create=True, return_value=501):
+            info = ve.detect_graphics_environment(env={}, platform_name="darwin", probe=probe)
         self.assertTrue(info["has_display"])
         self.assertTrue(info["gpu_detected"])
         self.assertEqual(info["gpu_names"], ["Apple M4 Pro"])
         self.assertFalse(info["headless"])
 
     def test_macos_without_login_session_blocked(self):
-        info = ve.detect_graphics_environment(
-            env={},
-            platform_name="darwin",
-            probe=lambda argv: (1, "") if argv[0] == "launchctl" else (0, json.dumps({"SPDisplaysDataType": [{"spdisplays_model": "Apple M4 Pro"}]})),
-        )
+        seen: list[list[str]] = []
+
+        def probe(argv):
+            seen.append(list(argv))
+            if argv[0] == "launchctl":
+                return 1, ""
+            return 0, json.dumps({"SPDisplaysDataType": [{"spdisplays_model": "Apple M4 Pro"}]})
+
+        with mock.patch("os.getuid", create=True, return_value=501):
+            info = ve.detect_graphics_environment(env={}, platform_name="darwin", probe=probe)
+        self.assertIn(["launchctl", "print", "gui/501"], seen)
         self.assertFalse(info["has_display"])
         self.assertTrue(info["headless"])
 
