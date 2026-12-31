@@ -137,6 +137,36 @@ namespace Pig.Audio.Tests
         }
 
         [UnityTest]
+        public IEnumerator SameTickEviction_DoesNotLeakEvictedVoice()
+        {
+            var limited = new AudioCueRouter(new AudioMixLimits(maxTotalVoices: 1, sfxLimit: 1));
+            limited.Enqueue(new AudioCueRequest("worker.passage", AudioBus.Sfx, 1, 50));
+            limited.Enqueue(new AudioCueRequest("worker.passage", AudioBus.Sfx, 1, 50));
+            var result = limited.ProcessTick(_tick++);
+
+            Assert.AreEqual(2, result.PlayCommands.Count);
+            Assert.AreEqual(1, result.StopCommands.Count);
+            Assert.AreEqual(AudioStopReason.Evicted, result.StopCommands[0].Reason);
+            Assert.AreEqual(result.PlayCommands[0].VoiceId, result.StopCommands[0].VoiceId);
+
+            long evictedId = result.StopCommands[0].VoiceId;
+            long survivingId = result.PlayCommands[1].VoiceId;
+            _player.Apply(result);
+            yield return null;
+
+            Assert.IsFalse(_player.TryGetVoice(evictedId, out _));
+            Assert.IsTrue(_player.TryGetVoice(survivingId, out _));
+            Assert.AreEqual(1, _player.ActiveVoiceCount);
+
+            var done = limited.ProcessTick(_tick + 100);
+            _player.Apply(done);
+            yield return null;
+
+            Assert.IsFalse(_player.TryGetVoice(survivingId, out _));
+            Assert.AreEqual(0, _player.ActiveVoiceCount);
+        }
+
+        [UnityTest]
         public IEnumerator Render_StubClips_AreNonSilent()
         {
             foreach (var (cue, critical) in new[] { ("worker.alarm", true), ("worker.near", true), ("death_clip.stampede", false) })

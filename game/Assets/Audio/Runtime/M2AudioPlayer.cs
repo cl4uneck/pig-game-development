@@ -63,8 +63,18 @@ namespace Pig.Audio
 
         public void Apply(AudioTickResult result, Func<AudioPlayCommand, Vector3?>? positionOf = null)
         {
-            foreach (var stop in result.StopCommands) Stop(stop);
-            foreach (var play in result.PlayCommands) Play(play, positionOf?.Invoke(play));
+            HashSet<long>? stoppedIds = null;
+            foreach (var stop in result.StopCommands)
+            {
+                (stoppedIds ??= new HashSet<long>()).Add(stop.VoiceId);
+                Stop(stop);
+            }
+
+            foreach (var play in result.PlayCommands)
+            {
+                if (stoppedIds != null && stoppedIds.Contains(play.VoiceId)) continue;
+                Play(play, positionOf?.Invoke(play));
+            }
         }
 
         public void Play(AudioPlayCommand cmd, Vector3? worldPosition = null)
