@@ -36,23 +36,23 @@ def resolve(repo, branch):
     return None
 
 
-def remote_head(repo, remote="origin"):
+def remote_head(repo):
     ref = "refs/heads/" + SESSION_LOGS_BRANCH
-    result = _run(repo, "ls-remote", "--exit-code", remote, ref, check=False)
+    result = _run(repo, "ls-remote", "--exit-code", "origin", ref, check=False)
     if result.returncode == 2:
         return None
     fields = result.stdout.decode().split()
     if result.returncode or len(fields) != 2 or fields[1] != ref or not SHA.fullmatch(fields[0]):
-        raise ConnectionError(f"cannot query {remote}/session-logs")
+        raise ConnectionError("cannot query origin/session-logs")
     return fields[0]
 
 
-def fetch_branch(repo, branch, remote="origin"):
-    tracking = f"refs/remotes/{remote}/{branch}"
-    _run(repo, "fetch", "--quiet", "--no-tags", remote, f"refs/heads/{branch}:{tracking}")
+def fetch_branch(repo, branch):
+    tracking = "refs/remotes/origin/" + branch
+    _run(repo, "fetch", "--quiet", "--no-tags", "origin", f"refs/heads/{branch}:{tracking}")
     sha = _run(repo, "rev-parse", "--verify", tracking + "^{commit}").stdout.decode().strip()
     if not SHA.fullmatch(sha) or _run(repo, "rev-parse", "FETCH_HEAD").stdout.decode().strip() != sha:
-        raise ValueError(f"{remote}/{branch} was not updated by fetch")
+        raise ValueError(f"origin/{branch} was not updated by fetch")
     return sha
 
 

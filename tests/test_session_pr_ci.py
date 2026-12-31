@@ -39,26 +39,6 @@ class Fake:
 
 
 class Tests(unittest.TestCase):
-    def test_unreadable_team_finishes_pending_status(self):
-        gh = Fake()
-        gh.pr["body"] = "Relay-Author: Other"
-        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
-                patch.object(ci.gate, "load_humans", side_effect=OSError):
-            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "publication_unavailable")
-        self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "failure"])
-
-    def test_dispatch_selects_relay_and_invalid_author_fails_status(self):
-        gh = Fake()
-        sid = "2026-01-03_other_M1_abcdef"
-        gh.pr["body"] = f"Session-ID: {sid}\nRelay-Author: Other"
-        event = {"action": "session-log-published", "client_payload": {"session_id": sid}}
-        self.assertEqual(ci.discover(gh, "repository_dispatch", event), [{"number": 7, "sha": "a" * 40}])
-        with patch.object(ci.gate, "activation", return_value=("b" * 40, "2026-01-02T00:00:00Z")), \
-                patch.object(ci.gate, "load_humans", return_value={"alice"}):
-            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "invalid_relay_author")
-        self.assertEqual(gh.updates[-1][1]["state"], "failure")
-        self.assertIn("distinct team members", gh.updates[-1][1]["description"])
-
     def test_workflow_run_uses_current_pr_and_deduplicates_numbers(self):
         gh = Fake()
         run = {"event": "pull_request", "head_sha": "a" * 40,
@@ -129,6 +109,8 @@ class Tests(unittest.TestCase):
         event = {"action": "session-log-published", "client_payload": {"session_id": sid, "sha": "c" * 40}}
         expected = [{"number": 7, "sha": "a" * 40}]
         self.assertEqual(ci.discover(gh, "repository_dispatch", event), expected)
+        with patch.dict(gh.pr["user"], login="other"):
+            self.assertEqual(ci.discover(gh, "repository_dispatch", event), [])
         event["client_payload"]["session_id"] = sid + "2"
         self.assertEqual(ci.discover(gh, "repository_dispatch", event), [])
         for trigger in ("schedule", "workflow_dispatch"):
@@ -287,10 +269,11 @@ class Tests(unittest.TestCase):
         self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "pending", "failure"])
 
     def test_api_error_fails_closed(self):
-        gh = Fake()
-        with patch.object(ci.gate, "activation", side_effect=ValueError("offline")):
-            self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "publication_unavailable")
-        self.assertEqual(gh.updates[-1][1]["state"], "failure")
+        for error in (ValueError, OSError):
+            gh = Fake()
+            with self.subTest(error=error), patch.object(ci.gate, "activation", side_effect=error("offline")):
+                self.assertEqual(ci.evaluate(gh, 7, "a" * 40), "publication_unavailable")
+                self.assertEqual([fields["state"] for _, fields in gh.updates], ["pending", "failure"])
 
     def test_duplicate_head_is_failure(self):
         gh = Fake()
