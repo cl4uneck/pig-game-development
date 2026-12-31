@@ -49,6 +49,10 @@ namespace Sim.Core.Snapshot
             return controller;
         }
 
+        /// <summary>
+        /// Schedules one controller change per pig and tick. The tick must be in the future,
+        /// the pig must have a bound controller, and the new controller must use the same player slot.
+        /// </summary>
         public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
         {
             if (controller == null) throw new ArgumentNullException(nameof(controller));
