@@ -87,6 +87,19 @@ namespace Pig.Audio.Tests
         }
 
         [Test]
+        public void Pause_KeepsAlertAudible_WhileMutingSfxAndDuckingAmbient()
+        {
+            var mix = new M2BusMix();
+            mix.SetSnapshot(MixSnapshot.Pause, immediate: true);
+            Assert.AreEqual(1f, M2BusMix.TargetVolume(MixSnapshot.Pause, M3Bus.Alert), 1e-4f);
+            Assert.Greater(mix.GetVolume(M3Bus.Alert), 0f);
+            Assert.AreEqual(1f, mix.GetVolume(M3Bus.Alert), 1e-4f);
+            Assert.AreEqual(0f, mix.GetVolume(M3Bus.Sfx), 1e-4f);
+            Assert.Less(mix.GetVolume(M3Bus.Ambient), 1f);
+            Assert.AreEqual(0.2f, mix.GetVolume(M3Bus.Ambient), 1e-4f);
+        }
+
+        [Test]
         public void Overload_NeverStealsCritical()
         {
             var router = new AudioCueRouter(new AudioMixLimits(maxTotalVoices: 6, sfxLimit: 6));

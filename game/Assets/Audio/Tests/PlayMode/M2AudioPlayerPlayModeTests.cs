@@ -20,6 +20,7 @@ namespace Pig.Audio.Tests
         private M2AudioBank _bank = null!;
         private AudioCueRouter _router = null!;
         private long _tick;
+        private bool _audioRendererRunning;
 
         private static AudioClip? LoadClip(string name)
         {
@@ -43,7 +44,27 @@ namespace Pig.Audio.Tests
         }
 
         [TearDown]
-        public void TearDown() => Object.Destroy(_root);
+        public void TearDown()
+        {
+            if (_audioRendererRunning)
+            {
+                AudioRenderer.Stop();
+                _audioRendererRunning = false;
+            }
+            Object.Destroy(_root);
+        }
+
+        private static int GetChannelCount() => AudioSettings.GetConfiguration().speakerMode switch
+        {
+            AudioSpeakerMode.Mono => 1,
+            AudioSpeakerMode.Stereo => 2,
+            AudioSpeakerMode.Quad => 4,
+            AudioSpeakerMode.Surround => 5,
+            AudioSpeakerMode.Mode5point1 => 6,
+            AudioSpeakerMode.Mode7point1 => 8,
+            AudioSpeakerMode.Prologic => 2,
+            _ => 2,
+        };
 
         private AudioTickResult Fire(string cue, bool critical, int durationTicks = 100, int priority = 5, AudioBus bus = AudioBus.Sfx)
         {
@@ -123,16 +144,31 @@ namespace Pig.Audio.Tests
                 _player.Apply(Fire(cue, critical, 200));
                 yield return null;
                 float peak = 0f;
-                AudioRenderer.Start();
-                for (int f = 0; f < 5; f++)
+                int channels = GetChannelCount();
+                _audioRendererRunning = AudioRenderer.Start();
+                try
                 {
-                    yield return null;
-                    int n = AudioRenderer.GetSampleCountForCaptureFrame() * 2;
-                    using var buf = new NativeArray<float>(n, Allocator.Temp);
-                    if (AudioRenderer.Render(buf))
-                        for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(buf[i]));
+                    if (_audioRendererRunning)
+                    {
+                        for (int f = 0; f < 5; f++)
+                        {
+                            yield return null;
+                            int n = AudioRenderer.GetSampleCountForCaptureFrame() * channels;
+                            if (n <= 0) continue;
+                            using var buf = new NativeArray<float>(n, Allocator.Temp);
+                            if (AudioRenderer.Render(buf))
+                                for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(buf[i]));
+                        }
+                    }
                 }
-                AudioRenderer.Stop();
+                finally
+                {
+                    if (_audioRendererRunning)
+                    {
+                        AudioRenderer.Stop();
+                        _audioRendererRunning = false;
+                    }
+                }
                 // The clip itself must carry signal and its voice must be live on the pool.
                 var clip = LoadClip(_bank.Events[cue].Clip)!;
                 var data = new float[clip.samples * clip.channels];

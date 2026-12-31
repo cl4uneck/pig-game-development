@@ -41,7 +41,7 @@ namespace Pig.Audio
             /* Explore   */ { 1f, 1f, 1f, 1f, 1f },
             /* Alarm     */ { 1f, 0.6f, 0.35f, 1f, 0.8f },
             /* DeathClip */ { 1f, 0.8f, 0.15f, 0.7f, 0.4f },
-            /* Pause     */ { 1f, 0f, 0.2f, 0f, 1f },
+            /* Pause     */ { 1f, 0f, 0.2f, 1f, 1f }, // Alert stays 1f for gameplay_critical cues in co-op pause (ADR-013/ЗР-20).
         };
 
         private readonly float[] _current = new float[BusCount];
