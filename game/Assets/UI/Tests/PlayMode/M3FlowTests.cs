@@ -35,7 +35,7 @@ namespace Pig.UI.M3.Tests
             foreach (var n in s.hidden) Assert.IsFalse(M3ScreenController.IsVisible(tree.Q(n)), "hidden: " + n);
         }
 
-        IEnumerator Frames(int n = 2) { for (int i = 0; i < n; i++) yield return null; }
+        IEnumerator Frames(int n = 2) { for (int i = 0; i < n; i++) yield return null; yield return new WaitForSecondsRealtime(0.1f); for (int i = 0; i < 2; i++) yield return null; }
 
         [UnityTest]
         public IEnumerator LocalPause_InitialFocusAndVisibilityMatchFixture()

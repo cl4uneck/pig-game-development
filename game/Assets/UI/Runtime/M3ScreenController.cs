@@ -59,7 +59,7 @@ namespace Pig.UI.M3
             // Style/display of a just-shown element resolves on the next panel update: retry until focus lands.
             int attempts = 0;
             b.schedule.Execute(() => { if (IsVisible(b)) b.Focus(); })
-                .Every(16).Until(() => (Root.panel?.focusController?.focusedElement == b) || ++attempts > 30);
+                .Every(1).Until(() => (Root.panel?.focusController?.focusedElement == b) || ++attempts > 30);
         }
 
         public void MoveFocus(bool forward)
