@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "session-event.schema.json",
   "title": "Событие журнала сессии (К-журнал v0, ADR-008, блок «Сеть»): одна JSONL-строка готового экспорта",
-  "description": "Разрешающий список полей по типу события. Готовый экспорт не содержит diagnostics, sessionId, codeHash (их удаляет адаптер до проверки). Первичный ключ клиентской попытки: testSessionId + testerSlot + attemptId (проверка уникальности - tools/telemetry/validate_session_log.py). Перечни reason и joinMethod - предложение, см. tools/telemetry/README.md. Игровые события §9 kill-теста (2.17.5): fork_branch_chosen, countermeasure_applied, memory_observed, pig_died, run_score_tag, run_started, control_granted; общие поля testSessionId, testerSlot (host или tester-NN), gameVersion, tUtc; имена - принято агентом.",
+  "description": "Разрешающий список полей по типу события. Готовый экспорт не содержит diagnostics, sessionId, codeHash (их удаляет адаптер до проверки). Первичный ключ клиентской попытки: testSessionId + testerSlot + attemptId (проверка уникальности - tools/telemetry/validate_session_log.py). Перечни reason и joinMethod - предложение, см. tools/telemetry/README.md. Игровые события §9 kill-теста (2.17.5): fork_branch_chosen, countermeasure_applied, memory_observed, pig_died, run_score_tag, run_started, control_granted, generation_compared; общие поля testSessionId, testerSlot (host или tester-NN), gameVersion, tUtc; имена - принято агентом.",
   "type": "object",
   "required": [
     "event"
@@ -24,7 +24,8 @@
         "pig_died",
         "run_score_tag",
         "run_started",
-        "control_granted"
+        "control_granted",
+        "generation_compared"
       ]
     }
   },
@@ -798,6 +799,101 @@
         },
         "additionalProperties": false
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "generation_compared"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "then": {
+        "required": [
+          "event",
+          "testSessionId",
+          "testerSlot",
+          "gameVersion",
+          "tUtc",
+          "seed",
+          "breed",
+          "generation",
+          "unlock",
+          "trait_source",
+          "ability",
+          "weight_before",
+          "weight_after",
+          "stamina_before",
+          "stamina_after",
+          "countermeasure",
+          "route",
+          "time",
+          "noise"
+        ],
+        "properties": {
+          "event": {
+            "const": "generation_compared"
+          },
+          "testSessionId": {
+            "$ref": "#/$defs/testSessionId"
+          },
+          "testerSlot": {
+            "$ref": "#/$defs/slotAny"
+          },
+          "gameVersion": {
+            "$ref": "#/$defs/gameVersion"
+          },
+          "tUtc": {
+            "$ref": "#/$defs/utcMs"
+          },
+          "seed": {
+            "$ref": "#/$defs/seed"
+          },
+          "breed": {
+            "$ref": "#/$defs/identifier"
+          },
+          "generation": {
+            "$ref": "#/$defs/generation"
+          },
+          "unlock": {
+            "$ref": "#/$defs/identifier"
+          },
+          "trait_source": {
+            "$ref": "#/$defs/identifier"
+          },
+          "ability": {
+            "$ref": "#/$defs/identifier"
+          },
+          "weight_before": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "weight_after": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "stamina_before": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "stamina_after": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "countermeasure": {
+            "$ref": "#/$defs/identifier"
+          },
+          "route": {
+            "$ref": "#/$defs/identifier"
+          },
+          "time": {
+            "$ref": "#/$defs/nonNegNumber"
+          },
+          "noise": {
+            "$ref": "#/$defs/nonNegNumber"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   ],
   "$defs": {
@@ -885,6 +981,10 @@
       "minimum": 1
     },
     "stage": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "generation": {
       "type": "integer",
       "minimum": 1
     },

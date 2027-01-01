@@ -34,6 +34,33 @@ PROFILE_KEYS = {
 # Разрешённое поле с жёстким форматом: метка внутри такого значения не считается ником.
 RE_SLOT = re.compile(r"^(?:host|tester-\d{2})$")
 STRICT_FORMATS = {"testerSlot": RE_SLOT}
+# Структурированные ID-поля телеметрии (session-event.schema.json): исключаются
+# только из эвристики RE_LONG (>=32 alnum), при этом RE_TOKEN, метки и все
+# остальные классы PII/секретов продолжают проверяться.
+RE_TEST_SESSION_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}\Z")
+RE_ATTEMPT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+RE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+STRUCTURED_ID_FORMATS = {
+    "testSessionId": RE_TEST_SESSION_ID,
+    "attemptId": RE_ATTEMPT_ID,
+    "layoutId": RE_IDENTIFIER,
+    "profileId": RE_IDENTIFIER,
+    "farmMemoryId": RE_IDENTIFIER,
+    "contentVersion": RE_IDENTIFIER,
+    "routeIds": RE_IDENTIFIER,
+    "errors": RE_IDENTIFIER,
+    "stageId": RE_IDENTIFIER,
+    "slotId": RE_IDENTIFIER,
+    "variationId": RE_IDENTIFIER,
+    "id": RE_IDENTIFIER,
+    "deathReason": RE_IDENTIFIER,
+    "breed": RE_IDENTIFIER,
+    "unlock": RE_IDENTIFIER,
+    "trait_source": RE_IDENTIFIER,
+    "ability": RE_IDENTIFIER,
+    "countermeasure": RE_IDENTIFIER,
+    "route": RE_IDENTIFIER,
+}
 STEAM64_MIN = 76561197960265728  # universe 1, type individual, instance 1, account 0
 STEAM64_MAX = 76561202255233023  # + 2**32 - 1
 
@@ -154,6 +181,12 @@ def classify_text(text, key=None):
         if RE_TOKEN.search(variant):
             found.add("token")
         elif key in SHA_KEYS and RE_HEX.match(variant):
+            pass
+        elif (
+            key in STRUCTURED_ID_FORMATS
+            and STRUCTURED_ID_FORMATS[key].match(text)
+            and STRUCTURED_ID_FORMATS[key].match(variant)
+        ):
             pass
         else:
             for m in RE_LONG.finditer(variant):
