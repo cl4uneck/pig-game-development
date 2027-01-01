@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -46,12 +47,14 @@ def inspect_checkout(cwd: Path) -> dict:
     if rc_common != 0 or not common_dir:
         return {"in_git_repo": False, "error": common_dir or "Failed to resolve git-common-dir"}
 
-    rc_branch, branch = run_git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    unborn_head = False
-    if rc_branch != 0:
-        unborn_head = True
-        rc_sym, sym_branch = run_git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
-        branch = sym_branch if rc_sym == 0 and sym_branch else ""
+    rc_sym, sym_ref = run_git(cwd, "symbolic-ref", "--quiet", "HEAD")
+    if rc_sym == 0 and sym_ref.startswith("refs/heads/"):
+        branch = sym_ref[len("refs/heads/") :]
+    else:
+        branch = ""
+
+    rc_commit, _ = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    unborn_head = rc_commit != 0
 
     git_dir_resolved = (cwd / git_dir).resolve()
     common_dir_resolved = (cwd / common_dir).resolve()
@@ -82,7 +85,7 @@ def _normalize_target_ref(target_branch: str) -> tuple[str | None, str | None]:
     if any(part in {".", ".."} for part in parts):
         return None, f"BLOCKED: Invalid dot component in target ref {target_branch!r}."
     lowered = collapsed.casefold()
-    if lowered in {"refs", "refs/heads", "refs/remotes"}:
+    if lowered in {"refs", "refs/heads", "refs/remotes", "heads"}:
         return None, f"BLOCKED: Empty or invalid target ref {target_branch!r}."
     if lowered.startswith("refs/heads/"):
         lowered = lowered[len("refs/heads/") :]
@@ -94,6 +97,8 @@ def _normalize_target_ref(target_branch: str) -> tuple[str | None, str | None]:
         lowered = remote_parts[1]
     elif lowered.startswith("refs/"):
         lowered = lowered[len("refs/") :]
+    elif lowered.startswith("heads/"):
+        lowered = lowered[len("heads/") :]
     lowered = lowered.strip("/")
     if not lowered:
         return None, f"BLOCKED: Empty or invalid target ref {target_branch!r}."
@@ -120,6 +125,16 @@ def install_pre_push_hook(cwd: Path) -> Path:
     hooks_dir = Path(info["git_common_dir"]) / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "pre-push"
+    try:
+        existing_mode = stat.S_IMODE(os.stat(hook_path).st_mode) & 0o777
+    except FileNotFoundError:
+        hook_mode = 0o755
+    else:
+        hook_mode = existing_mode | stat.S_IXUSR
+        if hook_mode & stat.S_IRGRP:
+            hook_mode |= stat.S_IXGRP
+        if hook_mode & stat.S_IROTH:
+            hook_mode |= stat.S_IXOTH
     data = PRE_PUSH_HOOK.read_bytes()
     tmp_path: Path | None = None
     try:
@@ -133,7 +148,7 @@ def install_pre_push_hook(cwd: Path) -> Path:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-        os.chmod(tmp_path, 0o755)
+        os.chmod(tmp_path, hook_mode)
         os.replace(tmp_path, hook_path)
         tmp_path = None
     finally:
