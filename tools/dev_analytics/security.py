@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True
 
 import html
 import json
+import math
 import re
 
 if __package__.startswith("tools."):
@@ -24,7 +25,8 @@ _FORBIDDEN = {
     "cookies", "cookie", "x_session_id", "x_session_token", "session_token", "authorization", "set_cookie", "proxy_authorization",
 }
 _SECRET_KEY = re.compile(
-    r"(?:^|_)(?:password|passwd|secret|token|api_?key|private_key|session_id_cookie|access_key)$",
+    r"(?:^|_)(?:password(?:_hash)?|passwd(?:_hash)?|secret|token|api_?key|private_key|"
+    r"session_id_cookie|access_key|lobby_?key|join_?code|invite_?code|login_?code|auth_?code)$",
     re.I,
 )
 _RULES = {
@@ -33,7 +35,7 @@ _RULES = {
     "header": r"""\b(?:authorization|(?:set-)?cookies?|(?:x-)?session(?:-id|-token)?|x-api-key)["']?\s*[:=][^\r\n]*""",
     "credentials": r"""[a-z][a-z0-9+.-]*://[^\s/]+@[^\s/]+""",
     "auth": r"\b(?:Bearer|Basic)\s+[^\s,;]+",
-    "token": r"(?:gh[pousr]_|github_pat_|\bsk-|AIza|AKIA)[\w.-]+",
+    "token": r"(?:gh[pousr]_|github_pat_|xox[abprs]-|\bsk-|AIza|AKIA)[\w.-]+",
     "assignment": (
         r"""(?<!\w)["']?(?:[\w.-]*[_-])?(?:password|passwd|secret|token|api[_-]?key|"""
         r"""prompt|messages|transcript|raw_response|env|sessionid|session_id_cookie)["']?\s*[:=]\s*"""
@@ -49,6 +51,13 @@ def _forbidden(key):
     return name in _FORBIDDEN or bool(_SECRET_KEY.search(name))
 
 
+def _is_steam64_number(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    integral = isinstance(value, int) or (math.isfinite(value) and value.is_integer())
+    return integral and pii_scan.STEAM64_MIN <= value <= pii_scan.STEAM64_MAX
+
+
 def _pii(text):
     # The generic long-token heuristic also matches commit SHAs and event IDs.
     if "%" in text or not text.isascii():
@@ -60,6 +69,14 @@ def _pii(text):
         found.add("ipv4")
     if text.count(":") >= 2 and pii_scan._has_ipv6(text):
         found.add("ipv6")
+    if pii_scan.RE_STEAM.search(text) or pii_scan._has_steam64(text):
+        found.add("steam_id")
+    if pii_scan.RE_PHONE.search(text):
+        found.add("phone")
+    if pii_scan.RE_TOKEN.search(text):
+        found.add("token")
+    if pii_scan.RE_CODE.search(text):
+        found.add("login_code")
     return found
 
 
@@ -84,6 +101,8 @@ def redact_value(value):
                 if not _forbidden(k) and not (k == "environment" and isinstance(v, dict))}
     if isinstance(value, (list, tuple)):
         return [redact_value(v) for v in value]
+    if _is_steam64_number(value):
+        return "[REDACTED]"
     return redact_text(value) if isinstance(value, str) else value
 
 
@@ -104,6 +123,8 @@ def scan_for_secrets(value) -> list[str]:
     elif isinstance(value, str):
         found.update(_pii(value))
         found.update(name for name, pattern in _PATTERNS.items() if pattern.search(value))
+    elif _is_steam64_number(value):
+        found.add("steam_id")
     return sorted(found)
 
 

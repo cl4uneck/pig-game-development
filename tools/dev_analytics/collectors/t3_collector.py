@@ -8,7 +8,7 @@ import re
 import sqlite3
 import subprocess
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ..constants import format_utc, now_utc
@@ -26,7 +26,7 @@ _COUNTS = ('uncachedInputTokens', 'cachedInputTokens', 'cacheCreationTokens', 'o
 
 def _stamp(value):
     if isinstance(value, (float, int)):
-        value = datetime.fromtimestamp(value / 1000 if value > 1e11 else value, UTC)
+        value = datetime.fromtimestamp(value / 1000 if value > 1e11 else value, timezone.utc)
     return format_utc(value)
 
 
@@ -72,7 +72,7 @@ def _projections(path):
 
 
 def _usage(path):
-    stamp = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    stamp = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
     raw = json.loads(path.read_bytes())
     entries = raw.get('entries', [raw]) if isinstance(raw, dict) else raw
     for i, entry in enumerate(entries):

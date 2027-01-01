@@ -9,15 +9,31 @@ import uuid
 from datetime import datetime, timezone
 
 from .constants import DEV_REPO_ID, now_utc
-from .security import redact_value
+from .security import SecurityViolationError, redact_value, scan_for_secrets
 from .storage import AnalyticsPaths, OutboxQueue, write_json
+
+
+def _is_pending_merge(root: Path) -> bool:
+    state_path = root / "logs" / "analytics" / "activation-state.json"
+    if not state_path.is_file():
+        return False
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return True
+    return isinstance(state, dict) and state.get("status") == "pending_merge"
 
 
 def _enabled(repo_root):
     if os.environ.get("DEV_ANALYTICS_DISABLE_HOOKS") == "1":
         return False
     root = Path(repo_root)
-    if os.environ.get("DEV_ANALYTICS_LOCAL_DIR") or not (root / ".git").exists():
+    # Explicit DEV_ANALYTICS_LOCAL_DIR redirects hook output to an isolated sandbox outbox.
+    if os.environ.get("DEV_ANALYTICS_LOCAL_DIR"):
+        return True
+    if _is_pending_merge(root):
+        return False
+    if not (root / ".git").exists():
         return True
     try:
         return ".analytics-local" in (root / ".gitignore").read_text(encoding="utf-8")
@@ -25,18 +41,43 @@ def _enabled(repo_root):
         return False
 
 
+def _valid_contributor(contributor) -> str | None:
+    if contributor is None:
+        return None
+    name = str(contributor).strip()
+    if not name or name.lower() == "unknown":
+        return None
+    return name
+
+
 def emit_hook_event(repo_root: Path, event_type: str, payload: dict, *, contributor=None, machine=None, repository_id=DEV_REPO_ID, milestone_id=None, task_id=None, issue_id=None, pr_id=None, commit_sha=None, run_id=None, session_id=None, parent_run_id=None, source_id="cli_hook", unique_key=None, occurred_at=None) -> bool:
     try:
         if not _enabled(repo_root):
             return False
-        event = dict(event_type=event_type, payload=payload, contributor=contributor or "unknown", machine=machine, repository_id=repository_id, milestone_id=milestone_id, task_id=task_id, issue_id=issue_id, pr_id=pr_id, commit_sha=commit_sha, run_id=run_id, session_id=session_id, parent_run_id=parent_run_id, source_id=source_id, occurred_at=occurred_at or now_utc())
+        author = _valid_contributor(contributor)
+        if not author:
+            return False
+        event = dict(event_type=event_type, payload=payload, contributor=author, machine=machine, repository_id=repository_id, milestone_id=milestone_id, task_id=task_id, issue_id=issue_id, pr_id=pr_id, commit_sha=commit_sha, run_id=run_id, session_id=session_id, parent_run_id=parent_run_id, source_id=source_id, occurred_at=occurred_at or now_utc())
         if unique_key is not None:
             event["unique_key"] = unique_key
+        findings = scan_for_secrets(event)
+        if findings:
+            sys.stderr.write(
+                f"dev_analytics: redacted {event_type}: {', '.join(findings)}\n"
+            )
         OutboxQueue(AnalyticsPaths(repo_root).local_dir).enqueue(
             redact_value(event), nonblocking=True, fast_append=True
         )
         return True
-    except Exception:
+    except SecurityViolationError as exc:
+        sys.stderr.write(
+            f"dev_analytics: hook dropped {event_type}: security violation ({exc})\n"
+        )
+        return False
+    except Exception as exc:
+        sys.stderr.write(
+            f"dev_analytics: hook dropped {event_type}: {type(exc).__name__}\n"
+        )
         return False
 
 
@@ -73,7 +114,10 @@ def ensure_active_session(repo_root: Path, *, contributor: str | None = None, mi
         pointer = load_active_session_pointer(repo_root)
         if pointer and Path(pointer["session_path"]).is_file():
             return pointer
-        contributor = contributor or "unknown"
+        author = _valid_contributor(contributor)
+        if not author:
+            return None
+        contributor = author
         date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         sid = f"{date}_{contributor}_{milestone}_{uuid.uuid4().hex[:6]}"
         path = AnalyticsPaths(repo_root).local_dir / "sessions" / (sid + ".json")
