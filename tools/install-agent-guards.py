@@ -45,6 +45,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -133,13 +134,23 @@ def codex_hook_groups(repo):
             {"matcher": "^(apply_patch|Edit|Write)$", "hooks": [dict(hook)]}]
 
 
+def settings_list(data, section, key, item_type, *, strict=False):
+    parent = data.get(section, {}) if isinstance(data, dict) else None
+    items = parent.get(key, []) if isinstance(parent, dict) else None
+    if isinstance(items, list) and all(isinstance(item, item_type) for item in items):
+        return items
+    if strict:
+        raise ValueError(f"неверный формат {section}.{key}")
+    return []
+
+
 def codex_hooks_present(data, repo):
-    groups = ((data.get("hooks") or {}).get("PreToolUse") or [])
+    groups = settings_list(data, "hooks", "PreToolUse", dict)
     return [g for g in codex_hook_groups(repo) if g in groups]
 
 
 def codex_hooks_missing(data, repo):
-    groups = ((data.get("hooks") or {}).get("PreToolUse") or [])
+    groups = settings_list(data, "hooks", "PreToolUse", dict)
     return [g for g in codex_hook_groups(repo) if g not in groups]
 
 
@@ -157,7 +168,7 @@ def launcher_ok(repo):
 
 def repo_deny(repo):
     data = json.loads((repo / ".claude/settings.json").read_text(encoding="utf-8"))
-    return data["permissions"]["deny"]
+    return settings_list(data, "permissions", "deny", str, strict=True)
 
 
 def read_user_settings(path):
@@ -172,19 +183,35 @@ def read_user_settings(path):
 
 def write_with_backup(path, old_text, data, changed):
     new_text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    if path.exists():
-        backup = path.with_name(f"{path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
-        shutil.copyfile(path, backup)
-        changed.append(f"резервная копия {backup}")
+    if path.is_symlink():
+        path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(new_text, encoding="utf-8")
+    mode = None
+    if path.exists():
+        mode = path.stat().st_mode & 0o777
+        prefix = f"{path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}-"
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=prefix, delete=False) as backup:
+            with path.open("rb") as source:
+                shutil.copyfileobj(source, backup)
+        changed.append(f"резервная копия {backup.name}")
+    temp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    try:
+        with temp:
+            temp.write(new_text)
+            temp.flush()
+            if mode is not None:
+                os.chmod(temp.name, mode)
+            os.fsync(temp.fileno())
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
     sys.stdout.writelines(difflib.unified_diff(
         old_text.splitlines(True), new_text.splitlines(True),
         fromfile=f"{path} (было)", tofile=f"{path} (стало)"))
 
 
 def retired_in(data):
-    deny = (data.get("permissions") or {}).get("deny") or []
+    deny = settings_list(data, "permissions", "deny", str)
     return [d for d in deny if d in RETIRED_DENY]
 
 
@@ -217,16 +244,19 @@ def state(repo, global_claude=False):
     missing, settings_error = [], None
     try:
         user, _ = read_user_settings(settings)
+        user_deny = settings_list(user, "permissions", "deny", str, strict=True)
     except ValueError as exc:
-        user, settings_error = {}, str(exc)
+        user, user_deny, settings_error = {}, [], str(exc)
     retired = retired_in(user)
     if global_claude:
-        user_deny = set((user.get("permissions") or {}).get("deny") or [])
         missing = [d for d in repo_deny(repo) if d not in user_deny]
     hooks_file = codex_home() / "hooks.json"
     try:
-        codex_missing = len(codex_hooks_missing(read_user_settings(hooks_file)[0], repo)) \
-            if has_hook(repo) else 0
+        codex_missing = 0
+        if has_hook(repo):
+            data, _ = read_user_settings(hooks_file)
+            settings_list(data, "hooks", "PreToolUse", dict, strict=True)
+            codex_missing = len(codex_hooks_missing(data, repo))
         hooks_error = None
     except ValueError as exc:
         codex_missing, hooks_error = None, str(exc)
@@ -288,6 +318,7 @@ def install(repo, global_claude=False):
     if global_claude:
         path = claude_home() / "settings.json"
         data, old_text = read_user_settings(path)
+        settings_list(data, "permissions", "deny", str, strict=True)
         perms = data.setdefault("permissions", {})
         deny = perms.setdefault("deny", [])
         added = [d for d in repo_deny(repo) if d not in deny]
@@ -300,6 +331,7 @@ def install(repo, global_claude=False):
     data, old_text = read_user_settings(hooks_file)
     missing = codex_hooks_missing(data, repo) if has_hook(repo) else []
     if missing:
+        settings_list(data, "hooks", "PreToolUse", dict, strict=True)
         data.setdefault("hooks", {}).setdefault("PreToolUse", []).extend(missing)
         write_with_backup(hooks_file, old_text, data, changed)
         changed.append(f"в {hooks_file} добавлены хуки Codex: {len(missing)} "
@@ -348,7 +380,7 @@ def uninstall(repo, global_claude=False):
         path = claude_home() / "settings.json"
         if path.exists():
             data, old_text = read_user_settings(path)
-            deny = (data.get("permissions") or {}).get("deny") or []
+            deny = settings_list(data, "permissions", "deny", str, strict=True)
             mine = set(repo_deny(repo)) | set(RETIRED_DENY)
             kept = [d for d in deny if d not in mine]
             if len(kept) != len(deny):
