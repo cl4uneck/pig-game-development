@@ -142,9 +142,25 @@ public sealed class LatchSplintPreparationTests(ITestOutputHelper output)
         }
 
         HoldUntilLastTick();
-        if (interruption == "cancel") Assert.True(latch.CancelHold(pig));
-        else Assert.Null(latch.Tick(interruption != "input", interruption != "contact", interruption != "travel",
-            Lever, interruption == "holder" ? other : pig, useLever: interruption == "mode"));
+        if (interruption == "cancel")
+        {
+            Assert.True(latch.CancelHold(pig));
+        }
+        else if (interruption == "input")
+        {
+            Assert.Null(latch.Tick(held: false, hasValidContact: true, hasFreeTravel: true, Lever, pig, useLever: false));
+        }
+        else if (interruption is "holder" or "mode")
+        {
+            Assert.Null(latch.Tick(true, true, true, Lever,
+                interruption == "holder" ? other : pig, useLever: interruption == "mode"));
+        }
+        else
+        {
+            for (int tick = 0; tick <= SnoutLatchConfig.DefaultContactGraceTicks; tick++)
+                Assert.Null(latch.Tick(true, interruption != "contact", interruption != "travel",
+                    Lever, pig, useLever: false));
+        }
         HoldUntilLastTick();
         Assert.Empty(noise);
         Assert.Null(latch.Tick(true, true, true, Neutral, pig));

@@ -100,6 +100,8 @@ namespace Sim.Core.Herd
 
         public int AddPig(Vector3 position, int group, int rank, int sizeClass)
         {
+            if (!IsFinite(position))
+                throw new ArgumentOutOfRangeException(nameof(position), position, "Pig position must be finite.");
             if (sizeClass < 0) throw new ArgumentOutOfRangeException(nameof(sizeClass));
             int id = _pigs.Count;
             _pigs.Add(new Pig
@@ -144,6 +146,8 @@ namespace Sim.Core.Herd
         /// <summary>One path query from the leader for the whole group. False (and no goal) when unreachable.</summary>
         public bool SetGroupGoal(int group, Vector3 goal)
         {
+            if (!IsFinite(goal))
+                throw new ArgumentOutOfRangeException(nameof(goal), goal, "Group goal must be finite.");
             var g = _groups[group];
             var leader = _pigs[g.Leader];
             PathQueries++;
@@ -470,6 +474,9 @@ namespace Sim.Core.Herd
             for (int i = path.Count - 2; i >= 0; i--) suffix[i] = suffix[i + 1] + Vector2.Distance(Flat(path[i]), Flat(path[i + 1]));
             return suffix;
         }
+
+        private static bool IsFinite(Vector3 v) =>
+            float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
         private static Vector2 Flat(Vector3 v) => new Vector2(v.X, v.Z);
         private static Vector3 Flat3(Vector3 v) => new Vector3(v.X, 0, v.Z);

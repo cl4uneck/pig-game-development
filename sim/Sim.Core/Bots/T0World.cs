@@ -182,6 +182,7 @@ namespace Sim.Core.Bots
         private readonly List<string> _route = new List<string>();
         private readonly HashSet<string> _visited = new HashSet<string>(StringComparer.Ordinal);
         private readonly LitterRelayState? _relay;
+        private int _offscreenMealsApplied;
 
         public T0Map Map { get; }
         public T0Config Config { get; }
@@ -416,6 +417,9 @@ namespace Sim.Core.Bots
             if (_relay == null || !pig.IsPlayer) return;
 
             _relay.TryAddControlledPigWeight(pig.Id, gain);
+            // R7 (sibling-skills.md): off-screen siblings grow once per meal schedule, not once per player feeding.
+            if (pig.Meals <= _offscreenMealsApplied) return;
+            _offscreenMealsApplied = pig.Meals;
             _relay.ApplyOffscreenGrowthFromPlayerGain(gain);
             foreach (T0Pig sibling in _pigs)
             {
