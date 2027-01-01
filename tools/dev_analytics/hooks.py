@@ -2,6 +2,7 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -24,21 +25,26 @@ def _is_pending_merge(root: Path) -> bool:
     return isinstance(state, dict) and state.get("status") == "pending_merge"
 
 
-def _enabled(repo_root):
-    if os.environ.get("DEV_ANALYTICS_DISABLE_HOOKS") == "1":
-        return False
-    root = Path(repo_root)
-    # Explicit DEV_ANALYTICS_LOCAL_DIR redirects hook output to an isolated sandbox outbox.
+def _pointer_storage_allowed(repo_root: Path) -> bool:
+    """Allow local pointer storage only outside unignored git working trees."""
     if os.environ.get("DEV_ANALYTICS_LOCAL_DIR"):
         return True
-    if _is_pending_merge(root):
-        return False
+    root = Path(repo_root)
     if not (root / ".git").exists():
         return True
     try:
         return ".analytics-local" in (root / ".gitignore").read_text(encoding="utf-8")
     except OSError:
         return False
+
+
+def _enabled(repo_root):
+    if os.environ.get("DEV_ANALYTICS_DISABLE_HOOKS") == "1":
+        return False
+    root = Path(repo_root)
+    if _is_pending_merge(root):
+        return False
+    return _pointer_storage_allowed(root)
 
 
 def _valid_contributor(contributor) -> str | None:
@@ -81,19 +87,29 @@ def emit_hook_event(repo_root: Path, event_type: str, payload: dict, *, contribu
         return False
 
 
+def _active_session_pointer_path(repo_root: Path) -> Path:
+    root = Path(repo_root).resolve()
+    key = sha256(os.path.normcase(str(root)).encode("utf-8")).hexdigest()[:16]
+    return AnalyticsPaths(root).local_dir / "active_sessions" / f"{key}.json"
+
+
 def save_active_session_pointer(repo_root: Path, *, session_id: str, session_path: str, contributor: str, milestone: str, machine: str | None = None, parent_run_id: str | None = None) -> None:
     try:
-        if _enabled(repo_root):
-            write_json(AnalyticsPaths(repo_root).local_dir / "active_session.json", dict(session_id=session_id, session_path=str(session_path), contributor=contributor, milestone=milestone, machine=machine, parent_run_id=parent_run_id))
+        if not _pointer_storage_allowed(repo_root):
+            return
+        write_json(
+            _active_session_pointer_path(repo_root),
+            dict(session_id=session_id, session_path=str(session_path), contributor=contributor, milestone=milestone, machine=machine, parent_run_id=parent_run_id),
+        )
     except Exception:
         pass
 
 
 def load_active_session_pointer(repo_root: Path) -> dict | None:
     try:
-        if not _enabled(repo_root):
+        if not _pointer_storage_allowed(repo_root):
             return None
-        data = json.loads((AnalyticsPaths(repo_root).local_dir / "active_session.json").read_text(encoding="utf-8"))
+        data = json.loads(_active_session_pointer_path(repo_root).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else None
     except Exception:
         return None
@@ -101,8 +117,9 @@ def load_active_session_pointer(repo_root: Path) -> dict | None:
 
 def clear_active_session_pointer(repo_root: Path) -> None:
     try:
-        if _enabled(repo_root):
-            (AnalyticsPaths(repo_root).local_dir / "active_session.json").unlink(missing_ok=True)
+        if not _pointer_storage_allowed(repo_root):
+            return
+        _active_session_pointer_path(repo_root).unlink(missing_ok=True)
     except Exception:
         pass
 

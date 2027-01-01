@@ -22,7 +22,7 @@ from tools import check as check_tool
 from tools import parallel_test_runner as ptr_tool
 from tools import worktree_cleanup
 from tools.dev_analytics import cli, hooks, security, storage
-from tools.dev_analytics.constants import DEV_REPO_ID
+from tools.dev_analytics.constants import DEV_REPO_ID, format_utc, parse_utc
 
 AT = "2026-03-05T00:00:00Z"
 
@@ -104,23 +104,92 @@ class CorruptJsonlTests(unittest.TestCase):
         self.assertNotIn("{\"trunc_outbox", stderr.getvalue())
         self.assertNotIn("{\"broken_shard", stderr.getvalue())
 
-    def test_deliver_quarantines_corrupt_line_when_appending_to_same_shard(self):
+    def test_deliver_quarantines_corrupt_line_outside_team_store(self):
         shard = self.team_events / "tester" / "2026-03.jsonl"
         shard.parent.mkdir(parents=True)
         shard.write_text(
             json.dumps(_event("ev-old")) + "\n{\"bad_mid\n",
             encoding="utf-8",
         )
+        # Private quarantine dir outside team_events_dir receives raw corrupt line.
+        private_q = self.local / "quarantine"
         stderr = io.StringIO()
         with redirect_stderr(stderr):
-            stats = storage._deliver([_event("ev-new", task_id=43)], self.team_events)
+            stats = storage._deliver(
+                [_event("ev-new", task_id=43)],
+                self.team_events,
+                quarantine_dir=private_q,
+            )
         self.assertEqual(stats["inserted"], 1)
         lines = [json.loads(l) for l in shard.read_text(encoding="utf-8").split("\n") if l.strip()]
         self.assertEqual([r["event_id"] for r in lines], ["ev-old", "ev-new"])
-        q_file = self.team_events / ".quarantine" / "tester-2026-03.jsonl.corrupt"
+        self.assertFalse((self.team_events / ".quarantine").exists())
+        q_file = private_q / "tester-2026-03.jsonl.corrupt"
         self.assertTrue(q_file.is_file())
         self.assertIn("{\"bad_mid", q_file.read_text(encoding="utf-8"))
         self.assertNotIn("{\"bad_mid", stderr.getvalue())
+
+    def test_deliver_without_private_quarantine_writes_only_sanitized_summary(self):
+        shard = self.team_events / "tester" / "2026-03.jsonl"
+        shard.parent.mkdir(parents=True)
+        shard.write_text(
+            json.dumps(_event("ev-old")) + "\n{\"secret_bad_line\n",
+            encoding="utf-8",
+        )
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            stats = storage._deliver([_event("ev-new", task_id=44)], self.team_events)
+        self.assertEqual(stats["inserted"], 1)
+        self.assertFalse((self.team_events / ".quarantine").exists())
+        self.assertNotIn("{\"secret_bad_line", stderr.getvalue())
+        self.assertIn("sha256=", stderr.getvalue())
+
+    def test_flush_quarantines_corrupt_team_shard_in_local_dir_not_team_store(self):
+        shard = self.team_events / "tester" / "2026-03.jsonl"
+        shard.parent.mkdir(parents=True)
+        shard.write_text(
+            json.dumps(_event("ev-old")) + "\n{\"shard_secret_bad\n",
+            encoding="utf-8",
+        )
+        self.queue.enqueue(_event("ev-new", task_id=45))
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.queue.flush_to_team_store(self.team_events)
+        self.assertFalse((self.team_events / ".quarantine").exists())
+        q_file = self.local / "quarantine" / "tester-2026-03.jsonl.corrupt"
+        self.assertTrue(q_file.is_file())
+        self.assertIn("{\"shard_secret_bad", q_file.read_text(encoding="utf-8"))
+        self.assertNotIn("{\"shard_secret_bad", stderr.getvalue())
+
+    def test_enqueue_separates_truncated_line_without_trailing_lf(self):
+        for fast in (False, True):
+            with self.subTest(fast_append=fast):
+                sub = self.tmp / f"case_fast_{fast}"
+                local = sub / "local"
+                team = sub / "team" / "events"
+                queue = storage.OutboxQueue(local)
+                local.mkdir(parents=True)
+                # No trailing LF after the truncated record.
+                queue.outbox_path.write_bytes(b'{"trunc_no_lf')
+                new_id = queue.enqueue(_event(f"ev-after-{fast}", task_id=50 if fast else 51), fast_append=fast)
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    stats = queue.flush_to_team_store(team)
+                self.assertEqual(stats["inserted"], 1)
+                self.assertEqual(stats["quarantined"], 1)
+                delivered = [
+                    json.loads(line)["event_id"]
+                    for p in team.glob("*/*.jsonl")
+                    for line in p.read_text(encoding="utf-8").split("\n")
+                    if line.strip()
+                ]
+                self.assertEqual(delivered, [new_id])
+                q_file = local / "quarantine" / "outbox.jsonl.corrupt"
+                self.assertTrue(q_file.is_file())
+                q_text = q_file.read_text(encoding="utf-8")
+                self.assertIn('{"trunc_no_lf', q_text)
+                self.assertNotIn(new_id, q_text)
+                self.assertNotIn('{"trunc_no_lf', stderr.getvalue())
 
 
 class WorktreeLocalDirAndUnknownTests(unittest.TestCase):
@@ -186,11 +255,93 @@ class WorktreeLocalDirAndUnknownTests(unittest.TestCase):
         self.assertIn('pointer and pointer.get("contributor")', check_src)
         self.assertIn('pointer and pointer.get("contributor")', ptr_src)
 
+    def test_active_session_pointer_isolated_per_worktree_and_decoupled_from_analytics(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            main, wt1 = self._init_git_repo_with_worktree(base)
+            wt2 = base / "worktrees" / "dev-task-2"
+            subprocess.run(
+                ["git", "-C", str(main), "worktree", "add", "-b", "task/2-test", str(wt2), "main"],
+                check=True,
+                capture_output=True,
+            )
+            env = {k: v for k, v in os.environ.items() if k != "DEV_ANALYTICS_LOCAL_DIR"}
+            for mode in ("pending_merge", "active"):
+                with self.subTest(mode=mode):
+                    state_file = main / "logs" / "analytics" / "activation-state.json"
+                    for wt in (wt1, wt2):
+                        sdir = wt / "logs" / "analytics"
+                        sdir.mkdir(parents=True, exist_ok=True)
+                        (sdir / "activation-state.json").write_text(
+                            json.dumps({"schema_version": 1, "status": mode, "rule_effective_at": None if mode == "pending_merge" else AT}),
+                            encoding="utf-8",
+                        )
+                    state_file.parent.mkdir(parents=True, exist_ok=True)
+                    state_file.write_text(
+                        json.dumps({"schema_version": 1, "status": mode, "rule_effective_at": None if mode == "pending_merge" else AT}),
+                        encoding="utf-8",
+                    )
+                    log1 = base / f"session-1-{mode}.json"
+                    log2 = base / f"session-2-{mode}.json"
+                    with patch.dict(os.environ, env, clear=True):
+                        self.assertEqual(hooks._enabled(wt1), mode == "active")
+                        run_env = dict(os.environ)
+                        run_env["DEV_ANALYTICS_DISABLE_HOOKS"] = "0"
+                        for wt, sid, log in ((wt1, f"2026-03-05_t1_M1_{mode}", log1), (wt2, f"2026-03-05_t2_M1_{mode}", log2)):
+                            res = subprocess.run(
+                                [sys.executable, "-B", str(ROOT / "tools/log_session.py"), "--root", str(wt),
+                                 "init", "--contributor", "tester", "--milestone", "M1", "--branch", "task/test",
+                                 "--orchestrator-model", "demo", "--session-id", sid, "--out", str(log)],
+                                cwd=wt, env=run_env, capture_output=True, text=True, timeout=10,
+                            )
+                            self.assertEqual(res.returncode, 0, res.stderr)
+                        # Concurrent pointers must not overwrite each other.
+                        p1 = hooks.load_active_session_pointer(wt1)
+                        p2 = hooks.load_active_session_pointer(wt2)
+                        self.assertIsNotNone(p1)
+                        self.assertIsNotNone(p2)
+                        self.assertEqual(Path(p1["session_path"]).resolve(), log1.resolve())
+                        self.assertEqual(Path(p2["session_path"]).resolve(), log2.resolve())
+                        # add-task and add-event with --session auto route to each worktree's own log.
+                        for wt, task_id in ((wt1, "101"), (wt2, "202")):
+                            r_task = subprocess.run(
+                                [sys.executable, "-B", str(ROOT / "tools/log_session.py"), "--root", str(wt),
+                                 "add-task", "--session", "auto", "--task-id", task_id, "--title", "Auto",
+                                 "--role", "qa-tester", "--model", "demo", "--effort", "medium"],
+                                cwd=wt, env=run_env, capture_output=True, text=True, timeout=10,
+                            )
+                            self.assertEqual(r_task.returncode, 0, r_task.stderr)
+                            r_ev = subprocess.run(
+                                [sys.executable, "-B", str(ROOT / "tools/log_session.py"), "--root", str(wt),
+                                 "add-event", "--session", "auto", "--type", "claim"],
+                                cwd=wt, env=run_env, capture_output=True, text=True, timeout=10,
+                            )
+                            self.assertEqual(r_ev.returncode, 0, r_ev.stderr)
+                        d1 = json.loads(log1.read_text(encoding="utf-8"))
+                        d2 = json.loads(log2.read_text(encoding="utf-8"))
+                        self.assertEqual([t["task_id"] for t in d1["tasks"]], ["101"])
+                        self.assertEqual([t["task_id"] for t in d2["tasks"]], ["202"])
+                        self.assertEqual(len(d1.get("swarm_events", [])), 1)
+                        self.assertEqual(len(d2.get("swarm_events", [])), 1)
+                        hooks.clear_active_session_pointer(wt1)
+                        self.assertIsNone(hooks.load_active_session_pointer(wt1))
+                        self.assertIsNotNone(hooks.load_active_session_pointer(wt2))
+                        hooks.clear_active_session_pointer(wt2)
+                        self.assertIsNone(hooks.load_active_session_pointer(wt2))
+                    # Verify outbox analytics remained off in pending_merge.
+                    outbox = main / ".analytics-local" / "outbox.jsonl"
+                    if mode == "pending_merge":
+                        self.assertFalse(outbox.exists())
+                    else:
+                        self.assertTrue(outbox.is_file())
+
 
 class SecurityAlignmentTests(unittest.TestCase):
     SAMPLES = (
         ("password_hash_key", {"passwordHash": "abc123secret"}, "forbidden_field"),
         ("jwt", {"note": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig123"}, "token"),
+        ("jwt_cyrillic", {"note": "Синтетический токен: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMDAwMDAwMDAwIn0.fakesig123"}, "token"),
+        ("jwt_urlencoded", {"note": "tok=%65%79%4AhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIwMDAwMDAwMDAwIn0.fakesig123"}, "token"),
         ("slack_xoxb", {"note": "xoxb-1234567890-123456789012-abcdefghij"}, "token"),
         ("steam64_str", {"note": "player 76561197960265728 joined"}, "steam_id"),
         ("steam64_int", {"player": 76561197960265728}, "steam_id"),
@@ -251,12 +402,20 @@ class ActivationAndPythonCompatTests(unittest.TestCase):
             )
             env = {k: v for k, v in os.environ.items() if k != "DEV_ANALYTICS_LOCAL_DIR"}
             env["DEV_ANALYTICS_DISABLE_HOOKS"] = "0"
+            custom_local = root / "custom-local"
             with patch.dict(os.environ, env, clear=True):
                 self.assertFalse(hooks._enabled(root))
                 self.assertFalse(
                     hooks.emit_hook_event(root, "check_run", {"check_id": "c", "status": "passed"}, contributor="tester")
                 )
                 self.assertFalse((root / ".analytics-local" / "outbox.jsonl").exists())
+            # Setting DEV_ANALYTICS_LOCAL_DIR must NOT override pending_merge.
+            with patch.dict(os.environ, {**env, "DEV_ANALYTICS_LOCAL_DIR": str(custom_local)}, clear=True):
+                self.assertFalse(hooks._enabled(root))
+                self.assertFalse(
+                    hooks.emit_hook_event(root, "check_run", {"check_id": "c", "status": "passed"}, contributor="tester")
+                )
+                self.assertFalse((custom_local / "outbox.jsonl").exists())
 
             (state_dir / "activation-state.json").write_text(
                 json.dumps({"schema_version": 1, "status": "active", "rule_effective_at": AT}),
@@ -268,6 +427,31 @@ class ActivationAndPythonCompatTests(unittest.TestCase):
                     hooks.emit_hook_event(root, "check_run", {"check_id": "c", "status": "passed"}, contributor="tester")
                 )
                 self.assertTrue((root / ".analytics-local" / "outbox.jsonl").is_file())
+
+    def test_parse_utc_accepts_trailing_z_and_roundtrips_with_and_without_ms(self):
+        for raw, expected in (
+            ("2027-01-01T12:34:56Z", "2027-01-01T12:34:56Z"),
+            ("2027-01-01T12:34:56z", "2027-01-01T12:34:56Z"),
+            ("2027-01-01T12:34:56.789Z", "2027-01-01T12:34:56.789Z"),
+            ("2027-01-01T12:34:56.789z", "2027-01-01T12:34:56.789Z"),
+        ):
+            with self.subTest(raw=raw):
+                parsed = parse_utc(raw)
+                self.assertEqual(format_utc(parsed), expected)
+                self.assertEqual(format_utc(raw), expected)
+        # Also test write/read round-trip via system python3 (3.9.6 on macOS) if available.
+        probe = (
+            "import sys, tempfile, json\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, 'tools')\n"
+            "from dev_analytics.constants import parse_utc, format_utc\n"
+            "for s in ('2027-01-01T12:34:56Z', '2027-01-01T12:34:56.789Z'):\n"
+            "    assert format_utc(parse_utc(s)) == s, s\n"
+            "print('ROUNDTRIP_OK')\n"
+        )
+        res = subprocess.run([sys.executable, "-B", "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=10)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("ROUNDTRIP_OK", res.stdout)
 
     def test_constants_and_t3_collector_avoid_python_311_only_imports(self):
         for rel in ("tools/dev_analytics/constants.py", "tools/dev_analytics/collectors/t3_collector.py"):

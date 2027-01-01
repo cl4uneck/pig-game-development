@@ -6,6 +6,7 @@ import html
 import json
 import math
 import re
+from urllib.parse import unquote
 
 if __package__.startswith("tools."):
     from tools.privacy import pii_scan
@@ -60,23 +61,23 @@ def _is_steam64_number(value) -> bool:
 
 def _pii(text):
     # The generic long-token heuristic also matches commit SHAs and event IDs.
-    if "%" in text or not text.isascii():
-        text = pii_scan.normalize(text)
+    # Check raw, single-unquoted, and normalized forms so casefolding cannot hide JWTs.
     found = set()
-    if "@" in text and pii_scan.RE_EMAIL.search(text):
-        found.add("email")
-    if text.count(".") >= 3 and any(pii_scan._valid_v4(m[0]) for m in pii_scan.RE_IPV4.finditer(text)):
-        found.add("ipv4")
-    if text.count(":") >= 2 and pii_scan._has_ipv6(text):
-        found.add("ipv6")
-    if pii_scan.RE_STEAM.search(text) or pii_scan._has_steam64(text):
-        found.add("steam_id")
-    if pii_scan.RE_PHONE.search(text):
-        found.add("phone")
-    if pii_scan.RE_TOKEN.search(text):
-        found.add("token")
-    if pii_scan.RE_CODE.search(text):
-        found.add("login_code")
+    for variant in {text, unquote(text), pii_scan.normalize(text)}:
+        if "@" in variant and pii_scan.RE_EMAIL.search(variant):
+            found.add("email")
+        if variant.count(".") >= 3 and any(pii_scan._valid_v4(m[0]) for m in pii_scan.RE_IPV4.finditer(variant)):
+            found.add("ipv4")
+        if variant.count(":") >= 2 and pii_scan._has_ipv6(variant):
+            found.add("ipv6")
+        if pii_scan.RE_STEAM.search(variant) or pii_scan._has_steam64(variant):
+            found.add("steam_id")
+        if pii_scan.RE_PHONE.search(variant):
+            found.add("phone")
+        if pii_scan.RE_TOKEN.search(variant):
+            found.add("token")
+        if pii_scan.RE_CODE.search(variant):
+            found.add("login_code")
     return found
 
 

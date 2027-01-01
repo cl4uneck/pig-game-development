@@ -358,7 +358,25 @@ def _jsonl(events):
     return "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in events)
 
 
-def _deliver(events, team_events_dir):
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _log_corrupt_summary(source_name: str, corrupt_lines: list[str]) -> None:
+    digests = ",".join(
+        sha256(line.encode("utf-8", "replace")).hexdigest()[:12] for line in corrupt_lines
+    )
+    sys.stderr.write(
+        f"dev_analytics: skipped {len(corrupt_lines)} corrupt line(s) from {source_name} "
+        f"(sha256={digests}; no private quarantine dir)\n"
+    )
+
+
+def _deliver(events, team_events_dir, *, quarantine_dir: Path | None = None):
     root = Path(team_events_dir).resolve()
     groups = {}
     for raw in events:
@@ -393,11 +411,14 @@ def _deliver(events, team_events_dir):
             if new:
                 existing, corrupt, _ = _read_jsonl_records(path)
                 if corrupt:
-                    _quarantine_corrupt_lines(
-                        root / ".quarantine",
-                        f"{path.parent.name}-{path.name}",
-                        corrupt,
-                    )
+                    if quarantine_dir is not None and not _is_within(Path(quarantine_dir), root):
+                        _quarantine_corrupt_lines(
+                            Path(quarantine_dir),
+                            f"{path.parent.name}-{path.name}",
+                            corrupt,
+                        )
+                    else:
+                        _log_corrupt_summary(f"{path.parent.name}-{path.name}", corrupt)
                 atomic_write(path, _jsonl(existing + new))
                 inserted += len(new)
     return dict(inserted=inserted, duplicated=len(events) - inserted)
@@ -452,11 +473,24 @@ class OutboxQueue:
         with file_lock(self.local_dir, nonblocking=nonblocking):
             if fast_append:
                 self.outbox_path.parent.mkdir(parents=True, exist_ok=True)
-                with self.outbox_path.open("a", encoding="utf-8", newline="\n") as fh:
-                    fh.write(line)
+                with self.outbox_path.open("a+b") as fh:
+                    fh.seek(0, os.SEEK_END)
+                    if fh.tell() > 0:
+                        fh.seek(-1, os.SEEK_END)
+                        needs_nl = fh.read(1) != b"\n"
+                        fh.seek(0, os.SEEK_END)
+                        if needs_nl:
+                            fh.write(b"\n")
+                    fh.write(line.encode("utf-8"))
             else:
                 # Atomic append by replacement avoids a torn final record on power loss.
-                prefix = self.outbox_path.read_text(encoding="utf-8") if self.outbox_path.exists() else ""
+                prefix = (
+                    self.outbox_path.read_text(encoding="utf-8", errors="replace")
+                    if self.outbox_path.exists()
+                    else ""
+                )
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
                 atomic_write(self.outbox_path, prefix + line)
         return event["event_id"]
 
@@ -468,7 +502,7 @@ class OutboxQueue:
             events, corrupt, _ = _read_jsonl_records(self.outbox_path)
             if Path(team_events_dir).resolve() == self.local_dir.resolve():
                 raise ValueError("Team and local directories must be distinct")
-            stats = _deliver(events, team_events_dir)
+            stats = _deliver(events, team_events_dir, quarantine_dir=self.local_dir / "quarantine")
             published = set() if simulate_ack_loss else _published_ids(team_events_dir, events)
             pending = [e for e in events if e.get("event_id") not in published]
             if corrupt:
@@ -505,4 +539,4 @@ class OutboxQueue:
         bundle = read_json(in_path, None)
         if not bundle or bundle.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("Unsupported bundle")
-        return _deliver(bundle["events"], team_events_dir)
+        return _deliver(bundle["events"], team_events_dir, quarantine_dir=self.local_dir / "quarantine")

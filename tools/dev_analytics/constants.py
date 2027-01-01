@@ -86,7 +86,13 @@ EVENT_TYPES = tuple(MANDATORY_FIELDS_BY_EVENT)
 
 
 def parse_utc(value: str | datetime) -> datetime:
-    dt = datetime.fromisoformat(value.strip()) if isinstance(value, str) else value
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+    else:
+        dt = value
     if not isinstance(dt, datetime):
         raise ValueError("Expected ISO timestamp")
     return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
