@@ -137,8 +137,13 @@ def codex_hook_groups(repo):
 def settings_list(data, section, key, item_type, *, strict=False):
     parent = data.get(section, {}) if isinstance(data, dict) else None
     items = parent.get(key, []) if isinstance(parent, dict) else None
-    if isinstance(items, list) and all(isinstance(item, item_type) for item in items):
-        return items
+    if isinstance(items, list):
+        valid = [item for item in items if isinstance(item, item_type)]
+        if len(valid) == len(items):
+            return items
+        if strict:
+            raise ValueError(f"неверный формат {section}.{key}")
+        return valid  # lenient read: keep the valid items so nothing is hidden
     if strict:
         raise ValueError(f"неверный формат {section}.{key}")
     return []
@@ -226,6 +231,7 @@ def drop_retired_deny(changed):
         return  # not ours to repair; --global-claude reports the broken file
     stale = retired_in(data)
     if stale:
+        settings_list(data, "permissions", "deny", str, strict=True)  # refuse to rewrite a malformed list
         data["permissions"]["deny"] = [d for d in data["permissions"]["deny"] if d not in stale]
         write_with_backup(path, old_text, data, changed)
         changed.append(f"из {path} убраны устаревшие правила deny: {', '.join(stale)}")
@@ -244,10 +250,13 @@ def state(repo, global_claude=False):
     missing, settings_error = [], None
     try:
         user, _ = read_user_settings(settings)
+    except ValueError as exc:
+        user, settings_error = {}, str(exc)
+    retired = retired_in(user)
+    try:
         user_deny = settings_list(user, "permissions", "deny", str, strict=True)
     except ValueError as exc:
-        user, user_deny, settings_error = {}, [], str(exc)
-    retired = retired_in(user)
+        user_deny, settings_error = settings_list(user, "permissions", "deny", str), str(exc)
     if global_claude:
         missing = [d for d in repo_deny(repo) if d not in user_deny]
     hooks_file = codex_home() / "hooks.json"
@@ -349,6 +358,10 @@ def install(repo, global_claude=False):
 def uninstall(repo, global_claude=False):
     """Undo install(): hooksPath, rules file, Codex hook groups (and deny rules)."""
     changed = []
+    hooks_file = codex_home() / "hooks.json"
+    if hooks_file.exists():  # validate before mutating anything
+        pre_data, _ = read_user_settings(hooks_file)
+        settings_list(pre_data, "hooks", "PreToolUse", dict, strict=True)
     _, hooks = git(repo, "config", "--local", "--get", "core.hooksPath")
     if hooks == HOOKS_PATH:
         prev = prev_hooks_path(repo)
@@ -371,7 +384,7 @@ def uninstall(repo, global_claude=False):
         data, old_text = read_user_settings(hooks_file)
         present = codex_hooks_present(data, repo) if has_hook(repo) else []
         if present:
-            groups = data["hooks"]["PreToolUse"]
+            groups = settings_list(data, "hooks", "PreToolUse", dict, strict=True)
             data["hooks"]["PreToolUse"] = [g for g in groups if g not in present]
             write_with_backup(hooks_file, old_text, data, changed)
             changed.append(f"из {hooks_file} убраны хуки Codex: {len(present)}")

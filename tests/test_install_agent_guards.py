@@ -328,6 +328,30 @@ class InstallAgentGuardsTest(unittest.TestCase):
         self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 2)
         self.assertEqual(hooks.read_bytes(), b'{"hooks":{"PreToolUse":123}}')
 
+    def test_mixed_deny_list_still_reports_and_blocks_retired_rule(self):
+        settings = self.claude / "settings.json"
+        raw = b'{"permissions":{"deny":["Bash(gh pr merge*)",42]}}'
+        settings.write_bytes(raw)
+        check = self.run_tool("--check", "--repo", str(self.dev))
+        self.assertEqual(check.returncode, 1, check.stdout)
+        self.assertEqual(json.loads(check.stdout)["repos"][0]["claude_deny"]["retired"],
+                         ["Bash(gh pr merge*)"])
+        out = self.run_tool("--repo", str(self.dev))
+        self.assertEqual(out.returncode, 2, out.stdout)
+        self.assertEqual(settings.read_bytes(), raw)
+
+    def test_uninstall_rejects_mixed_codex_hook_list(self):
+        self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 0)
+        hooks = self.tmp / "codex/hooks.json"
+        data = json.loads(hooks.read_text())
+        data["hooks"]["PreToolUse"].append(42)
+        hooks.write_text(json.dumps(data))
+        raw = hooks.read_bytes()
+        out = self.run_tool("--uninstall", "--repo", str(self.dev))
+        self.assertEqual(out.returncode, 2, out.stdout)
+        self.assertEqual(hooks.read_bytes(), raw)
+        self.assertEqual(self.hooks_path(self.dev), ".githooks")
+
     def test_broken_user_settings_are_not_clobbered(self):
         (self.claude / "settings.json").write_text("{ not json")
         self.assertEqual(self.run_tool().returncode, 0)  # not read without --global-claude
