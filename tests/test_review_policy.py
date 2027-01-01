@@ -79,7 +79,7 @@ class TestMergeState(unittest.TestCase):
         self.assertEqual((ev["ok"], ev["approved_by"], ev["reasons"]), (True, [S], []))
 
     def test_required_checks_policy_is_explicit_and_valid(self):
-        self.assertEqual(rules.required_checks(CFG, DEV), ["checks / diff", "checks / python", "checks / dotnet"])
+        self.assertEqual(rules.required_checks(CFG, DEV), ["checks / diff", "checks / python", "checks / dotnet", "session publication"])
         self.assertEqual(rules.required_checks(CFG, BASE), [])
         for policy in (None, {}, {DEV: None}, {DEV: "checks / diff"}, {DEV: [True]}, {DEV: [" "]}):
             with self.subTest(policy=policy), self.assertRaisesRegex(ValueError, "required_checks"):
