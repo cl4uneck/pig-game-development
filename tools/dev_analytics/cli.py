@@ -21,9 +21,10 @@ VIEW_TITLES = {
 
 # ------------------------------------------------------------------ helpers
 def _dirs(args) -> tuple[Path, Path]:
+    from .storage import default_local_dir
     state = Path(getattr(args, "state_dir", None) or DEV_ROOT / "logs" / "analytics")
-    local = Path(getattr(args, "local_dir", None) or os.getenv("DEV_ANALYTICS_LOCAL_DIR")
-                 or DEV_ROOT / ".analytics-local")
+    explicit_local = getattr(args, "local_dir", None) or os.getenv("DEV_ANALYTICS_LOCAL_DIR")
+    local = Path(explicit_local) if explicit_local else default_local_dir(DEV_ROOT)
     return state, local
 
 

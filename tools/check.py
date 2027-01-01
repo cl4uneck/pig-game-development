@@ -267,8 +267,9 @@ def run_checks(repo: Path, selected: list[str], ci: bool, partial: bool, argv: l
     try:
         if (repo / ".git").exists():
             from dev_analytics.hooks import emit_hook_event, load_active_session_pointer
-            pointer = load_active_session_pointer(repo) or {}
-            emit_hook_event(repo, "check_run", {"check_id": run_dir.name, "status": "passed" if ok else "failed"}, contributor=pointer.get("contributor"), session_id=pointer.get("session_id"), run_id=run_dir.name, parent_run_id=pointer.get("parent_run_id"))
+            pointer = load_active_session_pointer(repo)
+            if pointer and pointer.get("contributor"):
+                emit_hook_event(repo, "check_run", {"check_id": run_dir.name, "status": "passed" if ok else "failed"}, contributor=pointer.get("contributor"), session_id=pointer.get("session_id"), run_id=run_dir.name, parent_run_id=pointer.get("parent_run_id"))
     except Exception:
         pass
     publish_report(report_path, report_text)
