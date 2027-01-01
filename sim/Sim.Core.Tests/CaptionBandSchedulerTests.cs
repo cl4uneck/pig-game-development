@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Xunit;
 
@@ -156,5 +157,59 @@ public class CaptionBandSchedulerTests
     public void SameInputs_GiveSameLogAndDigest()
     {
         Assert.Equal(RunExample(), RunExample());
+    }
+
+    [Fact]
+    public void Digest_WithNegativeTimeMs_IsInvariantAcrossCultures()
+    {
+        static ulong RunInCulture(string cultureName)
+        {
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+                var s = new CaptionBandScheduler();
+                s.Submit(CaptionClass.WorkerNear, -5000);
+                s.Submit(CaptionClass.Alarm, -4500);
+                s.Submit(CaptionClass.VoteOpen, -1000);
+                s.Frame(-1);
+                return s.Digest();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
+        ulong enUs = RunInCulture("en-US");
+        Assert.Equal(enUs, RunInCulture("sv-SE"));
+        Assert.Equal(enUs, RunInCulture("fa-IR"));
+        Assert.Equal(enUs, RunInCulture("ar-SA"));
+    }
+
+    [Fact]
+    public void HoldAndDeadline_NearIntMaxValue_DoNotOverflowOrExpireEarly()
+    {
+        var s = new CaptionBandScheduler();
+        int start = int.MaxValue - 100;
+        Assert.Equal(CaptionBandEventKind.Shown, s.Submit(CaptionClass.VoteOpen, start).Kind);
+        Assert.Equal(CaptionBandEventKind.Queued, s.Submit(CaptionClass.WorkerNear, start + 10).Kind);
+        Assert.Equal(CaptionBandEventKind.Restarted, s.Submit(CaptionClass.VoteOpen, start + 50).Kind);
+
+        var frame = s.Frame(int.MaxValue);
+        Assert.True(frame.Visible);
+        Assert.Equal(CaptionClass.VoteOpen, frame.Class);
+        Assert.False(frame.Fading);
+        Assert.Equal(int.MaxValue, frame.HoldEndMs);
+        Assert.DoesNotContain(s.Log, e => e.Kind == CaptionBandEventKind.Expired);
+        Assert.DoesNotContain(s.Log, e => e.Kind == CaptionBandEventKind.Dropped);
+    }
+
+    [Fact]
+    public void DedupeWindow_FromNegativeToPositiveTimeMs_DoesNotOverflow()
+    {
+        var s = new CaptionBandScheduler();
+        Assert.Equal(CaptionBandEventKind.Shown, s.Submit(CaptionClass.Alarm, -1000).Kind);
+        Assert.Equal(CaptionBandEventKind.Shown, s.Submit(CaptionClass.Alarm, int.MaxValue - 100).Kind);
     }
 }

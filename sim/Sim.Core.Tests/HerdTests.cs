@@ -530,4 +530,34 @@ public class HerdTests(ITestOutputHelper output)
             return Vector2.Distance(p, a + ab * t);
         }
     }
+
+    [Theory]
+    [InlineData(float.NaN, 0f, 0f)]
+    [InlineData(0f, float.NaN, 0f)]
+    [InlineData(0f, 0f, float.NaN)]
+    [InlineData(float.PositiveInfinity, 0f, 0f)]
+    [InlineData(0f, float.NegativeInfinity, 0f)]
+    [InlineData(0f, 0f, float.PositiveInfinity)]
+    public void AddPigAndSetGroupGoal_RejectNonFiniteCoordinates(float x, float y, float z)
+    {
+        var herd = new HerdSimulation(new GridWorldQuery(Open(8, 8)), HerdTunables.Default);
+        var bad = new Vector3(x, y, z);
+        Assert.Throws<ArgumentOutOfRangeException>(() => herd.AddPig(bad, group: 0, rank: 1, sizeClass: 0));
+
+        herd.AddPig(Cell(1, 1), group: 0, rank: 1, sizeClass: 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => herd.SetGroupGoal(0, bad));
+    }
+
+    [Theory]
+    [InlineData(1e30f)]
+    [InlineData(-1e30f)]
+    [InlineData(float.MaxValue)]
+    [InlineData(float.MinValue)]
+    public void Step_ExtremeFiniteCoordinatesDoNotThrowOrCorruptSpatialHash(float coord)
+    {
+        var herd = new HerdSimulation(new GridWorldQuery(Open(8, 8)), HerdTunables.Default);
+        herd.AddPig(new Vector3(coord, 0f, coord), group: 0, rank: 1, sizeClass: 0);
+        herd.Step();
+        Assert.Equal(1, herd.PigCount);
+    }
 }

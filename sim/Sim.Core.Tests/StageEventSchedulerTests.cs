@@ -332,4 +332,37 @@ public class StageEventSchedulerTests
         Assert.Equal(StageEventConditionOp.GreaterThan, StageEventCondition.ParseOperator(">"));
         Assert.Throws<ArgumentException>(() => StageEventCondition.ParseOperator("~="));
     }
+
+    [Fact]
+    public void Weighted_HugeWeightsOverflowingDouble_DoNotCollapseToLastCandidate()
+    {
+        var selectedCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["stage1.first"] = 0,
+            ["stage1.second"] = 0,
+            ["stage1.last"] = 0
+        };
+
+        for (ulong seed = 1; seed <= 128; seed++)
+        {
+            var scheduler = CreateScheduler(seed);
+            scheduler.RegisterRange(new[]
+            {
+                new StageEventDefinition("stage1.first", "stage1", new[] { "feeding" },
+                    selectionMode: StageEventSelectionMode.Weighted, weight: double.MaxValue * 0.5),
+                new StageEventDefinition("stage1.second", "stage1", new[] { "feeding" },
+                    selectionMode: StageEventSelectionMode.Weighted, weight: double.MaxValue * 0.5),
+                new StageEventDefinition("stage1.last", "stage1", new[] { "feeding" },
+                    selectionMode: StageEventSelectionMode.Weighted, weight: double.MaxValue * 0.5)
+            });
+
+            var selected = scheduler.SelectAndStart(MakeContext(tick: 1));
+            Assert.NotNull(selected);
+            selectedCounts[selected!.Id]++;
+        }
+
+        Assert.True(selectedCounts["stage1.first"] > 10, $"first count = {selectedCounts["stage1.first"]}");
+        Assert.True(selectedCounts["stage1.second"] > 10, $"second count = {selectedCounts["stage1.second"]}");
+        Assert.True(selectedCounts["stage1.last"] > 10, $"last count = {selectedCounts["stage1.last"]}");
+    }
 }
