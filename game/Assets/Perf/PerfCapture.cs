@@ -12,7 +12,11 @@ namespace Pig.Perf
     public static class PerfCapture
     {
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-        private static readonly Regex ShaPattern = new Regex(@"\A[0-9a-f]{7,64}\z");
+        private static readonly Regex ShaPattern = new Regex(@"\A(?!0+\z)[0-9a-f]{7,64}\z");
+
+        /// <summary>Returns true for 7–64 lowercase hex SHAs that are not all zeros.</summary>
+        public static bool IsValidBuildSha(string value) =>
+            value != null && ShaPattern.IsMatch(value);
 
         /// <summary>
         /// Writes frame durations in milliseconds, in acquisition order from scenario start,
@@ -28,8 +32,8 @@ namespace Pig.Perf
                 throw new ArgumentNullException(nameof(runs));
             if (runs.Count != 3)
                 throw new ArgumentException("Exactly three completed runs are required.", nameof(runs));
-            if (buildSha == null || !ShaPattern.IsMatch(buildSha))
-                throw new ArgumentException("Expected 7 to 64 lowercase hexadecimal characters.", nameof(buildSha));
+            if (!IsValidBuildSha(buildSha))
+                throw new ArgumentException("Expected 7 to 64 lowercase hexadecimal characters (all-zero SHA is not allowed).", nameof(buildSha));
             if (string.IsNullOrWhiteSpace(scenario))
                 throw new ArgumentException("A scenario is required.", nameof(scenario));
             if (string.IsNullOrWhiteSpace(device))
