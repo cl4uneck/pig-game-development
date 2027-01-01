@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ class T3UsageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.ws = self.root / "pig"
         self.db = sqlite3.connect(self.root / "statev2.sqlite")
         self.addCleanup(self.db.close)
@@ -181,7 +182,7 @@ class T3UsageTests(unittest.TestCase):
 
         workflow = self.ws / "pig-workflow"
         workflow.mkdir(parents=True)
-        common = origin(self.ws / "pig-game-development", "local")
+        common = origin(self.ws / "pig-game-development", "https://github.com/cl4uneck/pig-game-development.git")
         admin = common / "worktrees/dev"
         admin.mkdir(parents=True)
         (admin / "commondir").write_text("../..")
@@ -229,6 +230,33 @@ class T3UsageTests(unittest.TestCase):
             with self.subTest(container=container):
                 self.assertIsNone(usage.match_project(str(container), {usage.canonical(container)}, set()))
         self.assertEqual(usage.match_project(str(plain), set(), set()), "git_remote")
+
+    def check_foreign_sibling_git_repository(self, symlinked):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp).resolve() / "workspace"
+            workspace.mkdir()
+            repo = (workspace.parent / "external") if symlinked else (workspace / "pig-workflow")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
+                            "https://github.com/example/foreign.git"], check=True)
+            if symlinked:
+                try:
+                    (workspace / "pig-workflow").symlink_to(repo, target_is_directory=True)
+                except OSError as exc:
+                    self.skipTest(f"directory symlinks unavailable: {exc}")
+            self.db.execute("UPDATE projection_projects SET workspace_root=? WHERE project_id=1", (str(repo),))
+            self.db.execute("DELETE FROM orchestration_v2_projection_provider_turns")
+            self.turn("foreign")
+            self.db.commit()
+            doc = usage.collect(self.root, workspace, "test", homes=[])
+            self.assertEqual(doc["diagnostics"]["matched_projects"], 0)
+            self.assertEqual(doc["daily"], [])
+
+    def test_foreign_sibling_git_repository_is_excluded(self):
+        self.check_foreign_sibling_git_repository(False)
+
+    def test_symlinked_foreign_git_repository_is_excluded(self):
+        self.check_foreign_sibling_git_repository(True)
 
     def test_case_insensitive_platform(self):
         self.turn("mine")

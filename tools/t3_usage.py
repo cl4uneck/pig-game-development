@@ -183,11 +183,22 @@ def match_project(path, roots, common_dirs):
 
 
 def project_turns(data_dir, workspace, diagnostics=None):
-    siblings = [workspace / name for name in REPOS]
-    roots = {canonical(workspace), *(canonical(p) for p in siblings[:2])}
-    if siblings[2].is_dir():
-        roots.add(canonical(siblings[2]))
-    common_dirs = {canonical(git) for p in (ROOT, *siblings) if (git := git_common_dir(p))}
+    roots = {canonical(workspace)}
+    current = git_common_dir(ROOT)
+    common_dirs = {canonical(current)} if current else set()
+    for name in REPOS:
+        candidate = workspace / name
+        if candidate.is_symlink():
+            continue
+        top = next((p for p in (candidate, *candidate.parents) if (p / '.git').exists()), None)
+        if top is not None:
+            common = git_common_dir(top)
+            if not common or (canonical(common) not in common_dirs and not project_origin(common)):
+                continue
+            common_dirs.add(canonical(common))
+        elif not candidate.is_dir():
+            continue
+        roots.add(canonical(candidate))
     if diagnostics is None:
         diagnostics = {}
     diagnostics.update(total_projects=0, matched_projects=0, matched_by=[])
