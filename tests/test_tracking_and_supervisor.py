@@ -791,6 +791,14 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn((self.tmp / "logs" / "contributors" / "alice.json").resolve(), replaced)
         self.assertIn((self.tmp / "README.md").resolve(), replaced)
 
+    def test_write_updates_preserves_file_mode(self) -> None:
+        self._write_session("s1", "alice", [{"task_id": "T-1", "status": "done", "runs": []}])
+        readme = self.tmp / "README.md"
+        os.chmod(readme, 0o644)
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        supervisor_sync.write_updates(self.tmp, summary)
+        self.assertEqual(oct(readme.stat().st_mode & 0o777), oct(0o644))
+
 
 if __name__ == "__main__":
     unittest.main()

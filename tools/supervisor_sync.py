@@ -13,6 +13,7 @@ sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ 
 import argparse
 import json
 import os
+import stat
 import re
 import tempfile
 from collections import Counter, defaultdict
@@ -984,6 +985,10 @@ def _atomic_write_text(target: Path, content: str) -> None:
             tmp_name = fh.name
             fh.write(content)
             fh.flush()
+        try:
+            os.chmod(tmp_name, stat.S_IMODE(target.stat().st_mode))
+        except OSError:
+            pass
         os.replace(tmp_name, target)
         tmp_name = None
     finally:
