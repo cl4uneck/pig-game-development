@@ -43,9 +43,9 @@ Unity Localization 1.5 переводит формы в Smart String `{n:plural:
 
 ## Правила
 
-- **Никаких буквальных клавиш.** Вместо «Нажми E» — `{input:snout_push}`. Глиф подставляет игра по активному устройству: так требует Valve для Deck ([partner.steamgames.com](https://partner.steamgames.com/doc/steamdeck/compat)). Список действий — `content/input/actions.json`, решение L-12.
+- **Никаких буквальных клавиш.** Вместо «Нажми E» — `{input:snout_push}`. Глиф подставляет игра по активному устройству: так требует Valve для Deck ([partner.steamgames.com](https://partner.steamgames.com/doc/steamdeck/compat)). Список действий — `content/loc/actions.json`, решение L-12.
 - **Плейсхолдеры одинаковые** во всех заполненных колонках строки.
-- **Глоссарий** (`content/glossary.csv`): `forbidden_ru` и `forbidden_en` через `|`. Пример: «кабан» вместо «хряк» — ошибка. Пока файла нет, гейт пишет предупреждение `no_glossary`.
+- **Глоссарий** (`content/loc/glossary.csv`): `forbidden_ru` и `forbidden_en` через `|`. Пример: «кабан» вместо «хряк» — ошибка. Пока файла нет, гейт пишет предупреждение `no_glossary`.
 - **Язык-источник** — по решению NR-00. Второй язык — адаптация, а не дословный перевод.
 - **Юридические строки** (`notes=legal-locked`) меняй только в пределах прямого поручения O в чате. До слияния O может изменить или отменить поручение. Поручения достаточно, в том числе после push. Соблюдай [обычные правила PR](../../../AGENTS.md#8-pull-request-ревью-и-слияние-в-main). [Решение O от 16.12.2026](https://github.com/cl4uneck/pig-game-development/issues/1384#issuecomment-7774675319) задаёт порядок работы и само по себе не утверждает тексты.
 - **Сравнение с базой** (`--baseline-ref` или `--baseline DIR`) показывает изменение текста и снятие метки как `legal_locked_changed`, удаление ключа как `legal_locked_removed`. Оба сообщения имеют уровень `info` даже с `--strict`. Нечитаемая база и технические ошибки строк останавливают проверку.
@@ -53,7 +53,7 @@ Unity Localization 1.5 переводит формы в Smart String `{n:plural:
 
 ## Порядок работы агента
 
-1. Прочитай `docs/narrative/tone-guide.md`, `rubric.yaml`, `content/glossary.csv`, карточку задачи.
+1. Прочитай `docs/narrative/tone-guide.md`, `rubric.yaml`, `content/loc/glossary.csv`, карточку задачи.
 2. Пиши строки на языке-источнике, `origin_<язык>=ai_draft`, `status=draft`.
 3. Сделай второй язык, `origin=ai_translated`.
 4. Прогони гейт:
