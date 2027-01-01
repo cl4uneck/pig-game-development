@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine.InputSystem;
 
 namespace Pig.UI.M3
 {
     /// <summary>
     /// Default local control glyph catalog (zero Steamworks dependency, blocker B23 / roadmap 2.19+).
-    /// Covers all canonical L-12 tokens from content/loc/actions.json plus directional UI and core gameplay tokens.
+    /// Only display bindings present in the project action asset. L-12 tokens alone do not assign controls.
     /// Sprite keys follow glyph/&lt;device&gt;/&lt;button&gt; so CC0 sprite packs (Kenney Input Prompts) can attach later.
     /// </summary>
     public sealed class LocalControlGlyphProvider : IControlGlyphProvider
@@ -53,6 +54,7 @@ namespace Pig.UI.M3
             "ui_right",
             // Core gameplay / prompt tokens
             "move",
+            "attack",
             "snout",
             "ping",
             "confirm",
@@ -61,6 +63,8 @@ namespace Pig.UI.M3
 
         public static IReadOnlyList<string> KnownActions => CoreActionList;
 
+        // Key the artwork by physical control, not by action. A binding override must not
+        // change the label without also changing the symbol, shape, tooltip and sprite.
         static readonly Dictionary<ControlDeviceFamily, Dictionary<string, GlyphEntry>> Catalog =
             new Dictionary<ControlDeviceFamily, Dictionary<string, GlyphEntry>>
             {
@@ -68,104 +72,65 @@ namespace Pig.UI.M3
                     ControlDeviceFamily.KeyboardMouse,
                     new Dictionary<string, GlyphEntry>(StringComparer.OrdinalIgnoreCase)
                     {
-                        { "move", new GlyphEntry("WASD", "WASD", ControlGlyphShape.WideKey, "WASD keys", "wasd") },
-                        { "interact", new GlyphEntry("E", "E", ControlGlyphShape.KeyCap, "E key", "e") },
-                        { "snout", new GlyphEntry("LMB", "LMB", ControlGlyphShape.MouseButton, "Left mouse button", "mouse_left") },
-                        { "snout_push", new GlyphEntry("LMB", "LMB", ControlGlyphShape.MouseButton, "Left mouse button", "mouse_left") },
-                        { "snout_hold", new GlyphEntry("RMB", "RMB", ControlGlyphShape.MouseButton, "Right mouse button", "mouse_right") },
-                        { "snout_dig", new GlyphEntry("F", "F", ControlGlyphShape.KeyCap, "F key", "f") },
-                        { "sprint", new GlyphEntry("Shift", "Shift", ControlGlyphShape.WideKey, "Shift key", "shift") },
-                        { "crouch", new GlyphEntry("Ctrl", "Ctrl", ControlGlyphShape.WideKey, "Control key", "ctrl") },
-                        { "ping", new GlyphEntry("Q", "Q", ControlGlyphShape.KeyCap, "Q key", "q") },
-                        { "vote_yes", new GlyphEntry("Y", "Y", ControlGlyphShape.KeyCap, "Y key", "y") },
-                        { "vote_no", new GlyphEntry("N", "N", ControlGlyphShape.KeyCap, "N key", "n") },
-                        { "pause", new GlyphEntry("Esc", "Esc", ControlGlyphShape.WideKey, "Escape key", "esc") },
-                        { "ui_submit", new GlyphEntry("Enter", "Enter", ControlGlyphShape.WideKey, "Enter key", "enter") },
-                        { "confirm", new GlyphEntry("Enter", "Enter", ControlGlyphShape.WideKey, "Enter key", "enter") },
-                        { "ui_cancel", new GlyphEntry("Esc", "Esc", ControlGlyphShape.WideKey, "Escape key", "esc") },
-                        { "cancel", new GlyphEntry("Esc", "Esc", ControlGlyphShape.WideKey, "Escape key", "esc") },
-                        { "ui_up", new GlyphEntry("W", "W", ControlGlyphShape.KeyCap, "W key", "w") },
-                        { "ui_down", new GlyphEntry("S", "S", ControlGlyphShape.KeyCap, "S key", "s") },
-                        { "ui_left", new GlyphEntry("A", "A", ControlGlyphShape.KeyCap, "A key", "a") },
-                        { "ui_right", new GlyphEntry("D", "D", ControlGlyphShape.KeyCap, "D key", "d") },
+                        { "WASD", new GlyphEntry("WASD", "WASD", ControlGlyphShape.WideKey, "WASD keys", "wasd") },
+                        { "<Keyboard>/e", new GlyphEntry("E", "E", ControlGlyphShape.KeyCap, "E key", "e") },
+                        { "<Mouse>/leftButton", new GlyphEntry("LMB", "LMB", ControlGlyphShape.MouseButton, "Left mouse button", "mouse_left") },
+                        { "<Keyboard>/leftShift", new GlyphEntry("Left Shift", "LShift", ControlGlyphShape.WideKey, "Left Shift key", "left_shift") },
+                        { "<Keyboard>/c", new GlyphEntry("C", "C", ControlGlyphShape.KeyCap, "C key", "c") },
+                        { "<Keyboard>/enter", new GlyphEntry("Enter", "Enter", ControlGlyphShape.WideKey, "Enter key", "enter") },
+                        { "<Keyboard>/escape", new GlyphEntry("Esc", "Esc", ControlGlyphShape.WideKey, "Escape key", "esc") },
+                        { "<Keyboard>/w", new GlyphEntry("W", "W", ControlGlyphShape.KeyCap, "W key", "w") },
+                        { "<Keyboard>/s", new GlyphEntry("S", "S", ControlGlyphShape.KeyCap, "S key", "s") },
+                        { "<Keyboard>/a", new GlyphEntry("A", "A", ControlGlyphShape.KeyCap, "A key", "a") },
+                        { "<Keyboard>/d", new GlyphEntry("D", "D", ControlGlyphShape.KeyCap, "D key", "d") },
                     }
                 },
                 {
                     ControlDeviceFamily.Xbox,
                     new Dictionary<string, GlyphEntry>(StringComparer.OrdinalIgnoreCase)
                     {
-                        { "move", new GlyphEntry("LS", "LS", ControlGlyphShape.StickRing, "Left stick", "ls") },
-                        { "interact", new GlyphEntry("X", "X", ControlGlyphShape.FaceCircle, "X button", "x") },
-                        { "snout", new GlyphEntry("RT", "RT", ControlGlyphShape.TriggerTab, "Right trigger", "rt") },
-                        { "snout_push", new GlyphEntry("RT", "RT", ControlGlyphShape.TriggerTab, "Right trigger", "rt") },
-                        { "snout_hold", new GlyphEntry("LT", "LT", ControlGlyphShape.TriggerTab, "Left trigger", "lt") },
-                        { "snout_dig", new GlyphEntry("RB", "RB", ControlGlyphShape.BumperPill, "Right bumper", "rb") },
-                        { "sprint", new GlyphEntry("LS Click", "LS", ControlGlyphShape.StickRing, "Left stick press", "ls_press") },
-                        { "crouch", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "B button", "b") },
-                        { "ping", new GlyphEntry("LB", "LB", ControlGlyphShape.BumperPill, "Left bumper", "lb") },
-                        { "vote_yes", new GlyphEntry("D-pad Up", "D-Up", ControlGlyphShape.DpadCross, "D-pad Up", "dpad_up") },
-                        { "vote_no", new GlyphEntry("D-pad Down", "D-Down", ControlGlyphShape.DpadCross, "D-pad Down", "dpad_down") },
-                        { "pause", new GlyphEntry("Menu", "Menu", ControlGlyphShape.SystemOval, "Menu button", "menu") },
-                        { "ui_submit", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "A button", "a") },
-                        { "confirm", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "A button", "a") },
-                        { "ui_cancel", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "B button", "b") },
-                        { "cancel", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "B button", "b") },
-                        { "ui_up", new GlyphEntry("D-pad Up", "D-Up", ControlGlyphShape.DpadCross, "D-pad Up", "dpad_up") },
-                        { "ui_down", new GlyphEntry("D-pad Down", "D-Down", ControlGlyphShape.DpadCross, "D-pad Down", "dpad_down") },
-                        { "ui_left", new GlyphEntry("D-pad Left", "D-Left", ControlGlyphShape.DpadCross, "D-pad Left", "dpad_left") },
-                        { "ui_right", new GlyphEntry("D-pad Right", "D-Right", ControlGlyphShape.DpadCross, "D-pad Right", "dpad_right") },
+                        { "<Gamepad>/leftStick", new GlyphEntry("LS", "LS", ControlGlyphShape.StickRing, "Left stick", "ls") },
+                        { "<Gamepad>/buttonWest", new GlyphEntry("X", "X", ControlGlyphShape.FaceCircle, "X button", "x") },
+                        { "<Gamepad>/buttonNorth", new GlyphEntry("Y", "Y", ControlGlyphShape.FaceCircle, "Y button", "y") },
+                        { "<Gamepad>/leftStickPress", new GlyphEntry("LS Click", "LS Click", ControlGlyphShape.StickRing, "Left stick press", "ls_press") },
+                        { "<Gamepad>/buttonEast", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "B button", "b") },
+                        { "<Gamepad>/buttonSouth", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "A button", "a") },
+                        { "<Gamepad>/dpad/up", new GlyphEntry("D-pad Up", "D-Up", ControlGlyphShape.DpadCross, "D-pad Up", "dpad_up") },
+                        { "<Gamepad>/dpad/down", new GlyphEntry("D-pad Down", "D-Down", ControlGlyphShape.DpadCross, "D-pad Down", "dpad_down") },
+                        { "<Gamepad>/dpad/left", new GlyphEntry("D-pad Left", "D-Left", ControlGlyphShape.DpadCross, "D-pad Left", "dpad_left") },
+                        { "<Gamepad>/dpad/right", new GlyphEntry("D-pad Right", "D-Right", ControlGlyphShape.DpadCross, "D-pad Right", "dpad_right") },
                     }
                 },
                 {
                     ControlDeviceFamily.PlayStation,
                     new Dictionary<string, GlyphEntry>(StringComparer.OrdinalIgnoreCase)
                     {
-                        { "move", new GlyphEntry("L-Stick", "L", ControlGlyphShape.StickRing, "Left stick", "lstick") },
-                        { "interact", new GlyphEntry("Square", "\u25a1", ControlGlyphShape.FaceCircle, "Square button", "square") },
-                        { "snout", new GlyphEntry("R2", "R2", ControlGlyphShape.TriggerTab, "R2 trigger", "r2") },
-                        { "snout_push", new GlyphEntry("R2", "R2", ControlGlyphShape.TriggerTab, "R2 trigger", "r2") },
-                        { "snout_hold", new GlyphEntry("L2", "L2", ControlGlyphShape.TriggerTab, "L2 trigger", "l2") },
-                        { "snout_dig", new GlyphEntry("R1", "R1", ControlGlyphShape.BumperPill, "R1 bumper", "r1") },
-                        { "sprint", new GlyphEntry("L3", "L3", ControlGlyphShape.StickRing, "L3 stick press", "l3") },
-                        { "crouch", new GlyphEntry("Circle", "\u25cb", ControlGlyphShape.FaceCircle, "Circle button", "circle") },
-                        { "ping", new GlyphEntry("L1", "L1", ControlGlyphShape.BumperPill, "L1 bumper", "l1") },
-                        { "vote_yes", new GlyphEntry("Up", "\u2191", ControlGlyphShape.DpadCross, "Directional Up", "dpad_up") },
-                        { "vote_no", new GlyphEntry("Down", "\u2193", ControlGlyphShape.DpadCross, "Directional Down", "dpad_down") },
-                        { "pause", new GlyphEntry("Options", "Options", ControlGlyphShape.SystemOval, "Options button", "options") },
-                        { "ui_submit", new GlyphEntry("Cross", "\u00d7", ControlGlyphShape.FaceCircle, "Cross button", "cross") },
-                        { "confirm", new GlyphEntry("Cross", "\u00d7", ControlGlyphShape.FaceCircle, "Cross button", "cross") },
-                        { "ui_cancel", new GlyphEntry("Circle", "\u25cb", ControlGlyphShape.FaceCircle, "Circle button", "circle") },
-                        { "cancel", new GlyphEntry("Circle", "\u25cb", ControlGlyphShape.FaceCircle, "Circle button", "circle") },
-                        { "ui_up", new GlyphEntry("Up", "\u2191", ControlGlyphShape.DpadCross, "Directional Up", "dpad_up") },
-                        { "ui_down", new GlyphEntry("Down", "\u2193", ControlGlyphShape.DpadCross, "Directional Down", "dpad_down") },
-                        { "ui_left", new GlyphEntry("Left", "\u2190", ControlGlyphShape.DpadCross, "Directional Left", "dpad_left") },
-                        { "ui_right", new GlyphEntry("Right", "\u2192", ControlGlyphShape.DpadCross, "Directional Right", "dpad_right") },
+                        { "<Gamepad>/leftStick", new GlyphEntry("L-Stick", "L", ControlGlyphShape.StickRing, "Left stick", "lstick") },
+                        { "<Gamepad>/buttonWest", new GlyphEntry("Square", "\u25a1", ControlGlyphShape.FaceCircle, "Square button", "square") },
+                        { "<Gamepad>/buttonNorth", new GlyphEntry("Triangle", "\u25b3", ControlGlyphShape.FaceCircle, "Triangle button", "triangle") },
+                        { "<Gamepad>/leftStickPress", new GlyphEntry("L3", "L3", ControlGlyphShape.StickRing, "L3 stick press", "l3") },
+                        { "<Gamepad>/buttonEast", new GlyphEntry("Circle", "\u25cb", ControlGlyphShape.FaceCircle, "Circle button", "circle") },
+                        { "<Gamepad>/buttonSouth", new GlyphEntry("Cross", "\u00d7", ControlGlyphShape.FaceCircle, "Cross button", "cross") },
+                        { "<Gamepad>/dpad/up", new GlyphEntry("Up", "\u2191", ControlGlyphShape.DpadCross, "Directional Up", "dpad_up") },
+                        { "<Gamepad>/dpad/down", new GlyphEntry("Down", "\u2193", ControlGlyphShape.DpadCross, "Directional Down", "dpad_down") },
+                        { "<Gamepad>/dpad/left", new GlyphEntry("Left", "\u2190", ControlGlyphShape.DpadCross, "Directional Left", "dpad_left") },
+                        { "<Gamepad>/dpad/right", new GlyphEntry("Right", "\u2192", ControlGlyphShape.DpadCross, "Directional Right", "dpad_right") },
                     }
                 },
                 {
                     ControlDeviceFamily.SteamDeck,
                     new Dictionary<string, GlyphEntry>(StringComparer.OrdinalIgnoreCase)
                     {
-                        { "move", new GlyphEntry("L-Stick", "LS", ControlGlyphShape.StickRing, "Steam Deck left stick", "lstick") },
-                        { "interact", new GlyphEntry("X", "X", ControlGlyphShape.FaceCircle, "Steam Deck X button", "x") },
-                        { "snout", new GlyphEntry("R2", "R2", ControlGlyphShape.TriggerTab, "Steam Deck R2 trigger", "r2") },
-                        { "snout_push", new GlyphEntry("R2", "R2", ControlGlyphShape.TriggerTab, "Steam Deck R2 trigger", "r2") },
-                        { "snout_hold", new GlyphEntry("L2", "L2", ControlGlyphShape.TriggerTab, "Steam Deck L2 trigger", "l2") },
-                        { "snout_dig", new GlyphEntry("R1", "R1", ControlGlyphShape.BumperPill, "Steam Deck R1 bumper", "r1") },
-                        { "sprint", new GlyphEntry("L4", "L4", ControlGlyphShape.BumperPill, "Steam Deck L4 grip", "l4") },
-                        { "crouch", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "Steam Deck B button", "b") },
-                        { "ping", new GlyphEntry("L1", "L1", ControlGlyphShape.BumperPill, "Steam Deck L1 bumper", "l1") },
-                        { "vote_yes", new GlyphEntry("D-Up", "D-Up", ControlGlyphShape.DpadCross, "Steam Deck D-pad Up", "dpad_up") },
-                        { "vote_no", new GlyphEntry("D-Down", "D-Down", ControlGlyphShape.DpadCross, "Steam Deck D-pad Down", "dpad_down") },
-                        { "pause", new GlyphEntry("Menu", "Menu", ControlGlyphShape.SystemOval, "Steam Deck Menu button", "menu") },
-                        { "ui_submit", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "Steam Deck A button", "a") },
-                        { "confirm", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "Steam Deck A button", "a") },
-                        { "ui_cancel", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "Steam Deck B button", "b") },
-                        { "cancel", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "Steam Deck B button", "b") },
-                        { "ui_up", new GlyphEntry("D-Up", "D-Up", ControlGlyphShape.DpadCross, "Steam Deck D-pad Up", "dpad_up") },
-                        { "ui_down", new GlyphEntry("D-Down", "D-Down", ControlGlyphShape.DpadCross, "Steam Deck D-pad Down", "dpad_down") },
-                        { "ui_left", new GlyphEntry("D-Left", "D-Left", ControlGlyphShape.DpadCross, "Steam Deck D-pad Left", "dpad_left") },
-                        { "ui_right", new GlyphEntry("D-Right", "D-Right", ControlGlyphShape.DpadCross, "Steam Deck D-pad Right", "dpad_right") },
+                        { "<Gamepad>/leftStick", new GlyphEntry("L-Stick", "LS", ControlGlyphShape.StickRing, "Steam Deck left stick", "lstick") },
+                        { "<Gamepad>/buttonWest", new GlyphEntry("X", "X", ControlGlyphShape.FaceCircle, "Steam Deck X button", "x") },
+                        { "<Gamepad>/buttonNorth", new GlyphEntry("Y", "Y", ControlGlyphShape.FaceCircle, "Steam Deck Y button", "y") },
+                        { "<Gamepad>/leftStickPress", new GlyphEntry("LS Click", "LS Click", ControlGlyphShape.StickRing, "Steam Deck left stick press", "ls_press") },
+                        { "<Gamepad>/buttonEast", new GlyphEntry("B", "B", ControlGlyphShape.FaceCircle, "Steam Deck B button", "b") },
+                        { "<Gamepad>/buttonSouth", new GlyphEntry("A", "A", ControlGlyphShape.FaceCircle, "Steam Deck A button", "a") },
+                        { "<Gamepad>/dpad/up", new GlyphEntry("D-Up", "D-Up", ControlGlyphShape.DpadCross, "Steam Deck D-pad Up", "dpad_up") },
+                        { "<Gamepad>/dpad/down", new GlyphEntry("D-Down", "D-Down", ControlGlyphShape.DpadCross, "Steam Deck D-pad Down", "dpad_down") },
+                        { "<Gamepad>/dpad/left", new GlyphEntry("D-Left", "D-Left", ControlGlyphShape.DpadCross, "Steam Deck D-pad Left", "dpad_left") },
+                        { "<Gamepad>/dpad/right", new GlyphEntry("D-Right", "D-Right", ControlGlyphShape.DpadCross, "Steam Deck D-pad Right", "dpad_right") },
                     }
                 },
             };
@@ -178,13 +143,9 @@ namespace Pig.UI.M3
             if (string.IsNullOrWhiteSpace(actionId)) return false;
 
             var normalized = actionId.Trim();
-            if (!Catalog.TryGetValue(deviceFamily, out var table) &&
-                !Catalog.TryGetValue(ControlDeviceFamily.KeyboardMouse, out table))
-            {
-                return false;
-            }
-
-            if (!table.TryGetValue(normalized, out var entry)) return false;
+            if (!Catalog.TryGetValue(deviceFamily, out var table)) return false;
+            var control = FindControl(normalized.ToLowerInvariant(), deviceFamily == ControlDeviceFamily.KeyboardMouse, table);
+            if (control == null || !table.TryGetValue(control, out var entry)) return false;
 
             var deviceSlug = deviceFamily.ToString().ToLowerInvariant();
             glyph = new ControlGlyphDescriptor(
@@ -197,6 +158,70 @@ namespace Pig.UI.M3
                 $"glyph/{deviceSlug}/{entry.SpriteSlug}",
                 isFallback: false);
             return true;
+        }
+
+        static string FindControl(string token, bool keyboard, Dictionary<string, GlyphEntry> table)
+        {
+            string actionPath;
+            string direction = null;
+            switch (token)
+            {
+                case "move": actionPath = "Player/Move"; break;
+                case "attack": actionPath = "Player/Attack"; break;
+                case "interact": actionPath = "Player/Interact"; break;
+                case "crouch": actionPath = "Player/Crouch"; break;
+                case "sprint": actionPath = "Player/Sprint"; break;
+                case "confirm": case "ui_submit": actionPath = "UI/Submit"; break;
+                case "cancel": case "ui_cancel": actionPath = "UI/Cancel"; break;
+                case "ui_up": case "ui_down": case "ui_left": case "ui_right":
+                    actionPath = "UI/Navigate";
+                    direction = token.Substring(3);
+                    break;
+                default: return null;
+            }
+
+            var action = InputSystem.actions?.FindAction(actionPath);
+            if (action == null) return null;
+            if (keyboard && token == "move") return HasWasdComposite(action) ? "WASD" : null;
+            foreach (var binding in action.bindings)
+            {
+                var path = binding.effectivePath;
+                if (string.IsNullOrEmpty(path)) continue;
+                if (direction != null)
+                {
+                    if (!keyboard && path == "<Gamepad>/dpad") return path + "/" + direction;
+                    if (!binding.isPartOfComposite || binding.name != direction) continue;
+                }
+                // UI actions use Input System usages rather than literal control paths.
+                if (path == "*/{Submit}") return keyboard ? "<Keyboard>/enter" : "<Gamepad>/buttonSouth";
+                if (path == "*/{Cancel}") return keyboard ? "<Keyboard>/escape" : "<Gamepad>/buttonEast";
+                if (table.ContainsKey(path)) return path;
+            }
+            return null;
+        }
+
+        static bool HasWasdComposite(InputAction action)
+        {
+            // Arrow keys are alternate parts of the same composite. Only advertise
+            // WASD when all four keys still map to their original directions.
+            bool up = false, left = false, down = false, right = false;
+            foreach (var binding in action.bindings)
+            {
+                if (!binding.isPartOfComposite)
+                {
+                    up = left = down = right = false;
+                    continue;
+                }
+                switch (binding.name)
+                {
+                    case "up": up |= binding.effectivePath == "<Keyboard>/w"; break;
+                    case "left": left |= binding.effectivePath == "<Keyboard>/a"; break;
+                    case "down": down |= binding.effectivePath == "<Keyboard>/s"; break;
+                    case "right": right |= binding.effectivePath == "<Keyboard>/d"; break;
+                }
+                if (up && left && down && right) return true;
+            }
+            return false;
         }
 
         public ControlGlyphDescriptor Resolve(string actionId, ControlDeviceFamily deviceFamily)

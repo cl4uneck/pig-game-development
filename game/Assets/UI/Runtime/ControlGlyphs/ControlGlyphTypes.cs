@@ -73,8 +73,8 @@ namespace Pig.UI.M3
             return new ControlGlyphDescriptor(
                 normalized,
                 deviceFamily,
-                normalized,
-                normalized,
+                "?",
+                "?",
                 ControlGlyphShape.FallbackBox,
                 normalized == "?" ? "Unbound action" : $"Unbound action {normalized}",
                 $"glyph/{deviceSlug}/fallback",

@@ -1,7 +1,7 @@
-using System;
 using System.Collections.Generic;
 using NUnit.Framework;
-using UnityEngine.UIElements;
+using UnityEngine.InputSystem;
+using UnityEditor;
 
 namespace Pig.UI.M3.Tests
 {
@@ -45,60 +45,93 @@ namespace Pig.UI.M3.Tests
             ControlDeviceFamily.SteamDeck,
         };
 
-        static readonly string[] CoreActions =
+        [TestCase("move", "WASD", "LS", "L-Stick", "L-Stick")]
+        [TestCase("attack", "LMB", "X", "Square", "X")]
+        [TestCase("interact", "E", "Y", "Triangle", "Y")]
+        [TestCase("crouch", "C", "B", "Circle", "B")]
+        [TestCase("sprint", "Left Shift", "LS Click", "L3", "LS Click")]
+        [TestCase("ui_submit", "Enter", "A", "Cross", "A")]
+        [TestCase("confirm", "Enter", "A", "Cross", "A")]
+        [TestCase("ui_cancel", "Esc", "B", "Circle", "B")]
+        [TestCase("cancel", "Esc", "B", "Circle", "B")]
+        [TestCase("ui_up", "W", "D-pad Up", "Up", "D-Up")]
+        [TestCase("ui_down", "S", "D-pad Down", "Down", "D-Down")]
+        [TestCase("ui_left", "A", "D-pad Left", "Left", "D-Left")]
+        [TestCase("ui_right", "D", "D-pad Right", "Right", "D-Right")]
+        public void Catalog_ResolvesProjectBindings(string token, string keyboard, string xbox, string ps, string deck)
         {
-            "snout_push", "snout_hold", "snout_dig", "interact", "sprint",
-            "crouch", "vote_yes", "vote_no", "pause", "ui_submit", "ui_cancel",
-            "ui_up", "ui_down", "ui_left", "ui_right",
-            "move", "snout", "ping", "confirm", "cancel",
-        };
-
-        [Test]
-        public void Catalog_CoversEveryCoreAction_AcrossAllFourDevices_WithDistinctDescriptors()
-        {
-            var provider = LocalControlGlyphProvider.Default;
-            foreach (var action in CoreActions)
+            Assert.AreSame(AssetDatabase.LoadAssetAtPath<InputActionAsset>("Assets/InputSystem_Actions.inputactions"),
+                InputSystem.actions);
+            var expected = new[] { keyboard, xbox, ps, deck };
+            for (int i = 0; i < AllDevices.Length; i++)
             {
-                var spriteKeys = new HashSet<string>(StringComparer.Ordinal);
-                var deviceFamilies = new HashSet<ControlDeviceFamily>();
-                foreach (var device in AllDevices)
-                {
-                    Assert.IsTrue(provider.TryResolve(action, device, out var glyph), $"{action}/{device}");
-                    Assert.IsFalse(glyph.IsFallback, $"{action}/{device} must not be fallback");
-                    Assert.IsNotEmpty(glyph.Label, $"{action}/{device} label");
-                    Assert.IsNotEmpty(glyph.Symbol, $"{action}/{device} symbol");
-                    Assert.IsNotEmpty(glyph.AccessibleText, $"{action}/{device} accessible text");
-                    Assert.IsNotEmpty(glyph.SpriteKey, $"{action}/{device} sprite key");
-                    Assert.AreEqual(device, glyph.DeviceFamily, $"{action}/{device} family");
-                    Assert.IsTrue(spriteKeys.Add(glyph.SpriteKey), $"{action}: duplicate sprite key {glyph.SpriteKey}");
-                    Assert.IsTrue(deviceFamilies.Add(glyph.DeviceFamily), $"{action}: duplicate device family");
-                }
+                var device = AllDevices[i];
+                Assert.IsTrue(LocalControlGlyphProvider.Default.TryResolve(token, device, out var glyph), $"{token}/{device}");
+                Assert.IsFalse(glyph.IsFallback);
+                Assert.AreEqual(expected[i], glyph.Label, $"{token}/{device}");
+                Assert.AreEqual(device, glyph.DeviceFamily);
+                Assert.IsNotEmpty(glyph.Symbol);
+                Assert.IsNotEmpty(glyph.AccessibleText);
+                StringAssert.StartsWith($"glyph/{device.ToString().ToLowerInvariant()}/", glyph.SpriteKey);
             }
         }
 
-        [Test]
-        public void Catalog_LabelsReflectDeviceConventions()
+        [TestCase("snout")]
+        [TestCase("snout_push")]
+        [TestCase("snout_hold")]
+        [TestCase("snout_dig")]
+        [TestCase("ping")]
+        [TestCase("pause")]
+        [TestCase("vote_yes")]
+        [TestCase("vote_no")]
+        public void Catalog_TokensWithoutActionsNeverSuggestButtons(string token)
         {
-            var provider = LocalControlGlyphProvider.Default;
-            Assert.AreEqual("E", provider.Resolve("interact", ControlDeviceFamily.KeyboardMouse).Label);
-            Assert.AreEqual("X", provider.Resolve("interact", ControlDeviceFamily.Xbox).Label);
-            Assert.AreEqual("Square", provider.Resolve("interact", ControlDeviceFamily.PlayStation).Label);
-            Assert.AreEqual("X", provider.Resolve("interact", ControlDeviceFamily.SteamDeck).Label);
+            CollectionAssert.Contains(LocalControlGlyphProvider.KnownActions, token);
+            foreach (var device in AllDevices)
+            {
+                Assert.IsFalse(LocalControlGlyphProvider.Default.TryResolve(token, device, out _));
+                var glyph = LocalControlGlyphProvider.Default.Resolve(token, device);
+                Assert.IsTrue(glyph.IsFallback);
+                Assert.AreEqual("?", glyph.Label);
+                Assert.AreEqual(token, glyph.ActionId);
+            }
+        }
 
-            Assert.AreEqual("LMB", provider.Resolve("snout_push", ControlDeviceFamily.KeyboardMouse).Label);
-            Assert.AreEqual("RT", provider.Resolve("snout_push", ControlDeviceFamily.Xbox).Label);
-            Assert.AreEqual("R2", provider.Resolve("snout_push", ControlDeviceFamily.PlayStation).Label);
-            Assert.AreEqual("R2", provider.Resolve("snout_push", ControlDeviceFamily.SteamDeck).Label);
+        [TestCase("interact", ControlDeviceFamily.Xbox, "Y", "Y button", "y", ControlGlyphShape.FaceCircle)]
+        [TestCase("interact", ControlDeviceFamily.PlayStation, "\u25b3", "Triangle button", "triangle", ControlGlyphShape.FaceCircle)]
+        [TestCase("interact", ControlDeviceFamily.SteamDeck, "Y", "Steam Deck Y button", "y", ControlGlyphShape.FaceCircle)]
+        [TestCase("crouch", ControlDeviceFamily.KeyboardMouse, "C", "C key", "c", ControlGlyphShape.KeyCap)]
+        [TestCase("sprint", ControlDeviceFamily.SteamDeck, "LS Click", "Steam Deck left stick press", "ls_press", ControlGlyphShape.StickRing)]
+        public void Catalog_MatchesMetadata(string token, ControlDeviceFamily device, string symbol, string accessible,
+            string sprite, ControlGlyphShape shape)
+        {
+            var glyph = LocalControlGlyphProvider.Default.Resolve(token, device);
+            Assert.AreEqual(symbol, glyph.Symbol);
+            Assert.AreEqual(accessible, glyph.AccessibleText);
+            Assert.AreEqual($"glyph/{device.ToString().ToLowerInvariant()}/{sprite}", glyph.SpriteKey);
+            Assert.AreEqual(shape, glyph.Shape);
+        }
 
-            Assert.AreEqual("Shift", provider.Resolve("sprint", ControlDeviceFamily.KeyboardMouse).Label);
-            Assert.AreEqual("LS Click", provider.Resolve("sprint", ControlDeviceFamily.Xbox).Label);
-            Assert.AreEqual("L3", provider.Resolve("sprint", ControlDeviceFamily.PlayStation).Label);
-            Assert.AreEqual("L4", provider.Resolve("sprint", ControlDeviceFamily.SteamDeck).Label);
-
-            Assert.AreEqual("Enter", provider.Resolve("ui_submit", ControlDeviceFamily.KeyboardMouse).Label);
-            Assert.AreEqual("A", provider.Resolve("ui_submit", ControlDeviceFamily.Xbox).Label);
-            Assert.AreEqual("Cross", provider.Resolve("ui_submit", ControlDeviceFamily.PlayStation).Label);
-            Assert.AreEqual("A", provider.Resolve("ui_submit", ControlDeviceFamily.SteamDeck).Label);
+        [Test]
+        public void Catalog_UsesEffectiveBindingIncludingDisabledOverride()
+        {
+            var action = InputSystem.actions.FindAction("Player/Interact", true);
+            int index = action.GetBindingIndex(path: "<Gamepad>/buttonNorth");
+            Assert.GreaterOrEqual(index, 0);
+            var original = action.bindings[index];
+            try
+            {
+                action.ApplyBindingOverride(index, "<Gamepad>/buttonWest");
+                var glyph = LocalControlGlyphProvider.Default.Resolve("interact", ControlDeviceFamily.PlayStation);
+                Assert.AreEqual("Square", glyph.Label);
+                Assert.AreEqual("glyph/playstation/square", glyph.SpriteKey);
+                action.ApplyBindingOverride(index, string.Empty);
+                Assert.IsFalse(LocalControlGlyphProvider.Default.TryResolve("interact", ControlDeviceFamily.Xbox, out _));
+            }
+            finally
+            {
+                action.ApplyBindingOverride(index, original);
+            }
         }
 
         [TestCase(null)]
@@ -121,18 +154,18 @@ namespace Pig.UI.M3.Tests
         [Test]
         public void Formatter_SubstitutesMultipleTokens_AndPreservesVars()
         {
-            const string template = "Hold {input:snout_hold}, then press {input:interact} ({seconds} s)";
+            const string template = "Hold {input:sprint}, then press {input:interact} ({seconds} s)";
             Assert.AreEqual(
-                "Hold RMB, then press E ({seconds} s)",
+                "Hold Left Shift, then press E ({seconds} s)",
                 ControlGlyphFormatter.FormatPlainText(template, ControlDeviceFamily.KeyboardMouse));
             Assert.AreEqual(
-                "Hold LT, then press X ({seconds} s)",
+                "Hold LS Click, then press Y ({seconds} s)",
                 ControlGlyphFormatter.FormatPlainText(template, ControlDeviceFamily.Xbox));
             Assert.AreEqual(
-                "Hold L2, then press Square ({seconds} s)",
+                "Hold L3, then press Triangle ({seconds} s)",
                 ControlGlyphFormatter.FormatPlainText(template, ControlDeviceFamily.PlayStation));
             Assert.AreEqual(
-                "Hold L2, then press X ({seconds} s)",
+                "Hold LS Click, then press Y ({seconds} s)",
                 ControlGlyphFormatter.FormatPlainText(template, ControlDeviceFamily.SteamDeck));
         }
 

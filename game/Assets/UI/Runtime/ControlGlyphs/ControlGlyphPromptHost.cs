@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -34,15 +33,13 @@ namespace Pig.UI.M3
             _promptTemplate = promptTemplate ?? string.Empty;
             _provider = provider ?? LocalControlGlyphProvider.Default;
 
-            if (tracker != null)
+            // Injected trackers can be shared. Only manage the Input System lifetime
+            // of a tracker created here, including when Initialize replaces it.
+            if (tracker == null || !ReferenceEquals(tracker, _tracker))
             {
-                _tracker = tracker;
-                _ownsTracker = false;
-            }
-            else
-            {
-                _tracker = new ControlGlyphDeviceTracker(ControlDeviceFamily.KeyboardMouse, subscribeToInputSystem: false);
-                _ownsTracker = true;
+                if (_ownsTracker) _tracker.Dispose();
+                _ownsTracker = tracker == null;
+                _tracker = tracker ?? new ControlGlyphDeviceTracker(subscribeToInputSystem: false);
             }
 
             if (isActiveAndEnabled)
@@ -76,12 +73,9 @@ namespace Pig.UI.M3
         void OnDestroy()
         {
             Detach();
-            if (_ownsTracker && _tracker != null)
-            {
-                _tracker.Dispose();
-                _tracker = null;
-                _ownsTracker = false;
-            }
+            if (_ownsTracker) _tracker.Dispose();
+            _tracker = null;
+            _ownsTracker = false;
         }
 
         void Attach()
@@ -92,6 +86,7 @@ namespace Pig.UI.M3
 
             _promptView = new ControlGlyphPromptView(_provider) { name = "control-glyph-prompt-host-view" };
             _promptView.SetPrompt(_promptTemplate);
+            if (_ownsTracker) _tracker.Subscribe();
             _tracker.DeviceChanged += OnDeviceChanged;
             _promptView.SetDevice(_tracker.CurrentDevice);
             root.Add(_promptView);
@@ -103,6 +98,7 @@ namespace Pig.UI.M3
             if (_tracker != null && IsSubscribed)
             {
                 _tracker.DeviceChanged -= OnDeviceChanged;
+                if (_ownsTracker) _tracker.Unsubscribe();
             }
             IsSubscribed = false;
 

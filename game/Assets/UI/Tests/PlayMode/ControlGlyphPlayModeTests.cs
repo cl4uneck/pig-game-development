@@ -2,6 +2,8 @@ using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UIElements;
 
 namespace Pig.UI.M3.Tests
@@ -30,24 +32,85 @@ namespace Pig.UI.M3.Tests
             {
                 ApplyM3Theme(host.Root);
 
-                view.SetPrompt("Hold {input:snout_hold} and press {input:interact}");
+                view.SetPrompt("Hold {input:sprint} and press {input:interact}");
                 view.BindTracker(tracker);
                 host.Root.Add(view);
                 yield return Frames();
 
-                AssertBadgeState(view, ControlDeviceFamily.KeyboardMouse, "RMB", "E");
+                AssertBadgeState(view, ControlDeviceFamily.KeyboardMouse, "Left Shift", "E");
 
                 tracker.SetOverride(ControlDeviceFamily.Xbox);
                 yield return Frames();
-                AssertBadgeState(view, ControlDeviceFamily.Xbox, "LT", "X");
+                AssertBadgeState(view, ControlDeviceFamily.Xbox, "LS Click", "Y");
 
                 tracker.SetOverride(ControlDeviceFamily.PlayStation);
                 yield return Frames();
-                AssertBadgeState(view, ControlDeviceFamily.PlayStation, "L2", "Square");
+                AssertBadgeState(view, ControlDeviceFamily.PlayStation, "L3", "Triangle");
 
                 tracker.SetOverride(ControlDeviceFamily.SteamDeck);
                 yield return Frames();
-                AssertBadgeState(view, ControlDeviceFamily.SteamDeck, "L2", "X");
+                AssertBadgeState(view, ControlDeviceFamily.SteamDeck, "LS Click", "Y");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PromptHost_DefaultTracker_FollowsInputOnlyWhileEnabled()
+        {
+            using (var panel = new M3PanelHost(1280, 800))
+            {
+                var go = new GameObject("DefaultGlyphHost");
+                var pad = InputSystem.AddDevice<Gamepad>();
+                var keyboard = InputSystem.AddDevice<Keyboard>();
+                try
+                {
+                    var host = go.AddComponent<ControlGlyphPromptHost>();
+                    host.Initialize(panel.Document, "{input:interact} {input:crouch}");
+                    var tracker = host.Tracker;
+                    Assert.IsTrue(tracker.IsSubscribed);
+                    AssertBadgeState(host.PromptView, ControlDeviceFamily.KeyboardMouse, "E", "C");
+
+                    InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.North));
+                    InputSystem.Update();
+                    AssertBadgeState(host.PromptView, ControlDeviceFamily.Xbox, "Y", "B");
+
+                    host.enabled = false;
+                    Assert.IsFalse(tracker.IsSubscribed);
+                    Assert.IsNull(host.PromptView);
+                    Assert.IsNull(panel.Root.Q<ControlGlyphPromptView>());
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.C));
+                    InputSystem.Update();
+                    Assert.AreEqual(ControlDeviceFamily.Xbox, tracker.CurrentDevice);
+
+                    host.enabled = true;
+                    Assert.IsTrue(tracker.IsSubscribed);
+                    AssertBadgeState(host.PromptView, ControlDeviceFamily.Xbox, "Y", "B");
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.E));
+                    InputSystem.Update();
+                    AssertBadgeState(host.PromptView, ControlDeviceFamily.KeyboardMouse, "E", "C");
+
+                    host.Initialize(panel.Document, "{input:interact}");
+                    Assert.IsFalse(tracker.IsSubscribed);
+                    Assert.IsFalse(tracker.NotifyDeviceActivity(pad), "Replaced tracker must be disposed");
+                    var replacement = host.Tracker;
+                    Assert.IsTrue(replacement.IsSubscribed);
+                    InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.East));
+                    InputSystem.Update();
+                    Assert.AreEqual("Y", host.PromptView.PlainText);
+                    InputSystem.RemoveDevice(pad);
+                    Assert.AreEqual("E", host.PromptView.PlainText);
+
+                    Object.Destroy(host);
+                    yield return null;
+                    Assert.IsFalse(replacement.IsSubscribed);
+                    Assert.IsFalse(replacement.NotifyDeviceActivity(keyboard));
+                    Assert.IsNull(panel.Root.Q<ControlGlyphPromptView>());
+                }
+                finally
+                {
+                    Object.Destroy(go);
+                    if (pad.added) InputSystem.RemoveDevice(pad);
+                    InputSystem.RemoveDevice(keyboard);
+                }
             }
         }
 
@@ -65,6 +128,7 @@ namespace Pig.UI.M3.Tests
                     yield return Frames();
 
                     Assert.IsTrue(promptHost.IsSubscribed);
+                    Assert.IsFalse(tracker.IsSubscribed, "Caller controls external subscription");
                     Assert.IsNotNull(promptHost.PromptView);
                     Assert.AreEqual("Enter", promptHost.PromptView.Badges[0].LabelText);
 
@@ -85,9 +149,18 @@ namespace Pig.UI.M3.Tests
                     go.SetActive(true);
                     yield return Frames();
                     Assert.IsTrue(promptHost.IsSubscribed);
+                    Assert.IsFalse(tracker.IsSubscribed, "Caller controls external subscription");
                     Assert.IsNotNull(promptHost.PromptView);
                     Assert.AreEqual("A", promptHost.PromptView.Badges[0].LabelText);
                     Assert.AreEqual("B", promptHost.PromptView.Badges[1].LabelText);
+
+                    tracker.Subscribe();
+                    promptHost.enabled = false;
+                    Assert.IsTrue(tracker.IsSubscribed);
+                    Object.Destroy(promptHost);
+                    yield return null;
+                    Assert.IsTrue(tracker.IsSubscribed);
+                    Assert.IsTrue(tracker.NotifyDeviceActivity("Keyboard", "Keyboard"));
                 }
                 finally
                 {
@@ -101,7 +174,7 @@ namespace Pig.UI.M3.Tests
         {
             var loc = M3UiLocalization.FromCsv(
                 "key,en,ru\n" +
-                "glyph.prompt,Hold {input:snout_hold} then press {input:interact},Держи {input:snout_hold} и нажми {input:interact}\n");
+                "glyph.prompt,Hold {input:sprint} then press {input:interact},Держи {input:sprint} и нажми {input:interact}\n");
             var locales = new[] { M3Locale.En, M3Locale.Ru, M3Locale.Pseudo };
 
             using (var host = new M3PanelHost(1920, 1080))
