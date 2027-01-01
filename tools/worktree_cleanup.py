@@ -144,17 +144,13 @@ def _is_case_insensitive() -> bool:
     return os.name == "nt" or sys.platform == "darwin"
 
 
-class _ForeignProcess(dict):
-    """Снимок процесса чужого UID (cwd недоступен без root); равен обычному dict."""
-
-
 def _is_foreign_process(proc: dict) -> bool:
-    if isinstance(proc, _ForeignProcess):
-        return True
     uid = proc.get("uid")
-    if uid is not None and not isinstance(uid, bool) and hasattr(os, "getuid"):
-        return uid != os.getuid()
-    return False
+    if isinstance(uid, bool) or not isinstance(uid, int) or uid < 0:
+        return False
+    if not hasattr(os, "getuid"):
+        return False
+    return uid != os.getuid()
 
 
 def _process_output(args: list[str]) -> list[str] | None:
@@ -181,26 +177,44 @@ def _parse_pid(raw: str) -> int | None:
 
 
 def process_snapshot() -> list[dict] | None:
-    """Список процессов `{pid, cmd, cwd|None}`; `None`, если надёжно перечислить нельзя."""
+    """Список процессов `{pid, cmd, cwd|None[, uid]}`; `None`, если надёжно перечислить нельзя."""
     procs: list[dict] = []
     if _is_windows():
         # Win32_Process не предоставляет рабочий каталог (cwd) процессов; без проверки cwd
         # возможен пропуск терминалов и утилит внутри worktree — безопасный отказ (fail-closed).
         return None
-    lines = _process_output(["ps", "-axww", "-o", "pid=,stat=,command="])
+    lines = _process_output(["ps", "-axww", "-o", "pid=,uid=,stat=,command="])
     if not lines:
         return None
     # Сам очиститель должен быть в полном списке. -ww исключает обрезку по ширине терминала.
     own_pid = os.getpid()
-    commands: dict[int, str] = {}
+    commands: dict[int, tuple[int | None, str]] = {}
+    has_uid: bool | None = None
+    stat_re = re.compile(r"[A-Z][+<NslLWEV>AX-]*")
+    uid_re = re.compile(r"[0-9]{1,10}")
     for line in lines:
-        parts = line.split(None, 2)
-        if len(parts) != 3 or not re.fullmatch(r"[A-Z][+<NslLWEV>AX-]*", parts[1]) or not parts[2].strip():
+        parts4 = line.split(None, 3)
+        if (len(parts4) == 4 and uid_re.fullmatch(parts4[1])
+                and stat_re.fullmatch(parts4[2]) and parts4[3].strip()):
+            pid = _parse_pid(parts4[0])
+            uid: int | None = int(parts4[1])
+            cmd = parts4[3]
+            line_has_uid = True
+        else:
+            parts3 = line.split(None, 2)
+            if len(parts3) != 3 or not stat_re.fullmatch(parts3[1]) or not parts3[2].strip():
+                return None
+            pid = _parse_pid(parts3[0])
+            uid = None
+            cmd = parts3[2]
+            line_has_uid = False
+        if has_uid is None:
+            has_uid = line_has_uid
+        elif has_uid != line_has_uid:
             return None
-        pid = _parse_pid(parts[0])
         if pid is None or pid in commands:
             return None
-        commands[pid] = parts[2]
+        commands[pid] = (uid, cmd)
     if own_pid not in commands or len(commands) < 2:
         return None
     del commands[own_pid]
@@ -208,10 +222,8 @@ def process_snapshot() -> list[dict] | None:
     cwds = {} if procfs else lsof_cwds()
     if cwds is None:
         return None
-    non_root = hasattr(os, "getuid") and os.getuid() != 0
-    for pid, cmd in commands.items():
+    for pid, (uid, cmd) in commands.items():
         cwd = cwds.get(pid)
-        foreign_uid = False
         if procfs:
             try:
                 cwd = os.readlink(f"/proc/{pid}/cwd")
@@ -219,19 +231,19 @@ def process_snapshot() -> list[dict] | None:
                 cwd = None
         if not cwd or not _valid_cwd(cwd):
             # Между ps и чтением cwd процесс мог завершиться (включая сам ps).
-            # Сигнал 0 только проверяет PID: ESRCH = завершился, EPERM для не-root = чужой UID.
+            # Сигнал 0 только проверяет PID: ESRCH = завершился. EPERM не доказывает чужой UID.
             cwd = None
             if pid > 0:  # PID 0 у kill означает всю группу процессов.
                 try:
                     os.kill(pid, 0)
                 except ProcessLookupError:
                     continue
-                except PermissionError:
-                    foreign_uid = non_root
                 except OSError:
                     pass
-        entry = {"pid": pid, "cmd": cmd, "cwd": cwd}
-        procs.append(_ForeignProcess(entry) if foreign_uid and cwd is None else entry)
+        entry: dict[str, Any] = {"pid": pid, "cmd": cmd, "cwd": cwd}
+        if uid is not None:
+            entry["uid"] = uid
+        procs.append(entry)
     return procs or None
 
 
