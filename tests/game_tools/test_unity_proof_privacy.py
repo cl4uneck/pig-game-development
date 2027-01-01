@@ -685,6 +685,41 @@ class UnityProofPrivacyTests(unittest.TestCase):
         log.symlink_to(self.dest / "build.log")
         self.cli("check", 1)
 
+    def test_prefixed_ip_ipv6_and_darwin_computer_name(self):
+        log_text = (
+            "ip_192.168.1.170 host=fe80::1a2b:3c4d:5e6f:7890 "
+            "ula=fd12:3456::1 computer=MacBook Pro\u00a0— Серафим local=PigMac-Local\n"
+        )
+        (self.source / "Editor.log").write_text(log_text, encoding="utf-8")
+        (self.source / "editmode.xml").write_text(
+            '<test-run result="Passed"><msg>node_192.168.1.170 fe80::1234:5678:9abc:def0</msg></test-run>',
+            encoding="utf-8",
+        )
+
+        def fake_run(cmd, **_kwargs):
+            key = cmd[-1]
+            values = {"LocalHostName": "PigMac-Local\n", "ComputerName": "MacBook Pro\u00a0— Серафим\n"}
+            return mock.Mock(returncode=0, stdout=values.get(key, ""))
+
+        with (mock.patch.object(privacy.sys, "platform", "darwin"),
+              mock.patch("subprocess.run", side_effect=fake_run)):
+            self.cli("prepare")
+            cleaned_log = (self.dest / "Editor.log").read_text(encoding="utf-8")
+            cleaned_xml = (self.dest / "editmode.xml").read_text(encoding="utf-8")
+            for leaked in ("192.168.1.170", "fe80::", "fd12:3456::1", "MacBook Pro", "PigMac-Local"):
+                self.assertNotIn(leaked, cleaned_log)
+                self.assertNotIn(leaked, cleaned_xml)
+            self.assertIn("ip_***", cleaned_log)
+            self.assertIn("node_***", cleaned_xml)
+
+        # Residual check must reject leaked IP/IPv6 even if clean_file fails to mask them.
+        for leaked in ("ip_192.168.1.170", "fe80::1234:5678:9abc:def0"):
+            with self.subTest(leaked=leaked):
+                (self.source / "Editor.log").write_text(leaked + "\n", encoding="utf-8")
+                with mock.patch.object(privacy, "clean_file", side_effect=lambda _n, r, _i: r):
+                    with self.assertRaises(privacy.Unsafe):
+                        privacy.process(self.source, self.dest.parent / "residual", [], prepare=True)
+
 
 if __name__ == "__main__":
     unittest.main()

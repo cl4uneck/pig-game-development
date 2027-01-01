@@ -7,6 +7,7 @@ import getpass
 import json
 import re
 import socket
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -30,7 +31,8 @@ UNQUOTED_PATH = (
     r"""| (?m:^[ \t]*/) | (?<![\w./\\])(?:~/|/(?=\S|[^/\r\n]*/\S))) [^\r\n]*"""
 )
 PATH = re.compile(UNQUOTED_PATH, re.I | re.X)
-LOCAL_IP = re.compile(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+\b")
+LOCAL_IP = re.compile(r"(?<![\d.])(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01])|169\.254)\.\d+\.\d+(?![\d.])")
+LOCAL_IPV6 = re.compile(r"(?i)(?<![0-9a-f:])(?:fe[89ab][0-9a-f]|f[cd][0-9a-f]{2}):[0-9a-f:]{2,39}(?![0-9a-f:])")
 KEY = (r"(?:(?:access|refresh|auth|id|bearer)?[-_]?token|hub[-_]?session[-_]?id|"
        r"(?:unity[-_]?)?(?:password|serial|license)|passwd|user(?:name)?|email|api[-_]?key|secret|client[-_]?secret|"
        r"(?:machine|device|session|correlation|user|organization)[ _-]?id|licensingIpc|channel|"
@@ -261,6 +263,14 @@ def identity_sources(name: str, text: str):
 def identities(files: dict[str, str], extra: list[str]) -> re.Pattern:
     host = socket.gethostname()
     names = {getpass.getuser(), Path.home().name, host, host.split(".")[0], *extra}
+    if sys.platform == "darwin":
+        for key in ("LocalHostName", "ComputerName"):
+            try:
+                proc = subprocess.run(["scutil", "--get", key], capture_output=True, text=True, timeout=2)
+                if proc.returncode == 0 and proc.stdout.strip():
+                    names.add(proc.stdout.strip())
+            except (OSError, subprocess.SubprocessError):
+                pass
     # Learn account names across the entire bundle before cleaning even the first file.
     for name, text in files.items():
         for part in identity_sources(name, text):
@@ -307,6 +317,7 @@ def clean_file(name: str, raw: str, identity: re.Pattern) -> str:
         value = EMAIL.sub(MASK, value)
         value = identity.sub(MASK, value)
         value = LOCAL_IP.sub(MASK, value)
+        value = LOCAL_IPV6.sub(MASK, value)
         if key in FACTS and text != value:
             raise Unsafe("A privacy rule conflicts with a gate result.")
         return value
@@ -384,6 +395,8 @@ def process(source: Path, dest: Path, extra: list[str], *, prepare: bool) -> int
         if (clean_file(name, clean, identity) != clean
                 or any(identity.search(part) for part in parts)
                 or EMAIL.search(clean)
+                or LOCAL_IP.search(clean)
+                or LOCAL_IPV6.search(clean)
                 or any(licensing_residual(part) for part in parts)
                 or any(pattern.search(clean) for _, pattern in PATTERNS)):
             raise Unsafe(f"Residual sensitive data in {name}.")
