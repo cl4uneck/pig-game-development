@@ -79,7 +79,11 @@
             "id": "west_to_east",
             "from": "west",
             "to": "east",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000
@@ -92,7 +96,11 @@
             "id": "east_to_west",
             "from": "east",
             "to": "west",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000
@@ -216,7 +224,11 @@
             "id": "west_to_east",
             "from": "west",
             "to": "east",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000
@@ -229,7 +241,11 @@
             "id": "east_to_west",
             "from": "east",
             "to": "west",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000
@@ -353,7 +369,11 @@
             "id": "west_to_east",
             "from": "west",
             "to": "east",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000
@@ -366,7 +386,11 @@
             "id": "east_to_west",
             "from": "east",
             "to": "west",
-            "requirements": [],
+            "requirements": [
+              {
+                "tagId": "tag.passage.high_threshold"
+              }
+            ],
             "clearanceMm": {
               "width": 1200,
               "height": 1000

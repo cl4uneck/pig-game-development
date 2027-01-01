@@ -16,8 +16,8 @@ public class CountermeasureApplicabilityTests
     private static readonly string Hash = new('a', 64);
     private static readonly SlotPlacement Plain = new("crossing", "module.fence_gap", "greybox", 0);
     private static readonly SlotPlacement Welded = new("crossing", Plain.ModuleId, "welded_gap", 0);
-    private static readonly TraversalProfile Large = new("breed.large_white", "large", 600, 0, [Gate]);
-    private static readonly TraversalProfile Small = new("breed.pot_bellied", "small", 300, 0, [Narrow]);
+    private static readonly TraversalProfile Large = new("breed.large_white", "large", 600, 0, [Gate, "tag.passage.high_threshold"]);
+    private static readonly TraversalProfile Small = new("breed.pot_bellied", "small", 300, 0, [Narrow, "tag.passage.high_threshold"]);
     private static readonly CountermeasureRule[] Rules = [new(Gap, Narrow), new(Latch, Gate)];
 
     private static FarmMemoryLedger Snapshot(params string[] tags)

@@ -436,7 +436,8 @@ public class HerdTests(ITestOutputHelper output)
 
     /// <summary>
     /// Stage 1 from content: B4.2 layout generator plus a 1 m grid rasterized from each placed module graph.
-    /// Walkable = within 1 m of an edge without requirements or 1.6 m of its end nodes (tag passages stay closed).
+    /// Walkable = within 1 m of an edge without breed-exclusive/conditional requirements (shared high_threshold allowed)
+    /// or 1.6 m of its end nodes.
     /// </summary>
     private sealed class StageOne
     {
@@ -491,7 +492,8 @@ public class HerdTests(ITestOutputHelper output)
                     n => World(ox, oz, slot.Rotation, n.GetProperty("positionMm")[0].GetInt32(), n.GetProperty("positionMm")[2].GetInt32()));
                 foreach (var edge in graph.GetProperty("edges").EnumerateArray())
                 {
-                    if (edge.GetProperty("requirements").GetArrayLength() > 0) continue;
+                    if (edge.GetProperty("requirements").EnumerateArray()
+                        .Any(r => r.GetProperty("tagId").GetString() != "tag.passage.high_threshold")) continue;
                     string from = edge.GetProperty("from").GetString()!, to = edge.GetProperty("to").GetString()!;
                     segments.Add((local[from], local[to]));
                     nodes[slot.SlotId + "/" + from] = local[from];
