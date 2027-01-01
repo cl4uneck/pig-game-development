@@ -1,125 +1,71 @@
-# Гейт 2.13 «ошибки мимо проверок» — замер за M2
+# Гейт 2.13 «Ошибки мимо проверок» за M2
 
-- **Дата замера:** 2027-01-01 (`2027-01-01T00:26:10Z`)
-- **Задача:** `2.13` (`cl4uneck/pig-game-development#120`, Flow task `2.13`)
-- **Статус:** выполнено (с оговоркой о покрытии меток — см. ниже)
-- **Измеренный коммит (`git.repo.head`):** `e4a037da5bb92c3c820d48a8f3be07a4e954c308` (дерево `f4794a3fe11149e83632451891a5be43248f6f4a`, `merge_base`: `8ad6f33e6dce693a54535377cb2c5bd026cb60a9`, ветка `task/120-defect-escape-gate`, `dirty: false`)
-- **Машинный отчёт:** [`m2-defect-escape-gate.json`](m2-defect-escape-gate.json) (`schema: defect-escape-gate.v1`)
-- **Скрипт гейта:** [`tools/checks/defect_escape_gate.py`](../../tools/checks/defect_escape_gate.py)
-- **Юнит-тесты:** [`tools/tests/test_defect_escape_gate.py`](../../tools/tests/test_defect_escape_gate.py)
+**Частичная поставка по [#120](https://github.com/cl4uneck/pig-game-development/issues/120).**
+На 1 января 2027 года данных для оценки доли пропусков за M2 недостаточно.
+[Отчёт JSON](m2-defect-escape-gate.json) содержит `insufficient_data`, код `3`,
+`escaped_rate: null` и `review_triggered: null`. Прежний вывод о прохождении гейта отозван.
 
-## Порог ADR-001 и формула
+## Замер
 
-- **Действующий порог по умолчанию:** `0.25` (`25%`), строгое превышение (`>`), источник — [`ADR-001-engine.md:98`](https://github.com/cl4uneck/pig-game-base/blob/main/decisions/adr/ADR-001-engine.md#когда-пересматриваем) («Ложные «готово»» — **Больше 25%**). Это единственный числовой процентный порог в разделе «Когда пересматриваем» действующего ADR-001 (совпадает с `false_ready_gt_25_percent` в [`tools/lead_time.py`](../../tools/lead_time.py) и [`tools/metrics/recalculate.py`](../../tools/metrics/recalculate.py), а также с «ложных «готово» ≤ 25%» в строке `1.11+` роадмапы).
-- **Расхождение в источниках (зафиксировано явно):** в действующем `ADR-001-engine.md` строки 173–174 упоминают «ошибки мимо проверок» без отдельного числового порога. В архивном черновике для Godot (`research/archive/adr-001-artifact.html:227`) фигурировал порог **> 20%** (`0.20`). Скрипт принимает `--threshold`, поэтому проверены оба значения.
-- **Коды возврата гейта:**
-  - `0` — `pass` (`escaped_rate <= threshold`);
-  - `2` — `review_required` (`escaped_rate > threshold`, запускает пересмотр по `roadmap/README.md:196`);
-  - `3` — `insufficient_data` (`denominator == 0`);
-  - `1` — ошибка ввода / CLI / I/O.
-- **Основная формула по меткам issue (режим знаменателя по умолчанию `closed_tasks`):**
-  - **Знаменатель:** issue с метками `M2` + `type:task` в состоянии `CLOSED`.
-  - **Числитель:** issue с меткой `M2` (любого состояния: открытые и закрытые), несущие хотя бы одну метку дефекта после зелёного гейта: `found-after-green` (каноническая метка гейта `2.13` из [`tools/github-bootstrap.py:28`](../../tools/github-bootstrap.py)), `bug`, `type:bug`, `type:playtest-feedback`, `fix-main`.
-
-## Результат замера по реальным issue `cl4uneck/pig-game-development`
-
-Всего просканировано **928** issue (`gh issue list --repo cl4uneck/pig-game-development --state all --limit 2000`).
-
-| Показатель | Значение | Статус / код |
-| --- | ---: | --- |
-| Основной замер (`closed_tasks`, порог `25%`) | `0 / 164` (`0.00%`) | `pass` (`review_triggered: false`, exit `0`) |
-| Альтернативный знаменатель `closed` (все закрытые `M2`) | `0 / 192` (`0.00%`) | `pass` (exit `0`) |
-| Альтернативный знаменатель `all` (все `M2`) | `0 / 204` (`0.00%`) | `pass` (exit `0`) |
-| Проверка по архивному порогу Godot (`20%`) | `0 / 164` (`0.00%`) | `pass` (exit `0`) |
-| Закрытых `M2` `type:task` с `repo:development` | `147` | справочно |
-
-### Критическая оговорка о покрытии меток (анти-ложный «зелёный»)
-
-`label_coverage_warning: true`. В живом каталоге меток `cl4uneck/pig-game-development`:
-- **присутствуют:** `bug`, `fix-main`, `type:playtest-feedback`;
-- **отсутствуют:** `found-after-green` (объявлена в `tools/github-bootstrap.py:28`, но режим `--apply` отключён — см. `docs/migration/180-days-merge-map.md:132`) и `type:bug`.
-
-Поэтому **`0 / 164 = 0.00%`** отражает отсутствие разметки `found-after-green` / `M2` на багах и не должно трактоваться как доказанное отсутствие ускользнувших дефектов.
-
-### Анализ чувствительности (диагностика вне основной метрики)
-
-Окно `M2` по датам issue: `2026-12-09T23:42:33Z` — `2026-12-17T17:10:14Z`.
-
-| Диагностическая группа (без метки `M2`, кроме `partial-delivery`) | Кол-во | Отношение к `164` | Комментарий |
-| --- | ---: | ---: | --- |
-| `fix-main` внутри окна `M2` (ручные фиксы: `#281`, `#500`, `#815`, `#1233`, `#1424`) | `5` | `3.05%` | Ниже порога `25%` (`#500` помечен `M1b`, `#281`/`#1233`/`#1424` — `M0`, `#815` — без майлстоуна) |
-| `fix-main` внутри окна `M2` (автоматический `main-audit`: `#269`) | `1` | — | Аудит прямого изменения `main` |
-| `fix-main` внутри окна `M2` (автоматические `main-red: <sha>`) | `99` | — | Сбои проверок `main` за `2026-12-13`…`2026-12-14` |
-| Все `fix-main` внутри окна `M2` (верхняя оценка) | `105` | `64.02%` | Выше `25%`, если включать все автоматические `main-red` |
-| Все issue с меткой `bug` в репозитории (`2026-12-29`…`2026-12-31`) | `51` | `31.10%` | Все созданы **после** окна `M2` (аудит `main` / `M3`), ни один не имеет метки `M2` |
-| `M2` с меткой `partial-delivery` (`#63`, `#113`, `#117`, `#118`) | `4` | — | Частичные поставки, не классифицированы как дефекты |
-
-Эти показатели выведены в секции `sensitivity` отчёта [`m2-defect-escape-gate.json`](m2-defect-escape-gate.json) и **не** подменяют основную метрику по меткам.
-
-## Проверка «красный, потом зелёный» (ADR-008)
-
-Проверки выполнены на коммите `e4a037da5bb92c3c820d48a8f3be07a4e954c308` при чистом дереве (`dirty: false`):
-
-### RED (подложенное нарушение: 1 из 3 = 33.33% > 25%)
+На чистом коммите `99466c5b8fcf33dee48f7dac4cc2c1aaebda0681` выполнены команды
 
 ```sh
-python3 -B tools/checks/defect_escape_gate.py --issues-json defect-escape-red.json --json
+python3 -B tools/checks/defect_escape_gate.py --milestone M2 --json
+gh label list --limit 500 --json name --jq '.[].name'
 ```
 
-Код возврата: **`2`**. Фрагмент JSON:
+Первая команда вернула код 3 с пустым stderr, вторая — 0.
+Из 928 issue метку M2 имеют 204. Среди них 164 закрытые задачи.
+Эти числа описывают выборку. Для расчёта доли нужны подтверждённые дефекты.
+Не удалось классифицировать ни одного такого дефекта за M2.
+В каталоге есть `bug`, `type:playtest-feedback` и `fix-main`, обе метки
+пропуска отсутствуют. Отдельный порог для этой метрики не утверждён.
 
-```json
-{
-  "schema": "defect-escape-gate.v1",
-  "milestone": "M2",
-  "threshold": 0.25,
-  "numerator": 1,
-  "denominator": 3,
-  "escaped_rate": 0.333333,
-  "escaped_rate_percent": 33.33,
-  "status": "review_required",
-  "review_triggered": true,
-  "exit_code": 2,
-  "escaped_issues": [3],
-  "escaped_by_class": {"found_after_green": [3]}
-}
-```
+## Как воспроизвести расчёт
 
-### GREEN (в пределах порога: 1 из 5 = 20.00% ≤ 25%)
+[Скрипт](../../tools/checks/defect_escape_gate.py) делит число дефектов,
+найденных человеком или ботом после зелёной проверки, на число всех
+классифицированных дефектов с меткой M2. Как и в [фикстуре A8](../qa/m1b-lead-time-fixture.md),
+[основном расчёте](../../tools/lead_time.py) и [пересчёте](../../tools/metrics/recalculate.py),
+один пропуск из четырёх дефектов даёт 25%. Это пример на синтетических данных.
 
-```sh
-python3 -B tools/checks/defect_escape_gate.py --issues-json defect-escape-green.json --json
-```
+- Единица учёта — одна issue на подтверждённый дефект. Учитываются открытые
+  и закрытые issue. `duplicate` и `invalid` исключаются. Повтор номера во входе вызывает ошибку.
+- `escaped-defect` из [шаблона бага](../../.github/ISSUE_TEMPLATE/issue-bug.md)
+  или `found-after-green` из [каталога настройки](../../tools/github-bootstrap.py)
+  подтверждает пропуск. Обе метки на одной issue дают один пропуск.
+- Для `bug` без метки пропуска нужен отмеченный ответ «Нет» в разделе
+  «Прошёл ли баг мимо проверок». Отсутствие ответа, «Да» без метки
+  или конфликт с «Нет» требуют разбора. Номера видны в `unclassified_issues`.
+- Сами по себе `type:playtest-feedback` и `fix-main` оставляют issue в
+  `diagnostic_issues`. Отзыв может быть пожеланием, а сбой main — инфраструктурным.
+- При запросе к GitHub скрипт запрашивает на одну запись больше `--limit`
+  (по умолчанию 2000). Лишняя запись означает неполную выборку.
+  Для `--issues-json` передайте полный массив с полями `number,state,labels,body`
+  или объект с `issues` и флагом `truncated`. Без `--labels-json` офлайн-режим
+  полагается на предоставленную разметку и не проверяет каталог.
 
-Код возврата: **`0`**. Фрагмент JSON:
+## Порог и оставшаяся работа
 
-```json
-{
-  "schema": "defect-escape-gate.v1",
-  "milestone": "M2",
-  "threshold": 0.25,
-  "numerator": 1,
-  "denominator": 5,
-  "escaped_rate": 0.2,
-  "escaped_rate_percent": 20.0,
-  "status": "pass",
-  "review_triggered": false,
-  "exit_code": 0,
-  "escaped_issues": [3],
-  "escaped_by_class": {"found_after_green": [3]}
-}
-```
+[ADR-001](https://github.com/cl4uneck/pig-game-base/blob/main/decisions/adr/ADR-001-engine.md#L98)
+задаёт 25% для задач, упавших на первом приёмочном прогоне после объявления готовности.
+[Требования к проверкам](https://github.com/cl4uneck/pig-game-base/blob/main/production/autonomy/requirements-for-harness.md#L67-L68)
+разделяют эту метрику и пропущенные дефекты. У гейта 2.13 нет порога по умолчанию.
 
-### LIVE M2
+1. Команде нужно сверить дефекты M2 с первичными отчётами, убрать дубли,
+   обеспечить метку пропуска в каталоге и восстановить разметку для обоих исходов.
+2. Утвердить отдельный порог для 2.13 и зафиксировать источник решения в ADR.
+3. Повторить замер с утверждённой долей `--threshold` от 0 до 1, сохранить JSON
+   и сравнение. При строгом превышении (`review_required`, код 2) инициировать
+   пересмотр ADR-001 по [роадмапе](https://github.com/cl4uneck/pig-game-base/blob/main/production/roadmap/README.md#L236).
+   Скрипт выдаёт сигнал, решение принимает команда. В пределах порога код 0.
+   Ошибка ввода даёт код 1. При недостатке данных или без порога код 3.
+   Без порога измеримая доля сохраняется, вердикт остаётся открытым.
 
-```sh
-python3 -B tools/checks/defect_escape_gate.py --repo cl4uneck/pig-game-development --milestone M2 --out docs/team/m2-defect-escape-gate.json
-```
+## Регрессионная проверка
 
-Код возврата: **`0`** (`0 / 164 = 0.00%`, `status: "pass"`, `review_triggered: false`, `label_coverage_warning: true`, `git.dirty: false`).
-
-## Рекомендация для команды
-
-1. Завести метку `found-after-green` в `cl4uneck/pig-game-development` (согласовав канон с `tools/github-bootstrap.py:28`) и обязать помечать ею баги, найденные после зелёного гейта, вместе с меткой соответствующего майлстоуна (`M2`/`M3`/…).
-2. Перезапускать `tools/checks/defect_escape_gate.py` по итогам `M3` (и при аудите `main-red`), чтобы гейт `2.13` измерял фактическую долю утечек, а не пробел разметки.
-3. Зафиксировать в `ADR-001-engine.md` отдельный числовой порог для «ошибки мимо проверок» (подтвердив `25%` или `20%`), если команда хочет развести его с порогом «ложные «готово»».
+`python3 -B -m unittest tools.tests.test_defect_escape_gate` на прежней реализации
+вернул 1. В частности, набор из 164 задач давал `pass`, а пример с двумя
+пропусками из четырёх дефектов учитывал обычные баги как пропуски.
+После исправления все 11 [тестов](../../tools/tests/test_defect_escape_gate.py)
+прошли с кодом 0. Этот результат проверяет алгоритм, оценка M2 остаётся открытой.
