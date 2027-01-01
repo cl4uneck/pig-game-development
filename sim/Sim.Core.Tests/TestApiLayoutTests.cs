@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using Sim.Core.LevelGen;
 using Sim.Core.Validator;
 using Xunit;
@@ -313,6 +314,36 @@ public class TestApiLayoutTests
         Assert.False(replies[3]["ok"]!.GetValue<bool>(), replies[3].ToString());
     }
 
+    [Fact]
+    public void LargeApiExchangeExceedingPipeBufferDoesNotDeadlock()
+    {
+        using var dir = new TempDir();
+        string summaryPath = Path.Combine(dir.Path, "b9.json");
+        JsonNode layout = RunB9(RepoPaths.Content, summaryPath, "1")["descriptors"]![0]!;
+        string expectedHash = CanonicalLayoutHash(Encoding.UTF8.GetBytes(JsonNode.Parse(layout.ToJsonString())!.ToJsonString()));
+
+        const int minPipePayloadBytes = 128 * 1024;
+        var singleRequest = new JsonObject { ["cmd"] = "load", ["layout"] = layout.DeepClone() };
+        int requestBytes = Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(singleRequest) + "\n");
+        int count = Math.Max(80, (minPipePayloadBytes / requestBytes) + 16);
+        object[] requests = Enumerable.Range(0, count)
+            .Select(_ => (object)new JsonObject { ["cmd"] = "load", ["layout"] = layout.DeepClone() })
+            .ToArray();
+
+        long totalStdinBytes = requests.Sum(r => (long)Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(r) + "\n"));
+        Assert.True(totalStdinBytes > minPipePayloadBytes, $"Expected stdin > {minPipePayloadBytes} bytes, got {totalStdinBytes}");
+
+        JsonNode[] replies = Api(["--seeds", "1"], requests);
+        Assert.Equal(count, replies.Length);
+        long totalStdoutBytes = replies.Sum(r => (long)Encoding.UTF8.GetByteCount(r.ToJsonString() + "\n"));
+        Assert.True(totalStdoutBytes > minPipePayloadBytes, $"Expected stdout > {minPipePayloadBytes} bytes, got {totalStdoutBytes}");
+        Assert.All(replies, reply =>
+        {
+            Assert.True(reply["ok"]!.GetValue<bool>(), reply.ToString());
+            Assert.Equal(expectedHash, reply["layout_hash"]!.GetValue<string>());
+        });
+    }
+
     private static void AssertLayoutEquals(JsonNode expected, JsonNode actual, string actualLayoutHash)
     {
         Assert.True(JsonNode.DeepEquals(expected, actual), $"expected:\n{expected}\nactual:\n{actual}");
@@ -323,6 +354,8 @@ public class TestApiLayoutTests
     private static string CanonicalLayoutHash(byte[] canonicalBytes) =>
         StableHash.Mix64(StableHash.Fnv1a64(canonicalBytes)).ToString("x16", CultureInfo.InvariantCulture);
 
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+
     private static JsonNode RunB9(string content, string summaryPath, string seed)
     {
         var start = new ProcessStartInfo(RunnerLobbyKeyTests.DotnetHost()) { RedirectStandardError = true };
@@ -330,8 +363,20 @@ public class TestApiLayoutTests
                      "--content", content, "--seeds", seed, "--summary", summaryPath })
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
-        string stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+        if (!stderrTask.Wait(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner levelgen --b9 timed out after {ProcessTimeout.TotalSeconds:0}s while reading stderr.");
+        }
+        if (!process.WaitForExit(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner levelgen --b9 did not exit within {ProcessTimeout.TotalSeconds:0}s.");
+        }
+        string stderr = stderrTask.Result;
         Assert.True(process.ExitCode == 0, stderr);
         return JsonNode.Parse(File.ReadAllBytes(summaryPath))!;
     }
@@ -343,13 +388,27 @@ public class TestApiLayoutTests
         foreach (string arg in new[] { RunnerLobbyKeyTests.RunnerDll.Value, "--mode", "api" }.Concat(args))
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
-        var stderr = process.StandardError.ReadToEndAsync();
+        // Drain both redirected streams concurrently before writing stdin so full pipe buffers cannot deadlock.
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
         foreach (object request in requests)
             process.StandardInput.WriteLine(JsonSerializer.Serialize(request));
         process.StandardInput.Close();
-        string stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr.Result);
+        if (!Task.WhenAll(stdoutTask, stderrTask).Wait(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner api timed out after {ProcessTimeout.TotalSeconds:0}s while draining pipes.");
+        }
+        if (!process.WaitForExit(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner api did not exit within {ProcessTimeout.TotalSeconds:0}s.");
+        }
+        string stdout = stdoutTask.Result;
+        string stderr = stderrTask.Result;
+        Assert.True(process.ExitCode == 0, stderr);
         string[] lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Assert.Equal(requests.Length, lines.Length);
         return lines.Select(line => JsonNode.Parse(line)!).ToArray();
