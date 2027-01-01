@@ -610,4 +610,78 @@ public sealed class LineageMigrationV2Tests
         Assert.Equal(OutcomeRetryDecision.Allowed, nextRun.Decision);
         Assert.True(nextRun.IsAllowed);
     }
+
+    [Fact]
+    public void MigrateBreedUpgrades_DifferentInsertionOrders_ProduceIdenticalOrdinalSortedLogs()
+    {
+        var catalog = new ContentAliasCatalog();
+        catalog.AddTargetIds(new[] { "breed:alpha", "breed:zeta" });
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "Zebra_old", "breed:zeta"));
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "alpha_old", "breed:alpha"));
+        catalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c1", "c2", "alpha_legacy", "breed:alpha"));
+
+        var forwardUpgrades = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["alpha_old"] = 2,
+            ["mid_unknown"] = 1,
+            ["alpha_legacy"] = 4,
+            ["Zebra_old"] = 3
+        };
+        var reverseUpgrades = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Zebra_old"] = 3,
+            ["alpha_legacy"] = 4,
+            ["mid_unknown"] = 1,
+            ["alpha_old"] = 2
+        };
+
+        var profileA = new LegacyProfileV1(
+            schemaVersion: 1,
+            farmId: "farm-alpha",
+            activeRunSlotId: "slot-main",
+            aggregatedScoreBalance: 0,
+            discoveries: Array.Empty<DiscoveryKey>(),
+            history: Array.Empty<LegacyHistoryRecordV1>(),
+            breedUpgrades: forwardUpgrades);
+        var profileB = new LegacyProfileV1(
+            schemaVersion: 1,
+            farmId: "farm-alpha",
+            activeRunSlotId: "slot-main",
+            aggregatedScoreBalance: 0,
+            discoveries: Array.Empty<DiscoveryKey>(),
+            history: Array.Empty<LegacyHistoryRecordV1>(),
+            breedUpgrades: reverseUpgrades);
+
+        var resA = LineageMigrationV2.Migrate(profileA, catalog, "c1", "c2");
+        var resB = LineageMigrationV2.Migrate(profileB, catalog, "c1", "c2");
+
+        Assert.True(resA.IsSuccess, resA.ErrorMessage);
+        Assert.True(resB.IsSuccess, resB.ErrorMessage);
+
+        string[] expectedOrder = { "Zebra_old", "alpha_legacy", "alpha_old", "mid_unknown" };
+        Assert.Equal(expectedOrder, resA.Logs.Select(l => l.OriginalId).ToArray());
+        Assert.Equal(expectedOrder, resB.Logs.Select(l => l.OriginalId).ToArray());
+        Assert.Equal(
+            resA.Logs.Select(l => (l.Field, l.OriginalId, l.ResolvedId, l.Outcome)).ToArray(),
+            resB.Logs.Select(l => (l.Field, l.OriginalId, l.ResolvedId, l.Outcome)).ToArray());
+
+        Assert.Equal(4, resA.Value.BreedUpgrades["breed:alpha"]);
+        Assert.Equal(3, resA.Value.BreedUpgrades["breed:zeta"]);
+        Assert.Equal(resA.Value.BreedUpgrades["breed:alpha"], resB.Value.BreedUpgrades["breed:alpha"]);
+        Assert.Equal(resA.Value.BreedUpgrades["breed:zeta"], resB.Value.BreedUpgrades["breed:zeta"]);
+        Assert.False(resA.Value.BreedUpgrades.ContainsKey("mid_unknown"));
+
+        // Re-migration of v2 profiles also keeps deterministic order.
+        var rerunCatalog = new ContentAliasCatalog();
+        rerunCatalog.AddTargetIds(new[] { "breed:alpha" });
+        rerunCatalog.AddAlias(new ContentAliasRule(SaveKind.HostMetaSave, "c2", "c3", "breed:zeta", "breed:zeta_v3"));
+        rerunCatalog.AddTargetIds(new[] { "breed:zeta_v3" });
+        var rerunA = LineageMigrationV2.Migrate(resA.Value, rerunCatalog, "c2", "c3");
+        var rerunB = LineageMigrationV2.Migrate(resB.Value, rerunCatalog, "c2", "c3");
+        Assert.True(rerunA.IsSuccess, rerunA.ErrorMessage);
+        Assert.True(rerunB.IsSuccess, rerunB.ErrorMessage);
+        Assert.Equal(
+            rerunA.Logs.Select(l => (l.Field, l.OriginalId, l.ResolvedId, l.Outcome)).ToArray(),
+            rerunB.Logs.Select(l => (l.Field, l.OriginalId, l.ResolvedId, l.Outcome)).ToArray());
+    }
 }
