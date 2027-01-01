@@ -166,7 +166,7 @@ def is_banned_subagent_model(model: str, pricing: dict, role: str = "", effort: 
 
 def is_banned_subagent_effort(effort: str, role: str = "") -> str | None:
     lowered = effort.lower()
-    return lowered if role != "orchestrator" and lowered in BANNED_SUBAGENT_EFFORTS else None
+    return lowered if role.strip().lower() != "orchestrator" and lowered in BANNED_SUBAGENT_EFFORTS else None
 
 
 def is_historical_pr_review(role: str, session_date: object) -> bool:
