@@ -43,7 +43,8 @@
     "cl4uneck/pig-game-development": [
       "checks / diff",
       "checks / python",
-      "checks / dotnet"
+      "checks / dotnet",
+      "session publication"
     ],
     "cl4uneck/pig-game-base": []
   },
