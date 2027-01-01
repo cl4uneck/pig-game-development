@@ -343,17 +343,31 @@ class TestProtections(Base):
 
     @unittest.skipIf(os.name == "nt", "cwd процессов недоступен на Windows")
     def test_real_process_probe_sees_cwd(self):
+        from concurrent.futures import ThreadPoolExecutor
+
         path = self.make()
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], cwd=path)
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import sys; print('ready', flush=True); sys.stdin.read()"],
+            cwd=path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+        )
         try:
-            time.sleep(0.5)
+            executor = ThreadPoolExecutor(max_workers=1)
+            try:
+                self.assertEqual(executor.submit(proc.stdout.readline).result(timeout=10).strip(), "ready")
+            finally:
+                executor.shutdown(wait=False)
             users = wc.processes_using(path)
             if users is None:
                 self.skipTest("перечисление процессов недоступно")
             self.assertTrue(any(str(proc.pid) in u for u in users), users)
         finally:
-            proc.kill()
-            proc.wait()
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, ValueError):
+                proc.wait(timeout=10)
 
     def test_evidence_and_dev_logs_and_foreign_dirs_protected(self):
         for name in ("wt-1401-evidence", "dev-logs-2026-12-17_x"):

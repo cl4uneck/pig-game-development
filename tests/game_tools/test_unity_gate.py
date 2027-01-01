@@ -1330,17 +1330,27 @@ class ProjectLockTest(GateCase):
             print("locked", flush=True)
             sys.stdin.read()
         """)
+        from concurrent.futures import ThreadPoolExecutor
+
         proc = subprocess.Popen([sys.executable, "-B", "-c", holder], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                text=True)
+                                text=True, encoding="utf-8", errors="replace")
         try:
-            self.assertEqual(proc.stdout.readline().strip(), "locked")
+            executor = ThreadPoolExecutor(max_workers=1)
+            try:
+                self.assertEqual(executor.submit(proc.stdout.readline).result(timeout=10).strip(), "locked")
+            finally:
+                executor.shutdown(wait=False)
             record = self.gate().run()
             self.assertEqual(record["status"], "blocked")
             self.assertIn(f'"pid": {proc.pid}', record["blocked"])
             self.assertEqual(self.unity.calls, [])
             self.assertFalse((self.report_dir / "gate.json").exists())
         finally:
-            proc.communicate("", timeout=30)
+            try:
+                proc.communicate("", timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate(timeout=10)
         self.assertEqual(self.gate().run()["status"], "pass")  # the OS dropped the lock with the process
 
     def test_editor_opened_by_someone_else_after_preflight_is_not_closed(self):

@@ -293,12 +293,28 @@ for i in range(4):
                        occurred_at='2026-03-05T00:00:00Z', task_id=worker*4+i+1))
 queue.flush_to_team_store(root / 'state/events')
 """
-        workers = [self.enterContext(subprocess.Popen(
-            [sys.executable, "-B", "-c", script, str(self.root), str(i)], cwd=ROOT,
-            stderr=subprocess.PIPE, text=True)) for i in range(4)]
-        for child in workers:
-            _, err = child.communicate(timeout=7)
-            self.assertEqual(child.returncode, 0, err)
+        workers = []
+        try:
+            for i in range(4):
+                proc = subprocess.Popen(
+                    [sys.executable, "-B", "-c", script, str(self.root), str(i)], cwd=ROOT,
+                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+                workers.append(proc)
+            for child in workers:
+                _, err = child.communicate(timeout=7)
+                self.assertEqual(child.returncode, 0, err)
+        finally:
+            for child in workers:
+                if child.poll() is None:
+                    child.kill()
+                    try:
+                        child.communicate(timeout=5)
+                    except (subprocess.TimeoutExpired, ValueError):
+                        child.wait(timeout=5)
+                else:
+                    child.wait(timeout=5)
+                if child.stderr is not None and not child.stderr.closed:
+                    child.stderr.close()
         self.assertEqual((self.root / "counter/count").read_text(), "16")
         self.assertEqual(len(self.delivered()), 16)
         self.assertEqual(len(set(self.delivered())), 16)

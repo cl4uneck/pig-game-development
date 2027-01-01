@@ -83,8 +83,11 @@ public class PausePolicyTests
         var b = Sequence();
         for (int i = 0; i < a.Length; i++)
             Assert.Equal(PausePolicy.Decide(a[i]), PausePolicy.Decide(b[i]));
-        Assert.Equal(PausePolicy.HashDecisions(a), PausePolicy.HashDecisions(b));
-        Assert.Equal(PausePolicy.HashDecisions(a), PausePolicy.HashDecisions(a));
+        var hashA = PausePolicy.HashDecisions(a);
+        var hashB = PausePolicy.HashDecisions(b);
+        var hashARepeat = PausePolicy.HashDecisions(a);
+        Assert.Equal(hashA, hashB);
+        Assert.Equal(hashA, hashARepeat);
     }
 
     [Fact]
