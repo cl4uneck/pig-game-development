@@ -636,7 +636,9 @@ def configure(args):
         preserve_project(answers, existing["projects"][PROJECT], old_rules, rules)
     only_version = sections == ["flowVersion"] and not suites_changed
     target = ["--profile", profile, "--project", PROJECT]
-    with release(cfg, base, args.upgrade or bool(args.accept_rules)) as home, contextlib.ExitStack() as updates:
+    # The runtime installed at rules acceptance may be gone by the telemetry step.
+    install = args.upgrade or bool(args.accept_rules or args.accept_telemetry)
+    with release(cfg, base, install) as home, contextlib.ExitStack() as updates:
         run = flow.runtime(home)
         if not args.accept_rules and (stale or (not args.accept_telemetry and not (args.upgrade and same))):
             report = dict(ready=False, step="review-rules", gameSha=sha, actor=cfg["actor"],

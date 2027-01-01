@@ -1,0 +1,338 @@
+{
+  "week": [
+    "2026-12-21T00:00:00Z",
+    "2026-12-28T00:00:00Z"
+  ],
+  "evidence_kind": "observed",
+  "sources": [
+    "https://github.com/cl4uneck/pig-game-development @ cdd54f08516f743d9576756dc70986ae41e0c87a (git log %H %at %ct). GitHub REST, 2026-12-30 UTC, https://api.github.com/repos/cl4uneck/pig-game-development. Все страницы по Link rel=next, per_page=100.",
+    "GET /pulls?state=all&base=main&sort=created&direction=asc (655 PR, #1–#1537), /pulls/{n}/commits. В когорте 11 PR (#1500–#1518, номера с пропусками). first = min(commit.author.date) среди коммитов PR. Открытие, ревью, слияние и CI могут выходить за неделю. Каждый PR учитывается отдельно, включая переносы с общими коммитами.",
+    "opened = created_at. merge = merge_commit_sha и merged_at только у слитых PR. /pulls/{n}/reviews → первое APPROVED участника docs/team/humans.txt, кроме автора, на head.sha после открытия и последнего push, до слияния включительно. Неразрешённые CHANGES_REQUESTED на этой голове исключают одобрение. Время ревью без полной проверки последней головы остаётся null.",
+    "GET /activity?direction=asc (7120 событий) → timestamp публикации SHA на точном ref (branch_creation, push). /actions/runs (1778 запусков) → checks.yml, pull_request в период жизни PR, совпадают ветка и SHA коммита. /actions/runs/{id}/jobs?filter=all → каждая попытка с завершёнными checks / diff, python и dotnet на этом SHA. Конец по последнему completed_at. Повтор на том же SHA измерен от того же push.",
+    "Для PR, открытых с 2026-12-24T16:22:34Z (слияние #1496) дополнительно /commits/{sha}/statuses → session publication до смены головы или закрытия. При зелёных jobs берём первый совместный успех, иначе первое полное отрицательное наблюдение. Неполные попытки опущены и отмечены в ссылках. Для спорных diff сверены /commits/{sha}/check-runs?filter=all и /actions/jobs/{id}.",
+    "Для main_runs проверены main-checks.yml, push в main, head_sha = merge_commit_sha, завершённая main-checks / gate с тем же SHA и результатом workflow. end = completed_at обязательной job. Для отсутствующих запусков дополнительно /actions/runs?event=push&branch=main&head_sha={sha} и /commits/{sha}/check-runs?filter=all.",
+    "Проверены все 137 файлов logs/sessions/*.json (включая logs/sessions/win179.json) в дереве Git 20ceeeb30647c725fa4205ba257688e79921725f (git ls-tree -r --name-only cdd54f08516f743d9576756dc70986ae41e0c87a -- logs/sessions/). Нет полного учёта interventions, acceptance, defects, cycle_samples, swap_with_two_editors и контрактных повторов. Эти поля опущены. Ветка session-logs в выборку не входит.",
+    "Для аудита #n → /pulls/{n}, first и head — SHA, CI — run_id/run_attempt, activity — ID события, status — ID статуса, review — ID ревью, main — run_id. Запуски доступны по https://github.com/cl4uneck/pig-game-development/actions/runs/{run_id}.",
+    "#1500 first=137026e3b2c24d93b62dd1f41b2bfb98d084ce64 head=137026e3b2c24d93b62dd1f41b2bfb98d084ce64 | CI=51124883115/1 activity=56014271040 (diff in_progress) | review=6465727132 | main=51137289636",
+    "#1501 first=3554a5dfa60b10fb51233dd25ccf3a2219a63e09 head=3554a5dfa60b10fb51233dd25ccf3a2219a63e09 | CI=51165726825/1 activity=56046096092 | review=6477412098 | main=51309316822",
+    "#1502 first=0acb53c9284bc481d79ddf3a97d05b2d72d8b4dc head=0acb53c9284bc481d79ddf3a97d05b2d72d8b4dc | CI=51183229648/1 activity=56059756195",
+    "#1503 first=d89c678211611ba465815d12f2a2ca52eb9e206f head=75616b5f786c6c456cc2e14b71c3ebf549f3ba41 | CI=51222793454/1 activity=56091638061 | CI=51342708172/1 activity=56194879100 | CI=51349694822/1 activity=56200950296 | review=6482734195 | main=51387252278",
+    "#1504 first=4c48d3415be2f9200a015f24f947da4ca806ebfb head=3aaeae62dc937570f986f11e5e8253aa68d7f76b | CI=51223991999/1 activity=56092678837 | CI=51397639796/1 activity=56241369593 | review=6485936545 | main=51425081729",
+    "#1505 first=faa2958329b5c4a54c2e0c89c4148ab5770725f0 head=faa2958329b5c4a54c2e0c89c4148ab5770725f0 | CI=51228786260/1 activity=56096599754 | review=6478723952 | main=51342917217",
+    "#1506 first=409fbea9ede4e82448430d88c6f4c592f23bdad3 head=409fbea9ede4e82448430d88c6f4c592f23bdad3 | CI=51295286301/1 activity=56153844097 | review=6477411785 | main=51945184396",
+    "#1507 first=0aaac7c7f68aa93086d81e84450b6136296c1799 head=a4165d674ba033f751d1181b6763b0fbf1ab3be7 | CI=51680677407/1 activity=56500465317 (нет session publication) | CI=51795130754/1 activity=56616714996 (нет session publication) | CI=51869248022/1 activity=56693927511 (нет session publication) | review=6513977832 | main=51943518093",
+    "#1508 first=9f6a50131c5c370518df19a941c57c8e2cfb77c4 head=9f6a50131c5c370518df19a941c57c8e2cfb77c4 | CI=51870745864/1 activity=56695500988 status=62612939181 | review=6536663975 | main=52532853393",
+    "#1515 first=32ab0ad828b4283dde4def3c56e880dac5255304 head=6b9bf63b291063a3710e3812c27d8495fe213b9e | CI=52016119756/1 activity=56851953916 status=62612468622 | CI=52316596173/1 activity=57155426591 status=62707613340 | CI=52533044372/1 activity=57354267631 status=62786857643 | CI=52627888215/1 activity=57438658110 status=62824047527 | review=6552347534 | main=52630618059",
+    "#1518 first=48aad2fae0ef5793fb0c9d20b14c341bc13c2bb3 head=106171b0bc5fb1f12ec19232c6a51c75c762a69c | CI=52025539855/1 activity=56861929089 status=62615480452 | CI=52169660023/1 activity=57014188779 status=62662016855 | review=6523866039"
+  ],
+  "prs": [
+    {
+      "id": "#1500",
+      "first": "2026-12-22T17:31:32Z",
+      "opened": "2026-12-22T17:35:52Z",
+      "review": {
+        "sha": "137026e3b2c24d93b62dd1f41b2bfb98d084ce64",
+        "at": "2026-12-22T18:07:08Z"
+      },
+      "merge": {
+        "sha": "90fd16e0c1eca6d9ccfa22d7052792c58e69f11e",
+        "at": "2026-12-22T18:32:55Z"
+      },
+      "main_runs": [
+        {
+          "sha": "90fd16e0c1eca6d9ccfa22d7052792c58e69f11e",
+          "end": "2026-12-22T18:35:02Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1501",
+      "first": "2026-12-22T20:36:43Z",
+      "opened": "2026-12-22T20:46:27Z",
+      "checks": [
+        {
+          "sha": "3554a5dfa60b10fb51233dd25ccf3a2219a63e09",
+          "push": "2026-12-22T20:46:08Z",
+          "end": "2026-12-22T20:48:27Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "3554a5dfa60b10fb51233dd25ccf3a2219a63e09",
+        "at": "2026-12-23T10:27:03Z"
+      },
+      "merge": {
+        "sha": "6b48b15df8bbff09304035ff1f772fc0f5cee4af",
+        "at": "2026-12-23T10:27:07Z"
+      },
+      "main_runs": [
+        {
+          "sha": "6b48b15df8bbff09304035ff1f772fc0f5cee4af",
+          "end": "2026-12-23T10:29:01Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1502",
+      "first": "2026-12-22T22:10:17Z",
+      "opened": "2026-12-22T22:11:39Z",
+      "checks": [
+        {
+          "sha": "0acb53c9284bc481d79ddf3a97d05b2d72d8b4dc",
+          "push": "2026-12-22T22:11:36Z",
+          "end": "2026-12-22T22:14:14Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1503",
+      "first": "2026-12-23T01:52:44Z",
+      "opened": "2026-12-23T01:54:00Z",
+      "checks": [
+        {
+          "sha": "d89c678211611ba465815d12f2a2ca52eb9e206f",
+          "push": "2026-12-23T01:53:58Z",
+          "end": "2026-12-23T01:56:05Z",
+          "result": "success"
+        },
+        {
+          "sha": "68134785ad1af5f9b5028a9a55025878960bc4ce",
+          "push": "2026-12-23T13:22:12Z",
+          "end": "2026-12-23T13:24:14Z",
+          "result": "failure"
+        },
+        {
+          "sha": "75616b5f786c6c456cc2e14b71c3ebf549f3ba41",
+          "push": "2026-12-23T13:57:12Z",
+          "end": "2026-12-23T13:59:40Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "75616b5f786c6c456cc2e14b71c3ebf549f3ba41",
+        "at": "2026-12-23T16:09:32Z"
+      },
+      "merge": {
+        "sha": "b2729d729085b19c4565d86a149a9d817143b36a",
+        "at": "2026-12-23T16:53:29Z"
+      },
+      "main_runs": [
+        {
+          "sha": "b2729d729085b19c4565d86a149a9d817143b36a",
+          "end": "2026-12-23T16:54:50Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1504",
+      "first": "2026-12-23T02:01:12Z",
+      "opened": "2026-12-23T02:01:34Z",
+      "checks": [
+        {
+          "sha": "4c48d3415be2f9200a015f24f947da4ca806ebfb",
+          "push": "2026-12-23T02:01:32Z",
+          "end": "2026-12-23T02:03:24Z",
+          "result": "success"
+        },
+        {
+          "sha": "3aaeae62dc937570f986f11e5e8253aa68d7f76b",
+          "push": "2026-12-23T17:43:03Z",
+          "end": "2026-12-23T17:44:47Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "3aaeae62dc937570f986f11e5e8253aa68d7f76b",
+        "at": "2026-12-23T19:49:05Z"
+      },
+      "merge": {
+        "sha": "f24f3baa3c6ccf733c1d633b7f911dae4b33ea78",
+        "at": "2026-12-23T19:58:49Z"
+      },
+      "main_runs": [
+        {
+          "sha": "f24f3baa3c6ccf733c1d633b7f911dae4b33ea78",
+          "end": "2026-12-23T20:00:41Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1505",
+      "first": "2026-12-23T02:07:21Z",
+      "opened": "2026-12-23T02:30:54Z",
+      "checks": [
+        {
+          "sha": "faa2958329b5c4a54c2e0c89c4148ab5770725f0",
+          "push": "2026-12-23T02:30:08Z",
+          "end": "2026-12-23T02:33:09Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "faa2958329b5c4a54c2e0c89c4148ab5770725f0",
+        "at": "2026-12-23T11:56:57Z"
+      },
+      "merge": {
+        "sha": "2b0a9dca69511e521782cc852da10a8ac6de0bf9",
+        "at": "2026-12-23T13:23:17Z"
+      },
+      "main_runs": [
+        {
+          "sha": "2b0a9dca69511e521782cc852da10a8ac6de0bf9",
+          "end": "2026-12-23T13:24:35Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1506",
+      "first": "2026-12-23T09:03:23Z",
+      "opened": "2026-12-23T09:14:00Z",
+      "checks": [
+        {
+          "sha": "409fbea9ede4e82448430d88c6f4c592f23bdad3",
+          "push": "2026-12-23T09:13:41Z",
+          "end": "2026-12-23T09:16:12Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "409fbea9ede4e82448430d88c6f4c592f23bdad3",
+        "at": "2026-12-23T10:27:02Z"
+      },
+      "merge": {
+        "sha": "1d47ddf52533a83aeb8b729bcc33227116b1f78b",
+        "at": "2026-12-26T12:05:27Z"
+      },
+      "main_runs": [
+        {
+          "sha": "1d47ddf52533a83aeb8b729bcc33227116b1f78b",
+          "end": "2026-12-26T12:07:41Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1507",
+      "first": "2026-12-24T22:39:05Z",
+      "opened": "2026-12-24T22:45:20Z",
+      "review": {
+        "sha": "a4165d674ba033f751d1181b6763b0fbf1ab3be7",
+        "at": "2026-12-26T10:55:35Z"
+      },
+      "merge": {
+        "sha": "0d25d5b3ebe577ac60e26292dd6006daecff0f56",
+        "at": "2026-12-26T11:50:02Z"
+      },
+      "main_runs": [
+        {
+          "sha": "0d25d5b3ebe577ac60e26292dd6006daecff0f56",
+          "end": "2026-12-26T11:51:31Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1508",
+      "first": "2026-12-25T22:12:16Z",
+      "opened": "2026-12-26T00:27:03Z",
+      "checks": [
+        {
+          "sha": "9f6a50131c5c370518df19a941c57c8e2cfb77c4",
+          "push": "2026-12-26T00:27:00Z",
+          "end": "2026-12-26T22:24:26Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "9f6a50131c5c370518df19a941c57c8e2cfb77c4",
+        "at": "2026-12-28T21:22:18Z"
+      },
+      "merge": {
+        "sha": "8127de61ce0f7fb7f01e3cf440bc64d45ac654ed",
+        "at": "2026-12-29T13:40:19Z"
+      },
+      "main_runs": [
+        {
+          "sha": "8127de61ce0f7fb7f01e3cf440bc64d45ac654ed",
+          "end": "2026-12-29T13:42:31Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1515",
+      "first": "2026-12-26T12:20:52Z",
+      "opened": "2026-12-26T22:10:31Z",
+      "checks": [
+        {
+          "sha": "87495badd7a5974c7aa584e7d2cc4404f2e69b0e",
+          "push": "2026-12-26T22:10:29Z",
+          "end": "2026-12-26T22:13:28Z",
+          "result": "failure"
+        },
+        {
+          "sha": "7a16eabc376de262996f316e03d32c01262703b6",
+          "push": "2026-12-28T14:35:14Z",
+          "end": "2026-12-28T14:39:25Z",
+          "result": "success"
+        },
+        {
+          "sha": "ca53a6cd4eba92fee885e4680dc05b316692c26e",
+          "push": "2026-12-29T13:41:21Z",
+          "end": "2026-12-29T13:45:15Z",
+          "result": "success"
+        },
+        {
+          "sha": "6b9bf63b291063a3710e3812c27d8495fe213b9e",
+          "push": "2026-12-29T22:30:25Z",
+          "end": "2026-12-29T22:33:02Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "6b9bf63b291063a3710e3812c27d8495fe213b9e",
+        "at": "2026-12-29T22:33:53Z"
+      },
+      "merge": {
+        "sha": "cdd54f08516f743d9576756dc70986ae41e0c87a",
+        "at": "2026-12-29T22:47:39Z"
+      },
+      "main_runs": [
+        {
+          "sha": "cdd54f08516f743d9576756dc70986ae41e0c87a",
+          "end": "2026-12-29T22:49:49Z",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "id": "#1518",
+      "first": "2026-12-26T23:22:39Z",
+      "opened": "2026-12-26T23:33:25Z",
+      "checks": [
+        {
+          "sha": "48aad2fae0ef5793fb0c9d20b14c341bc13c2bb3",
+          "push": "2026-12-26T23:33:16Z",
+          "end": "2026-12-26T23:39:15Z",
+          "result": "success"
+        },
+        {
+          "sha": "106171b0bc5fb1f12ec19232c6a51c75c762a69c",
+          "push": "2026-12-27T20:50:56Z",
+          "end": "2026-12-27T22:12:48Z",
+          "result": "success"
+        }
+      ],
+      "review": {
+        "sha": "106171b0bc5fb1f12ec19232c6a51c75c762a69c",
+        "at": "2026-12-27T21:30:41Z"
+      }
+    }
+  ]
+}

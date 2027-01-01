@@ -1,0 +1,2 @@
+# Preserve the exact input bytes hashed by weekly.py across checkouts.
+2026-12-14_2026-12-28/*.input.json text eol=lf

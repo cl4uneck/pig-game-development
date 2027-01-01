@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 
 namespace Sim.Core
@@ -115,7 +116,7 @@ namespace Sim.Core
     public sealed class IrreversibleForkState
     {
         private readonly HashSet<string> _branches;
-        private readonly HashSet<int> _playersPassedThrough = new HashSet<int>();
+        private readonly SortedSet<int> _playersPassedThrough = new SortedSet<int>();
 
         public string ForkId { get; }
         public bool IsOpened { get; private set; }
@@ -165,6 +166,19 @@ namespace Sim.Core
         }
 
         /// <summary>
+        /// Restores an already committed branch lock for the current generation and stage.
+        /// </summary>
+        internal void RestoreLockedBranch(string branchId)
+        {
+            if (string.IsNullOrEmpty(branchId) || !_branches.Contains(branchId))
+                throw new ArgumentException("Branch id must match a declared branch.", nameof(branchId));
+            if (IsLocked && !string.Equals(LockedBranchId, branchId, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Fork '{ForkId}' is already locked to '{LockedBranchId}'.");
+            IsOpened = true;
+            LockedBranchId = branchId;
+        }
+
+        /// <summary>
         /// Returns true if the given branch is open for passage.
         /// Before locking, no branch is locked-in; after locking, only the chosen branch is open,
         /// and it remains open for all players (never locks out trailing players).
@@ -186,6 +200,19 @@ namespace Sim.Core
         }
 
         public bool HasPlayerPassed(int playerSlot) => _playersPassedThrough.Contains(playerSlot);
+
+        internal ulong AppendPassageHash(ulong hash)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, _playersPassedThrough.Count);
+            hash = StableHash.Fnv1a64(bytes, hash);
+            foreach (int slot in _playersPassedThrough)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(bytes, slot);
+                hash = StableHash.Fnv1a64(bytes, hash);
+            }
+            return hash;
+        }
     }
 
     /// <summary>
@@ -242,11 +269,18 @@ namespace Sim.Core
                 throw new ArgumentException("At least one candidate category is required.", nameof(candidates));
 
             VoteCategory best = candidates[0];
+            if (!ValidCategory(best))
+                throw new ArgumentOutOfRangeException(nameof(candidates), best, "Unknown VoteCategory value.");
+
             for (int i = 1; i < candidates.Count; i++)
             {
-                if (HasHigherPriority(candidates[i], best))
+                VoteCategory candidate = candidates[i];
+                if (!ValidCategory(candidate))
+                    throw new ArgumentOutOfRangeException(nameof(candidates), candidate, "Unknown VoteCategory value.");
+
+                if (HasHigherPriority(candidate, best))
                 {
-                    best = candidates[i];
+                    best = candidate;
                 }
             }
             return best;
@@ -287,9 +321,18 @@ namespace Sim.Core
             }
         }
 
+        internal static bool IsActiveParticipantKind(ControllerKind kind, string paramName) => kind switch
+        {
+            ControllerKind.Local => true,
+            ControllerKind.Remote => true,
+            ControllerKind.Bot => true,
+            ControllerKind.Ai => false,
+            _ => throw new ArgumentOutOfRangeException(paramName, kind, "Unknown ControllerKind value.")
+        };
+
         public void SetParticipant(int playerSlot, ControllerKind controllerKind, bool isActive = true)
         {
-            bool isNpc = controllerKind == ControllerKind.Ai;
+            bool isNpc = !IsActiveParticipantKind(controllerKind, nameof(controllerKind));
             SetParticipant(playerSlot, isNpc, isActive);
         }
 
@@ -318,6 +361,16 @@ namespace Sim.Core
             return true;
         }
 
+        /// <summary>Host confirmed the same seat returned. Keep its choice and silence window (F6).</summary>
+        public bool ReconnectParticipant(int playerSlot)
+        {
+            if (!_participants.TryGetValue(playerSlot, out ParticipantState state) || !state.Disconnected)
+                return false;
+
+            state.Disconnected = false;
+            return true;
+        }
+
         public bool IsAbstained(int playerSlot)
         {
             return _participants.TryGetValue(playerSlot, out ParticipantState state) && state.Abstained;
@@ -328,11 +381,26 @@ namespace Sim.Core
             return _participants.TryGetValue(playerSlot, out ParticipantState state) ? state.Choice : VoteChoice.None;
         }
 
+        private static bool ValidChoice(VoteChoice choice) =>
+            choice == VoteChoice.None || choice == VoteChoice.Yes || choice == VoteChoice.No;
+
+        private static bool ValidCategory(VoteCategory category) =>
+            category >= VoteCategory.StageTransition && category <= VoteCategory.IrreversibleSharedAction;
+
+        private static bool ValidCategories(IReadOnlyList<VoteCategory> categories)
+        {
+            if (categories == null || categories.Count == 0) return false;
+            for (int i = 0; i < categories.Count; i++)
+                if (!ValidCategory(categories[i])) return false;
+            return true;
+        }
+
         /// <summary>
         /// Starts a vote if idle or if the new proposal has strictly higher category priority than the active vote.
         /// </summary>
         public bool TryStartVote(VoteProposal proposal)
         {
+            if (!ValidCategory(proposal.Category)) return false;
             if (Status == VoteStatus.Active && !HasHigherPriority(proposal.Category, CurrentProposal.Category))
             {
                 return false;
@@ -344,6 +412,7 @@ namespace Sim.Core
 
         public bool TryStartVote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
         {
+            if (!ValidCategories(matchingCategories)) return false;
             VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
             return TryStartVote(new VoteProposal(resolved, targetId));
         }
@@ -354,6 +423,7 @@ namespace Sim.Core
         /// </summary>
         public bool TryRevote(VoteProposal proposal)
         {
+            if (!ValidCategory(proposal.Category)) return false;
             if (Status != VoteStatus.Active) return false;
             if (HasHigherPriority(CurrentProposal.Category, proposal.Category))
             {
@@ -366,6 +436,7 @@ namespace Sim.Core
 
         public bool TryRevote(IReadOnlyList<VoteCategory> matchingCategories, string targetId)
         {
+            if (!ValidCategories(matchingCategories)) return false;
             VoteCategory resolved = ResolveHighestPriorityCategory(matchingCategories);
             return TryRevote(new VoteProposal(resolved, targetId));
         }
@@ -388,6 +459,7 @@ namespace Sim.Core
         /// </summary>
         public bool CastVote(int playerSlot, VoteChoice choice)
         {
+            if (!ValidChoice(choice)) return false;
             if (!CanAcceptVote(playerSlot, out ParticipantState state)) return false;
             if (choice == VoteChoice.None && state.Choice == VoteChoice.None && !state.Abstained) return false;
 
@@ -406,6 +478,7 @@ namespace Sim.Core
         /// </summary>
         public bool QueueVote(int playerSlot, VoteChoice choice, long tick)
         {
+            if (!ValidChoice(choice)) return false;
             if (tick <= _currentTick) return false;
             if (!CanAcceptVote(playerSlot, out _)) return false;
 
@@ -486,11 +559,15 @@ namespace Sim.Core
                 OpenedAtTick);
         }
 
-        private void StartProposal(VoteProposal proposal)
+        internal void ResetForGathering() => ResetProposal(default, VoteStatus.Idle);
+
+        private void StartProposal(VoteProposal proposal) => ResetProposal(proposal, VoteStatus.Active);
+
+        private void ResetProposal(VoteProposal proposal, VoteStatus status)
         {
-            Status = VoteStatus.Active;
+            Status = status;
             CurrentProposal = proposal;
-            OpenedAtTick = _currentTick;
+            OpenedAtTick = status == VoteStatus.Active ? _currentTick : 0;
             CountdownMode = VoteCountdownMode.None;
             RemainingCountdownTicks = 0;
             _queuedVotes.Clear();
@@ -501,6 +578,38 @@ namespace Sim.Core
                 state.Abstained = false;
                 state.WindowStartTick = _currentTick;
             }
+        }
+
+        // VoteSnapshot contains totals only. Hash the inputs that distinguish future ticks
+        // in slot order, then queued votes in (tick, slot) order. Ignore expired timers.
+        internal ulong AppendParticipantHash(ulong hash)
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            BinaryPrimitives.WriteInt64LittleEndian(bytes, _currentTick);
+            hash = StableHash.Fnv1a64(bytes.Slice(0, 8), hash);
+            foreach (ParticipantState state in _participants.Values)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(bytes, state.PlayerSlot);
+                bytes[4] = (byte)state.Choice;
+                bytes[5] = state.Abstained ? (byte)1 : (byte)0;
+                bytes[6] = state.Disconnected ? (byte)1 : (byte)0;
+                bytes[7] = 0;
+                bool silent = Status == VoteStatus.Active && state.Choice == VoteChoice.None && !state.Abstained;
+                BinaryPrimitives.WriteInt64LittleEndian(bytes.Slice(8), silent ? state.WindowStartTick : 0);
+                hash = StableHash.Fnv1a64(bytes, hash);
+            }
+
+            foreach (var queued in _queuedVotes)
+            {
+                BinaryPrimitives.WriteInt64LittleEndian(bytes, queued.Key);
+                foreach (var input in queued.Value)
+                {
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(8), input.Key);
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.Slice(12), (int)input.Value);
+                    hash = StableHash.Fnv1a64(bytes, hash);
+                }
+            }
+            return hash;
         }
 
         private bool CanAcceptVote(int playerSlot, out ParticipantState state)

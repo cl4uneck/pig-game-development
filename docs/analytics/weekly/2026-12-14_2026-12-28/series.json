@@ -1,0 +1,29 @@
+{
+  "generated_at": "2026-12-30T18:18:59.806039+00:00",
+  "consecutive_weeks": 2,
+  "two_observed_weeks": true,
+  "reports": [
+    {
+      "week": [
+        "2026-12-14T00:00:00Z",
+        "2026-12-21T00:00:00Z"
+      ],
+      "evidence_kind": "observed",
+      "source_sha256": "a6469ecd9805c5f7751f1b1d841d3dbca24669aa72d155823de6a8c14304e77e",
+      "input": "2026-12-14.input.json",
+      "json": "2026-12-14.json",
+      "markdown": "2026-12-14.md"
+    },
+    {
+      "week": [
+        "2026-12-21T00:00:00Z",
+        "2026-12-28T00:00:00Z"
+      ],
+      "evidence_kind": "observed",
+      "source_sha256": "61a3ca7faba9760823bf282b871e762a369d315ce3b999a169af8907e6a9fef1",
+      "input": "2026-12-21.input.json",
+      "json": "2026-12-21.json",
+      "markdown": "2026-12-21.md"
+    }
+  ]
+}
