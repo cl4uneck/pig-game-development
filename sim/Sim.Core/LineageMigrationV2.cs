@@ -1221,16 +1221,20 @@ namespace Sim.Core
             ICollection<MigrationLogEntry> logs)
         {
             var result = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, int> pair in sourceUpgrades)
+            var keys = new List<string>(sourceUpgrades.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            for (int i = 0; i < keys.Count; i++)
             {
-                if (!TryResolveOptionalId("breedUpgrades.breedId", pair.Key, catalog, fromContentVersion, toContentVersion, logs, out string resolvedBreed))
+                string breedKey = keys[i];
+                int upgradeValue = sourceUpgrades[breedKey];
+                if (!TryResolveOptionalId("breedUpgrades.breedId", breedKey, catalog, fromContentVersion, toContentVersion, logs, out string resolvedBreed))
                 {
                     continue;
                 }
 
-                if (!result.TryGetValue(resolvedBreed, out int existing) || pair.Value > existing)
+                if (!result.TryGetValue(resolvedBreed, out int existing) || upgradeValue > existing)
                 {
-                    result[resolvedBreed] = pair.Value;
+                    result[resolvedBreed] = upgradeValue;
                 }
             }
 
