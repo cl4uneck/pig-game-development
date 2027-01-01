@@ -53,24 +53,41 @@ def inspect_checkout(cwd: Path) -> dict:
     else:
         branch = ""
 
-    rc_commit, _ = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-    unborn_head = rc_commit != 0
+    rc_commit, commit_err = run_git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    unborn_head = False
+    head_error: str | None = None
+    if rc_commit != 0:
+        if branch:
+            rc_ref, ref_out = run_git(cwd, "show-ref", "--exists", sym_ref)
+            if rc_ref == 2:
+                unborn_head = True
+            elif rc_ref == 0:
+                head_error = f"HEAD ref {sym_ref!r} exists but commit could not be read."
+                if commit_err:
+                    head_error = f"{head_error} ({commit_err})"
+            else:
+                head_error = ref_out or f"Failed to verify HEAD ref {sym_ref!r} (exit {rc_ref})."
+        else:
+            head_error = commit_err or "HEAD commit could not be read."
 
     git_dir_resolved = (cwd / git_dir).resolve()
     common_dir_resolved = (cwd / common_dir).resolve()
     is_linked_worktree = git_dir_resolved != common_dir_resolved
     is_protected = branch.casefold() in PROTECTED_BRANCHES
 
-    return {
+    result = {
         "in_git_repo": True,
         "toplevel": top,
         "branch": branch,
         "unborn_head": unborn_head,
         "is_linked_worktree": is_linked_worktree,
         "is_protected_branch": is_protected,
-        "safe_for_work": is_linked_worktree and not is_protected and bool(branch),
+        "safe_for_work": is_linked_worktree and not is_protected and bool(branch) and head_error is None,
         "git_common_dir": str(common_dir_resolved),
     }
+    if head_error is not None:
+        result["error"] = head_error
+    return result
 
 
 def _normalize_target_ref(target_branch: str) -> tuple[str | None, str | None]:
