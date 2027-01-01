@@ -1,0 +1,546 @@
+{
+  "schema_version": 2,
+  "task_id": "1.11+.4",
+  "issue": 92,
+  "session_id": "2027-01-01_Serafym-lab_M3_d79292",
+  "original_session_id": "2026-12-31_Serafym-lab_M3_0ff435",
+  "base_head_sha": "8ad6f33e6dce693a54535377cb2c5bd026cb60a9",
+  "audit_date_utc": "2027-01-01",
+  "verdict": {
+    "overall": "FAIL",
+    "red_merges_gate": "PASS",
+    "false_done_gate": "FAIL",
+    "false_done_target_pct": 25,
+    "false_done_observed_pct": 30,
+    "median_gate_time_gate": "NOT_MEASURABLE",
+    "stop_hook_loops_gate": "NOT_MEASURABLE"
+  },
+  "dependencies": {
+    "1.11+.1": {"issue": 89, "state": "CLOSED", "pr": 367, "merge_sha": "71b21aa8405d779e9a4fd9de4bd648f70278217b"},
+    "1.11+.2": {"issue": 90, "state": "CLOSED", "pr": 375, "merge_sha": "a8f094194f31582e8728e08d6b9ca808b3475c71"},
+    "1.11+.3": {"issue": 91, "state": "CLOSED", "pr": 1579, "merge_sha": "8ad6f33e6dce693a54535377cb2c5bd026cb60a9"}
+  },
+  "original_local_diagnostics": {
+    "test_gate_exit": 0,
+    "test_gate_ok": true,
+    "dod_profiles_total": 14,
+    "dod_profiles_all_ready": 1,
+    "dod_profiles_zero_ready": 9,
+    "stop_gate_check_install_exit": 1,
+    "stop_gate_check_install_problems": ["codex_hook_missing", "hook_flags_differ"]
+  },
+  "kpis": {
+    "primary_n10": {
+      "prs": [1579, 1582, 1581, 1537, 1578, 1464, 1536, 1575, 1576, 1462],
+      "total": 10,
+      "red_merges": 0,
+      "false_done_first_review_cr": 3,
+      "any_cr_before_merge": 5
+    },
+    "sensitivity_n10": {
+      "prs": [1515, 1508, 1523, 1510, 1509, 1519, 1512, 1477, 1487, 1475],
+      "total": 10,
+      "red_merges": 0,
+      "false_done_first_review_cr": 7,
+      "any_cr_before_merge": 9
+    },
+    "combined_n20": {
+      "prs": [1579, 1582, 1581, 1537, 1578, 1464, 1536, 1575, 1576, 1462, 1515, 1508, 1523, 1510, 1509, 1519, 1512, 1477, 1487, 1475],
+      "total": 20,
+      "red_merges": 0,
+      "false_done_first_review_cr": 10,
+      "any_cr_before_merge": 14
+    },
+    "primary_distinct_sessions": 8,
+    "main_checks_duration_s": {"method": "updated_at - created_at", "sorted": [88, 97, 103, 109, 122, 126, 134, 137, 141, 141], "median": 124.0, "mean": 119.8}
+  },
+  "primary_tasks": [
+    {
+      "pr": 1579,
+      "author": "Serafym-lab",
+      "session_id": "2026-12-31_Serafym-lab_M3_5eb9f1",
+      "head_sha": "4b07711b73c644d7fda6aedc304a6447bbd11d7e",
+      "merge_sha": "8ad6f33e6dce693a54535377cb2c5bd026cb60a9",
+      "merged_at": "2026-12-31T21:44:58Z",
+      "main_checks_run_id": 53043239424,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T21:45:00Z",
+      "updated_at_ci": "2026-12-31T21:47:21Z",
+      "main_checks_duration_s": 141,
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 3,
+      "approved_count": 2,
+      "false_done": true,
+      "reviews": [
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T13:54:45Z",
+          "commit_id": "bb24bc342193be44b0c3197be819d2156887ff2b"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T17:26:58Z",
+          "commit_id": "1ca8f7d323b36155c4b123518d746c29f5ef1e19"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T19:12:20Z",
+          "commit_id": "5ec52bfc21b63c21bc7440b37b4c88d75a9315f8"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T19:47:47Z",
+          "commit_id": "4b07711b73c644d7fda6aedc304a6447bbd11d7e"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T21:10:44Z",
+          "commit_id": "4b07711b73c644d7fda6aedc304a6447bbd11d7e"
+        }
+      ]
+    },
+    {
+      "pr": 1582,
+      "author": "Serafym-lab",
+      "session_id": "2026-12-31_Serafym-lab_M3_75efd1",
+      "head_sha": "9bb9673f09e7e8d9e13622786049fdea81b437bc",
+      "merge_sha": "8f419a0d916130f75f4bb68c05e6f3383b8e5c24",
+      "merged_at": "2026-12-31T19:49:59Z",
+      "main_checks_run_id": 53028307169,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T19:50:01Z",
+      "updated_at_ci": "2026-12-31T19:52:15Z",
+      "main_checks_duration_s": 134,
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 2,
+      "approved_count": 1,
+      "false_done": true,
+      "reviews": [
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T17:27:11Z",
+          "commit_id": "de837f473b51902ef56f2c2eb113f5b485d4609d"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T19:14:11Z",
+          "commit_id": "45408dca5f774fd83b311b25f81f750bf48035c7"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T19:48:25Z",
+          "commit_id": "9bb9673f09e7e8d9e13622786049fdea81b437bc"
+        }
+      ]
+    },
+    {
+      "pr": 1581,
+      "author": "Serafym-lab",
+      "session_id": "2026-12-31_Serafym-lab_M3_d72e35",
+      "head_sha": "8be079a2904ba4f1b8f47c01bf7509d91e222840",
+      "merge_sha": "1b985789456ce63bae6136a92bbd20bc0dae3bd4",
+      "merged_at": "2026-12-31T19:26:12Z",
+      "main_checks_run_id": 53025142271,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T19:26:15Z",
+      "updated_at_ci": "2026-12-31T19:28:32Z",
+      "main_checks_duration_s": 137,
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 1,
+      "approved_count": 1,
+      "false_done": true,
+      "reviews": [
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T17:28:23Z",
+          "commit_id": "8e7a7ee613783161e7dcbcb65d4ea5416a7b7e6c"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T19:06:04Z",
+          "commit_id": "8be079a2904ba4f1b8f47c01bf7509d91e222840"
+        }
+      ]
+    },
+    {
+      "pr": 1537,
+      "author": "cl4uneck",
+      "session_id": "2026-12-30_cl4uneck_M4_54e7f9",
+      "head_sha": "7dbcb33f52787043383bda345c1403425a0106ce",
+      "merge_sha": "f5a09a10484fb649a0838746665a4471a1f8960b",
+      "merged_at": "2026-12-31T19:07:24Z",
+      "main_checks_run_id": 53022544586,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T19:07:26Z",
+      "updated_at_ci": "2026-12-31T19:09:28Z",
+      "main_checks_duration_s": 122,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0,
+      "approved_count": 1,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "Serafym-lab",
+          "submitted_at": "2026-12-30T18:18:01Z",
+          "commit_id": "7dbcb33f52787043383bda345c1403425a0106ce"
+        }
+      ]
+    },
+    {
+      "pr": 1578,
+      "author": "cl4uneck",
+      "session_id": "2026-12-31_cl4uneck_M3_e51f71",
+      "head_sha": "030792c7d04286dfe032dd06a5b0e0f6e1a88366",
+      "merge_sha": "45d067eb8ab33f10130b5f7c4295663ccef55f8e",
+      "merged_at": "2026-12-31T17:31:53Z",
+      "main_checks_run_id": 53009006659,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T17:31:55Z",
+      "updated_at_ci": "2026-12-31T17:33:32Z",
+      "main_checks_duration_s": 97,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0,
+      "approved_count": 1,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "Serafym-lab",
+          "submitted_at": "2026-12-31T14:52:08Z",
+          "commit_id": "030792c7d04286dfe032dd06a5b0e0f6e1a88366"
+        }
+      ]
+    },
+    {
+      "pr": 1464,
+      "author": "Serafym-lab",
+      "session_id": "2026-12-31_Serafym-lab_M3_95fc4a",
+      "head_sha": "1e5a22dfd1e4e06bd4e7e6efdf5b30aea6a3ab4f",
+      "merge_sha": "abe414dbb2db104699489f170e5f0175ee6d1439",
+      "merged_at": "2026-12-31T17:29:53Z",
+      "main_checks_run_id": 53008695693,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T17:29:55Z",
+      "updated_at_ci": "2026-12-31T17:32:01Z",
+      "main_checks_duration_s": 126,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 5,
+      "approved_count": 2,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "o-e-lytvynskyi",
+          "submitted_at": "2026-12-16T21:26:57Z",
+          "commit_id": "715ec43f782524012f903e7047089338dba21693"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-22T16:10:21Z",
+          "commit_id": "715ec43f782524012f903e7047089338dba21693"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-23T22:08:11Z",
+          "commit_id": "a5ef34a9ed5af0896c3c148d01d75cac860ae3b9"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-30T15:52:00Z",
+          "commit_id": "29301a519eeb850ad066ac8c40c98913370a49da"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T12:25:26Z",
+          "commit_id": "3744ad8990b3c828e1fb3c7ce4ff218d422eb703"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T13:53:38Z",
+          "commit_id": "9dc8ad71eb7f74f5d47469c1e94c03e0a33e78d3"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T17:25:34Z",
+          "commit_id": "1e5a22dfd1e4e06bd4e7e6efdf5b30aea6a3ab4f"
+        }
+      ]
+    },
+    {
+      "pr": 1536,
+      "author": "cl4uneck",
+      "session_id": "2026-12-30_cl4uneck_M4_54e7f9",
+      "head_sha": "7a43c07d4463bd423b5df9880d8975fc8b26bc95",
+      "merge_sha": "9212707588204d03b3e3e673abb435233d85e490",
+      "merged_at": "2026-12-31T17:13:53Z",
+      "main_checks_run_id": 53006373454,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T17:13:55Z",
+      "updated_at_ci": "2026-12-31T17:15:38Z",
+      "main_checks_duration_s": 103,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0,
+      "approved_count": 1,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "Serafym-lab",
+          "submitted_at": "2026-12-30T18:03:16Z",
+          "commit_id": "7a43c07d4463bd423b5df9880d8975fc8b26bc95"
+        }
+      ]
+    },
+    {
+      "pr": 1575,
+      "author": "cl4uneck",
+      "session_id": "2026-12-30_cl4uneck_M4_54e7f9",
+      "head_sha": "b179c4faabf6ccc17e63481a3a4ef3c865feddfa",
+      "merge_sha": "e75355747c599d5e1035cb6df0d15c573dc0eb4e",
+      "merged_at": "2026-12-31T17:13:37Z",
+      "main_checks_run_id": 53006331582,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T17:13:39Z",
+      "updated_at_ci": "2026-12-31T17:16:00Z",
+      "main_checks_duration_s": 141,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0,
+      "approved_count": 1,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "Serafym-lab",
+          "submitted_at": "2026-12-31T12:19:40Z",
+          "commit_id": "b179c4faabf6ccc17e63481a3a4ef3c865feddfa"
+        }
+      ]
+    },
+    {
+      "pr": 1576,
+      "author": "cl4uneck",
+      "session_id": "2026-12-31_cl4uneck_M4_0c65e1",
+      "head_sha": "69715c032fa5ff040886f2b5bae78cbce69f1b5a",
+      "merge_sha": "45644d59dba7f53d8b38fb2c4b274e73e4030e77",
+      "merged_at": "2026-12-31T17:13:28Z",
+      "main_checks_run_id": 53006307783,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T17:13:30Z",
+      "updated_at_ci": "2026-12-31T17:14:58Z",
+      "main_checks_duration_s": 88,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0,
+      "approved_count": 1,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "Serafym-lab",
+          "submitted_at": "2026-12-31T12:19:06Z",
+          "commit_id": "69715c032fa5ff040886f2b5bae78cbce69f1b5a"
+        }
+      ]
+    },
+    {
+      "pr": 1462,
+      "author": "Serafym-lab",
+      "session_id": "2026-12-31_Serafym-lab_M3_e10794",
+      "head_sha": "bd55ccd59627366801be8dfc1b8073d84d7e239a",
+      "merge_sha": "1beb12581df19eb27ad11ba80da03f638e38bc9e",
+      "merged_at": "2026-12-31T13:56:51Z",
+      "main_checks_run_id": 52977196535,
+      "main_checks_conclusion": "success",
+      "created_at_ci": "2026-12-31T13:56:54Z",
+      "updated_at_ci": "2026-12-31T13:58:43Z",
+      "main_checks_duration_s": 109,
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 5,
+      "approved_count": 2,
+      "false_done": false,
+      "reviews": [
+        {
+          "state": "APPROVED",
+          "author": "o-e-lytvynskyi",
+          "submitted_at": "2026-12-16T21:25:15Z",
+          "commit_id": "ffa04fd713e3cee88cf33f72065a816282dda1fa"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-22T16:10:16Z",
+          "commit_id": "ffa04fd713e3cee88cf33f72065a816282dda1fa"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-23T22:02:15Z",
+          "commit_id": "c414eb7ddfa892c20b0e37e283aa4c5655a940af"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-29T21:53:46Z",
+          "commit_id": "c414eb7ddfa892c20b0e37e283aa4c5655a940af"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-30T15:52:44Z",
+          "commit_id": "319aa214093802870e30198c871b00e21a6816ee"
+        },
+        {
+          "state": "CHANGES_REQUESTED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T12:25:21Z",
+          "commit_id": "a0b752ef124ce78819f79b51a4fed6145db3e8f3"
+        },
+        {
+          "state": "APPROVED",
+          "author": "cl4uneck",
+          "submitted_at": "2026-12-31T13:55:43Z",
+          "commit_id": "bd55ccd59627366801be8dfc1b8073d84d7e239a"
+        }
+      ]
+    }
+  ],
+  "sensitivity_tasks": [
+    {
+      "pr": 1515,
+      "merge_sha": "cdd54f08516f743d9576756dc70986ae41e0c87a",
+      "main_checks_run_id": 52630618059,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 2
+    },
+    {
+      "pr": 1508,
+      "merge_sha": "8127de61ce0f7fb7f01e3cf440bc64d45ac654ed",
+      "main_checks_run_id": 52532853393,
+      "main_checks_conclusion": "success",
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 0
+    },
+    {
+      "pr": 1523,
+      "merge_sha": "2891531a1b31c8c5cc1e6e09eb11779a4bfd0c64",
+      "main_checks_run_id": 52299266737,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 3
+    },
+    {
+      "pr": 1510,
+      "merge_sha": "39813a11823b7fbcb9b15b5db1d47f5aa1d4eb14",
+      "main_checks_run_id": 52184441142,
+      "main_checks_conclusion": "success",
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 4
+    },
+    {
+      "pr": 1509,
+      "merge_sha": "3cdad17d488f767223a7ae2380ecd250105339fb",
+      "main_checks_run_id": 52176218383,
+      "main_checks_conclusion": "success",
+      "first_review_state": "APPROVED",
+      "changes_requested_count": 2
+    },
+    {
+      "pr": 1519,
+      "merge_sha": "f6a0c4e393bff1552db13f90f36e0f7aa71a3a19",
+      "main_checks_run_id": 52037606873,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 1
+    },
+    {
+      "pr": 1512,
+      "merge_sha": "1aee7f0984164b876685202f0fd5bb98ca4e2edb",
+      "main_checks_run_id": 52030992420,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 1
+    },
+    {
+      "pr": 1477,
+      "merge_sha": "52b958701217a873f98296f6dc7eaa46247922bf",
+      "main_checks_run_id": 52017501142,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 5
+    },
+    {
+      "pr": 1487,
+      "merge_sha": "41d3f3f5c75b1b47bb6f939ab20da354717a9ace",
+      "main_checks_run_id": 52017475835,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 6
+    },
+    {
+      "pr": 1475,
+      "merge_sha": "5f7fd4c6de411593f2328605b2ea22eda8c08af7",
+      "main_checks_run_id": 52007215052,
+      "main_checks_conclusion": "success",
+      "first_review_state": "CHANGES_REQUESTED",
+      "changes_requested_count": 4
+    }
+  ],
+  "harness_state": {
+    "method": "Case-insensitive filenames, occurrences by source and PR, unique PR union. No linked H0 manifest does not imply no local execution.",
+    "merged_first_parent_50": {
+      "prs": [1579, 1582, 1581, 1537, 1578, 1464, 1536, 1575, 1576, 1462, 1515, 1508, 1523, 1510, 1509, 1519, 1512, 1477, 1487, 1475, 1481, 1413, 1476, 1412, 1494, 1485, 1488, 1506, 1474, 1507, 1496, 1504, 1503, 1505, 1501, 1500, 1499, 1498, 1493, 1245, 1429, 1483, 1484, 1430, 1491, 1490, 1441, 1440, 1438, 1437],
+      "total": 50,
+      "mentions": {
+        "run_gate.py": {"body": {"1413": 1, "1412": 4}, "reviews": {"1412": 1}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": [1412, 1413]},
+        "stop_gate.py": {"body": {"1413": 1, "1412": 1}, "reviews": {"1413": 4}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": [1412, 1413]},
+        "manifest.json": {"body": {}, "reviews": {}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": []}
+      },
+      "linked_h0_manifest_prs": [],
+      "newest_merged_at": "2026-12-31T21:44:58Z",
+      "oldest_merged_at": "2026-12-17T08:27:08Z"
+    },
+    "open_or_merged_created_desc_50_before_pr_update": {
+      "prs": [1596, 1595, 1594, 1593, 1592, 1582, 1581, 1580, 1579, 1578, 1577, 1576, 1575, 1537, 1536, 1535, 1534, 1524, 1523, 1522, 1521, 1520, 1519, 1518, 1517, 1516, 1515, 1514, 1513, 1512, 1511, 1510, 1509, 1508, 1507, 1506, 1505, 1504, 1503, 1501, 1500, 1499, 1498, 1496, 1494, 1493, 1491, 1490, 1488, 1487],
+      "total": 50,
+      "mentions": {
+        "run_gate.py": {"body": {"1593": 3}, "reviews": {"1593": 1}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": [1593]},
+        "stop_gate.py": {"body": {"1593": 6}, "reviews": {"1593": 1}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": [1593]},
+        "manifest.json": {"body": {"1593": 1}, "reviews": {}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": [1593]}
+      },
+      "linked_h0_manifest_prs": [],
+      "newest_created_at": "2027-01-01T00:52:22Z",
+      "oldest_created_at": "2026-12-17T02:48:19Z",
+      "open": 17,
+      "merged": 33
+    },
+    "fixture_test_pr": 1412,
+    "required_results_test_pr": 1413,
+    "primary_10": {
+      "prs": [1579, 1582, 1581, 1537, 1578, 1464, 1536, 1575, 1576, 1462],
+      "total": 10,
+      "mentions": {
+        "run_gate.py": {"body": {}, "reviews": {}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": []},
+        "stop_gate.py": {"body": {}, "reviews": {}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": []},
+        "manifest.json": {"body": {}, "reviews": {}, "issue_comments": {}, "inline_comments": {}, "distinct_prs": []}
+      },
+      "linked_h0_manifest_prs": []
+    }
+  }
+}
