@@ -74,6 +74,7 @@ class LintUxmlTests(unittest.TestCase):
         self.write("loc/ui.csv",
                    'key,context,max_chars,en,ru,origin_en,origin_ru,status\n'
                    'ui.menu.play,"with comma,\nand newline",12,Play,Play,human,human,draft\n')
+        self.write("loc/actions.json", '{"actions": ["interact"]}\n')
         self.write("loc/glossary.csv", "key\nui.menu.term\n")
         self.write("loc/ui.pseudo.csv", "key\nui.menu.pseudo\n")
         uxml = self.write("screen.uxml", """<UXML>
@@ -132,3 +133,25 @@ class LintUxmlTests(unittest.TestCase):
         report = self.run_lint(uxml, 1)
         self.assertEqual(report["counts"]["invalid_uxml"], 1)
         self.assertEqual(report["findings"][0]["line"], 3)
+
+    def test_unknown_input_action_is_rejected(self):
+        self.write("loc/ui.csv", "key,en,ru\nui.menu.play,Play,Играть\n")
+        self.write("loc/actions.json", '{"actions": ["interact"]}\n')
+        uxml = self.write("screen.uxml", '<UXML><Label text="{input:nonexistent_action_xyz}" /></UXML>\n')
+        report = self.run_lint(uxml, 1, "--loc", self.root / "loc")
+        self.assertEqual(report["counts"]["hardcoded_text"], 1)
+        self.assertEqual(report["findings"][0]["line"], 1)
+
+    def test_valid_input_action_passes(self):
+        self.write("loc/ui.csv", "key,en,ru\nui.menu.play,Play,Играть\n")
+        self.write("loc/actions.json", '{"actions": ["interact"]}\n')
+        uxml = self.write("screen.uxml", '<UXML><Label text="{input:interact}" /></UXML>\n')
+        report = self.run_lint(uxml, 0, "--loc", self.root / "loc")
+        self.assertEqual(report["findings"], [])
+
+    def test_missing_actions_json_is_input_error(self):
+        self.write("loc/ui.csv", "key,en,ru\nui.menu.play,Play,Играть\n")
+        uxml = self.write("screen.uxml", '<UXML><Label text="{input:interact}" /></UXML>\n')
+        report = self.run_lint(uxml, 2, "--loc", self.root / "loc")
+        self.assertEqual(report["counts"]["input_error"], 1)
+        self.assertIn("actions.json", report["findings"][0]["message"])

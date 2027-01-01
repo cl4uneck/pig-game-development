@@ -7,7 +7,7 @@
   "applies_to": [
     "content/loc/**",
     "content/narrative/**",
-    "content/glossary.csv"
+    "content/loc/glossary.csv"
   ],
   "sources": [
     "readiness-review.md 6а «Локализация», «Сюжет и тексты»",
@@ -46,7 +46,7 @@
     {
       "id": "narrative.lint_event",
       "title": "События content/narrative/<id>.event.json по общей схеме content/schemas/event.schema.json: id по стадии, длина катсцены по формату, кулдаун у случайных, улики только S/E/D, humorSource; ключи строк есть в таблицах; уникальные id и имя файла",
-      "impl": "planned",
+      "impl": "ready",
       "lane": "content",
       "red_test": "tools/tests/cases.json: lint_event red (tools/narrative/examples-red)",
       "inputs": {
@@ -59,7 +59,17 @@
       "evidence": [
         "lint_event.json"
       ],
-      "planned_in": "Перенос или реализация инструмента в pig-game-development"
+      "cmd": [
+        "{tools_python}",
+        "{tools}/narrative/lint_event.py",
+        "{repo}/content/narrative",
+        "--schema",
+        "{repo}/content/schemas/event.schema.json",
+        "--strings",
+        "{repo}/content/loc",
+        "--report",
+        "{evidence}/lint_event.json"
+      ]
     },
     {
       "id": "loc.hardcoded_scan",
@@ -84,9 +94,17 @@
     {
       "id": "loc.glyphs",
       "title": "check_font.py: все символы en/ru/псевдо есть в шрифте",
-      "impl": "planned",
+      "impl": "ready",
       "lane": "any",
-      "planned_in": "M2 2.19"
+      "red_test": "tools/loc/test_check_font.py",
+      "cmd": [
+        "{python}",
+        "{tools}/loc/check_font.py",
+        "{repo}/assets/fonts/ofl/SourceSans3-Regular.ttf",
+        "{repo}/content/loc",
+        "--pseudo",
+        "--json"
+      ]
     },
     {
       "id": "loc.fact_lint",
