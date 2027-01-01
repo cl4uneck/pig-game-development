@@ -348,6 +348,27 @@ class TestInitWorktree(unittest.TestCase):
     def test_relative_worktrees_dir_env(self):
         self._check_relative(True)
 
+    def test_validator_rejects_extra_secrets_and_camel_case_fields(self):
+        from session_log_validator import validate_log
+        data = json.loads(self.finished("sec").read_bytes())
+        path = "logs/sessions/" + data["session_id"] + ".json"
+        bad_notes = [
+            "sk-" + "svcacct-" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789012345",
+            "xox" + "b-" + "1234567890-1234567890-abcdefghijklmnopqrstuvwx",
+            "AIza" + "SyD-1234567890abcdef1234567890abcdef",
+            "ssh://admin:" + "s3cr3tp4ss@internal.example.com/repo",
+            "postgres://user:" + "pass123@db.internal:5432/app",
+            "<Developer" + 'Data Value="AAAA"/>',
+            "<License " + "id='Terminal'>",
+            '"Connect' + 'Cache" { "foo" "bar" }',
+        ]
+        for note in bad_notes:
+            with self.subTest(note=note[:20]), self.assertRaises(ValueError):
+                validate_log(path, json.dumps({**data, "notes": note}).encode())
+        for key in ("authToken", "accessToken", "passwordHash", "private_key", "session_cookie"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_log(path, json.dumps({**data, key: "synthetic"}).encode())
+
 
 if __name__ == "__main__":
     unittest.main()
