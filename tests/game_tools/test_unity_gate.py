@@ -1219,6 +1219,38 @@ class GateFlowTest(GateCase):
         self.assertTrue(any(f["severity"] == "warning" for f in unity_gate.findings_from(record)))
 
 
+class GateFailureTest(GateCase):
+    def test_preflight_failure_fails_check(self):
+        record = {"status": "fail", "steps": [], "blocked": "invalid Unity status"}
+        findings = unity_gate.findings_from(record)
+        with mock.patch.object(unity_gate, "run", return_value=findings), redirect_stdout(io.StringIO()):
+            code = check_runner.main(["--only", "unity-gate", "--repo", str(self.repo)])
+        self.assertEqual(code, 1)
+        self.assertTrue(any(f["severity"] == "error" and record["blocked"] in f["message"] for f in findings))
+
+    def test_missing_editor_version_fails_preflight(self):
+        (self.project / "ProjectSettings" / "ProjectVersion.txt").write_text(
+            "m_EditorVersionWithRevision: 6000.3.30f1", encoding="utf-8")
+        record = self.gate().run()
+        self.assertEqual((record["status"], record["steps"]), ("fail", []))
+        self.assertIn("m_EditorVersion", record["blocked"])
+
+    def test_timeout_preserves_partial_streams(self):
+        timeout = subprocess.TimeoutExpired(["unity"], 1, output=b"out\xff", stderr="ошибка".encode())
+        with mock.patch.object(subprocess, "run", side_effect=timeout):
+            result = unity_gate.make_cli("unity")([], 1)
+        self.assertEqual(result.error_code, "GATE_OUTER_TIMEOUT")
+        self.assertIn("out\ufffd", result.output)
+        self.assertIn("ошибка", result.output)
+
+    def test_slot_release_error_still_writes_report(self):
+        with mock.patch.object(self.slot, "release", side_effect=OSError("busy")):
+            record = self.gate().run()
+        self.assertEqual(self.gate_json(), record)
+        self.assertEqual(record["status"], "fail")
+        self.assertIn("release", record["blocked"])
+
+
 class BlockedTest(GateCase):
     def test_cli_missing_is_blocked_not_skipped(self):
         with mock.patch.object(unity_gate.shutil, "which", return_value=None), redirect_stdout(io.StringIO()):

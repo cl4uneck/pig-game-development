@@ -549,6 +549,32 @@ class T3UsageTests(unittest.TestCase):
         self.assertEqual((stats["input"], stats["cached"], stats["output"]), (230, 130, 22))
         self.assertNotIn("never export", json.dumps(doc))
 
+    def test_null_usage_json_does_not_crash(self):
+        self.turn("valid-turn")
+        fake_row = {
+            "provider_turn_id": "null-usage-main",
+            "thread_id": "main",
+            "driver": "codex",
+            "instance": "codex",
+            "session": self.session,
+            "turn": "null-usage",
+            "status": "completed",
+            "started_at": "2026-12-10T23:59:00Z",
+            "completed_at": "2026-12-10T23:59:10Z",
+            "model": "gpt-6.3-astra",
+            "usage": "null",
+        }
+        def fake_turns(_data_dir, _workspace, diagnostics=None):
+            if diagnostics is not None:
+                diagnostics.update(total_projects=1, matched_projects=1, matched_by=["git_remote"])
+            return [fake_row]
+
+        self.db.commit()
+        with patch.object(usage, "project_turns", side_effect=fake_turns):
+            doc = usage.collect(self.root, self.ws, "test", homes=[self.root])
+        stats = usage.summarize(doc, allow_empty=True)
+        self.assertEqual(stats["unmeasured_turns"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
