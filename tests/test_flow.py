@@ -6,7 +6,7 @@ import importlib.util
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tempfile
@@ -135,7 +135,10 @@ class AdapterTests(unittest.TestCase):
         orig_path = flow.Path
 
         def make_path_cls(symlink_paths):
-            class MockPath(type(Path())):
+            class MockPath(PurePosixPath):
+                def absolute(self):
+                    return self
+
                 def is_symlink(self):
                     return str(self) in symlink_paths
 
@@ -150,8 +153,8 @@ class AdapterTests(unittest.TestCase):
         with patch.object(flow.sys, "platform", "darwin"), \
                 patch.object(flow.os.path, "realpath", side_effect=fake_realpath), \
                 patch.object(flow, "Path", make_path_cls({"/tmp", "/var"})):
-            self.assertEqual(flow.checked_path("/tmp/flow_mock/req.json"), orig_path("/tmp/flow_mock/req.json"))
-            self.assertEqual(flow.checked_path("/var/tmp/flow_mock/req.json"), orig_path("/var/tmp/flow_mock/req.json"))
+            self.assertEqual(flow.checked_path("/tmp/flow_mock/req.json"), PurePosixPath("/tmp/flow_mock/req.json"))
+            self.assertEqual(flow.checked_path("/var/tmp/flow_mock/req.json"), PurePosixPath("/var/tmp/flow_mock/req.json"))
 
         with patch.object(flow.sys, "platform", "darwin"), \
                 patch.object(flow.os.path, "realpath", side_effect=lambda v: "/other/tmp" if v == "/tmp" else v), \

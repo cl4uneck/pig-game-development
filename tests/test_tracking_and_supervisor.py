@@ -795,9 +795,10 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self._write_session("s1", "alice", [{"task_id": "T-1", "status": "done", "runs": []}])
         readme = self.tmp / "README.md"
         os.chmod(readme, 0o644)
+        before_mode = readme.stat().st_mode & 0o777
         summary, _ = supervisor_sync.aggregate(self.tmp)
         supervisor_sync.write_updates(self.tmp, summary)
-        self.assertEqual(oct(readme.stat().st_mode & 0o777), oct(0o644))
+        self.assertEqual(oct(readme.stat().st_mode & 0o777), oct(before_mode))
 
 
 if __name__ == "__main__":
