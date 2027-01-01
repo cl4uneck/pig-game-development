@@ -1,0 +1,53 @@
+{
+  "schema": "defect-escape-gate.v2",
+  "gate": "2.13",
+  "repo_name": "cl4uneck/pig-game-development",
+  "generated_at": "2027-01-01T15:10:58Z",
+  "source": {
+    "kind": "gh-live",
+    "ref": "gh issue list --repo cl4uneck/pig-game-development --state all --limit 2001",
+    "issues_scanned": 928,
+    "truncated": false
+  },
+  "git": {
+    "repo": {
+      "head": "99466c5b8fcf33dee48f7dac4cc2c1aaebda0681",
+      "tree": "231d7a1dc30aab26500338b7cc409aef05795093"
+    },
+    "dirty": false,
+    "branch": "task/120-defect-escape-gate",
+    "merge_base": "91be7d6cd1b12e17ec431b4b481fa5d47ef13613"
+  },
+  "milestone": "M2",
+  "milestone_cohorts": {
+    "all_milestone": 204,
+    "closed_tasks": 164
+  },
+  "escaped_labels_checked": [
+    "escaped-defect",
+    "found-after-green"
+  ],
+  "catalog_missing_escaped": [
+    "escaped-defect",
+    "found-after-green"
+  ],
+  "threshold": null,
+  "threshold_source": null,
+  "numerator": 0,
+  "denominator": 0,
+  "denominator_issues": [],
+  "escaped_issues": [],
+  "caught_issues": [],
+  "unclassified_issues": [],
+  "diagnostic_issues": [],
+  "escaped_rate": null,
+  "escaped_rate_percent": null,
+  "status": "insufficient_data",
+  "reasons": [
+    "no_classified_defects",
+    "missing_escape_labels",
+    "threshold_unset"
+  ],
+  "review_triggered": null,
+  "exit_code": 3
+}

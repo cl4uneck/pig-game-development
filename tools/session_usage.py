@@ -137,9 +137,12 @@ def compact_snapshot(doc, *, monthly=True, keep_recent_days=0):
                                             day=row["day"], through=row["day"]))
         total["day"] = min(total["day"], row["day"])
         total["through"] = max(total["through"], usage.row_end(row))
-        for field in (*usage.FIELDS, "opencode_log"):
+        for field in (*usage.FIELDS, *usage.EXTRA_FIELDS, "opencode_log"):
             if field in row:
                 total[field] = total.get(field, 0) + row[field]
+    for total in groups.values():
+        if "unmeasured_turns" in total:
+            total["unmeasured_turns"] = max(0, total["turns"] - total["complete"] - total["partial"])
     return dict(doc, daily=list(groups.values()) + kept)
 
 
@@ -158,7 +161,8 @@ def validate_snapshot(data):
             raise ValueError
         if item["since"] is not None:
             start = utc(item["since"]).date().isoformat()
-            if any(row["day"] < start for row in usage.report_rows(doc)):
+            if (any(row["day"] < start for row in usage.report_rows(doc))
+                    or any(row["date"] < start for row in doc.get("daily_time", []))):
                 raise ValueError
         raw = session_json(item, compact=True)
         if len(raw.encode()) > MAX_SNAPSHOT or SECRET.search(raw):
@@ -174,7 +178,7 @@ def exceeds_limits(data, compact):
             or len(session_json(data["t3"], compact=compact).encode()) > MAX_SNAPSHOT)
 
 
-def record(root, data, *, finish=False, compact=False):
+def record(root, data, *, finish=False, compact=False, include_history=False):
     """Collect locally; failures remain in the session for a retry."""
     try:
         status, source = bind(root, data["contributor"])
@@ -184,6 +188,8 @@ def record(root, data, *, finish=False, compact=False):
         data["t3"] = {"status": status}
         if source and finish:
             directory, workspace, since = source
+            if include_history:  # One explicit sync only. Do not widen the saved enrollment.
+                since = None
             doc = usage.collect(directory, workspace, data["contributor"], since=since)
             data["t3"] = {"status": "collected", "since": since, "snapshot": doc}
             oversized = exceeds_limits(data, compact)
@@ -215,7 +221,8 @@ def reports(root, records=None):
             raise ValueError("Unknown T3 snapshot contributor")
         total = usage.summarize(doc, allow_empty=True)
         key = handle, doc.get("machine", "unknown")
-        rank = (total["turns"], total["complete"], total["partial"], total["input"] + total["output"], stamp)
+        rank = (total["turns"], total["complete"], total["partial"], total["input"] + total["output"],
+                bool(doc.get("daily_time")), stamp)
         if key not in chosen or rank >= chosen[key][0]:
             chosen[key] = rank, doc
 
@@ -247,7 +254,7 @@ def main():
     parser.add_argument("command", choices=["enroll"])
     parser.add_argument("--contributor", required=True)
     parser.add_argument("--data-dir", type=Path)
-    parser.add_argument("--include-project-history", action="store_true")
+    parser.add_argument("--include-project-history", "--include-history", action="store_true")
     args = parser.parse_args()
     status, source = bind(ROOT, args.contributor, data_dir=args.data_dir, history=args.include_project_history)
     print(json.dumps(dict(status=status, since=source[2] if source else None)))
