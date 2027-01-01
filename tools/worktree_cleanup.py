@@ -602,15 +602,27 @@ class Cleaner:
         rc, out, _ = git(common_dir, "worktree", "list", "--porcelain")
         if rc != 0:
             return None
+        try:
+            target = path.resolve()
+        except OSError:
+            return None
+        matches: list[dict] = []
         blocks = [b for b in out.split("\n\n") if b.strip()]
         for b in blocks:
             lines = b.splitlines()
             if not lines or not lines[0].startswith("worktree "):
                 continue
-            if _same_path(Path(lines[0][9:]).resolve(), path.resolve()):
-                return {"locked": any(l.startswith("locked") for l in lines),
-                        "prunable": any(l.startswith("prunable") for l in lines)}
-        return {}
+            try:
+                entry_path = Path(lines[0][9:]).resolve()
+                same = os.path.samefile(entry_path, target)
+            except OSError:
+                return None
+            if same:
+                matches.append({"locked": any(l.startswith("locked") for l in lines),
+                                "prunable": any(l.startswith("prunable") for l in lines)})
+        if len(matches) > 1:
+            return None
+        return matches[0] if matches else {}
 
     # --- проверки
     def _local_checks(self, v: Verdict, path: Path) -> str | None:
@@ -752,17 +764,31 @@ class Cleaner:
         if path.is_symlink():
             v.block("каталог — символическая ссылка: не удаляется")
             return
-        real = path.resolve()
+        try:
+            real = path.resolve()
+        except OSError as exc:
+            v.block(f"не удалось раскрыть путь worktree: {exc}")
+            return
         if real.name != path.name and PROTECTED_NAME_RE.search(real.name):
             v.block("путь ведёт в защищённый каталог (`*-evidence`/`dev-logs-*`)")
-        if self.base is not None and not _same_path(real.parent, self.base):
-            v.block("путь вне каталога worktree после раскрытия ссылок")
+        if self.base is not None:
+            try:
+                same_base = os.path.samefile(real.parent, self.base)
+            except OSError:
+                same_base = False
+            if not same_base:
+                v.block("путь вне каталога worktree после раскрытия ссылок")
         if self.library_only:
             game, lib = path / "game", path / LIBRARY_REL
             if game.is_symlink() or lib.is_symlink():
                 v.block("game или game/Library — символическая ссылка: не удаляется")
-            elif lib.exists() and not _same_path(lib.resolve(), real / LIBRARY_REL):
-                v.block("game/Library раскрывается вне worktree")
+            elif lib.exists():
+                try:
+                    same_lib = os.path.samefile(lib.resolve(), real / LIBRARY_REL)
+                except OSError:
+                    same_lib = False
+                if not same_lib:
+                    v.block("game/Library раскрывается вне worktree")
 
     def evaluate(self, path: Path, fresh: bool = False, with_size: bool = True) -> Verdict:
         path = Path(path)
