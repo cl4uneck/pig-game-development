@@ -18,6 +18,8 @@ namespace Sim.Core.Snapshot
         {
             public PigSnapshot Pig;
             public long? ConfirmedInputTick;
+            // Runtime only. Applying a snapshot invalidates all bindings through ApplyGeneration.
+            public ulong OwnershipGeneration;
 
             public PigEntry(PigSnapshot pig) => Pig = pig;
         }
@@ -66,14 +68,18 @@ namespace Sim.Core.Snapshot
             _pigs.Add(pig.Id, new PigEntry(pig));
         }
 
-        public bool TryGetPig(int pigId, out PigSnapshot pig)
+        public bool TryGetPig(int pigId, out PigSnapshot pig) => TryGetPig(pigId, out pig, out _);
+
+        internal bool TryGetPig(int pigId, out PigSnapshot pig, out ulong ownershipGeneration)
         {
             if (_pigs.TryGetValue(pigId, out var entry))
             {
                 pig = entry.Pig;
+                ownershipGeneration = entry.OwnershipGeneration;
                 return true;
             }
             pig = default;
+            ownershipGeneration = 0;
             return false;
         }
 
@@ -90,6 +96,7 @@ namespace Sim.Core.Snapshot
         public void ChangeController(int pigId, ulong controllerPeerId)
         {
             var entry = Get(pigId);
+            if (entry.Pig.ControllerPeerId != controllerPeerId) entry.OwnershipGeneration++;
             entry.Pig = new PigSnapshot(pigId, entry.Pig.Position, entry.Pig.Velocity, controllerPeerId);
             entry.ConfirmedInputTick = null;
         }
