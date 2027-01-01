@@ -38,6 +38,7 @@ def _build_runner() -> None:
         capture_output=True,
         text=True,
         timeout=120,
+        encoding="utf-8", errors="replace",
     )
     if proc.returncode != 0:
         raise RuntimeError(f"dotnet build failed:\n{proc.stdout}\n{proc.stderr}")
@@ -119,6 +120,7 @@ class CorpusRunnerTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(cov_proc.returncode, 0, cov_proc.stderr)
         cov = json.loads(cov_proc.stdout)
@@ -179,6 +181,7 @@ class CorpusRunnerTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(an_proc.returncode, 0, an_proc.stderr)
         analysis = json.loads(an_proc.stdout)
@@ -248,6 +251,7 @@ class CorpusRunnerTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(an_proc.returncode, 0, an_proc.stderr)
         report = json.loads(an_proc.stdout)
@@ -338,6 +342,7 @@ class CorpusRunnerTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(cov_proc.returncode, 1)
         cov = json.loads(cov_proc.stdout)

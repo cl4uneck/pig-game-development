@@ -30,6 +30,7 @@ class LockedStringsTest(unittest.TestCase):
             run = subprocess.run(
                 [sys.executable, "-X", "utf8", CHECK, "current", "--baseline", "baseline", "--strict"],
                 cwd=tmp, capture_output=True, encoding="utf-8",
+                timeout=60,
             )
         self.assertEqual(run.returncode, expected_exit, run.stdout + run.stderr)
         report = json.loads(run.stdout)

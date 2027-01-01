@@ -47,7 +47,7 @@ class FakeFlow:
 
 
 def g(cwd, *args):
-    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True)
+    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
 
 
 class Base(unittest.TestCase):
@@ -89,7 +89,7 @@ class Base(unittest.TestCase):
         (path / f"f{n}.txt").write_text("work\n", encoding="utf-8")
         g(path, "add", "-A")
         g(path, "commit", "-m", f"work {n}")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         if merged:
             g(self.repo, "merge", "--ff-only", branch)
             g(self.repo, "push", "origin", "main")
@@ -101,7 +101,7 @@ class Base(unittest.TestCase):
         if pr == "squash":  # результат слияния: отдельный коммит в origin/main, HEAD ветки в main не входит
             g(self.repo, "commit", "--allow-empty", "-m", f"squash {n}")
             g(self.repo, "push", "origin", "main")
-            merge_oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+            merge_oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         done = {"state": "MERGED", "mergedAt": "t", "headRefOid": head, "baseRefName": "main",
                 "isCrossRepository": False, "mergeCommit": {"oid": merge_oid}}
         pulls = {"merge": [done], "squash": [done],
@@ -774,7 +774,7 @@ class TestApply(Base):
         self.assertFalse(path.exists())
         self.assertGreaterEqual(res[0].freed_bytes, 4096)
         # ветка не трогается
-        out = subprocess.run(["git", "branch", "--list", "task/1401-x"], cwd=self.repo, capture_output=True, text=True).stdout
+        out = subprocess.run(["git", "branch", "--list", "task/1401-x"], cwd=self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout
         self.assertIn("task/1401-x", out)
 
     def test_apply_skips_blocked_and_keeps_data(self):

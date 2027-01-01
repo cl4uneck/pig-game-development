@@ -17,7 +17,7 @@ class Asset3dGateTests(unittest.TestCase):
         root = Path(temp.name)
         self.repo = root / "repo"
         self.repo.mkdir()
-        subprocess.run(["git", "init", "--quiet"], cwd=self.repo, check=True)
+        subprocess.run(["git", "init", "--quiet"], cwd=self.repo, check=True, timeout=60)
         (self.repo / ".git/info/exclude").write_text(".evidence/\n", encoding="utf-8")
         self.dod_dir = root / "dod"
         self.dod_dir.mkdir()

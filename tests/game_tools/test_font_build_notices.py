@@ -52,6 +52,7 @@ class FontBuildNoticesTest(unittest.TestCase):
             [sys.executable, "-B", str(CLI), "--manifest", "manifest.json", "--licenses", "licenses.json",
              "--asset-notices", "assets.md", "--output-dir", "build"],
             cwd=self.root, capture_output=True, check=False,
+            timeout=60,
         )
         self.assertEqual(result.returncode, int(error is not None), result.stderr or result.stdout)
         report = json.loads(result.stdout)

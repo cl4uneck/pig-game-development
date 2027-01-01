@@ -51,7 +51,7 @@ class NestedReferencesTest(unittest.TestCase):
                 output.unlink(missing_ok=True)
                 run = subprocess.run(
                     [sys.executable, "-X", "utf8", IMPORT, "--content", content, "--out", output],
-                    cwd=root, capture_output=True, encoding="utf-8")
+                    cwd=root, capture_output=True, encoding="utf-8", timeout=60)
                 self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
                 return json.loads(run.stdout)
 

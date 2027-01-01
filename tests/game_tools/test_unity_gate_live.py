@@ -33,12 +33,12 @@ DATA_PATHS = ("assets/source/pig/clips.json", "content/deathclips/crush.none.jso
 
 def head() -> str:
     return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                          check=True).stdout.strip()
+                          check=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
 
 def git(repo: Path, *args: str, env: dict | None = None) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          encoding="utf-8", check=True, env=env).stdout.strip()
+                          encoding="utf-8", check=True, env=env, timeout=60).stdout.strip()
 
 
 def export_project(target: Path, sha: str, *, hydrate: bool = False) -> Path:
@@ -61,7 +61,7 @@ def export_project(target: Path, sha: str, *, hydrate: bool = False) -> Path:
         env.pop("GIT_LFS_SKIP_SMUDGE", None)
     git(target, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "read-tree", "-mu", "HEAD", env=env)
     for path in DATA_PATHS:
-        blob = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{path}"], capture_output=True, check=True).stdout
+        blob = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{path}"], capture_output=True, check=True, timeout=60).stdout
         if (target / path).read_bytes() != blob:
             raise RuntimeError(f"export dependency differs from source: {path}")
     lfs = json.loads(git(ROOT, "lfs", "ls-files", "--json", sha))["files"]
@@ -73,7 +73,7 @@ def export_project(target: Path, sha: str, *, hydrate: bool = False) -> Path:
                 valid = hashlib.sha256(content).hexdigest() == item["oid"]
             else:
                 pointer = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{name}"],
-                                         capture_output=True, check=True).stdout
+                                         capture_output=True, check=True, timeout=60).stdout
                 valid = content == pointer
             if not valid:
                 raise RuntimeError(f"missing or incorrect LFS content: {name}")
@@ -85,14 +85,14 @@ def export_project(target: Path, sha: str, *, hydrate: bool = False) -> Path:
 def fixture_blobs(case: str, sha: str) -> dict[str, bytes]:
     prefix = f"tests/game_tools/fixtures/unity_gate/{case}/"
     paths = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", "-z", sha, "--", prefix],
-                           capture_output=True, check=True).stdout.split(b"\0")
+                           capture_output=True, check=True, timeout=60).stdout.split(b"\0")
     blobs = {}
     for raw in filter(None, paths):
         path = raw.decode("utf-8")
         if not path.startswith(prefix):
             raise RuntimeError("fixture path outside expected tree")
         blobs[path[len(prefix):]] = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{path}"],
-                                                   capture_output=True, check=True).stdout
+                                                   capture_output=True, check=True, timeout=60).stdout
     if not blobs:
         raise RuntimeError("fixture is missing from source commit")
     return blobs
@@ -148,7 +148,7 @@ class ExportProvenanceTest(unittest.TestCase):
                 project = export_project(repo, sha)
                 self.assertEqual(git(repo, "status", "--porcelain", "--untracked-files=all"), "")
                 blob = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:game/ProjectSettings/ProjectVersion.txt"],
-                                      capture_output=True, check=True).stdout
+                                      capture_output=True, check=True, timeout=60).stdout
                 self.assertEqual((project / "ProjectSettings/ProjectVersion.txt").read_bytes(), blob)
                 blobs = fixture_blobs(case, sha)
                 install_fixture(project, blobs)
@@ -187,7 +187,7 @@ class LiveRedGateTest(unittest.TestCase):
                 proc = subprocess.run([sys.executable, "-B", str(GATE), "--repo", str(copy), "--project", str(project),
                                        "--steps", steps, "--report-dir", str(report_dir),
                                        *(["--red-fixture"] if case == "failing_editmode" else [])],
-                                      capture_output=True, text=True, timeout=3600)
+                                      capture_output=True, text=True, timeout=3600, encoding="utf-8", errors="replace")
             finally:
                 verify_runner(sha)
             evidence["gate_exit_code"] = proc.returncode

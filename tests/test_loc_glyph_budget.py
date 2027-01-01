@@ -26,6 +26,7 @@ class GlyphBudgetTest(unittest.TestCase):
                 [sys.executable, "-X", "utf8", CHECK, "ui.csv", "--actions", "actions.json",
                  "--ph-len", str(ph_len)],
                 cwd=root, capture_output=True, encoding="utf-8",
+                timeout=60,
             )
         self.assertEqual(run.returncode, expected_exit, run.stdout + run.stderr)
         report = json.loads(run.stdout)

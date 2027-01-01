@@ -48,7 +48,7 @@ def make_repo(tmp, name, branch, remote=None, env=None):
     path = Path(tmp) / name
     path.mkdir()
     run = lambda *a: subprocess.run(["git", *a], cwd=path, env=env, check=True,  # noqa: E731
-                                    capture_output=True, encoding="utf-8")
+                                    capture_output=True, encoding="utf-8", timeout=60)
     run("init", "-q", "-b", branch)
     (path / "README").write_text("x\n", encoding="utf-8")
     run("add", "README")
@@ -64,7 +64,7 @@ class PrePushHookTest(unittest.TestCase):
         self.env = git_env(self.tmp)
         self.remote = Path(self.tmp) / "remote.git"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "trunk", str(self.remote)],
-                       env=self.env, check=True)
+                       env=self.env, check=True, timeout=60)
         self.work = make_repo(self.tmp, "work", "main", self.remote, self.env)
         self.git("config", "core.hooksPath", str(HOOKS_DIR))
 
@@ -73,11 +73,11 @@ class PrePushHookTest(unittest.TestCase):
 
     def git(self, *args, env=None):
         return subprocess.run(["git", *args], cwd=self.work, env=env or self.env,
-                              capture_output=True, encoding="utf-8")
+                              capture_output=True, encoding="utf-8", timeout=60)
 
     def remote_heads(self):
         out = subprocess.run(["git", "ls-remote", "--heads", str(self.remote)],
-                             env=self.env, capture_output=True, encoding="utf-8").stdout
+                             env=self.env, capture_output=True, encoding="utf-8", timeout=60).stdout
         return {line.split("\t")[1] for line in out.splitlines()}
 
     def assert_rejected(self, *push_args):
@@ -134,7 +134,7 @@ class PrePushHookTest(unittest.TestCase):
         def hook(new=good, old=base, remote="origin", target=url, count=1, ok=False, branch="session-logs"):
             update = f"HEAD {new} refs/heads/{branch} {old}\n" * count
             result = subprocess.run(["sh", str(HOOKS_DIR / "pre-push"), remote, target],
-                                    cwd=self.work, input=update, env=env, capture_output=True, encoding="utf-8")
+                                    cwd=self.work, input=update, env=env, capture_output=True, encoding="utf-8", timeout=60)
             self.assertEqual(result.returncode == 0, ok, result.stderr)
             if ok:
                 self.assertEqual((self.work / "lfs-input").read_text(), update)
@@ -449,11 +449,11 @@ class GuardBashTest(unittest.TestCase):
     def test_git_alias_is_resolved(self):
         env = git_env(self.tmp)
         subprocess.run(["git", "-C", str(self.feature), "config", "alias.p",
-                        "-c core.HOOKSPATH=/dev/null push origin HEAD:main"], env=env, check=True)
+                        "-c core.HOOKSPATH=/dev/null push origin HEAD:main"], env=env, check=True, timeout=60)
         subprocess.run(["git", "-C", str(self.feature), "config", "alias.sp",
-                        "!git push origin main"], env=env, check=True)
+                        "!git push origin main"], env=env, check=True, timeout=60)
         subprocess.run(["git", "-C", str(self.feature), "config", "alias.st", "status"],
-                       env=env, check=True)
+                       env=env, check=True, timeout=60)
         try:
             self.assertTrue(guard_bash.evaluate("git p", str(self.feature)))
             self.assertTrue(guard_bash.evaluate("git sp", str(self.feature)))
@@ -461,7 +461,7 @@ class GuardBashTest(unittest.TestCase):
         finally:
             for name in ("p", "sp", "st"):
                 subprocess.run(["git", "-C", str(self.feature), "config", "--unset",
-                                f"alias.{name}"], env=env)
+                                f"alias.{name}"], env=env, timeout=60)
 
     def test_script_file_is_read(self):
         script = Path(self.tmp) / "push.sh"
@@ -475,12 +475,12 @@ class GuardBashTest(unittest.TestCase):
     def test_remote_push_config_counts(self):
         env = git_env(self.tmp)
         subprocess.run(["git", "-C", str(self.feature), "config", "remote.origin.push",
-                        "HEAD:refs/heads/main"], env=env, check=True)
+                        "HEAD:refs/heads/main"], env=env, check=True, timeout=60)
         try:
             self.assertTrue(guard_bash.evaluate("git push origin", str(self.feature)))
         finally:
             subprocess.run(["git", "-C", str(self.feature), "config", "--unset",
-                            "remote.origin.push"], env=env)
+                            "remote.origin.push"], env=env, timeout=60)
         self.assertEqual(guard_bash.evaluate("git push origin", str(self.feature)), [])
 
     def test_update_ref_main_with_remote(self):
@@ -491,7 +491,7 @@ class GuardBashTest(unittest.TestCase):
     def run_hook(self, payload, env=None):
         hook_env = dict(os.environ if env is None else env, PYTHONIOENCODING="utf-8")
         return subprocess.run([sys.executable, str(GUARD)], input=payload, env=hook_env,
-                              capture_output=True, encoding="utf-8")
+                              capture_output=True, encoding="utf-8", timeout=60)
 
     def file_hook(self, tool, tool_input, env=None):
         return self.run_hook(json.dumps({"tool_name": tool, "cwd": str(REPO),
@@ -505,7 +505,7 @@ class GuardBashTest(unittest.TestCase):
         for filename in ("log_session.py", "session_log_validator.py"):
             shutil.copy(REPO / "tools" / filename, repo / "tools" / filename)
         for args in (["add", "tools"], ["commit", "-qm", "publisher"]):
-            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True, timeout=60)
         payload = json.dumps({"tool_name": "Bash", "cwd": str(repo),
                               "tool_input": {"command": "py -3 tools/log_session.py publish --session L"}})
         result = self.run_hook(payload, env)
@@ -652,7 +652,7 @@ class LauncherTest(unittest.TestCase):
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.bin),
                               "tool_input": {"command": command}})
         return subprocess.run([self.sh, self.launcher.as_posix()], input=payload, env=env,
-                              cwd=self.bin, capture_output=True, encoding="utf-8")
+                              cwd=self.bin, capture_output=True, encoding="utf-8", timeout=60)
 
     def test_falls_back_to_python(self):
         python = self.bin / "python"

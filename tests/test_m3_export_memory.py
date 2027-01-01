@@ -30,6 +30,7 @@ class ExportMemoryTests(unittest.TestCase):
         run = subprocess.run(
             [sys.executable, "-B", str(script), *args],
             capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(run.returncode, expected, (run.stdout, run.stderr))
         return json.loads(run.stdout)

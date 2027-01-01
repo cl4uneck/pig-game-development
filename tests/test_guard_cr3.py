@@ -181,7 +181,7 @@ class GuardCr3Test(unittest.TestCase):
                    GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.invalid",
                    GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.invalid")
         run = lambda *a: subprocess.run(["git", *a], cwd=cls.repo, env=env, check=True,  # noqa: E731
-                                        capture_output=True, encoding="utf-8")
+                                        capture_output=True, encoding="utf-8", timeout=60)
         run("init", "-q", "-b", "task/1")
         (cls.repo / "README.md").write_text("x\n", encoding="utf-8")
         (cls.repo / "tools").mkdir()
@@ -436,7 +436,7 @@ class GuardCr3Test(unittest.TestCase):
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
                               "tool_input": {"command": "python3 tools/flow.py --help"}})
         out = subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
-                             capture_output=True, encoding="utf-8")
+                             capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
 
 

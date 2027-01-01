@@ -15,7 +15,7 @@ CAUSES = ROOT / "content/sim/death_causes.json"
 
 def run(directory, causes, *extra):
     return subprocess.run([sys.executable, "-B", str(LINT), str(directory), "--causes-file", str(causes), *extra],
-                          cwd=ROOT, capture_output=True, encoding="utf-8", check=False)
+                          cwd=ROOT, capture_output=True, encoding="utf-8", check=False, timeout=60)
 
 
 class DeathClipLintTest(unittest.TestCase):

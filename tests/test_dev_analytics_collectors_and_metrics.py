@@ -38,7 +38,7 @@ class CollectorTests(Sandbox):
         def git(*args):
             return subprocess.run(["git", "-c", "user.name=Tester", "-c", "user.email=test@example.org",
                                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=disabled",
-                                   *args], cwd=path, capture_output=True, text=True, check=True).stdout.strip()
+                                   *args], cwd=path, capture_output=True, text=True, check=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
         git("init", "-b", "main")
         (path / "sample.py").write_text("x = 1\n", encoding="utf-8")
@@ -49,7 +49,7 @@ class CollectorTests(Sandbox):
     def git(self, *args):
         return subprocess.run(["git", "-c", "user.name=Tester", "-c", "user.email=test@example.org",
                                "-c", "commit.gpgsign=false", *args], cwd=self.root,
-                              capture_output=True, text=True, check=True).stdout.strip()
+                              capture_output=True, text=True, check=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
     def test_session_branch_without_checkout_feeds_all_readers(self):
         from tools.dev_analytics.collectors.pipeline import run_collection

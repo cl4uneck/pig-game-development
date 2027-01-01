@@ -29,7 +29,7 @@ class WeeklyLeadTimeTests(unittest.TestCase):
 
     def run_tool(self, name, *args):
         return subprocess.run([sys.executable, '-B', str(ROOT / 'tools/metrics' / name),
-                               *map(str, args)], capture_output=True, text=True, cwd=self.work)
+                               *map(str, args)], capture_output=True, text=True, cwd=self.work, encoding="utf-8", errors="replace", timeout=60)
 
     def shifted(self, days):
         def shift(value):

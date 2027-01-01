@@ -1200,7 +1200,7 @@ class GateFlowTest(GateCase):
         self.state_patch.stop()
 
         def git(*args):
-            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, timeout=60)
         git("init", "-q")
         (self.repo / ".gitignore").write_text("/Reports/\n/locks/\n", encoding="utf-8")
         git("add", "game", ".gitignore")
@@ -1652,7 +1652,7 @@ class CheckIntegrationTest(unittest.TestCase):
 
     def test_script_usage_errors_exit_2(self):
         proc = subprocess.run([sys.executable, "-B", str(TOOLS / "checks" / "unity_gate.py"), "--steps", "deploy"],
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 2, proc.stderr)
 
 

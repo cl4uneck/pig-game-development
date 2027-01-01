@@ -236,9 +236,9 @@ class T3UsageTests(unittest.TestCase):
             workspace = Path(tmp).resolve() / "workspace"
             workspace.mkdir()
             repo = (workspace.parent / "external") if symlinked else (workspace / "pig-workflow")
-            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=60)
             subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
-                            "https://github.com/example/foreign.git"], check=True)
+                            "https://github.com/example/foreign.git"], check=True, timeout=60)
             if symlinked:
                 try:
                     (workspace / "pig-workflow").symlink_to(repo, target_is_directory=True)

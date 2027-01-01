@@ -113,7 +113,7 @@ class DocCommandsPassGuardTest(unittest.TestCase):
             elif src.is_file():
                 shutil.copy2(src, cls.repo / name)
         for args in (["init", "-q", "-b", "task/1"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
-            subprocess.run(["git", *args], cwd=cls.repo, env=env, check=True, capture_output=True)
+            subprocess.run(["git", *args], cwd=cls.repo, env=env, check=True, capture_output=True, timeout=60)
 
     @classmethod
     def tearDownClass(cls):

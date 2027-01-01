@@ -30,7 +30,7 @@ class CoopClipTest(unittest.TestCase):
     def run_import(self):
         run = subprocess.run(
             [sys.executable, "-X", "utf8", IMPORT, "--content", self.content,
-             "--out", self.output], cwd=ROOT, capture_output=True, encoding="utf-8")
+             "--out", self.output], cwd=ROOT, capture_output=True, encoding="utf-8", timeout=60)
         return run, json.loads(run.stdout)
 
     def test_coop_policy_mismatches(self):

@@ -116,7 +116,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
                     os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.config({"cache_dir": str(directory)}))
                 result = subprocess.run(
                     [sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
-                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8")
+                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 data = json.loads(result.stdout)
                 self.assertEqual(data["cache_dir"], str(directory))
@@ -158,7 +158,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
         (directory / "antigravity.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
                                  "--cache-dir", str(directory), "--api", "never", *options],
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.stderr, "")
         return result
 
@@ -205,7 +205,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
         path = self.config([])
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/t3_limits.py")],
                                 env={**os.environ, "PIG_T3_LIMITS_CONFIG": str(path)},
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 2)
         self.assertIn("T3 limits config must be a JSON object", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -580,6 +580,7 @@ class TestT3Limits(unittest.TestCase):
                  "--api", "never", *args],  # T3 cache only: no Keychain, no network
                 capture_output=True, text=True, encoding="utf-8",
                 env={**os.environ, "PIG_CLAUDE_USAGE_CACHE": str(Path(directory) / "api.json")},
+                timeout=60,
             )
         self.assertEqual(result.stderr, "")
         return result.returncode, json.loads(result.stdout)
@@ -1167,7 +1168,7 @@ for _ in range(2):
                 self.assertIn("--api-min-interval", err.getvalue())
                 fetch.assert_not_called()
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--api-min-interval", "0", "--api", "never"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(result.returncode, 2)
 
     def test_library_call_cannot_lower_the_interval(self):
@@ -1227,7 +1228,7 @@ for _ in range(2):
                 result = subprocess.run(
                     [sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir), "--json",
                      "--api", "never", "--session-threshold", "20"],
-                    capture_output=True, text=True, encoding="utf-8")
+                    capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertEqual(result.stderr, "")
                 self.assertEqual(result.returncode, 20)
                 self.assertEqual(json.loads(result.stdout)["providers"][0]["windows"], [])
@@ -1239,7 +1240,7 @@ for _ in range(2):
                 "windows": [{"id": {"a": 1}, "label": ["l"], "kind": 3, "usedPercent": 10, "resetsAt": 7}]}}))
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir),
                                  "--api", "never", "--threshold", "5"],
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.returncode, 0)
 

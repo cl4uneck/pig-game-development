@@ -54,9 +54,9 @@ class TestMergeInventory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, XDG_STATE_HOME=tmp, LOCALAPPDATA=tmp)
             cmd = [sys.executable, str(SCRIPTS / "merge_inventory.py")]
-            self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True).returncode, 1)
-            subprocess.run(cmd + ["--mark", "o-mac"], env=env, check=True, capture_output=True)
-            self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True).returncode, 0)
+            self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True, timeout=60).returncode, 1)
+            subprocess.run(cmd + ["--mark", "o-mac"], env=env, check=True, capture_output=True, timeout=60)
+            self.assertEqual(subprocess.run(cmd + ["--check"], env=env, capture_output=True, timeout=60).returncode, 0)
 
     def test_marker_stores_pr_and_check_uses_same_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,14 +64,14 @@ class TestMergeInventory(unittest.TestCase):
             with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tmp, "LOCALAPPDATA": tmp}):
                 expected = mi.marker_path()
             cmd = [sys.executable, str(SCRIPTS / "merge_inventory.py")]
-            res = subprocess.run(cmd + ["--check"], env=env, capture_output=True, text=True)
+            res = subprocess.run(cmd + ["--check"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(res.returncode, 1)
             self.assertIn(str(expected), res.stdout)
             self.assertEqual(res.stderr, "")
             url = "https://github.com/cl4uneck/pig-game-development/pull/7"
-            subprocess.run(cmd + ["--mark", "s-win", "--pr", url], env=env, check=True, capture_output=True)
+            subprocess.run(cmd + ["--mark", "s-win", "--pr", url], env=env, check=True, capture_output=True, timeout=60)
             self.assertEqual(json.loads(expected.read_text(encoding="utf-8"))["pr"], url)
-            res = subprocess.run(cmd + ["--check"], env=env, capture_output=True, text=True)
+            res = subprocess.run(cmd + ["--check"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(res.returncode, 0)
             self.assertIn(url, res.stdout)
 
@@ -142,6 +142,7 @@ class TestMergeInventory(unittest.TestCase):
                 input=("\ufeff" + new.replace("\n", "\r\n")).encode("utf-8"),
                 env=env,
                 capture_output=True,
+                timeout=60,
             )
             self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
             data = target.read_bytes()
@@ -154,7 +155,7 @@ class TestMergeInventory(unittest.TestCase):
     def test_shell_inventory_output_merges(self) -> None:
         res = subprocess.run(
             ["bash", str(SCRIPTS / "machine-inventory.sh"), "test-box", "C"], capture_output=True, text=True, check=True
-        )
+        , encoding="utf-8", errors="replace", timeout=60)
         for key in ("label:", "owner:", "collected_on:", "os:", "ram_gb:", "gpu:", "second_steam_account:"):
             self.assertIn(key, res.stdout)
         self.assertNotIn("runner_candidate:", res.stdout)

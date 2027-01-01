@@ -27,7 +27,7 @@ class TrustedToolDirectoryTest(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.repo, env=self.env,
-                              check=True, capture_output=True)
+                              check=True, capture_output=True, timeout=60)
 
     def write(self, rel, text=""):
         path = self.repo / rel
@@ -72,6 +72,7 @@ class TrustedToolDirectoryTest(unittest.TestCase):
                 [sys.executable, str(GUARD)], input=payload, cwd=self.repo,
                 env=dict(self.env, PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8"),
                 capture_output=True, encoding="utf-8", check=False,
+                timeout=60,
             )
 
         clean = run_hook()

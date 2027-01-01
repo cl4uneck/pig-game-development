@@ -834,10 +834,10 @@ class SetupTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "Windows access control lists")
 class WindowsAclTests(unittest.TestCase):
     def icacls(self, path, *args):
-        subprocess.run(["icacls", str(path), *args], check=True, capture_output=True)
+        subprocess.run(["icacls", str(path), *args], check=True, capture_output=True, timeout=60)
 
     def test_python_private_directories_pass_and_shared_ones_do_not(self):
-        user = subprocess.run(["whoami"], check=True, capture_output=True, text=True).stdout.strip()
+        user = subprocess.run(["whoami"], check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         with tempfile.TemporaryDirectory() as base:
             private = Path(base) / "private"
             private.mkdir(mode=0o700)

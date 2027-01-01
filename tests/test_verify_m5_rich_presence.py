@@ -237,6 +237,7 @@ class CliTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(script), *argv],
             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            encoding="utf-8", errors="replace",
         )
 
     def test_help_exit_zero(self):

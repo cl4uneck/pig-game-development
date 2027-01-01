@@ -71,7 +71,7 @@ class FlowPushGuard(unittest.TestCase):
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.main, env=self.env, check=True,
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
     def check_push(self, ok=False, *, lines=None, cwd=None, remote="origin", url=URL, renew=False, **change):
         self.lfs.unlink(missing_ok=True)
