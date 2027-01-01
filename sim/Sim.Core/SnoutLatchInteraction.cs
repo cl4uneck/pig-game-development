@@ -145,7 +145,9 @@ namespace Sim.Core
 
             if (!hasValidContact || !hasFreeTravel)
             {
-                if (_holder != null && MissedContactTicks < Config.ContactGraceTicks)
+                if (_holder != null &&
+                    ReferenceEquals(_holder, resources) &&
+                    MissedContactTicks < Config.ContactGraceTicks)
                 {
                     MissedContactTicks++;
                     return null;

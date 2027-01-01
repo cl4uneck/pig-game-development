@@ -298,6 +298,26 @@ public sealed class SnoutLatchInteractionTests
     }
 
     [Fact]
+    public void NonHolderMissedContactTickDoesNotAdvanceHolderMissedContactCounter()
+    {
+        var config = new SnoutLatchConfig(contactGraceTicks: 5);
+        var latch = new SnoutLatchInteraction(hasInstalledPin: false, config);
+        var loadout = Loadout();
+        var holder = new PigResourceState(10f, 80f);
+        var other = new PigResourceState(10f, 80f);
+
+        HoldWithoutOpening(latch, loadout, holder, 10);
+        Assert.Null(latch.Tick(true, hasValidContact: false, true, loadout, holder));
+        Assert.Equal(10, latch.HeldTicks);
+        Assert.Equal(1, latch.MissedContactTicks);
+
+        // A non-holder tick without valid contact must not increment the holder's MissedContactTicks.
+        Assert.Null(latch.Tick(true, hasValidContact: false, true, loadout, other));
+        Assert.Equal(0, latch.HeldTicks);
+        Assert.Equal(0, latch.MissedContactTicks);
+    }
+
+    [Fact]
     public void CancelHoldAndHolderOrModeSwitchResetImmediatelyDuringGraceWindow()
     {
         var config = new SnoutLatchConfig(contactGraceTicks: 5);
