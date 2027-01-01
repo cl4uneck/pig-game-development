@@ -14,7 +14,7 @@ namespace Pig.UI.M3
     /// <summary>
     /// Reads content/loc/*.csv (key,...,en,ru,...) and binds UXML text keys to localized strings.
     /// Supports en, ru and a deterministic pseudo-locale (+40% length, diacritics, brackets).
-    /// Input tokens {input:action} resolve to local keyboard / gamepad labels (no Steamworks).
+    /// Input tokens {input:action} resolve through IControlGlyphProvider (zero Steamworks dependency).
     /// </summary>
     public sealed class M3UiLocalization
     {
@@ -23,21 +23,16 @@ namespace Pig.UI.M3
         static readonly Regex KeyRegex = new Regex(@"^[a-z0-9_]+(\.[a-z0-9_]+)+$", RegexOptions.Compiled);
         static readonly Regex TokenRegex = new Regex(@"\{([a-z_]+(?::[a-z0-9_]+)?)\}", RegexOptions.Compiled);
 
-        static readonly Dictionary<string, string> KeyboardLabels = new Dictionary<string, string>
-        {
-            { "ui_submit", "Enter" }, { "ui_cancel", "Esc" }, { "ui_up", "W" }, { "ui_down", "S" },
-            { "ui_left", "A" }, { "ui_right", "D" },
-        };
-        static readonly Dictionary<string, string> GamepadLabels = new Dictionary<string, string>
-        {
-            { "ui_submit", "A" }, { "ui_cancel", "B" }, { "ui_up", "D-pad Up" }, { "ui_down", "D-pad Down" },
-            { "ui_left", "D-pad Left" }, { "ui_right", "D-pad Right" },
-        };
-
         readonly Dictionary<string, string[]> _rows = new Dictionary<string, string[]>(); // key -> [en, ru]
 
         public M3Locale Locale { get; set; } = M3Locale.En;
-        public M3InputDevice InputDevice { get; set; } = M3InputDevice.Keyboard;
+        public ControlDeviceFamily ActiveDeviceFamily { get; set; } = ControlDeviceFamily.KeyboardMouse;
+        public IControlGlyphProvider GlyphProvider { get; set; } = LocalControlGlyphProvider.Default;
+        public M3InputDevice InputDevice
+        {
+            get => ActiveDeviceFamily == ControlDeviceFamily.KeyboardMouse ? M3InputDevice.Keyboard : M3InputDevice.Gamepad;
+            set => ActiveDeviceFamily = value == M3InputDevice.Gamepad ? ControlDeviceFamily.Xbox : ControlDeviceFamily.KeyboardMouse;
+        }
         public int KeyCount => _rows.Count;
 
         public static M3UiLocalization FromCsv(params string[] csvTexts)
@@ -102,10 +97,31 @@ namespace Pig.UI.M3
             });
         }
 
+        /// <summary>
+        /// Resolves locale, pseudo-locale and non-input {var} placeholders while keeping {input:...} tokens intact
+        /// so ControlGlyphPromptView can render inline device-specific badges.
+        /// </summary>
+        public string GetPromptTemplate(string key, IDictionary<string, string> vars = null)
+        {
+            var text = Raw(key, Locale);
+            return TokenRegex.Replace(text, m =>
+            {
+                var token = m.Groups[1].Value;
+                if (token.StartsWith("input:", StringComparison.Ordinal)) return m.Value;
+                return vars != null && vars.TryGetValue(token, out var v) ? v : m.Value;
+            });
+        }
+
         public string InputLabel(string action)
         {
-            var table = InputDevice == M3InputDevice.Gamepad ? GamepadLabels : KeyboardLabels;
-            return table.TryGetValue(action, out var label) ? label : action;
+            var provider = GlyphProvider ?? LocalControlGlyphProvider.Default;
+            return provider.Resolve(action, ActiveDeviceFamily).Label;
+        }
+
+        public ControlGlyphDescriptor InputGlyph(string action)
+        {
+            var provider = GlyphProvider ?? LocalControlGlyphProvider.Default;
+            return provider.Resolve(action, ActiveDeviceFamily);
         }
 
         /// <summary>Replaces localization keys in every TextElement below root. Safe to call again after a locale change.</summary>

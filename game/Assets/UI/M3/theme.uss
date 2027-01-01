@@ -132,3 +132,116 @@
     margin: 0;
     padding: 0;
 }
+
+.m3-glyph-prompt {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 6px 10px;
+    background-color: rgb(37, 43, 44);
+    border-radius: 6px;
+    font-size: 17px;
+    color: rgb(239, 236, 226);
+}
+
+.m3-glyph-prompt-text {
+    margin: 0 4px 0 0;
+    padding: 0;
+    white-space: normal;
+    color: rgb(239, 236, 226);
+    font-size: 17px;
+}
+
+.m3-glyph-badge {
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 2px 8px;
+    margin: 0 6px 0 0;
+    border-width: 2px;
+    border-color: rgb(190, 197, 191);
+    border-radius: 4px;
+    background-color: rgb(37, 43, 44);
+}
+
+.m3-glyph-label {
+    margin: 0;
+    padding: 0;
+    font-size: 17px;
+    -unity-font-style: bold;
+    color: rgb(239, 236, 226);
+    -unity-text-align: middle-center;
+}
+
+.m3-glyph-shape-key {
+    border-radius: 4px;
+}
+
+.m3-glyph-shape-wide-key {
+    border-radius: 4px;
+    padding: 2px 10px;
+}
+
+.m3-glyph-shape-mouse {
+    border-radius: 8px;
+    padding: 2px 8px;
+}
+
+.m3-glyph-shape-circle {
+    border-radius: 14px;
+    min-width: 30px;
+}
+
+.m3-glyph-shape-pill {
+    border-radius: 10px;
+    padding: 2px 10px;
+}
+
+.m3-glyph-shape-trigger {
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    border-bottom-left-radius: 2px;
+    border-bottom-right-radius: 2px;
+    padding: 2px 9px;
+}
+
+.m3-glyph-shape-dpad {
+    border-radius: 3px;
+}
+
+.m3-glyph-shape-stick {
+    border-radius: 16px;
+}
+
+.m3-glyph-shape-oval {
+    border-radius: 12px;
+    padding: 2px 10px;
+}
+
+.m3-glyph-shape-fallback {
+    border-radius: 2px;
+}
+
+.m3-glyph-device-kbm {
+    border-color: rgb(225, 197, 129);
+}
+
+.m3-glyph-device-xbox {
+    border-color: rgb(219, 235, 201);
+}
+
+.m3-glyph-device-playstation {
+    border-color: rgb(190, 210, 240);
+}
+
+.m3-glyph-device-steamdeck {
+    border-color: rgb(242, 180, 154);
+}
+
+.m3-glyph-fallback {
+    border-color: rgb(242, 180, 154);
+    background-color: rgb(64, 42, 38);
+}
