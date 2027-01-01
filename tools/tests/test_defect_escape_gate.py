@@ -1,260 +1,150 @@
-"""Unit tests for Gate 2.13 defect-escape gate (tools/checks/defect_escape_gate.py)."""
+"""Regression tests for the M2 defect-escape gate."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from tools.checks import defect_escape_gate as gate  # noqa: E402
 
-from tools.checks.defect_escape_gate import (  # noqa: E402
-    DEFAULT_THRESHOLD,
-    EXIT_ERROR,
-    EXIT_INSUFFICIENT_DATA,
-    EXIT_PASS,
-    EXIT_REVIEW_REQUIRED,
-    evaluate_defect_escape,
-)
-
-SCRIPT = REPO_ROOT / "tools" / "checks" / "defect_escape_gate.py"
+BEFORE = "- [x] Нет: баг нашли до слияния."
+AFTER = "- [X] Да: гейт был зелёный → поставьте метку `escaped-defect` (метрика 2.13)."
 
 
-def _issue(
-    number: int,
-    labels: list[str],
-    *,
-    state: str = "CLOSED",
-    title: str | None = None,
-    created_at: str = "2026-12-10T10:00:00Z",
-    closed_at: str | None = "2026-12-12T10:00:00Z",
-) -> dict:
-    return {
-        "number": number,
-        "title": title or f"Issue #{number}",
-        "state": state,
-        "labels": [{"name": name} for name in labels],
-        "createdAt": created_at,
-        "closedAt": closed_at if state == "CLOSED" else None,
-    }
-
-
-def _run_cli(*args: str) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        [sys.executable, "-B", str(SCRIPT), *args],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
+def issue(number, *labels, milestone="M2", body="", state="CLOSED"):
+    return {"number": number, "state": state, "body": body,
+            "labels": [{"name": name} for name in (milestone, *labels)]}
 
 
 class DefectEscapeGateTests(unittest.TestCase):
-    def test_red_planted_defect_triggers_review(self):
-        # 2 escaped / 4 closed M2 tasks = 0.50 > 0.25 -> RED / review_required
-        issues = [
-            _issue(1, ["M2", "type:task"]),
-            _issue(2, ["M2", "type:task"]),
-            _issue(3, ["M2", "type:task", "found-after-green"]),
-            _issue(4, ["M2", "type:task", "bug"], state="OPEN", title="Escaped bug"),
-        ]
-        # Wait: issue 4 is OPEN so denominator (closed_tasks) = 3, numerator = 2 -> 2/3 = 0.6667
-        report = evaluate_defect_escape(issues, milestone="M2", threshold=DEFAULT_THRESHOLD)
-        self.assertEqual(report["numerator"], 2)
-        self.assertEqual(report["denominator"], 3)
-        self.assertAlmostEqual(report["escaped_rate"], 0.666667, places=5)
-        self.assertEqual(report["status"], "review_required")
-        self.assertTrue(report["review_triggered"])
-        self.assertEqual(report["exit_code"], EXIT_REVIEW_REQUIRED)
-        self.assertEqual(report["escaped_issues"], [3, 4])
-
-    def test_green_within_threshold_passes(self):
-        # 1 escaped / 5 closed M2 tasks = 0.20 <= 0.25 -> GREEN / pass
-        issues = [
-            _issue(1, ["M2", "type:task"]),
-            _issue(2, ["M2", "type:task"]),
-            _issue(3, ["M2", "type:task"]),
-            _issue(4, ["M2", "type:task"]),
-            _issue(5, ["M2", "type:task", "found-after-green"]),
-        ]
-        report = evaluate_defect_escape(issues, milestone="M2", threshold=DEFAULT_THRESHOLD)
-        self.assertEqual(report["numerator"], 1)
-        self.assertEqual(report["denominator"], 5)
-        self.assertEqual(report["escaped_rate"], 0.2)
-        self.assertEqual(report["status"], "pass")
-        self.assertFalse(report["review_triggered"])
-        self.assertEqual(report["exit_code"], EXIT_PASS)
-
-    def test_exact_threshold_boundary_passes(self):
-        # ADR-001 says "Больше 25%" (strictly greater). 1/4 = 0.25 -> pass.
-        issues = [
-            _issue(1, ["M2", "type:task"]),
-            _issue(2, ["M2", "type:task"]),
-            _issue(3, ["M2", "type:task"]),
-            _issue(4, ["M2", "type:task", "bug"]),
-        ]
-        report = evaluate_defect_escape(issues, milestone="M2", threshold=0.25)
-        self.assertEqual(report["escaped_rate"], 0.25)
-        self.assertEqual(report["status"], "pass")
-        self.assertFalse(report["review_triggered"])
-        self.assertEqual(report["exit_code"], EXIT_PASS)
-
-    def test_archived_godot_threshold_sensitivity(self):
-        # 2/9 = 0.2222 -> passes active 0.25, fails archived 0.20 draft threshold
-        issues = [_issue(i, ["M2", "type:task"]) for i in range(1, 8)] + [
-            _issue(8, ["M2", "type:task", "found-after-green"]),
-            _issue(9, ["M2", "type:task", "type:playtest-feedback"]),
-        ]
-        r25 = evaluate_defect_escape(issues, threshold=0.25)
-        r20 = evaluate_defect_escape(issues, threshold=0.20)
-        self.assertEqual(r25["status"], "pass")
-        self.assertEqual(r25["exit_code"], EXIT_PASS)
-        self.assertEqual(r20["status"], "review_required")
-        self.assertEqual(r20["exit_code"], EXIT_REVIEW_REQUIRED)
-
-    def test_zero_denominator_returns_insufficient_data(self):
-        issues = [
-            _issue(1, ["M2", "type:task"], state="OPEN"),
-            _issue(2, ["M3", "type:task"], state="CLOSED"),
-        ]
-        report = evaluate_defect_escape(issues, milestone="M2")
+    def test_closed_tasks_do_not_prove_zero_escapes(self):
+        tasks = [issue(i, "type:task") for i in range(1, 165)]
+        report = gate.evaluate_defect_escape(tasks, threshold=0.25)
+        self.assertEqual(report["status"], "insufficient_data")
+        self.assertEqual(report["exit_code"], 3)
         self.assertEqual(report["denominator"], 0)
         self.assertIsNone(report["escaped_rate"])
-        self.assertEqual(report["status"], "insufficient_data")
-        self.assertFalse(report["review_triggered"])
-        self.assertEqual(report["exit_code"], EXIT_INSUFFICIENT_DATA)
 
-    def test_classification_human_vs_bot_and_non_escaped(self):
-        issues = [
-            _issue(1, ["M2", "type:task", "found-after-green"]),
-            _issue(2, ["M2", "type:task", "bug"]),
-            _issue(3, ["M2", "type:task", "type:bug"]),
-            _issue(4, ["M2", "type:task", "type:playtest-feedback"]),
-            _issue(5, ["M2", "type:task", "fix-main"], title="main-red: abc123"),
-            _issue(6, ["M2", "type:task", "fix-main"], title="FIX-MANUAL: broken check"),
-            _issue(7, ["M2", "type:task", "partial-delivery"]),
-            _issue(8, ["M2", "type:task"]),
-        ]
-        report = evaluate_defect_escape(issues, milestone="M2", threshold=0.8)
-        self.assertEqual(report["numerator"], 6)
-        self.assertEqual(report["escaped_by_class"]["found_after_green"], [1])
-        self.assertEqual(report["escaped_by_class"]["human_or_audit_bug"], [2, 3, 4])
-        self.assertEqual(report["escaped_by_class"]["bot_main_red_or_audit"], [5])
-        self.assertEqual(report["escaped_by_class"]["manual_fix_main"], [6])
-        self.assertEqual(report["sensitivity"]["milestone_partial_delivery_issues"], [7])
+    def test_only_confirmed_defects_across_open_and_closed_issues(self):
+        tasks = [issue(i, "type:task") for i in range(1, 165)]
+        defects = [issue(165, "escaped-defect", state="OPEN"),
+                   issue(166, "found-after-green", "bug", "escaped-defect", body=AFTER),
+                   issue(167, "bug", body=BEFORE), issue(168, "bug", body=BEFORE)]
+        report = gate.evaluate_defect_escape(tasks + defects, threshold=0.49)
+        self.assertEqual(report["escaped_issues"], [165, 166])
+        self.assertEqual(report["denominator_issues"], [165, 166, 167, 168])
+        self.assertEqual(report["escaped_rate"], 0.5)
+        self.assertEqual(report["status"], "review_required")
+        self.assertTrue(report["review_triggered"])
+        self.assertEqual(report["exit_code"], 2)
 
-    def test_sensitivity_tracks_unlabeled_fix_main_and_bugs_separately(self):
-        issues = [
-            _issue(1, ["M2", "type:task"], created_at="2026-12-10T00:00:00Z", closed_at="2026-12-15T00:00:00Z"),
-            _issue(2, ["M2", "type:task"], created_at="2026-12-11T00:00:00Z", closed_at="2026-12-16T00:00:00Z"),
-            # Unlabeled fix-main inside M2 window
-            _issue(10, ["fix-main"], title="main-red: deadbeef", created_at="2026-12-13T00:00:00Z"),
-            _issue(11, ["fix-main"], title="main-audit: bad push", created_at="2026-12-13T12:00:00Z"),
-            _issue(12, ["fix-main"], title="[FIX] manual main fix", created_at="2026-12-14T00:00:00Z"),
-            # Unlabeled fix-main outside M2 window -> excluded from in-window sensitivity
-            _issue(13, ["fix-main"], title="main-red: old", created_at="2026-12-01T00:00:00Z"),
-            # Unlabeled post-M2 bug
-            _issue(20, ["bug"], title="[BUG] post-M2 audit", created_at="2026-12-29T00:00:00Z"),
-        ]
-        report = evaluate_defect_escape(issues, milestone="M2")
-        self.assertEqual(report["numerator"], 0)
-        self.assertEqual(report["denominator"], 2)
+    def test_fixture_one_of_four_and_strict_boundary(self):
+        defects = [issue(i, "bug", body=BEFORE) for i in range(1, 4)]
+        defects.append(issue(4, "found-after-green"))
+        report = gate.evaluate_defect_escape(defects, threshold=0.25)
+        self.assertEqual(report["escaped_rate_percent"], 25)
         self.assertEqual(report["status"], "pass")
-        fm = report["sensitivity"]["unlabeled_fix_main_in_window"]
-        self.assertEqual(fm["total"], 3)
-        self.assertEqual(fm["main_red_issues"], [10])
-        self.assertEqual(fm["main_audit_issues"], [11])
-        self.assertEqual(fm["manual_issues"], [12])
-        self.assertEqual(report["sensitivity"]["unlabeled_bug_issues"]["in_window_count"], 0)
-        self.assertEqual(report["sensitivity"]["unlabeled_bug_issues"]["all_repo_count"], 1)
-        self.assertEqual(report["sensitivity"]["rates_if_included"]["manual_fix_main_in_window"], 0.5)
+        self.assertEqual(report["exit_code"], 0)
 
-    def test_label_catalog_warns_when_canonical_label_missing(self):
-        issues = [_issue(1, ["M2", "type:task"])]
-        r_missing = evaluate_defect_escape(issues, repo_label_catalog={"bug", "fix-main", "M2"})
-        self.assertTrue(r_missing["label_counts"]["label_coverage_warning"])
-        self.assertIn("found-after-green", r_missing["label_counts"]["catalog_missing_escaped"])
+    def test_no_implicit_adr_threshold(self):
+        report = gate.evaluate_defect_escape([issue(1, "bug", body=BEFORE)])
+        self.assertEqual(report["escaped_rate"], 0)
+        self.assertIsNone(report["threshold"])
+        self.assertIsNone(report["review_triggered"])
+        self.assertIn("threshold_unset", report["reasons"])
+        self.assertEqual(report["exit_code"], 3)
 
-        r_full = evaluate_defect_escape(
-            issues,
-            repo_label_catalog={"found-after-green", "bug", "type:bug", "type:playtest-feedback", "fix-main"},
-        )
-        self.assertFalse(r_full["label_counts"]["label_coverage_warning"])
-        self.assertEqual(r_full["label_counts"]["catalog_missing_escaped"], [])
+    def test_ambiguous_or_conflicting_bug_blocks_verdict(self):
+        for candidate in [issue(2, "bug"), issue(2, "bug", body=AFTER),
+                          issue(2, "bug", body=BEFORE + "\n" + AFTER),
+                          issue(2, "escaped-defect", body=BEFORE),
+                          issue(2, "bug", body=BEFORE.replace("[x]", "[ ]"))]:
+            with self.subTest(candidate=candidate):
+                report = gate.evaluate_defect_escape(
+                    [issue(1, "bug", body=BEFORE), candidate], threshold=1)
+                self.assertEqual(report["status"], "insufficient_data")
+                self.assertEqual(report["unclassified_issues"], [2])
+                self.assertIsNone(report["escaped_rate"])
 
-    def test_denominator_modes(self):
-        issues = [
-            _issue(1, ["M2", "type:task"], state="CLOSED"),
-            _issue(2, ["M2", "type:decision"], state="CLOSED"),
-            _issue(3, ["M2", "type:task"], state="OPEN"),
-        ]
-        self.assertEqual(evaluate_defect_escape(issues, denominator_mode="closed_tasks")["denominator"], 1)
-        self.assertEqual(evaluate_defect_escape(issues, denominator_mode="closed")["denominator"], 2)
-        self.assertEqual(evaluate_defect_escape(issues, denominator_mode="all")["denominator"], 3)
+    def test_diagnostics_do_not_count_as_defects(self):
+        cases = [issue(1, "bug", body=BEFORE), issue(2, "type:playtest-feedback"),
+                 issue(3, "fix-main"), issue(4, "escaped-defect", milestone="M3"),
+                 issue(5, "duplicate", "bug", "escaped-defect"), issue(6, "invalid", "bug")]
+        report = gate.evaluate_defect_escape(cases, threshold=0)
+        self.assertEqual(report["diagnostic_issues"], [2, 3])
+        self.assertEqual(report["denominator_issues"], [1])
+        self.assertEqual(report["escaped_issues"], [])
+        self.assertEqual(report["exit_code"], 0)
 
-    def test_cli_red_green_and_path_sanitization(self):
+    def test_missing_escape_labels_block_false_green(self):
+        catalog = {"M2", "bug", "fix-main", "type:playtest-feedback"}
+        defects = [issue(1, "bug", body=BEFORE)]
+        report = gate.evaluate_defect_escape(defects, threshold=1, repo_label_catalog=catalog)
+        self.assertEqual(report["exit_code"], 3)
+        self.assertIn("missing_escape_labels", report["reasons"])
+        for label in ("escaped-defect", "found-after-green"):
+            with self.subTest(label=label):
+                report = gate.evaluate_defect_escape(
+                    defects, threshold=1, repo_label_catalog=catalog | {label})
+                self.assertEqual(report["exit_code"], 0)
+
+    def test_incomplete_or_duplicate_records_cannot_hide_defects(self):
+        bug = issue(1, "bug", body=BEFORE)
+        for records in ([bug, bug], [bug, {"number": 2}], [dict(bug, labels=[{}])]):
+            with self.subTest(records=records), self.assertRaises(ValueError):
+                gate.evaluate_defect_escape(records, threshold=1)
+
+    def test_live_limit_checks_one_extra_record(self):
+        catalog = ["bug", "escaped-defect", "M2"]
+        issues = [issue(1, "bug", body=BEFORE), issue(2, "escaped-defect")]
+        for count, expected in [(1, 0), (2, 3)]:
+            with self.subTest(count=count), patch.object(
+                gate, "_run_gh_json", side_effect=[issues[:count], catalog]
+            ) as gh, contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = gate.main(["--limit", "1", "--threshold", "0.5"])
+                args = gh.call_args_list[0].args[0]
+                self.assertEqual(args[args.index("--limit") + 1], "2")
+                self.assertEqual(rc, expected)
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["source"]["truncated"], count > 1)
+                if count > 1:
+                    self.assertIsNone(report["escaped_rate"])
+
+    def test_offline_truncation_survives_export(self):
         with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            red_file = tmp / "red.json"
-            green_file = tmp / "green.json"
-            labels_file = tmp / "labels.json"
-            out_file = tmp / "report.json"
+            path = Path(td) / "issues.json"
+            payload = {"issues": [issue(1, "bug", body=BEFORE)], "truncated": True}
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = gate.main(["--issues-json", str(path), "--threshold", "1"])
+            self.assertEqual(rc, 3)
+            self.assertIsNone(json.loads(out.getvalue())["escaped_rate"])
 
-            red_issues = [
-                _issue(1, ["M2", "type:task"]),
-                _issue(2, ["M2", "type:task"]),
-                _issue(3, ["M2", "type:task", "found-after-green"]),
-            ]
-            green_issues = [
-                _issue(1, ["M2", "type:task"]),
-                _issue(2, ["M2", "type:task"]),
-                _issue(3, ["M2", "type:task"]),
-                _issue(4, ["M2", "type:task"]),
-                _issue(5, ["M2", "type:task", "found-after-green"]),
-            ]
-            red_file.write_text(json.dumps(red_issues), encoding="utf-8")
-            green_file.write_text(json.dumps(green_issues), encoding="utf-8")
-            labels_file.write_text(json.dumps([{"name": "bug"}, {"name": "fix-main"}]), encoding="utf-8")
-
-            rc_red, out_red, err_red = _run_cli(
-                "--issues-json", str(red_file),
-                "--labels-json", str(labels_file),
-                "--json",
-            )
-            self.assertEqual(rc_red, EXIT_REVIEW_REQUIRED, err_red)
-            data_red = json.loads(out_red)
-            self.assertEqual(data_red["status"], "review_required")
-            self.assertTrue(data_red["review_triggered"])
-            self.assertEqual(data_red["source"]["ref"], "red.json")
-            self.assertNotIn("/Users/", out_red)
-
-            rc_green, _, err_green = _run_cli(
-                "--issues-json", str(green_file),
-                "--out", str(out_file),
-            )
-            self.assertEqual(rc_green, EXIT_PASS, err_green)
-            data_green = json.loads(out_file.read_text(encoding="utf-8"))
-            self.assertEqual(data_green["status"], "pass")
-            self.assertFalse(data_green["review_triggered"])
-            self.assertNotIn("/Users/", out_file.read_text(encoding="utf-8"))
-
-    def test_cli_invalid_inputs_exit_1(self):
+    def test_cli_offline_output_and_errors(self):
         with tempfile.TemporaryDirectory() as td:
-            bad = Path(td) / "bad.json"
-            bad.write_text("{not-json", encoding="utf-8")
-            rc, _, err = _run_cli("--issues-json", str(bad))
-            self.assertEqual(rc, EXIT_ERROR)
-            self.assertIn("defect_escape_gate:", err)
-
-            ok = Path(td) / "ok.json"
-            ok.write_text("[]", encoding="utf-8")
-            rc2, _, _ = _run_cli("--issues-json", str(ok), "--threshold", "1.5")
-            self.assertEqual(rc2, EXIT_ERROR)
+            path = Path(td) / "issues.json"
+            path.write_text(json.dumps([issue(1, "escaped-defect")]), encoding="utf-8")
+            cmd = [sys.executable, "-B", str(ROOT / "tools/checks/defect_escape_gate.py"),
+                   "--issues-json", str(path)]
+            for args, code in [([], 3), (["--threshold", "0.9"], 2),
+                               (["--threshold", "1"], 0), (["--threshold", "1.5"], 1),
+                               (["--limit", "0"], 1), (["--threshold", "oops"], 1)]:
+                with self.subTest(args=args):
+                    proc = subprocess.run(cmd + args, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(proc.returncode, code, proc.stderr)
+                    if code == 1:
+                        self.assertIn("defect_escape_gate:", proc.stderr)
+                    else:
+                        self.assertEqual(json.loads(proc.stdout)["source"]["ref"], "issues.json")
+                        self.assertNotIn(td, proc.stdout)
 
 
 if __name__ == "__main__":
