@@ -49,6 +49,10 @@ namespace Sim.Core.Snapshot
             return controller;
         }
 
+        /// <summary>
+        /// Schedules one controller change per pig and tick. The tick must be in the future,
+        /// the pig must have a bound controller, and the new controller must use the same player slot.
+        /// </summary>
         public bool TryScheduleControllerChange(long tick, int pigId, ulong controllerPeerId, IController controller)
         {
             if (controller == null) throw new ArgumentNullException(nameof(controller));
@@ -79,7 +83,9 @@ namespace Sim.Core.Snapshot
             {
                 _pending.Remove(entry.Key);
                 int pigId = entry.Key.PigId;
-                if (entry.Key.Tick < tick || !_world.TryGetPig(pigId, out _)) continue;
+                if (entry.Key.Tick < tick || !_world.TryGetPig(pigId, out var pig)) continue;
+                if (pig.ControllerPeerId != entry.Value.PeerId && entry.Value.Controller is RemoteInputController remote)
+                    remote.ResetInput();
                 _controllers[pigId] = entry.Value.Controller;
                 _world.ChangeController(pigId, entry.Value.PeerId);
             }
