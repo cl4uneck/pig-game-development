@@ -144,9 +144,9 @@ public sealed class AbilityResourceBindingTests
 
         Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
         Assert.Equal(1, latch.HeldTicks);
-        Assert.Equal(9.5, body.Weight, 12);
-        Assert.Equal(78.0, body.Stamina, 12); // 100 - 20 * 1.1
-        Assert.Equal(900, body.CooldownTicksRemaining);
+        Assert.Equal(10.0, body.Weight, 12);
+        Assert.Equal(100.0, body.Stamina, 12);
+        Assert.Equal(0, body.CooldownTicksRemaining);
 
         for (int tick = 2; tick < requiredTicks; tick++)
             Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
@@ -155,7 +155,7 @@ public sealed class AbilityResourceBindingTests
         Assert.True(latch.IsOpen);
         Assert.Equal(31.25f, Assert.IsType<SnoutLatchOpening>(opening).Noise);
         Assert.Equal(9.5, body.Weight, 12);
-        Assert.Equal(78.0, body.Stamina, 12);
+        Assert.Equal(78.0, body.Stamina, 12); // 100 - 20 * 1.1
         Assert.Equal(900, body.CooldownTicksRemaining);
     }
 
@@ -209,6 +209,14 @@ public sealed class AbilityResourceBindingTests
 
         Assert.Null(latch.Tick(true, true, true, leverLoadout, binding.Resources, useLever: true));
         Assert.Equal(1, latch.HeldTicks);
+        Assert.Equal(0.9, body.Weight, 12);
+        Assert.Equal(25.0, body.Stamina, 12);
+        Assert.Equal(0, body.CooldownTicksRemaining);
+
+        int leverTicks = (int)Math.Ceiling((double)Tunable("ability/lever_time_s") * SimTick.Hz);
+        for (int tick = 2; tick < leverTicks; tick++)
+            Assert.Null(latch.Tick(true, true, true, leverLoadout, binding.Resources, useLever: true));
+        Assert.NotNull(latch.Tick(true, true, true, leverLoadout, binding.Resources, useLever: true));
         Assert.Equal(0.4, body.Weight, 12);
         Assert.Equal(0.0, body.Stamina, 12);
         Assert.Equal(900, body.CooldownTicksRemaining);
@@ -231,12 +239,21 @@ public sealed class AbilityResourceBindingTests
         binding.SetCostMultiplier(1.1); // needs 22.0 exact
         Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
         Assert.Equal(1, latch.HeldTicks);
+        Assert.Equal(5.0, body.Weight, 12);
+        Assert.Equal(22.0, body.Stamina, 12);
+        Assert.Equal(0, body.CooldownTicksRemaining);
+
+        int leverTicks = (int)Math.Ceiling((double)Tunable("ability/lever_time_s") * SimTick.Hz);
+        for (int tick = 2; tick < leverTicks; tick++)
+            Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
+        Assert.NotNull(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
         Assert.Equal(4.5, body.Weight, 12);
         Assert.Equal(0.0, body.Stamina, 12);
+        Assert.Equal(900, body.CooldownTicksRemaining);
     }
 
     [Fact]
-    public void InterruptedLeverHold_PreservesCooldownAndPreventsAdjacentRetry()
+    public void InterruptedLeverHold_SpendsNothing_AndCompletedLeverEnforcesCooldown()
     {
         var body = MakeBody(initialWeightKg: 5.0, regenPerSecond: 10.0);
         var binding = new AbilityResourceBinding(body, costMultiplier: 1.0);
@@ -245,6 +262,25 @@ public sealed class AbilityResourceBindingTests
 
         Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
         Assert.Equal(1, latch.HeldTicks);
+        Assert.Equal(5.0, body.Weight, 12);
+        Assert.Equal(100.0, body.Stamina, 12);
+        Assert.Equal(0, body.CooldownTicksRemaining);
+
+        // Drop contact past grace window -> hold resets, latch stays closed, nothing spent.
+        for (int i = 0; i <= SnoutLatchConfig.DefaultContactGraceTicks; i++)
+            Assert.Null(latch.Tick(true, hasValidContact: false, true, loadout, binding.Resources, useLever: true));
+        Assert.False(latch.IsOpen);
+        Assert.Equal(0, latch.HeldTicks);
+        Assert.Equal(5.0, body.Weight, 12);
+        Assert.Equal(100.0, body.Stamina, 12);
+        Assert.Equal(0, body.CooldownTicksRemaining);
+
+        // Complete the lever hold -> resources charged once and cooldown starts.
+        int leverTicks = (int)Math.Ceiling((double)Tunable("ability/lever_time_s") * SimTick.Hz);
+        for (int tick = 1; tick < leverTicks; tick++)
+            Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
+        Assert.NotNull(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
+        Assert.True(latch.IsOpen);
         Assert.Equal(4.5, body.Weight, 12);
         Assert.Equal(80.0, body.Stamina, 12);
         Assert.Equal(900, body.CooldownTicksRemaining);
@@ -252,19 +288,8 @@ public sealed class AbilityResourceBindingTests
         binding.Tick(1.0);
         Assert.Equal(899, body.CooldownTicksRemaining);
 
-        // Drop contact -> hold resets, latch stays closed, spent cost and cooldown stay.
-        Assert.Null(latch.Tick(true, hasValidContact: false, true, loadout, binding.Resources, useLever: true));
-        Assert.False(latch.IsOpen);
-        Assert.Equal(0, latch.HeldTicks);
-        Assert.Equal(4.5, body.Weight, 12);
-        Assert.Equal(899, body.CooldownTicksRemaining);
-
-        // Retrying on the next tick (and even on a brand-new latch) is rejected on cooldown.
+        // Retrying on a brand-new latch on the next tick is rejected on cooldown.
         ulong hashOnCooldown = body.ComputeStateHash();
-        Assert.Null(latch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
-        Assert.Equal(0, latch.HeldTicks);
-        Assert.Equal(hashOnCooldown, body.ComputeStateHash());
-
         var freshLatch = new SnoutLatchInteraction();
         Assert.Null(freshLatch.Tick(true, true, true, loadout, binding.Resources, useLever: true));
         Assert.Equal(0, freshLatch.HeldTicks);
