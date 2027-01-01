@@ -4,7 +4,6 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -62,85 +61,7 @@ def coordinate(op, *args):
     return response
 
 
-def relay_binding(lease, manifest):
-    # Never transport the private receipt. Recompute against the current assignment.
-    require(isinstance(lease.get("id"), str) and lease["id"])
-    require(type(lease.get("fence")) is int and 0 < lease["fence"] < 2**53)
-    fields = [lease["id"], lease["fence"], manifest["branch"], manifest["head_sha"],
-              manifest["author_handle"].lower()]
-    return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
-
-
-def relay_task(manifest, team, *, staging=False, publisher=None, allow_confirmation=False):
-    branch = manifest["branch"]
-    match = BRANCH.fullmatch("refs/heads/" + branch)
-    author = manifest["author_handle"].lower()
-    response = coordinate("list")
-    actor = response["actor"]
-    require(match and response["active"] is True and isinstance(actor, str) and actor
-            and actor.lower() in team and author in team)
-    require((actor.lower() == author) == staging)
-    if publisher is not None:
-        require(actor.lower() == publisher.lower())
-    task, = (row for row in response["tasks"] if type(row["number"]) is int and row["number"] == int(match[1]))
-    require(relay_binding(task, manifest) == manifest.get("assignment"))
-    require(isinstance(task["owner"], str) and task["owner"].lower() == author and task["branch"] == branch)
-    require(task["handoffRequired"] is False)
-    if task["status"] in {"working", "rework"}:
-        require(type(task["expiresAt"]) is int and task["expiresAt"] > time.time_ns() // 1_000_000)
-    else:
-        # Only the PR reader may reconcile a submitted task. The push hook
-        # always requires a live write lease, even on a same-head retry.
-        require(allow_confirmation and not staging and publisher is not None)
-        require(task["status"] in {"submitted", "review"} and task["sha"] == manifest["head_sha"])
-        require(type(task["pr"]) is int and task["pr"] > 0)
-    return task
-
-
-def validate_relay(lines, remote, url):
-    # The hook materializes only trusted main modules beside this script.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from relay_fields import relay_author
-
-    require(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", remote) and re.fullmatch(
-        r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
-        r"cl4uneck/pig-game-development(?:\.git)?", url))
-    require(git("remote", "get-url", "--push", "--all", remote) == url)
-    line, = lines
-    source, head, target, old = line.split()
-    match = BRANCH.fullmatch(target)
-    branch = target.removeprefix("refs/heads/")
-    require(match and source == "refs/relay/" + branch)
-    require(re.fullmatch("[0-9a-f]{40}", head) and int(head, 16) and re.fullmatch("[0-9a-f]{40}", old))
-    require(git("rev-parse", "--verify", source) == head and git("cat-file", "-t", head) == "commit")
-
-    if int(old, 16):
-        git("merge-base", "--is-ancestor", old, head)
-
-    directory = Path(os.environ["PIG_RELAY_PUBLISH_DIR"])
-    require(directory.is_absolute() and directory.is_dir() and not directory.is_symlink())
-    manifest = json.loads((directory / "manifest.json").read_bytes(), object_pairs_hook=unique_fields)
-    require(manifest["repo"] == "dev" and manifest["branch"] == branch and manifest["head_sha"] == head)
-    author = manifest["author_handle"]
-    require(isinstance(author, str) and author)
-    author = author.lower()
-    body = (directory / "PR_BODY.md").read_text(encoding="utf-8")
-    require((relay_author(body) or "").lower() == author)
-    main = git("rev-parse", "--verify", f"refs/remotes/{remote}/main^{{commit}}")
-    team = {line.partition("#")[0].strip().lstrip("@").lower()
-            for line in git("cat-file", "blob", main + ":docs/team/humans.txt").splitlines()}
-    require(author in team)
-
-    task = relay_task(manifest, team)
-    base = task.get("baseSha") or main
-    require(re.fullmatch("[0-9a-f]{40}", base))
-    git("merge-base", "--is-ancestor", base, head)
-    require(git("rev-parse", "--verify", source) == head)
-
-
-def validate(lines, remote=None, url=None):
-    if "PIG_RELAY_PUBLISH_DIR" in os.environ:
-        return validate_relay(lines, remote, url)
+def validate(lines):
     require(Path(".git").is_file() and not Path(".git").is_symlink())
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
     require(Path(git("rev-parse", "--absolute-git-dir")).resolve().parent == common / "worktrees")
@@ -171,7 +92,7 @@ def validate(lines, remote=None, url=None):
 
 if __name__ == "__main__":
     try:
-        validate(sys.stdin, *sys.argv[1:])
+        validate(sys.stdin)
     except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
         sys.exit("pre-push: Flow refused the task update. Verify origin, linked worktree, HEAD, "
                  "FLOW_LEASE_FILE and current ownership with tools/flow.py list.")

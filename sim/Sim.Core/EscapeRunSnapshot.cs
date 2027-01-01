@@ -207,16 +207,19 @@ namespace Sim.Core
                 throw new FormatException($"Unsupported escape run snapshot version {data[Magic.Length]}.");
 
             RunFlowSnapshot flow;
+            int flowLength;
             try
             {
-                flow = RunFlowSnapshot.Deserialize(data.Slice(HeaderSize, RunFlowSnapshot.SerializedSize));
+                flow = RunFlowSnapshot.DeserializePrefix(data.Slice(HeaderSize), out flowLength);
             }
             catch (FormatException error)
             {
                 throw new FormatException("Invalid escape run snapshot flow: " + error.Message, error);
             }
 
-            int idsOffset = HeaderSize + RunFlowSnapshot.SerializedSize;
+            int idsOffset = HeaderSize + flowLength;
+            if (data.Length - idsOffset < 4)
+                throw new FormatException("Escape run snapshot is truncated.");
             int count = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(idsOffset, 4));
             idsOffset += 4;
             if ((long)count * sizeof(long) != data.Length - idsOffset || !IsPossibleCount(flow, count))
