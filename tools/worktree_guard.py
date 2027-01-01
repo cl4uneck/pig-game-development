@@ -13,8 +13,9 @@ sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ 
 import argparse
 import json
 import os
-import stat
+import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 PROTECTED_BRANCHES = {"main", "master", "session-logs"}
@@ -37,28 +38,72 @@ def inspect_checkout(cwd: Path) -> dict:
     if rc != 0:
         return {"in_git_repo": False, "error": top}
 
-    _, branch = run_git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
-    _, git_dir = run_git(cwd, "rev-parse", "--git-dir")
-    _, common_dir = run_git(cwd, "rev-parse", "--git-common-dir")
+    rc_dir, git_dir = run_git(cwd, "rev-parse", "--git-dir")
+    if rc_dir != 0 or not git_dir:
+        return {"in_git_repo": False, "error": git_dir or "Failed to resolve git-dir"}
+
+    rc_common, common_dir = run_git(cwd, "rev-parse", "--git-common-dir")
+    if rc_common != 0 or not common_dir:
+        return {"in_git_repo": False, "error": common_dir or "Failed to resolve git-common-dir"}
+
+    rc_branch, branch = run_git(cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    unborn_head = False
+    if rc_branch != 0:
+        unborn_head = True
+        rc_sym, sym_branch = run_git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
+        branch = sym_branch if rc_sym == 0 and sym_branch else ""
 
     git_dir_resolved = (cwd / git_dir).resolve()
     common_dir_resolved = (cwd / common_dir).resolve()
     is_linked_worktree = git_dir_resolved != common_dir_resolved
-    is_protected = branch in PROTECTED_BRANCHES
+    is_protected = branch.casefold() in PROTECTED_BRANCHES
 
     return {
         "in_git_repo": True,
         "toplevel": top,
         "branch": branch,
+        "unborn_head": unborn_head,
         "is_linked_worktree": is_linked_worktree,
         "is_protected_branch": is_protected,
-        "safe_for_work": is_linked_worktree and not is_protected,
+        "safe_for_work": is_linked_worktree and not is_protected and bool(branch),
         "git_common_dir": str(common_dir_resolved),
     }
 
 
+def _normalize_target_ref(target_branch: str) -> tuple[str | None, str | None]:
+    raw = target_branch.strip()
+    if ":" in raw:
+        raw = raw.split(":")[-1].strip()
+    raw = raw.lstrip("+").strip()
+    collapsed = re.sub(r"/+", "/", raw).strip("/")
+    if not collapsed:
+        return None, "BLOCKED: Empty or invalid target ref."
+    parts = collapsed.split("/")
+    if any(part in {".", ".."} for part in parts):
+        return None, f"BLOCKED: Invalid dot component in target ref {target_branch!r}."
+    lowered = collapsed.casefold()
+    if lowered in {"refs", "refs/heads", "refs/remotes"}:
+        return None, f"BLOCKED: Empty or invalid target ref {target_branch!r}."
+    if lowered.startswith("refs/heads/"):
+        lowered = lowered[len("refs/heads/") :]
+    elif lowered.startswith("refs/remotes/"):
+        rest = lowered[len("refs/remotes/") :]
+        remote_parts = rest.split("/", 1)
+        if len(remote_parts) != 2 or not remote_parts[1]:
+            return None, f"BLOCKED: Invalid remote target ref {target_branch!r}."
+        lowered = remote_parts[1]
+    elif lowered.startswith("refs/"):
+        lowered = lowered[len("refs/") :]
+    lowered = lowered.strip("/")
+    if not lowered:
+        return None, f"BLOCKED: Empty or invalid target ref {target_branch!r}."
+    return lowered, None
+
+
 def check_push_allowed(target_branch: str, owner_approved: bool) -> tuple[bool, str]:
-    normalized = target_branch.strip().split(":")[-1].lstrip("+").removeprefix("refs/").removeprefix("heads/")
+    normalized, error = _normalize_target_ref(target_branch)
+    if error is not None or normalized is None:
+        return False, error or "BLOCKED: Invalid target ref."
     if normalized == "session-logs":
         return False, "BLOCKED: session-logs is reserved for log_session.py publish."
     if normalized in PROTECTED_BRANCHES:
@@ -75,12 +120,28 @@ def install_pre_push_hook(cwd: Path) -> Path:
     hooks_dir = Path(info["git_common_dir"]) / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "pre-push"
-    hook_path.write_bytes(PRE_PUSH_HOOK.read_bytes())
+    data = PRE_PUSH_HOOK.read_bytes()
+    tmp_path: Path | None = None
     try:
-        mode = hook_path.stat().st_mode
-        hook_path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    except OSError:
-        pass
+        with tempfile.NamedTemporaryFile(
+            dir=str(hooks_dir),
+            prefix=".pre-push.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, hook_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
     return hook_path
 
 
