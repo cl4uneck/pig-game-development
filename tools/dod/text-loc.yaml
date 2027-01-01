@@ -94,9 +94,17 @@
     {
       "id": "loc.glyphs",
       "title": "check_font.py: все символы en/ru/псевдо есть в шрифте",
-      "impl": "planned",
+      "impl": "ready",
       "lane": "any",
-      "planned_in": "M2 2.19"
+      "red_test": "tools/loc/test_check_font.py",
+      "cmd": [
+        "{python}",
+        "{tools}/loc/check_font.py",
+        "{repo}/assets/fonts/ofl/SourceSans3-Regular.ttf",
+        "{repo}/content/loc",
+        "--pseudo",
+        "--json"
+      ]
     },
     {
       "id": "loc.fact_lint",
