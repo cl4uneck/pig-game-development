@@ -26,11 +26,28 @@ namespace Sim.Core.Herd
         private Entry[] _entries = new Entry[0];
         private int _count;
 
-        public HerdSpatialHash(float cellSize) => _cellSize = cellSize;
+        public HerdSpatialHash(float cellSize)
+        {
+            if (!float.IsFinite(cellSize) || cellSize <= 0f)
+                throw new ArgumentOutOfRangeException(nameof(cellSize), cellSize, "Cell size must be finite and positive.");
+            _cellSize = cellSize;
+        }
 
         private static long Key(int x, int z) => ((long)x << 32) | (uint)z;
 
-        private int CellOf(float value) => (int)MathF.Floor(value / _cellSize);
+        private int CellOf(float value)
+        {
+            if (!float.IsFinite(value))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Spatial hash coordinate must be finite.");
+            float scaled = MathF.Floor(value / _cellSize);
+            if (!float.IsFinite(scaled))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Scaled spatial hash coordinate must be finite.");
+            // Compare in double because (float)int.MaxValue rounds up to 2^31.
+            double d = scaled;
+            if (d >= int.MaxValue) return int.MaxValue;
+            if (d <= int.MinValue) return int.MinValue;
+            return (int)d;
+        }
 
         public void Build(Vector2[] positions, int count)
         {
@@ -46,10 +63,14 @@ namespace Sim.Core.Herd
         {
             result.Clear();
             int cx = CellOf(point.X), cz = CellOf(point.Y);
-            for (int x = cx - 1; x <= cx + 1; x++)
-            for (int z = cz - 1; z <= cz + 1; z++)
+            int minX = cx == int.MinValue ? int.MinValue : cx - 1;
+            int maxX = cx == int.MaxValue ? int.MaxValue : cx + 1;
+            int minZ = cz == int.MinValue ? int.MinValue : cz - 1;
+            int maxZ = cz == int.MaxValue ? int.MaxValue : cz + 1;
+            for (long x = minX; x <= maxX; x++)
+            for (long z = minZ; z <= maxZ; z++)
             {
-                long key = Key(x, z);
+                long key = Key((int)x, (int)z);
                 for (int i = LowerBound(key); i < _count && _entries[i].Cell == key; i++) result.Add(_entries[i].Id);
             }
         }
