@@ -21,11 +21,17 @@ DEV_URL = re.compile(
     r"cl4uneck/pig-game-development(?:\.git)?"
 )
 SECRET = re.compile(
-    r"gh[pousr]_|github_pat_|sk-(?:proj-|ant-|[a-z0-9]{12})|AKIA[A-Z0-9]{16}|"
-    r"-----BEGIN [^-]*PRIVATE KEY|bearer\s+\S+|https?://[^/\s]+:[^/\s]+@|"
+    r"(?<![A-Za-z0-9])(?:gh[pousr]_|github_pat_|sk-(?:proj-|svcacct-|ant-|[a-z0-9]{12})|"
+    r"xox[abposr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|AKIA[A-Z0-9]{16})|"
+    r"-----BEGIN [^-]*PRIVATE KEY|bearer\s+\S+|[a-z][a-z0-9+.-]*://[^/\s]+:[^/\s]+@|"
+    r"<DeveloperData\s+Value=|<License\s+id=[\"']Terminal[\"']>|\"ConnectCache\"\s*\{|"
     r"(?:password|passwd|secret|(?:access|auth|gh|github)[_-]?token|token|api[_-]?key)\s*[:=]\s*\S",
     re.I,
 )
+
+
+def _snake_key(key: str) -> str:
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()
 
 
 def unique_fields(pairs):
@@ -33,7 +39,12 @@ def unique_fields(pairs):
     for key, value in pairs:
         if key in result:
             raise ValueError("duplicate JSON key")
-        if re.fullmatch(r"(?:.*[_-])?(?:password|passwd|secret|token|api[_-]?key|authorization)", key, re.I):
+        if re.fullmatch(
+            r"(?:.*[_-])?(?:password(?:_hash)?|passwd|secret|(?:auth|access)?_?token|"
+            r"api[_-]?key|private[_-]?key|session[_-]?cookie|authorization)",
+            _snake_key(key),
+            re.I,
+        ):
             raise ValueError("secret field in session log")
         result[key] = value
     return result

@@ -4,13 +4,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .common import candidate_files, finding, git, split_z
+from .common import LFS_POINTER_MAX, candidate_files, finding, parse_lfs_pointer
 
 MAX_BYTES = 5 * 1024 * 1024  # larger files are scanned in overlapping chunks
 CHUNK_OVERLAP = 64 * 1024
 FORBIDDEN_NAMES = re.compile(r"(^|/)(config\.vdf|[^/]*\.ulf|[^/]*\.alf|id_rsa|id_ed25519|id_ecdsa)$", re.I)
 # A value is a secret when it is not a placeholder or an expansion like ${{ secrets.X }} or $X.
-_PLAIN = r"""(?![$<{]|\*\*\*|xxx)[^\s"'#]{8,}"""
+_PLAIN = r"""(?!\$(?:\{|[A-Z_][A-Z0-9_]*\b)|<|#|(?:\*{3,}|x{3,})(?:[\s"']|$))[^\s"']{8,}"""
 # NAME=value, NAME: value, "NAME": "value", and YAML block scalars (NAME: | with the value on the next line).
 _VALUE = r"""["']?\s*(?:[:=]\s*["']?""" + _PLAIN + r"""|:\s*[|>][+-]?[0-9]?[ \t]*\r?\n[ \t]+""" + _PLAIN + ")"
 PATTERNS = [
@@ -21,7 +21,7 @@ PATTERNS = [
     ("OpenAI-style key", re.compile(r"\bsk-(?!ant-)(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}")),
     ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
     ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("Unity license file", re.compile(r"<DeveloperData\s+Value=|<License id=\"Terminal\">")),
+    ("Unity license file", re.compile(r"<DeveloperData\s+Value=|<License\s+id=[\"']Terminal[\"']>")),
     ("Steam login cache", re.compile(r"\"ConnectCache\"\s*\{|\"MTBF\"\s*\"\d+\"")),
     ("credential assignment", re.compile(
         r"\b(?:UNITY_LICENSE|UNITY_PASSWORD|UNITY_SERIAL|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|OPENAI_API_KEY"
@@ -55,27 +55,17 @@ def scan_large(path: Path) -> list[tuple[int, str]]:
     return sorted(hits)
 
 
-def _lfs_paths(repo: Path, paths: list[str]) -> set[str]:
-    """Paths routed to LFS: their content is binary art, never committed as text."""
-    if not paths:
-        return set()
-    out = split_z(git(repo, "check-attr", "-z", "--stdin", "filter",
-                      input=b"\0".join(p.encode("utf-8", errors="surrogateescape") for p in paths) + b"\0"))
-    return {out[i] for i in range(0, len(out) - 2, 3) if out[i + 2] == "lfs"}
-
-
 def run(repo: Path, ci: bool) -> list[dict]:
     findings = []
     files = candidate_files(repo)
-    big = [rel for rel in files if (repo / rel).stat().st_size > MAX_BYTES]
-    lfs_big = _lfs_paths(repo, big)
     for rel in files:
         if FORBIDDEN_NAMES.search(rel):
             findings.append(finding("error", "secret-bearing file name (license, Steam config or SSH key)", rel))
         path = repo / rel
-        if rel in lfs_big:
-            continue  # stored as an LFS object; the pointer in git holds no text
-        if rel in big:
+        size = path.stat().st_size
+        if size <= LFS_POINTER_MAX and parse_lfs_pointer(path.read_bytes()) is not None:
+            continue  # valid LFS pointer; holds no secret text
+        if size > MAX_BYTES:
             hits = scan_large(path)
         else:
             hits = scan_text(path.read_bytes().decode("utf-8", errors="replace"))
