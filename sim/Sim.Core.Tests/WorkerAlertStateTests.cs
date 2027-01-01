@@ -38,10 +38,8 @@ public class WorkerAlertStateTests
         AssertState(worker, WorkerAlertPhase.Alert, LastSight, 3);
 
         worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
-        AssertState(worker, WorkerAlertPhase.Alert, LastSight, 3);
-
-        worker.Advance();
         AssertState(worker, WorkerAlertPhase.Alert, LastSight, 2);
+
         worker.Advance();
         AssertState(worker, WorkerAlertPhase.Alert, LastSight, 1);
         worker.Advance(reachedPatrolRoute: true);
@@ -50,6 +48,60 @@ public class WorkerAlertStateTests
         AssertState(worker, WorkerAlertPhase.Reset, null, 0);
         worker.Advance(reachedPatrolRoute: true);
         AssertState(worker, WorkerAlertPhase.Patrol, null, 0);
+    }
+
+    [Fact]
+    public void ContinuousHeardWithoutConfirmedSight_ResetsAlertAfter120Ticks()
+    {
+        const int alertTicks = 120;
+        var worker = new WorkerAlertState(suspicionTicks: 2, alertTicks: alertTicks);
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.ConfirmedSight, FirstSight));
+        AssertState(worker, WorkerAlertPhase.Alert, FirstSight, alertTicks);
+
+        for (int tick = 1; tick < alertTicks; tick++)
+        {
+            worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound), reachedPatrolRoute: true);
+            AssertState(worker, WorkerAlertPhase.Alert, FirstSight, alertTicks - tick);
+        }
+
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound), reachedPatrolRoute: true);
+        AssertState(worker, WorkerAlertPhase.Reset, null, 0);
+    }
+
+    [Fact]
+    public void HeardVsSeen_InPatrolSuspicionAndAlert_RespectsLoSTimerRules()
+    {
+        var worker = new WorkerAlertState(suspicionTicks: 2, alertTicks: 3);
+
+        // Patrol -> Heard enters Suspicion; repeated Heard refreshes Suspicion.
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
+        AssertState(worker, WorkerAlertPhase.Suspicion, Sound, 2);
+        worker.Advance();
+        AssertState(worker, WorkerAlertPhase.Suspicion, Sound, 1);
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, LastSight));
+        AssertState(worker, WorkerAlertPhase.Suspicion, LastSight, 2);
+
+        // ConfirmedSight enters Alert; Heard does not move Target or extend timer.
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.ConfirmedSight, FirstSight));
+        AssertState(worker, WorkerAlertPhase.Alert, FirstSight, 3);
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
+        AssertState(worker, WorkerAlertPhase.Alert, FirstSight, 2);
+
+        // Seen during Alert still updates Target and refreshes the Alert window.
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Seen, LastSight));
+        AssertState(worker, WorkerAlertPhase.Alert, LastSight, 3);
+
+        // Continuous Heard expires Alert to Reset without moving Target.
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
+        AssertState(worker, WorkerAlertPhase.Alert, LastSight, 2);
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
+        AssertState(worker, WorkerAlertPhase.Alert, LastSight, 1);
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound));
+        AssertState(worker, WorkerAlertPhase.Reset, null, 0);
+
+        // A subsequent Heard in Reset enters Suspicion, not Alert.
+        worker.Advance(new WorkerStimulus(WorkerStimulusKind.Heard, Sound), reachedPatrolRoute: true);
+        AssertState(worker, WorkerAlertPhase.Suspicion, Sound, 2);
     }
 
     [Fact]

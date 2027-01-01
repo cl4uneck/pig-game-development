@@ -59,22 +59,21 @@ namespace Sim.Core
         public int RemainingTicks { get; private set; }
 
         /// <summary>
-        /// A local stimulus refreshes the reaction window and takes precedence over reaching the route.
+        /// A local stimulus refreshes the reaction window and takes precedence over reaching the route,
+        /// except local sound during Alert, which neither moves the target nor extends the alert timer.
         /// Route arrival is used only when the worker is already in Reset.
         /// </summary>
         public void Advance(WorkerStimulus stimulus = default, bool reachedPatrolRoute = false)
         {
-            if (stimulus.Kind != WorkerStimulusKind.None)
+            if (stimulus.Kind != WorkerStimulusKind.None
+                && !(Phase == WorkerAlertPhase.Alert && stimulus.Kind == WorkerStimulusKind.Heard))
             {
                 if (stimulus.Kind == WorkerStimulusKind.ConfirmedSight)
                     Phase = WorkerAlertPhase.Alert;
                 else if (Phase != WorkerAlertPhase.Alert)
                     Phase = WorkerAlertPhase.Suspicion;
 
-                // Local sound can sustain alert, but only sight can move its last visible target.
-                if (Phase != WorkerAlertPhase.Alert || stimulus.Kind != WorkerStimulusKind.Heard)
-                    Target = stimulus.Position;
-
+                Target = stimulus.Position;
                 RemainingTicks = Phase == WorkerAlertPhase.Alert ? _alertTicks : _suspicionTicks;
                 return;
             }
