@@ -1,0 +1,370 @@
+{
+  "schema_version": 2,
+  "session_id": "2027-01-01_Serafym-lab_M3_cacc99",
+  "date": "2027-01-01",
+  "started_at": "2027-01-01T19:37:11.727842+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2027-01-01T20:08:45.307579+00:00",
+      "task_id": "FIX-1547",
+      "title": "FIX-1547",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:0:0",
+          "at": "2027-01-01T20:08:45.307579+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.384908+00:00",
+      "task_id": "FIX-1565",
+      "title": "FIX-1565",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:1:0",
+          "at": "2027-01-01T20:08:45.384908+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.458161+00:00",
+      "task_id": "FIX-1589",
+      "title": "FIX-1589",
+      "summary": "",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:2:0",
+          "at": "2027-01-01T20:08:45.458161+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.531253+00:00",
+      "task_id": "FIX-1573",
+      "title": "FIX-1573 (PR #1607 rework pushed, NEW_SHA_REQUIRED on submit)",
+      "summary": "",
+      "status": "rework",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:3:0",
+          "at": "2027-01-01T20:08:45.531253+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.604745+00:00",
+      "task_id": "FIX-1574",
+      "title": "FIX-1574 (PR #1604 rework ready locally)",
+      "summary": "",
+      "status": "rework",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:4:0",
+          "at": "2027-01-01T20:08:45.604745+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.675741+00:00",
+      "task_id": "FIX-1566",
+      "title": "FIX-1566 (PR #1609 rework ready locally, 77/77 py3.12 pass)",
+      "summary": "",
+      "status": "rework",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:5:0",
+          "at": "2027-01-01T20:08:45.675741+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.749100+00:00",
+      "task_id": "FIX-1571",
+      "title": "FIX-1571 (released; blocked on gh workflow scope & SSH host key)",
+      "summary": "",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:6:0",
+          "at": "2027-01-01T20:08:45.749100+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T20:08:45.823120+00:00",
+      "task_id": "FIX-1550",
+      "title": "FIX-1550 (released; blocked on Unity Hub/CLI auth)",
+      "summary": "",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_cacc99:7:0",
+          "at": "2027-01-01T20:08:45.823120+00:00",
+          "role": "ops",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "ops",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "antigravity",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "unknown",
+        "Antigravity 2": "enabled",
+        "Antigravity 3": "disabled",
+        "Antigravity 4": "disabled",
+        "Antigravity 5": "disabled",
+        "Claude 1": "disabled",
+        "Codex 1": "disabled",
+        "Codex 2": "disabled",
+        "Codex 3": "disabled",
+        "Codex 4": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "daily_time": [],
+      "diagnostics": {
+        "excluded_before_since_turns": 0,
+        "total_projects": 5,
+        "matched_projects": 0,
+        "matched_by": [],
+        "clamped_outlier_turns": 0
+      },
+      "rates_date": "2027-01-01",
+      "fallback_date": "2026-12-22",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2027-01-01T20:08:45.896799+00:00"
+}
