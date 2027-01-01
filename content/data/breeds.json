@@ -6,7 +6,10 @@
       "nameKey": "breed.landrace.name",
       "sizeClass": "medium",
       "baseStats": { "speed": 5, "stamina": 6, "strength": 5, "stealth": 4 },
-      "permissionTags": [],
+      "permissionTags": [
+        "tag.passage.soft_ground",
+        "tag.passage.high_threshold"
+      ],
       "scoreMult": 1.0
     },
     {
@@ -14,7 +17,10 @@
       "nameKey": "breed.mangalica.name",
       "sizeClass": "large",
       "baseStats": { "speed": 4, "stamina": 8, "strength": 7, "stealth": 3 },
-      "permissionTags": [],
+      "permissionTags": [
+        "tag.passage.soft_ground",
+        "tag.passage.high_threshold"
+      ],
       "scoreMult": 1.2
     },
     {
@@ -22,7 +28,11 @@
       "nameKey": "breed.large_white.name",
       "sizeClass": "large",
       "baseStats": { "speed": 4, "stamina": 7, "strength": 7, "stealth": 3 },
-      "permissionTags": [],
+      "permissionTags": [
+        "tag.passage.latch",
+        "tag.passage.soft_ground",
+        "tag.passage.high_threshold"
+      ],
       "scoreMult": 1.0
     },
     {
@@ -30,7 +40,11 @@
       "nameKey": "breed.pot_bellied.name",
       "sizeClass": "small",
       "baseStats": { "speed": 6, "stamina": 5, "strength": 3, "stealth": 7 },
-      "permissionTags": [],
+      "permissionTags": [
+        "tag.passage.narrow_gap",
+        "tag.passage.soft_ground",
+        "tag.passage.high_threshold"
+      ],
       "scoreMult": 1.0
     }
   ]
