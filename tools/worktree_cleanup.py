@@ -140,6 +140,23 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
+def _is_case_insensitive() -> bool:
+    return os.name == "nt" or sys.platform == "darwin"
+
+
+class _ForeignProcess(dict):
+    """Снимок процесса чужого UID (cwd недоступен без root); равен обычному dict."""
+
+
+def _is_foreign_process(proc: dict) -> bool:
+    if isinstance(proc, _ForeignProcess):
+        return True
+    uid = proc.get("uid")
+    if uid is not None and not isinstance(uid, bool) and hasattr(os, "getuid"):
+        return uid != os.getuid()
+    return False
+
+
 def _process_output(args: list[str]) -> list[str] | None:
     try:
         rc, out, err = run(args, timeout=60)
@@ -191,8 +208,10 @@ def process_snapshot() -> list[dict] | None:
     cwds = {} if procfs else lsof_cwds()
     if cwds is None:
         return None
+    non_root = hasattr(os, "getuid") and os.getuid() != 0
     for pid, cmd in commands.items():
         cwd = cwds.get(pid)
+        foreign_uid = False
         if procfs:
             try:
                 cwd = os.readlink(f"/proc/{pid}/cwd")
@@ -200,16 +219,19 @@ def process_snapshot() -> list[dict] | None:
                 cwd = None
         if not cwd or not _valid_cwd(cwd):
             # Между ps и чтением cwd процесс мог завершиться (включая сам ps).
-            # Сигнал 0 только проверяет PID. Отказ в доступе не доказывает выход.
+            # Сигнал 0 только проверяет PID: ESRCH = завершился, EPERM для не-root = чужой UID.
             cwd = None
             if pid > 0:  # PID 0 у kill означает всю группу процессов.
                 try:
                     os.kill(pid, 0)
                 except ProcessLookupError:
                     continue
+                except PermissionError:
+                    foreign_uid = non_root
                 except OSError:
                     pass
-        procs.append({"pid": pid, "cmd": cmd, "cwd": cwd})
+        entry = {"pid": pid, "cmd": cmd, "cwd": cwd}
+        procs.append(_ForeignProcess(entry) if foreign_uid and cwd is None else entry)
     return procs or None
 
 
@@ -233,22 +255,24 @@ def lsof_cwds() -> dict[int, str] | None:
     return cwds
 
 
-def _norm_path_key(path: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> str:
-    """Нормализует путь для сравнений: единые `/`, без хвостового `/`, на Windows без учёта регистра."""
+def _norm_path_key(path: str | os.PathLike, *, case_insensitive: bool | None = None) -> str:
+    """Нормализует путь для сравнений: единые `/`, без хвостового `/`, на Windows/macOS без учёта регистра."""
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     raw = str(path).replace("\\", "/")
     if len(raw) > 1:
         # Сохраняем `/` и `C:/` для корней дисков.
         if not (len(raw) == 3 and raw[1:3] == ":/"):
             raw = raw.rstrip("/")
-    return raw.lower() if case_insensitive else raw
+    return raw.casefold() if case_insensitive else raw
 
 
-def _same_path(a: str | os.PathLike, b: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> bool:
+def _same_path(a: str | os.PathLike, b: str | os.PathLike, *, case_insensitive: bool | None = None) -> bool:
     return _norm_path_key(a, case_insensitive=case_insensitive) == _norm_path_key(b, case_insensitive=case_insensitive)
 
 
 def _is_same_or_parent(parent: str | os.PathLike, child: str | os.PathLike, *,
-                       case_insensitive: bool = (os.name == "nt")) -> bool:
+                       case_insensitive: bool | None = None) -> bool:
     np = _norm_path_key(parent, case_insensitive=case_insensitive)
     nc = _norm_path_key(child, case_insensitive=case_insensitive)
     if nc == np:
@@ -257,7 +281,9 @@ def _is_same_or_parent(parent: str | os.PathLike, child: str | os.PathLike, *,
     return nc.startswith(prefix)
 
 
-def _cmdline_pattern(variant: str, *, case_insensitive: bool = (os.name == "nt")) -> re.Pattern[str]:
+def _cmdline_pattern(variant: str, *, case_insensitive: bool | None = None) -> re.Pattern[str]:
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     v_norm = variant.replace("\\", "/").rstrip("/")
     parts = [re.escape(p) for p in v_norm.split("/")]
     expr = r"[/\\]".join(parts) + r"(?![\w.\-])"
@@ -266,8 +292,10 @@ def _cmdline_pattern(variant: str, *, case_insensitive: bool = (os.name == "nt")
 
 
 def processes_using(path: Path, snapshot: list[dict] | None = None, *,
-                    case_insensitive: bool = (os.name == "nt")) -> list[str] | None:
+                    case_insensitive: bool | None = None) -> list[str] | None:
     """Процессы, использующие путь; `None` — проверка невозможна."""
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     procs = snapshot if snapshot is not None else process_snapshot()
     if procs is None:
         return None
@@ -281,8 +309,10 @@ def processes_using(path: Path, snapshot: list[dict] | None = None, *,
             continue
         cwd = p.get("cwd")
         cmd = p.get("cmd") or ""
-        if (p["pid"] in seen or not cmd.strip() or not cwd
-                or not (_valid_cwd(cwd) or (case_insensitive and ntpath.isabs(cwd)))):
+        foreign_missing_cwd = not cwd and _is_foreign_process(p)
+        if (p["pid"] in seen or not cmd.strip()
+                or (not foreign_missing_cwd and (
+                    not cwd or not (_valid_cwd(cwd) or (case_insensitive and ntpath.isabs(cwd)))))):
             incomplete = True
         seen.add(p["pid"])
         in_cwd = bool(cwd) and any(_is_same_or_parent(v, cwd, case_insensitive=case_insensitive) for v in variants)
