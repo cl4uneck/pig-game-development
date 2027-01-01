@@ -1,0 +1,576 @@
+{
+  "schema_version": 2,
+  "session_id": "2027-01-01_Serafym-lab_M1_d68a12",
+  "date": "2027-01-01",
+  "started_at": "2027-01-01T14:59:30.490097+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M1",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2027-01-01T15:06:04.550855+00:00",
+      "task_id": "FIX-1525-INPUT",
+      "title": "FIX-1525-INPUT / PR #1534 review record attempt",
+      "summary": "Blocked: Flow review and evidence both returned UNSAFE_PATH (exit 1); neither was recorded. Current Flow task checkpoint reports dotnet and parallel tests failed, with Unity gate deferred. No APPROVE or successful evidence was recorded.",
+      "status": "BLOCKED",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:0:0",
+          "at": "2027-01-01T15:06:04.550855+00:00",
+          "role": "pr-reviewer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 62,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py review; flow.py evidence",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T15:08:41.907070+00:00",
+      "task_id": "FIX-1525-INPUT",
+      "title": "Flow review recorded for PR 1534",
+      "summary": "Flow review approve recorded by serafym-lab for SHA bb517d040028e5ffc80c67d7272b539c4e9eb1a7; exit 0. Evidence pending independent verification of Unity gate.",
+      "status": "IN_PROGRESS",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:1:0",
+          "at": "2027-01-01T15:08:41.907070+00:00",
+          "role": "tool-engineer",
+          "model": "codex/gpt-6.1-terra",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T15:14:38.696906+00:00",
+      "task_id": "2.13",
+      "title": "Гейт пропущенных дефектов M2, повторное ревью PR #1595",
+      "summary": "Refs #120. HEAD 91b48a5be1322567bc81a64c683d26a3d88c20a3. Flow submit → review. Red 1, green 11/11, полный прогон 91/91 и целевой 1/1, ссылки и diff OK. M2 insufficient_data (3), нужны разметка и отдельный порог.",
+      "status": "submitted_for_review",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:2:0",
+          "at": "2027-01-01T15:14:38.696906+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 410,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "supervisor_sync.py",
+          "origin": "home"
+        },
+        {
+          "name": "defect_escape_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        },
+        {
+          "name": "pull_request_update",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T15:23:29.759865+00:00",
+      "task_id": "FIX-1544",
+      "title": "Проверка каталогов контента и ссылок в lint_content",
+      "summary": "PR #1597, HEAD 6979073333c1cc8423736e81995fe249923cfc01, Refs #1544. Strict 177 files: 8 errors and 25 warnings to 0/0. Targeted 9/9, full 91/91, 1518 tests. check_strings 0 errors, 2 existing pseudo_over_max. Flow review, workflow and check-map pending separate scope.",
+      "status": "submitted_for_review",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:3:0",
+          "at": "2027-01-01T15:23:29.759865+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 350,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "localization",
+          "origin": "home"
+        },
+        {
+          "name": "death-clip",
+          "origin": "home"
+        },
+        {
+          "name": "narrative-event",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "lint_content.py",
+          "origin": "external"
+        },
+        {
+          "name": "lint_event.py",
+          "origin": "external"
+        },
+        {
+          "name": "lint_deathclip.py",
+          "origin": "external"
+        },
+        {
+          "name": "check_strings.py",
+          "origin": "external"
+        },
+        {
+          "name": "redgreen.py",
+          "origin": "external"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 100,
+        "suites_passed": 100,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T15:30:17.183620+00:00",
+      "task_id": "FIX-1546",
+      "title": "Isolate session-log pre-push validator",
+      "summary": "PR #1598 submitted for review. Poisoned validator and three imports: 7 failures to OK. Diff runner 91/91, guards passed.",
+      "status": "review",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:4:0",
+          "at": "2027-01-01T15:30:17.183620+00:00",
+          "role": "tool-engineer",
+          "model": "gpt-6.3-astra",
+          "effort": "medium",
+          "active_time_sec": 276,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "tool-engineer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T15:35:58.217913+00:00",
+      "task_id": "2.19+",
+      "title": "Глифы активных назначений и подписки Input System, PR #1596",
+      "summary": "Refs #127. Исправлены каталог и жизненный цикл хоста. Исходный PlayMode 57/59, после исправления маршрутизации тестового ввода 4/4. На ad56b6d385c08e06a8150df219fa54469dd63355 meta и diff прошли, Unity gate clean pass exit 0, EditMode 182/182, PlayMode 59/59, StandaloneWindows64. Архив #issuecomment-8284463766 проверен после загрузки. Ветка отправлена, требуется повторное ревью и физические снимки C.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:5:0",
+          "at": "2027-01-01T15:35:58.217913+00:00",
+          "role": "ui-ux-programmer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "ui-ux-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "unity",
+          "origin": "external"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T15:36:53.223233+00:00",
+      "task_id": "2.16",
+      "title": "PerfProbe #1580 — синхронизация rework",
+      "summary": "Flow resume/start fence 3, clean merge 02404f7eb687f866c8b93015a103fd9ca9259873 from main 39c32ffc, no conflicts. Perf and ProjectSettings unchanged. diff --check and unity_meta_check OK. Quota STOP, Flow checkpoint saved. Pending parallel tests, full Unity gate, proof, push and submit.",
+      "status": "BLOCKED",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M1_d68a12:6:0",
+          "at": "2027-01-01T15:36:53.223233+00:00",
+          "role": "gameplay-programmer",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "unity-safe-edit",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "gameplay-programmer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "google",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "unknown",
+        "Antigravity 2": "disabled",
+        "Antigravity 3": "disabled",
+        "Antigravity 4": "disabled",
+        "Antigravity 5": "enabled",
+        "Claude 1": "disabled",
+        "Codex 1": "disabled",
+        "Codex 2": "disabled",
+        "Codex 3": "disabled",
+        "Codex 4": "enabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "rates_date": "2027-01-01",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "quota",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2027-01-01T15:41:02.787121+00:00"
+}
