@@ -18,6 +18,40 @@ from .constants import (parse_utc, DEV_REPO_ID, EVENT_TYPES, VISIBILITY_SCOPES, 
 from .security import redact_value, validate_safe_export
 
 
+def resolve_git_common_dir(repo_root: Path) -> Path | None:
+    """Return the resolved git common dir for a repo or linked worktree, or None."""
+    git_entry = Path(repo_root) / ".git"
+    if not git_entry.exists():
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            capture_output=True, text=True, check=True, timeout=5,
+        ).stdout.strip()
+        if not out:
+            return None
+        common = Path(out)
+        if not common.is_absolute():
+            common = Path(repo_root) / common
+        return common.resolve()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def default_local_dir(dev_root: Path | None = None) -> Path:
+    """Share .analytics-local across linked worktrees via the git common dir."""
+    env = os.getenv("DEV_ANALYTICS_LOCAL_DIR")
+    if env:
+        return Path(env).resolve()
+    root = Path(dev_root or Path(__file__).resolve().parents[2]).resolve()
+    common = resolve_git_common_dir(root)
+    if common is not None:
+        if common.name == ".git":
+            return (common.parent / ".analytics-local").resolve()
+        return (common / "analytics-local").resolve()
+    return root / ".analytics-local"
+
+
 class AnalyticsPaths:
     def __init__(self, dev_root=None, base_root=None, team_store_dir=None, local_dir=None):
         self.dev_root = Path(dev_root or Path(__file__).resolve().parents[2]).resolve()
@@ -26,8 +60,8 @@ class AnalyticsPaths:
             parent = parent.parent
         self.base_root = Path(base_root or parent / "pig-game-base").resolve()
         self.team_store_dir = Path(team_store_dir or self.dev_root / "logs/analytics").resolve()
-        self.local_dir = Path(local_dir or os.getenv("DEV_ANALYTICS_LOCAL_DIR")
-                              or self.dev_root / ".analytics-local").resolve()
+        self.local_dir = (Path(local_dir).resolve() if local_dir
+                          else default_local_dir(self.dev_root))
         self.db_path = self.local_dir / "analytics.sqlite3"
         self.team_events_dir = self.team_store_dir / "events"
 
@@ -262,17 +296,87 @@ class AnalyticsStore:
             return self._insert(events)
 
 
-def _lines(path):
+def _read_jsonl_records(path: Path) -> tuple[list[dict], list[str], list[dict]]:
+    """Parse JSONL line-by-line, separating corrupt or non-object lines without crashing."""
+    path = Path(path)
     if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+        return [], [], []
+    valid: list[dict] = []
+    corrupt_raw: list[str] = []
+    diagnostics: list[dict] = []
+    raw_bytes = path.read_bytes()
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        diagnostics.append({"file": path.name, "line": 0, "error": type(exc).__name__})
+        sys.stderr.write(
+            f"dev_analytics: invalid UTF-8 in {path.name} ({type(exc).__name__})\n"
+        )
+    for line_no, raw_line in enumerate(text.split("\n"), 1):
+        line = raw_line.rstrip("\r")
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+            if not isinstance(obj, dict):
+                raise TypeError("Expected JSON object")
+        except (ValueError, TypeError) as exc:
+            corrupt_raw.append(line)
+            diagnostics.append({"file": path.name, "line": line_no, "error": type(exc).__name__})
+            sys.stderr.write(
+                f"dev_analytics: skipped corrupt JSONL line in {path.name}:{line_no} ({type(exc).__name__})\n"
+            )
+            continue
+        valid.append(obj)
+    return valid, corrupt_raw, diagnostics
+
+
+def _quarantine_corrupt_lines(quarantine_dir: Path, source_name: str, corrupt_lines: list[str]) -> Path | None:
+    if not corrupt_lines:
+        return None
+    quarantine_dir = Path(quarantine_dir)
+    quarantine_dir.mkdir(parents=True, exist_ok=True)
+    target = quarantine_dir / f"{source_name}.corrupt"
+    existing = target.read_text(encoding="utf-8", errors="replace") if target.exists() else ""
+    payload = "".join(line + "\n" for line in corrupt_lines)
+    atomic_write(target, existing + payload)
+    sys.stderr.write(
+        f"dev_analytics: quarantined {len(corrupt_lines)} corrupt line(s) from {source_name} to {target.name}\n"
+    )
+    return target
+
+
+def _lines(path, *, diagnostics=None):
+    valid, _corrupt, found = _read_jsonl_records(Path(path))
+    if diagnostics is not None:
+        diagnostics.extend(found)
+    return valid
 
 
 def _jsonl(events):
     return "".join(json.dumps(e, ensure_ascii=False, allow_nan=False) + "\n" for e in events)
 
 
-def _deliver(events, team_events_dir):
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _log_corrupt_summary(source_name: str, corrupt_lines: list[str]) -> None:
+    digests = ",".join(
+        sha256(line.encode("utf-8", "replace")).hexdigest()[:12] for line in corrupt_lines
+    )
+    sys.stderr.write(
+        f"dev_analytics: skipped {len(corrupt_lines)} corrupt line(s) from {source_name} "
+        f"(sha256={digests}; no private quarantine dir)\n"
+    )
+
+
+def _deliver(events, team_events_dir, *, quarantine_dir: Path | None = None):
     root = Path(team_events_dir).resolve()
     groups = {}
     for raw in events:
@@ -291,7 +395,13 @@ def _deliver(events, team_events_dir):
     if not events:
         return dict(inserted=0, duplicated=0)
     with file_lock(root):
-        known = {e["event_id"] for p in root.glob("*/*.jsonl") for e in _lines(p)}
+        diagnostics: list[dict] = []
+        known = set()
+        for p in sorted(root.glob("*/*.jsonl")):
+            for e in _lines(p, diagnostics=diagnostics):
+                eid = e.get("event_id")
+                if isinstance(eid, str):
+                    known.add(eid)
         for path, batch in groups.items():
             new = []
             for event in batch:
@@ -299,7 +409,17 @@ def _deliver(events, team_events_dir):
                     known.add(event["event_id"])
                     new.append(event)
             if new:
-                atomic_write(path, _jsonl(_lines(path) + new))
+                existing, corrupt, _ = _read_jsonl_records(path)
+                if corrupt:
+                    if quarantine_dir is not None and not _is_within(Path(quarantine_dir), root):
+                        _quarantine_corrupt_lines(
+                            Path(quarantine_dir),
+                            f"{path.parent.name}-{path.name}",
+                            corrupt,
+                        )
+                    else:
+                        _log_corrupt_summary(f"{path.parent.name}-{path.name}", corrupt)
+                atomic_write(path, _jsonl(existing + new))
                 inserted += len(new)
     return dict(inserted=inserted, duplicated=len(events) - inserted)
 
@@ -323,7 +443,16 @@ def _published_ids(team_events_dir, events):
     for name, month in shards:
         try:
             data = git("show", f"{head}:{prefix}{name}/{month}.jsonl")
-            confirmed.update(json.loads(line)["event_id"] for line in data.splitlines() if line.strip())
+            for raw_line in data.split("\n"):
+                line = raw_line.rstrip("\r")
+                if not line.strip():
+                    continue
+                try:
+                    obj = json.loads(line)
+                    if isinstance(obj, dict) and isinstance(obj.get("event_id"), str):
+                        confirmed.add(obj["event_id"])
+                except ValueError:
+                    continue
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             continue
     return confirmed
@@ -344,11 +473,24 @@ class OutboxQueue:
         with file_lock(self.local_dir, nonblocking=nonblocking):
             if fast_append:
                 self.outbox_path.parent.mkdir(parents=True, exist_ok=True)
-                with self.outbox_path.open("a", encoding="utf-8", newline="\n") as fh:
-                    fh.write(line)
+                with self.outbox_path.open("a+b") as fh:
+                    fh.seek(0, os.SEEK_END)
+                    if fh.tell() > 0:
+                        fh.seek(-1, os.SEEK_END)
+                        needs_nl = fh.read(1) != b"\n"
+                        fh.seek(0, os.SEEK_END)
+                        if needs_nl:
+                            fh.write(b"\n")
+                    fh.write(line.encode("utf-8"))
             else:
                 # Atomic append by replacement avoids a torn final record on power loss.
-                prefix = self.outbox_path.read_text(encoding="utf-8") if self.outbox_path.exists() else ""
+                prefix = (
+                    self.outbox_path.read_text(encoding="utf-8", errors="replace")
+                    if self.outbox_path.exists()
+                    else ""
+                )
+                if prefix and not prefix.endswith("\n"):
+                    prefix += "\n"
                 atomic_write(self.outbox_path, prefix + line)
         return event["event_id"]
 
@@ -357,21 +499,33 @@ class OutboxQueue:
 
     def flush_to_team_store(self, team_events_dir, *, simulate_ack_loss=False):
         with file_lock(self.local_dir):
-            events = self.pending()
+            events, corrupt, _ = _read_jsonl_records(self.outbox_path)
             if Path(team_events_dir).resolve() == self.local_dir.resolve():
                 raise ValueError("Team and local directories must be distinct")
-            stats = _deliver(events, team_events_dir)
+            stats = _deliver(events, team_events_dir, quarantine_dir=self.local_dir / "quarantine")
             published = set() if simulate_ack_loss else _published_ids(team_events_dir, events)
-            pending = [e for e in events if e["event_id"] not in published]
+            pending = [e for e in events if e.get("event_id") not in published]
+            if corrupt:
+                _quarantine_corrupt_lines(
+                    self.local_dir / "quarantine",
+                    self.outbox_path.name,
+                    corrupt,
+                )
             if len(pending) < len(events):
                 receipts = read_json(self.receipts_path, {})
                 stamp = now_utc()
                 for event in events:
-                    if event["event_id"] in published:
+                    if event.get("event_id") in published:
                         receipts.setdefault(event["event_id"], stamp)
                 write_json(self.receipts_path, receipts)
+            if len(pending) < len(events) or corrupt:
                 atomic_write(self.outbox_path, _jsonl(pending))
-            return dict(stats, confirmed=len(events)-len(pending), pending=len(pending))
+            return dict(
+                stats,
+                confirmed=len(events) - len(pending),
+                pending=len(pending),
+                quarantined=len(corrupt),
+            )
 
     def export_bundle(self, out_path):
         with file_lock(self.local_dir):
@@ -385,4 +539,4 @@ class OutboxQueue:
         bundle = read_json(in_path, None)
         if not bundle or bundle.get("schema_version") != SCHEMA_VERSION:
             raise ValueError("Unsupported bundle")
-        return _deliver(bundle["events"], team_events_dir)
+        return _deliver(bundle["events"], team_events_dir, quarantine_dir=self.local_dir / "quarantine")

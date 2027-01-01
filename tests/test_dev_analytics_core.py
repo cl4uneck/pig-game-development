@@ -77,21 +77,25 @@ class CoreTests(Sandbox):
     def test_live_session_and_shard_have_one_identity(self):
         from tools.dev_analytics.metrics.agents_costs import compute_agents_costs
         with patch.object(sys, "path", [str(ROOT / "tools"), *sys.path]), redirect_stdout(io.StringIO()):
+            import dev_analytics.hooks as raw_hooks
             import log_session
             import session_events
             sid = "2026-03-05_tester_M1_case"
             path = self.logs / (sid + ".json")
             write_json(path, dict(schema_version=2, date=AT[:10], contributor="tester",
                                   milestone="M1", session_id=sid, tasks=[]))
-            with patch.object(log_session, "estimate_cost_usd", return_value=1.25):
-                self.assertEqual(log_session.main(["add-task", "--session", str(path), "--task-id", "42",
-                    "--title", "test", "--role", "orchestrator", "--model", "test", "--effort", "high",
-                    "--tokens-in", "12", "--tokens-out", "5"]), 0)
-            self.assertEqual(log_session.main(["add-event", "--session", str(path), "--type", "claim"]), 0)
-            self.assertTrue(session_events.emit_event(dict(type="friction", details=dict(
-                kind="tool", where="test", what="delay")), path))
-            with patch("session_usage.bind", return_value=("not_installed", None)):
-                self.assertEqual(log_session.main(["finish", "--session", str(path), "--stop-reason", "done"]), 0)
+            # log_session (without --root) and session_events resolve to ROOT, whose
+            # checked-in activation-state.json is pending_merge; simulate active state.
+            with patch.object(raw_hooks, "_is_pending_merge", return_value=False):
+                with patch.object(log_session, "estimate_cost_usd", return_value=1.25):
+                    self.assertEqual(log_session.main(["add-task", "--session", str(path), "--task-id", "42",
+                        "--title", "test", "--role", "orchestrator", "--model", "test", "--effort", "high",
+                        "--tokens-in", "12", "--tokens-out", "5"]), 0)
+                self.assertEqual(log_session.main(["add-event", "--session", str(path), "--type", "claim"]), 0)
+                self.assertTrue(session_events.emit_event(dict(type="friction", details=dict(
+                    kind="tool", where="test", what="delay")), path))
+                with patch("session_usage.bind", return_value=("not_installed", None)):
+                    self.assertEqual(log_session.main(["finish", "--session", str(path), "--stop-reason", "done"]), 0)
             self.assertEqual(json.loads(path.read_bytes())["t3"], {"status": "not_installed"})
             log_session.validate_log("logs/sessions/" + path.name, path.read_bytes())
         live = self.queue.pending()

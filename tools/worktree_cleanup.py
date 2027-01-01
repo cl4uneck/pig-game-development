@@ -489,6 +489,27 @@ def _protected_part(parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _is_ignorable_analytics_local(root: Path, fparts: tuple[str, ...]) -> bool:
+    """Allow stale .analytics.lock and empty outbox.jsonl inside pre-fix worktrees."""
+    if len(fparts) != 2 or fparts[0] != ".analytics-local":
+        return False
+    name = fparts[1]
+    if name == ".analytics.lock":
+        target = root / Path(*fparts)
+        return not target.is_symlink()
+    if name == "outbox.jsonl":
+        target = root / Path(*fparts)
+        try:
+            return (
+                target.is_file()
+                and not target.is_symlink()
+                and not target.read_text(encoding="utf-8", errors="ignore").strip()
+            )
+        except OSError:
+            return False
+    return False
+
+
 def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
     """Игнорируемые записи, которые нельзя терять. Неизвестное блокирует удаление."""
     blockers: list[str] = []
@@ -501,6 +522,8 @@ def ignored_blockers(root: Path, entries: list[str]) -> list[str]:
         if _protected_part(fparts):
             blockers.append(rel)
         elif any(fparts[:len(c)] == c for c in CACHE_ROOTS):
+            return
+        elif _is_ignorable_analytics_local(root, fparts):
             return
         elif fparts[-2:-1] == ("__pycache__",) and fparts[-1].endswith(".pyc"):
             return

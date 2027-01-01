@@ -2,8 +2,14 @@ from __future__ import annotations
 import sys
 sys.dont_write_bytecode = True
 
-from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from enum import StrEnum
+from datetime import datetime, timedelta, timezone, tzinfo
+from enum import Enum
+try:
+    from enum import StrEnum
+except ImportError:  # Python < 3.11
+    class StrEnum(str, Enum):
+        def __str__(self) -> str:
+            return str(self.value)
 from hashlib import sha256
 import json
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -80,10 +86,16 @@ EVENT_TYPES = tuple(MANDATORY_FIELDS_BY_EVENT)
 
 
 def parse_utc(value: str | datetime) -> datetime:
-    dt = datetime.fromisoformat(value.strip()) if isinstance(value, str) else value
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+    else:
+        dt = value
     if not isinstance(dt, datetime):
         raise ValueError("Expected ISO timestamp")
-    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def format_utc(value: str | datetime) -> str:
@@ -93,7 +105,7 @@ def format_utc(value: str | datetime) -> str:
 
 
 def now_utc() -> str:
-    return format_utc(datetime.now(UTC))
+    return format_utc(datetime.now(timezone.utc))
 
 
 def to_local_tz(value, tz_name: str | tzinfo = "Europe/Kyiv", fallback_offset_hours=2):
