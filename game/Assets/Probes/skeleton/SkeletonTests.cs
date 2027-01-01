@@ -22,6 +22,57 @@ namespace Pig.Skeleton
     {
         private LoopbackPeer _host;
         private LoopbackPeer _client;
+        private Unity.Netcode.NetworkTickSystem _captureTicks;
+        private Action _capture;
+
+        private void AttachCapture(Unity.Netcode.NetworkTickSystem ticks, Action capture)
+        {
+            _captureTicks = ticks;
+            _capture = capture;
+            _captureTicks.Tick += _capture;
+        }
+
+        private void DetachCapture()
+        {
+            if (_captureTicks != null && _capture != null)
+                _captureTicks.Tick -= _capture;
+            _capture = null;
+            _captureTicks = null;
+        }
+
+        private void Capture(Dictionary<long, ISimSnapshot> states, Dictionary<long, long> published)
+        {
+            var state = _host?.LatestSnapshot;
+            if (state == null) return;
+            published[state.Tick] = Clock.GetTimestamp();
+            states[state.Tick] = state;
+        }
+
+        [UnityTest]
+        public IEnumerator CaptureIsDetachedBeforeShutdown()
+        {
+            var ticks = new Unity.Netcode.NetworkTickSystem(SimTick.Hz, 0, 0);
+            var states = new Dictionary<long, ISimSnapshot>();
+            var published = new Dictionary<long, long>();
+            int calls = 0;
+            AttachCapture(ticks, () =>
+            {
+                calls++;
+                Capture(states, published);
+            });
+
+            double first = 1.5 * SimTick.SecondsPerTick;
+            ticks.UpdateTick(first, first);
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.That(states, Is.Empty);
+            Assert.That(published, Is.Empty);
+
+            yield return TearDown();
+            double next = first + SimTick.SecondsPerTick;
+            ticks.UpdateTick(next, next);
+            Assert.That(calls, Is.EqualTo(1));
+            Assert.DoesNotThrow(DetachCapture);
+        }
 
         [UnityTest]
         public IEnumerator TwoPigs()
@@ -31,13 +82,7 @@ namespace Pig.Skeleton
             var states = new Dictionary<long, ISimSnapshot>();
             var published = new Dictionary<long, long>();
             var received = new Dictionary<long, long>();
-            void Capture()
-            {
-                var state = _host.LatestSnapshot;
-                published[state.Tick] = Clock.GetTimestamp();
-                states[state.Tick] = state;
-            }
-            _host.Manager.NetworkTickSystem.Tick += Capture;
+            AttachCapture(_host.Manager.NetworkTickSystem, () => Capture(states, published));
             _client = api.StartClient(_host.Port);
             _client.SnapshotReceived += tick => received[tick] = Clock.GetTimestamp();
             yield return Until(() => _client.ControllerPeerId != 0 && _client.LatestSnapshot != null);
@@ -120,9 +165,13 @@ namespace Pig.Skeleton
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            // NGO can still tick after Dispose clears the replica's latest snapshot.
+            DetachCapture();
             _client?.Dispose();
             _host?.Dispose();
             yield return Until(() => _client?.Manager == null && _host?.Manager == null);
+            _client = null;
+            _host = null;
         }
     }
 }
