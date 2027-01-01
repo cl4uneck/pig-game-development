@@ -12,7 +12,9 @@ import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
+import os
 import re
+import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -472,12 +474,12 @@ def aggregate(root: Path, *, include_local=True) -> tuple[dict, list[str]]:
                         rec["origin"] = "home"
                     rec["uses"] += 1
                     rec["contributors"].add(handle)
-                    if date > rec["last_used"]:
+                    if date != "—" and (rec["last_used"] == "—" or date > rec["last_used"]):
                         rec["last_used"] = date
                     used_summary.append(name)
 
             pt = task.get("parallel_tests") or {}
-            if pt.get("suites_total", 0) > 0 or pt.get("used"):
+            if (pt.get("suites_total") or 0) > 0 or pt.get("used"):
                 observe("tests", date)
                 parallel_stats["tasks_with_tests"] += 1
                 if pt.get("fail_fast_disabled"):
@@ -973,26 +975,48 @@ def render_stats_markdown(summary: dict, max_tasks: int = 30) -> str:
     return "\n".join(lines)
 
 
-def write_updates(root: Path, summary: dict) -> None:
-    contrib_dir = root / "logs" / "contributors"
-    contrib_dir.mkdir(parents=True, exist_ok=True)
-    for handle, prof in summary["profiles"].items():
-        if not session_store.safe_name(f"{handle}.json"):
-            raise ValueError("Unsafe contributor filename")
-        pfile = contrib_dir / f"{handle}.json"
-        pfile.write_text(json.dumps(prof, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+def _atomic_write_text(target: Path, content: str) -> None:
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=target.parent, delete=False, mode="w", encoding="utf-8"
+        ) as fh:
+            tmp_name = fh.name
+            fh.write(content)
+            fh.flush()
+        os.replace(tmp_name, target)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
+
+def write_updates(root: Path, summary: dict) -> None:
     readme = root / "README.md"
     if not readme.exists():
         raise FileNotFoundError(f"README.md not found at {readme}")
     text = readme.read_text(encoding="utf-8")
     if START_MARKER not in text or END_MARKER not in text:
         raise ValueError("README.md is missing STATS:START / STATS:END markers")
+    if text.index(START_MARKER) >= text.index(END_MARKER):
+        raise ValueError("README.md has STATS:END before STATS:START")
+
+    contrib_dir = root / "logs" / "contributors"
+    contrib_dir.mkdir(parents=True, exist_ok=True)
+    for handle, prof in summary["profiles"].items():
+        if not session_store.safe_name(f"{handle}.json"):
+            raise ValueError("Unsafe contributor filename")
+        pfile = contrib_dir / f"{handle}.json"
+        _atomic_write_text(pfile, json.dumps(prof, indent=2, ensure_ascii=False) + "\n")
+
     before, rest = text.split(START_MARKER, 1)
     _, after = rest.split(END_MARKER, 1)
     rendered = render_stats_markdown(summary)
     updated = f"{before}{START_MARKER}\n{rendered}\n{END_MARKER}{after}"
-    readme.write_text(updated, encoding="utf-8")
+    _atomic_write_text(readme, updated)
 
 
 def main(argv: list[str] | None = None) -> int:

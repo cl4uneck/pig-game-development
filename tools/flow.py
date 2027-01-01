@@ -63,8 +63,18 @@ def checked_path(path, *, external=False):
     path = Path(path)
     require(".." not in path.parts, "UNSAFE_PATH")
     path = path.absolute()
+    allowed_darwin_links = {"/tmp": "/private/tmp", "/var": "/private/var"}
     for entry in (path, *path.parents):
-        require(not entry.is_symlink() and not getattr(entry, "is_junction", lambda: False)(), "UNSAFE_PATH")
+        is_allowed_darwin_root = (
+            sys.platform == "darwin"
+            and str(entry) in allowed_darwin_links
+            and os.path.realpath(str(entry)) == allowed_darwin_links[str(entry)]
+        )
+        require(
+            (is_allowed_darwin_root or not entry.is_symlink())
+            and not getattr(entry, "is_junction", lambda: False)(),
+            "UNSAFE_PATH",
+        )
         if external:
             require(not os.path.lexists(entry / ".git") and entry.name != ".git", "GIT_STATE_FORBIDDEN")
     return path
@@ -300,6 +310,7 @@ def main():
     parser.add_argument("--input")
     parser.add_argument("--worktree")
     parser.add_argument("--state-dir", help="external state for synthetic ingest only")
+    failed = ()
     try:
         args = parser.parse_args()
         home = verify_release()
@@ -309,12 +320,15 @@ def main():
         return 0
     except Refused as exc:
         code = str(exc)
+        failed = exc.failed
     except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, subprocess.SubprocessError):
         code = "FLOW_UNAVAILABLE_OR_INVALID"
     recovery = ("Review tools/flow_setup.py --help. Check Flow " + VERSION + ", FLOW_HOME, FLOW_MANIFEST_SHA256 "
                 "and Node.js 24+. For Team, check T3_FLOW_PROFILE and the coordinator, then run "
                 "python3 tools/flow.py doctor and list before retrying a write.")
     error = dict(ok=False, code=code, recovery=recovery)
+    if failed:
+        error["failed"] = list(failed)
     if code == "UNSUPPORTED_RELEASE":
         error["hint"] = "Run: python3 tools/flow_setup.py --upgrade"
     print(json.dumps(error), file=sys.stderr)

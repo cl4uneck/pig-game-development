@@ -93,6 +93,43 @@ class AdapterTests(unittest.TestCase):
             flow.runtime(self.home)("setup")
         self.assertEqual(error.exception.failed, (version, "journal.local", "unknown", "unknown"))
 
+    def test_main_emits_refused_failed_in_stderr_json(self):
+        version = "project.policy.FLOW_VERSION_MISMATCH"
+        result = dict(ok=False, command="coordinate", code="SELF_CHECK_FAILED",
+                      selfCheck=dict(ok=False, failed=[version, "journal.local", self.secret]))
+        self.response = subprocess.CompletedProcess([], 1, json.dumps(result).encode())
+        error = self.invoke("doctor", rc=1)
+        self.assertEqual(error["code"], "SELF_CHECK_FAILED")
+        self.assertEqual(error["failed"], [version, "journal.local", "unknown"])
+
+    def test_checked_path_allows_macos_tmp_and_var_symlinks_only(self):
+        if sys.platform != "darwin":
+            self.skipTest("macOS /tmp and /var system symlink regression")
+        tmp_path = Path("/tmp") / f"flow_test_1566_{os.getpid()}"
+        var_path = Path("/var") / "tmp" / f"flow_test_1566_{os.getpid()}"
+        self.assertEqual(flow.checked_path(tmp_path), tmp_path.absolute())
+        self.assertEqual(flow.checked_path(var_path), var_path.absolute())
+        custom_link = self.root / "custom_link"
+        target = self.root / "target_dir"
+        target.mkdir()
+        custom_link.symlink_to(target)
+        with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+            flow.checked_path(custom_link / "child")
+        with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+            flow.checked_path(Path("/tmp/foo/../bar"))
+        fake_junction = self.root / "jdir"
+        fake_junction.mkdir()
+        orig_path = flow.Path
+
+        class JunctionPath(type(Path())):
+            def is_junction(self):
+                return str(self) == str(fake_junction)
+
+        with patch.object(flow, "Path", JunctionPath):
+            with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+                flow.checked_path(fake_junction / "child")
+        self.assertIs(flow.Path, orig_path)
+
     def invoke(self, *args, rc=0):
         out, err = io.StringIO(), io.StringIO()
         with patch.object(sys, "argv", ["flow.py", *map(str, args)]), contextlib.redirect_stdout(out), \
