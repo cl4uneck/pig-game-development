@@ -130,6 +130,48 @@ class AdapterTests(unittest.TestCase):
                 flow.checked_path(fake_junction / "child")
         self.assertIs(flow.Path, orig_path)
 
+    def test_checked_path_darwin_tmp_and_var_mocked(self):
+        real_targets = {"/tmp": "/private/tmp", "/var": "/private/var"}
+        orig_path = flow.Path
+
+        def make_path_cls(symlink_paths):
+            class MockPath(type(Path())):
+                def is_symlink(self):
+                    return str(self) in symlink_paths
+
+                def is_junction(self):
+                    return False
+
+            return MockPath
+
+        def fake_realpath(value):
+            return real_targets.get(value, value)
+
+        with patch.object(flow.sys, "platform", "darwin"), \
+                patch.object(flow.os.path, "realpath", side_effect=fake_realpath), \
+                patch.object(flow, "Path", make_path_cls({"/tmp", "/var"})):
+            self.assertEqual(flow.checked_path("/tmp/flow_mock/req.json"), orig_path("/tmp/flow_mock/req.json"))
+            self.assertEqual(flow.checked_path("/var/tmp/flow_mock/req.json"), orig_path("/var/tmp/flow_mock/req.json"))
+
+        with patch.object(flow.sys, "platform", "darwin"), \
+                patch.object(flow.os.path, "realpath", side_effect=lambda v: "/other/tmp" if v == "/tmp" else v), \
+                patch.object(flow, "Path", make_path_cls({"/tmp"})):
+            with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+                flow.checked_path("/tmp/flow_mock/req.json")
+
+        with patch.object(flow.sys, "platform", "darwin"), \
+                patch.object(flow.os.path, "realpath", side_effect=fake_realpath), \
+                patch.object(flow, "Path", make_path_cls({"/tmp", "/tmp/custom_link"})):
+            with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+                flow.checked_path("/tmp/custom_link/req.json")
+
+        with patch.object(flow.sys, "platform", "linux"), \
+                patch.object(flow.os.path, "realpath", side_effect=fake_realpath), \
+                patch.object(flow, "Path", make_path_cls({"/tmp"})):
+            with self.assertRaisesRegex(flow.Refused, "^UNSAFE_PATH$"):
+                flow.checked_path("/tmp/flow_mock/req.json")
+        self.assertIs(flow.Path, orig_path)
+
     def invoke(self, *args, rc=0):
         out, err = io.StringIO(), io.StringIO()
         with patch.object(sys, "argv", ["flow.py", *map(str, args)]), contextlib.redirect_stdout(out), \
