@@ -72,8 +72,11 @@ def ensure_profile(root: Path, handle: str, display_name: str | None = None) -> 
             tmp_path = Path(tmp.name)
             tmp.write(payload)
             tmp.flush()
-        os.replace(tmp_path, path)
-        tmp_path = None
+        try:
+            # Atomic create-without-overwrite: an existing (concurrent) profile wins.
+            os.link(tmp_path, path)
+        except FileExistsError:
+            return path, False
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
