@@ -2,7 +2,7 @@
 """Lint events content/narrative/**/*.event.json against the one event schema (needs the tools venv: jsonschema).
 
   <tools venv python> tools/narrative/lint_event.py content/narrative [--schema content/schemas/event.schema.json]
-                      [--strings content/loc] [--report out.json]
+                      [--strings content/loc] [--known-ids known_ids.json] [--include-drafts] [--report out.json]
 
 Schema: content/schemas/event.schema.json (event v2 = ADR-003 §3 fields + narrative fields; merged 2026-12-09,
 wf3 fix-tools-b). Without --schema the tool looks for it next to the game repo layout
@@ -12,8 +12,10 @@ format, third_person_cut skippable, random events need weight > 0 and cooldownRu
 only (never U), S/E need sourceIds, seed from the 11 environmental_event_seeds or null, textKeys are keys,
 humorSource not blank.
 This tool adds what a schema cannot: every textKeys/textKey exists in the string tables (--strings),
-ids are unique, the file name is <id>.event.json, players.min <= players.max.
-Codes in the report: json_parse, schema, loc_missing, duplicate_id, file_name, player_range.
+ids are unique, the file name is <id>.event.json, players.min <= players.max, and trigger.when /
+effects[type=fork_choice].target resolve against known runtime IDs (built-in registry or --known-ids).
+Draft events under drafts/ subdirectories are skipped unless --include-drafts is given.
+Codes in the report: json_parse, schema, loc_missing, duplicate_id, file_name, player_range, unknown_ref.
 Exit 0 = green (also: no event files, reported as 0 events), 1 = rule broken, 2 = tool error (no schema, no jsonschema).
 """
 import argparse
@@ -28,6 +30,35 @@ SCHEMA_CANDIDATES = [
     os.path.join(HERE, "..", "..", "content", "schemas", "event.schema.json"),          # game repo: tools/narrative/
     os.path.join(HERE, "..", "..", "tools", "content", "schemas", "event.schema.json"),  # toolkit: skills/narrative-event/
 ]
+DEFAULT_KNOWN_IDS = {
+    "fork": frozenset({"fork.m3.feed_yard"}),
+    "trigger": frozenset({
+        "run_start",
+        "feed_yard_choice_gathered",
+        "forest_breakout_reached",
+        "gate_escape_reached",
+    }),
+}
+
+
+def load_known_ids(path):
+    with open(path, encoding="utf-8") as fh:
+        catalog = json.load(fh)
+    if not isinstance(catalog, dict) or not all(
+        isinstance(k, str) and isinstance(ids, list) and all(isinstance(item, str) for item in ids)
+        for k, ids in catalog.items()
+    ):
+        raise ValueError("--known-ids must map kinds to arrays of string ids")
+    out = dict(DEFAULT_KNOWN_IDS)
+    for canonical, alias in (("fork", "forks"), ("trigger", "triggers")):
+        if canonical in catalog or alias in catalog:
+            merged = set()
+            if canonical in catalog:
+                merged.update(catalog[canonical])
+            if alias in catalog:
+                merged.update(catalog[alias])
+            out[canonical] = frozenset(merged)
+    return out
 
 
 def load_keys(d):
@@ -57,6 +88,8 @@ def main():
     ap.add_argument("dir", help="content/narrative (searched recursively for *.event.json)")
     ap.add_argument("--schema", help="event.schema.json (default: content/schemas/event.schema.json of this layout)")
     ap.add_argument("--strings", help="content/loc dir (or one CSV): every text key must exist there")
+    ap.add_argument("--known-ids", help="JSON {kind: [ids]} for known trigger/fork ids (overrides built-in registry per kind)")
+    ap.add_argument("--include-drafts", action="store_true", help="also lint events under drafts/ subdirectories")
     ap.add_argument("--report", help="write the JSON report here")
     a = ap.parse_args()
     try:
@@ -76,8 +109,11 @@ def main():
             schema = json.load(fh)
         Draft202012Validator.check_schema(schema)
         keys = load_keys(a.strings) if a.strings else None
+        known_ids = load_known_ids(a.known_ids) if a.known_ids else DEFAULT_KNOWN_IDS
         files = []
-        for root, _, fns in os.walk(a.dir):
+        for root, dirs, fns in os.walk(a.dir):
+            if not a.include_drafts and "drafts" in dirs:
+                dirs.remove("drafts")
             files += [os.path.join(root, f) for f in fns if f.endswith(".json")]
         files.sort()
     except Exception as exc:  # noqa: BLE001 - any setup failure is a tool error
@@ -117,6 +153,19 @@ def main():
             if eid in ids:
                 add("duplicate_id", rel, "/id", f"duplicate id (first in {ids[eid]})")
             ids.setdefault(eid, rel)
+        trigger = ev.get("trigger")
+        if isinstance(trigger, dict):
+            when = trigger.get("when")
+            if isinstance(when, str) and trigger.get("type") != "time_of_day":
+                if when not in known_ids["trigger"]:
+                    add("unknown_ref", rel, "/trigger/when", f"unknown trigger '{when}' (not in known ids)")
+        effects = ev.get("effects")
+        if isinstance(effects, list):
+            for idx, ef in enumerate(effects):
+                if isinstance(ef, dict) and ef.get("type") == "fork_choice":
+                    target = ef.get("target")
+                    if isinstance(target, str) and target not in known_ids["fork"]:
+                        add("unknown_ref", rel, f"/effects/{idx}/target", f"unknown fork target '{target}' (not in known ids)")
         if keys is not None:
             for k in text_keys(ev):
                 if k not in keys:
