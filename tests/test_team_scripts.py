@@ -67,6 +67,16 @@ class TotalSlots(unittest.TestCase):
     def test_no_ram(self):
         self.assertEqual(unity_slots.total_slots(self.ms["noram"], UNITY)[0], 1)
 
+    def test_bool_slots_and_ram_rejected(self):
+        self.assertEqual(
+            unity_slots.total_slots({"unity_editor_slots": True, "ram_gb": 32}, UNITY),
+            (3, "formula(ram_gb)"),
+        )
+        self.assertEqual(
+            unity_slots.total_slots({"unity_editor_slots": False, "ram_gb": True}, UNITY),
+            (1, "default(no inventory)"),
+        )
+
 
 class RunningEditors(unittest.TestCase):
     @mock.patch.object(unity_slots.os, "name", "posix")
@@ -107,6 +117,22 @@ class RunningEditors(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(unity_slots.count_running_editors(""), 0)
+
+    @mock.patch.object(unity_slots.os, "name", "posix")
+    def test_subprocess_uses_errors_replace_posix(self):
+        fake = mock.Mock(stdout="/opt/unity/Editor/Unity -projectPath /tmp/game\n")
+        with mock.patch.object(unity_slots.subprocess, "run", return_value=fake) as run:
+            self.assertEqual(unity_slots.count_running_editors(), 1)
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+        self.assertTrue(run.call_args.kwargs.get("text"))
+
+    @mock.patch.object(unity_slots.os, "name", "nt")
+    def test_subprocess_uses_errors_replace_windows(self):
+        fake = mock.Mock(stdout='"Unity.exe","100","Console","1","500,000 K"\n')
+        with mock.patch.object(unity_slots.subprocess, "run", return_value=fake) as run:
+            self.assertEqual(unity_slots.count_running_editors(), 1)
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+        self.assertTrue(run.call_args.kwargs.get("text"))
 
 
 class Compute(unittest.TestCase):

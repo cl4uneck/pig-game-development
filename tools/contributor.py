@@ -7,11 +7,13 @@ import sys
 sys.dont_write_bytecode = True  # не оставлять __pycache__ в tools/ (tests/test_no_bytecode.py)
 import argparse
 import json
+import os
 import re
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-HANDLE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$")
+HANDLE_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,38}\Z")
 
 
 def repo_root(override: str | None = None) -> Path:
@@ -58,7 +60,23 @@ def ensure_profile(root: Path, handle: str, display_name: str | None = None) -> 
         return path, False
     path.parent.mkdir(parents=True, exist_ok=True)
     data = empty_profile(handle, display_name)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(payload)
+            tmp.flush()
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return path, True
 
 
