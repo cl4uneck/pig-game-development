@@ -2,7 +2,8 @@
 # Preserve even empty input and trailing newlines for Git LFS.
 scratch=$(mktemp -d) || exit 1
 input=$scratch/refs
-trap 'rm -f "$input" "$scratch/flow_push_guard.py" "$scratch/flow.py"; rmdir "$scratch"' EXIT
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 1' HUP INT TERM
 cat >"$input" || exit 1
 development_remote() {
     test "$1" = origin || return 1
@@ -11,16 +12,34 @@ development_remote() {
         *) return 1 ;;
     esac
 }
-validate_log() {
-    development_remote "$@" && test -s tools/session_log_validator.py || return 1
+# Pin the entry point and its local imports to one adopted revision.
+materialize() {
+    for script in "$@"; do
+        git --no-replace-objects cat-file blob "$baseline:tools/$script" >"$scratch/$script" || return 1
+        test -s "$scratch/$script" || return 1
+    done
+}
+run_isolated() {
     if command -v py >/dev/null 2>&1; then
-        py -3 -I tools/session_log_validator.py "$@"
+        py -3 -I "$@" <"$input"
     else
-        python3 -I tools/session_log_validator.py "$@"
+        python3 -I "$@" <"$input"
     fi
 }
+validate_log() {
+    development_remote "$@" || return 1
+    materialize session_log_validator.py session_usage.py t3_usage.py session_store.py || return 1
+    run_isolated "$scratch/session_log_validator.py" "$@"
+}
 logs=$(awk '$3 == "refs/heads/session-logs" {print "yes"}' "$input") || exit 1
-if [ -n "$logs" ] && ! validate_log "$@" <"$input"; then
+tasks=$(awk '$3 ~ /^refs\/heads\/task\// {print "yes"}' "$input") || exit 1
+if [ -n "$logs$tasks" ]; then
+    baseline=$(git --no-replace-objects rev-parse --verify 'refs/remotes/origin/main^{commit}') || {
+        echo "pre-push: fetch origin/main before pushing session logs or a task branch." >&2
+        exit 1
+    }
+fi
+if [ -n "$logs" ] && ! validate_log "$@"; then
     echo "pre-push: session-logs accepts one validated publication via log_session.py publish." >&2
     exit 1
 fi
@@ -48,12 +67,7 @@ MSG
 fi
 
 # Use the adopted main revision, never a task branch's copy of the client.
-tasks=$(awk '$3 ~ /^refs\/heads\/task\// {print "yes"}' "$input") || exit 1
 if [ -n "$tasks" ]; then
-    baseline=$(git --no-replace-objects rev-parse --verify 'refs/remotes/origin/main^{commit}') || {
-        echo "pre-push: fetch origin/main before pushing a task branch." >&2
-        exit 1
-    }
     declaration=$(git --no-replace-objects ls-tree "$baseline" -- .orchestration/team.json) || exit 1
     if [ -n "$declaration" ]; then
         fetch_url=$(git remote get-url --all origin) || exit 1
@@ -62,15 +76,8 @@ if [ -n "$tasks" ]; then
             echo "pre-push: a Flow task requires the development origin." >&2
             exit 1
         fi
-        for script in flow_push_guard.py flow.py; do
-            git --no-replace-objects cat-file blob "$baseline:tools/$script" >"$scratch/$script" || exit 1
-            test -s "$scratch/$script" || exit 1
-        done
-        if command -v py >/dev/null 2>&1; then
-            py -3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
-        else
-            python3 -I "$scratch/flow_push_guard.py" <"$input" || exit 1
-        fi
+        materialize flow_push_guard.py flow.py || exit 1
+        run_isolated "$scratch/flow_push_guard.py" || exit 1
     fi
 fi
 
