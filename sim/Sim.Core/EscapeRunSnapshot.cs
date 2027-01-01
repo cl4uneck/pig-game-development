@@ -13,20 +13,28 @@ namespace Sim.Core
     /// </summary>
     public sealed class EscapeRunSnapshot
     {
-        public const string SectionKey = "escape.run.v1";
+        public const string SectionKey = "escape.run.v2";
+        private const string LegacySectionKey = "escape.run.v1";
+        private const string PositionKey = "escape.rng.v1";
 
-        private const byte FormatVersion = 1;
+        private const byte FormatVersion = 2;
         private const int HeaderSize = 4 + 1;
         private static readonly byte[] Magic = { (byte)'P', (byte)'K', (byte)'E', (byte)'R' };
 
         private readonly long[] _committedAttemptIds;
 
         public RunFlowSnapshot Flow { get; }
+        internal ulong? CommittedPosition { get; }
 
         /// <summary>Accepted escape attempt IDs in ascending order.</summary>
         public IReadOnlyList<long> CommittedAttemptIds { get; }
 
+        /// <summary>Pass <see cref="EscapeAttemptCommit.CommittedAttemptIds"/> directly to preserve
+        /// the position. Plain ID lists can describe a flow but cannot verify its RNG on resume.</summary>
         public EscapeRunSnapshot(RunFlowSnapshot flow, IEnumerable<long>? committedAttemptIds = null)
+            : this(flow, committedAttemptIds, (committedAttemptIds as EscapeAttemptHistory)?.Position) { }
+
+        private EscapeRunSnapshot(RunFlowSnapshot flow, IEnumerable<long>? committedAttemptIds, ulong? position)
         {
             Flow = flow ?? throw new ArgumentNullException(nameof(flow));
             var ids = new List<long>();
@@ -43,7 +51,8 @@ namespace Sim.Core
             if (!IsPossibleCount(flow, ids.Count))
                 throw new ArgumentException("Attempt IDs do not match the run flow.", nameof(committedAttemptIds));
             _committedAttemptIds = ids.ToArray();
-            CommittedAttemptIds = Array.AsReadOnly(_committedAttemptIds);
+            CommittedPosition = position;
+            CommittedAttemptIds = new EscapeAttemptHistory(_committedAttemptIds, position);
         }
 
         private static bool IsPossibleCount(RunFlowSnapshot flow, int count)
@@ -59,28 +68,71 @@ namespace Sim.Core
         public void StoreIn(SimWorldState world)
         {
             if (world == null) throw new ArgumentNullException(nameof(world));
-            world.SetPrivateState(SectionKey, CanonicalBytes());
+            if (!CommittedPosition.HasValue && _committedAttemptIds.Length != 0)
+                throw new InvalidOperationException(
+                    "Missing escape RNG position. Pass EscapeAttemptCommit.CommittedAttemptIds directly without copying.");
+            // Before the first attempt, even a pre-advanced stream is valid. Afterwards only
+            // the captured position can witness history, since the shared RNG may be rewound.
+            ulong state = CommittedPosition ?? world.Rng?.Get(RunScoringCalculator.DefaultEscapeStreamName).State
+                ?? throw new ArgumentException("World has no shared RNG streams.", nameof(world));
+            byte[] history = CanonicalBytes();
+            Span<byte> position = stackalloc byte[2 * sizeof(ulong)];
+            BinaryPrimitives.WriteUInt64LittleEndian(position, state);
+            BinaryPrimitives.WriteUInt64LittleEndian(position.Slice(sizeof(ulong)), HistoryHash(position, history));
+            world.RemovePrivateState(LegacySectionKey);
+            world.SetPrivateState(SectionKey, history);
+            world.SetPrivateState(PositionKey, position);
         }
 
+        private static ulong HistoryHash(ReadOnlySpan<byte> position, ReadOnlySpan<byte> history) =>
+            StableHash.Fnv1a64(history, StableHash.Fnv1a64(position.Slice(0, sizeof(ulong))));
+
         /// <summary>Reads the section back; missing, truncated or non-canonical data throws <see cref="FormatException"/>.</summary>
-        public static EscapeRunSnapshot Restore(SimSnapshot snapshot)
+        public static EscapeRunSnapshot Restore(SimSnapshot snapshot) => Restore(snapshot, out _);
+
+        private static EscapeRunSnapshot Restore(SimSnapshot snapshot, out bool legacy)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            legacy = false;
+            ReadOnlyMemory<byte>? history = null;
+            ReadOnlyMemory<byte>? position = null;
             foreach (var section in snapshot.PrivateState)
             {
-                if (!string.Equals(section.Key, SectionKey, StringComparison.Ordinal)) continue;
-                return Parse(section.Data.Span);
+                if (section.Key == PositionKey) position = section.Data;
+                if (section.Key != SectionKey && section.Key != LegacySectionKey) continue;
+                if (history.HasValue) throw new FormatException("Conflicting escape snapshot versions.");
+                legacy = section.Key == LegacySectionKey;
+                history = section.Data;
             }
-            throw new FormatException($"Missing private section '{SectionKey}'.");
+            if (!history.HasValue) throw new FormatException($"Missing private section '{SectionKey}'.");
+            if (!legacy && !position.HasValue)
+                throw new FormatException($"Missing private section '{PositionKey}'.");
+            ulong? state = null;
+            if (position.HasValue)
+            {
+                var bytes = position.Value.Span;
+                if (legacy || bytes.Length != 2 * sizeof(ulong) ||
+                    BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(sizeof(ulong))) != HistoryHash(bytes, history.Value.Span))
+                    throw new FormatException("Escape RNG position does not match the saved history.");
+                state = BinaryPrimitives.ReadUInt64LittleEndian(bytes);
+            }
+            return Parse(history.Value.Span, legacy, state);
         }
 
         /// <summary>
         /// RunSave treats private sections as opaque. Stage the load so a malformed escape section
         /// cannot replace the live world or advance its RNG. Bind a fresh commit only on success.
+        /// Legacy saves are migrated with <see cref="ScoringConfig.Default"/>. For a run using a
+        /// custom scoring configuration, pass that configuration to the overload accepting scoring.
         /// </summary>
         public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
-            SaveEnvelope envelope, SimWorldState world)
+            SaveEnvelope envelope, SimWorldState world) => RestoreRunSave(envelope, world, ScoringConfig.Default);
+
+        /// <summary>Use the run's scoring configuration when it permits one-roll deaths before stage four.</summary>
+        public static SaveOperationResult<(string Layout, EscapeRunSnapshot Run)> RestoreRunSave(
+            SaveEnvelope envelope, SimWorldState world, ScoringConfig scoring)
         {
+            if (scoring == null) throw new ArgumentNullException(nameof(scoring));
             if (world == null) throw new ArgumentNullException(nameof(world));
             if (world.Rng == null)
                 throw new ArgumentException("Restored world has no shared RNG streams.", nameof(world));
@@ -95,7 +147,15 @@ namespace Sim.Core
             EscapeRunSnapshot run;
             try
             {
-                run = Restore(snapshot);
+                run = Restore(snapshot, out bool legacy);
+                if (legacy)
+                {
+                    run = run.MigrateV1(streams, scoring);
+                    run.StoreIn(candidate);
+                    snapshot = candidate.Capture();
+                }
+                if (!run.MatchesPosition(streams))
+                    throw new FormatException("Escape RNG does not match the saved attempts.");
             }
             catch (FormatException error)
             {
@@ -103,41 +163,47 @@ namespace Sim.Core
                     SaveErrorCode.InvariantViolation, error.Message);
             }
 
-            if (!run.HasEnoughEscapeDraws(streams))
-                return SaveOperationResult<(string, EscapeRunSnapshot)>.Failure(
-                    SaveErrorCode.InvariantViolation, "Escape RNG precedes the saved attempts.");
-
             world.Apply(snapshot);
             return SaveOperationResult<(string, EscapeRunSnapshot)>.Success((result.Value, run));
         }
 
-        private bool HasEnoughEscapeDraws(RngStreams streams)
-        {
-            // Each accepted crossing draws once, and every Returned draws a second time.
-            // Death may take one or two draws and the stream may already have advanced.
-            // Reject only the impossible prefix, walking a separate generator from the seed.
-            long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
-            if (minimum == 0) return true;
+        internal bool MatchesPosition(RngStreams streams) =>
+            CommittedPosition == streams.Get(RunScoringCalculator.DefaultEscapeStreamName).State;
 
-            const string name = RunScoringCalculator.DefaultEscapeStreamName;
-            ulong savedState = streams.Get(name).State;
-            var probe = RngStreams.Create(streams.RunSeed, name);
+        // V1 has no independent position witness. It cannot detect erased IDs after a
+        // resolved death or rollbacks above the minimum. Anchor the surviving state in v2.
+        private EscapeRunSnapshot MigrateV1(RngStreams streams, ScoringConfig scoring)
+        {
+            ulong savedState = streams.Get(RunScoringCalculator.DefaultEscapeStreamName).State;
+            long minimum = (long)_committedAttemptIds.Length + Flow.Wariness;
+            bool oneRollDeathPossible = false;
+            for (int stage = 1; stage <= Flow.Stage; stage++)
+                oneRollDeathPossible |= RunScoringCalculator.IsDeathCertainOnFailure(stage, scoring.GetFailDeathProb(stage));
+            if (!oneRollDeathPossible)
+            {
+                // A solo escape ends attempts. Closing or abandoning can interrupt that ending.
+                bool possibleEscape = !Flow.GroupEnding && (Flow.State == RunFlowState.Ending ||
+                    Flow.State == RunFlowState.RunEnded || Flow.State == RunFlowState.SessionClosed);
+                minimum = Math.Max(minimum, 2L * _committedAttemptIds.Length - (possibleEscape ? 1 : 0));
+            }
+
+            var probe = RngStreams.Create(streams.RunSeed, RunScoringCalculator.DefaultEscapeStreamName);
             for (long i = 0; i < minimum; i++)
             {
-                if (probe.State == savedState) return false;
+                if (probe.State == savedState) throw new FormatException("Legacy escape RNG precedes the saved attempts.");
                 probe.NextUInt();
             }
-            return true;
+            return new EscapeRunSnapshot(Flow, _committedAttemptIds, savedState);
         }
 
-        private static EscapeRunSnapshot Parse(ReadOnlySpan<byte> data)
+        private static EscapeRunSnapshot Parse(ReadOnlySpan<byte> data, bool legacy, ulong? position)
         {
             const int minimumSize = HeaderSize + RunFlowSnapshot.SerializedSize + 4;
             if (data.Length < minimumSize)
                 throw new FormatException("Escape run snapshot is truncated.");
             if (!data.Slice(0, Magic.Length).SequenceEqual(Magic))
                 throw new FormatException("Bad escape run snapshot magic.");
-            if (data[Magic.Length] != FormatVersion)
+            if (data[Magic.Length] != (legacy ? 1 : FormatVersion))
                 throw new FormatException($"Unsupported escape run snapshot version {data[Magic.Length]}.");
 
             RunFlowSnapshot flow;
@@ -166,7 +232,7 @@ namespace Sim.Core
                 if (i > 0 && ids[i] <= ids[i - 1])
                     throw new FormatException("Escape attempt IDs must be unique and in ascending order.");
             }
-            return new EscapeRunSnapshot(flow, ids);
+            return new EscapeRunSnapshot(flow, ids, position);
         }
 
         private byte[] CanonicalBytes()

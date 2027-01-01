@@ -474,7 +474,7 @@ namespace Sim.Core
             }
 
             double failDeathProb = Clamp(Config.GetFailDeathProb(stage), 0.0, 1.0);
-            if (stage == MaxStage || failDeathProb >= 1.0)
+            if (IsDeathCertainOnFailure(stage, failDeathProb))
             {
                 return new EscapeAttemptResult(
                     EscapeAttemptOutcome.Died,
@@ -512,6 +512,9 @@ namespace Sim.Core
                 escapeRoll,
                 failRoll);
         }
+
+        internal static bool IsDeathCertainOnFailure(int stage, double failDeathProb) =>
+            stage == MaxStage || failDeathProb >= 1.0;
 
         private static void ValidateMultiplier(double value, string paramName)
         {
