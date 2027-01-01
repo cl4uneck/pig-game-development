@@ -649,11 +649,19 @@ namespace Sim.Core
                 }
 
                 // A failed decision can be retried from StageDay, or superseded only by a strictly newer
-                // decision from the bound SleepEligibilityGate.
+                // decision from the bound SleepEligibilityGate. Roll back NightWrite on refusal so a
+                // recreated HostDayClock cannot stay deadlocked without Pending or an active write.
                 RetryRecord? retry = _retryState;
                 if (retry != null && retry.Origin.Equals(origin) &&
                     !CanSupersedeHostRetry(retry, clock, decision, voteBinding))
-                    return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
+                {
+                    var rolledBack = clock.Apply(RunFlowInput.SaveFailed());
+                    return new SleepFlowCommitResult(
+                        SleepFlowCommitStatus.Rejected,
+                        rolledBack.Accepted ? rolledBack.Snapshot : snapshot,
+                        rolledBack.Accepted ? rolledBack : null,
+                        null);
+                }
 
                 if (!night.TrySleep(clock.ElapsedDayTicks, values, vote))
                     return RejectResult(SleepFlowCommitStatus.Rejected, snapshot);
