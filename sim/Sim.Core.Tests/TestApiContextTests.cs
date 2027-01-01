@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Sim.Core.Tests;
@@ -95,6 +96,8 @@ public class TestApiContextTests
         return lines.Select(line => JsonNode.Parse(line)!).ToArray();
     }
 
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+
     private static string Run(string mode, string[] args, object[] requests)
     {
         var start = new ProcessStartInfo(RunnerLobbyKeyTests.DotnetHost())
@@ -102,12 +105,26 @@ public class TestApiContextTests
         foreach (string arg in new[] { RunnerLobbyKeyTests.RunnerDll.Value, "--mode", mode, "--seeds", "1" }.Concat(args))
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
-        var stderr = process.StandardError.ReadToEndAsync();
+        // Drain both redirected streams concurrently before writing stdin so full pipe buffers cannot deadlock.
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
         foreach (object request in requests) process.StandardInput.WriteLine(JsonSerializer.Serialize(request));
         process.StandardInput.Close();
-        string stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        Assert.True(process.ExitCode == 0, stderr.Result);
+        if (!Task.WhenAll(stdoutTask, stderrTask).Wait(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner {mode} timed out after {ProcessTimeout.TotalSeconds:0}s while draining pipes.");
+        }
+        if (!process.WaitForExit(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner {mode} did not exit within {ProcessTimeout.TotalSeconds:0}s.");
+        }
+        string stdout = stdoutTask.Result;
+        string stderr = stderrTask.Result;
+        Assert.True(process.ExitCode == 0, stderr);
         return stdout;
     }
 }

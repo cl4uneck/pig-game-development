@@ -377,6 +377,8 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         return lines.Select(l => JsonSerializer.Deserialize<JsonElement>(l)).ToArray();
     }
 
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(30);
+
     private static (int Code, string Stdout, string Stderr) RunRunner(string[] args, string[]? stdin)
     {
         var start = new ProcessStartInfo(RunnerLobbyKeyTests.DotnetHost())
@@ -384,12 +386,24 @@ public class ValidatorL1Tests(ITestOutputHelper output)
         start.ArgumentList.Add(RunnerLobbyKeyTests.RunnerDll.Value);
         foreach (string arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
+        // Drain both redirected streams concurrently before writing stdin so full pipe buffers cannot deadlock.
+        System.Threading.Tasks.Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        System.Threading.Tasks.Task<string> stderrTask = process.StandardError.ReadToEndAsync();
         foreach (string line in stdin ?? []) process.StandardInput.WriteLine(line);
         process.StandardInput.Close();
-        var stderr = process.StandardError.ReadToEndAsync();
-        string stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, stdout, stderr.Result);
+        if (!System.Threading.Tasks.Task.WhenAll(stdoutTask, stderrTask).Wait(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner timed out after {ProcessTimeout.TotalSeconds:0}s while draining pipes.");
+        }
+        if (!process.WaitForExit(ProcessTimeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(ProcessTimeout);
+            throw new TimeoutException($"Sim.Runner did not exit within {ProcessTimeout.TotalSeconds:0}s.");
+        }
+        return (process.ExitCode, stdoutTask.Result, stderrTask.Result);
     }
 
     private static void WeldFenceGap(Fixture fixture)
