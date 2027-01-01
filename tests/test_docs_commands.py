@@ -16,14 +16,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 GUARD = REPO / ".claude/hooks/guard_bash.py"
 _spec = importlib.util.spec_from_file_location("guard_bash_docs", GUARD)
 guard_bash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard_bash)
-os.environ["PIG_GUARD_FORCE"] = "1"
-os.environ.pop("PIG_GUARD_MAINTENANCE", None)
 
 DOC_NAMES = ("AGENTS.md", "subagents.md", "skills.md", "library.md")
 INTERP = re.compile(r"(?:\bPY|\bpython3?|\bpy -3)\s+([^\s`\"']+)")
@@ -96,6 +95,10 @@ class DocCommandsTest(unittest.TestCase):
 class DocCommandsPassGuardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        env_patch = mock.patch.dict(os.environ, {"PIG_GUARD_FORCE": "1"})
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        os.environ.pop("PIG_GUARD_MAINTENANCE", None)
         cls.tmp = tempfile.mkdtemp()
         cls.repo = Path(cls.tmp) / "clean"
         cls.repo.mkdir()

@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 HOOKS_DIR = REPO / ".githooks"
@@ -27,8 +28,6 @@ RULES = REPO / ".codex/rules/guards.rules"
 _spec = importlib.util.spec_from_file_location("guard_bash", GUARD)
 guard_bash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard_bash)
-os.environ.pop("PIG_GUARD_MAINTENANCE", None)
-os.environ["PIG_GUARD_FORCE"] = "1"  # temp repos have no pig origin: scope is forced on
 
 
 def git_env(tmp):
@@ -414,6 +413,11 @@ ALLOWED = [
 class GuardBashTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # temp repos have no pig origin: scope is forced on for this test class only
+        env_patch = mock.patch.dict(os.environ, {"PIG_GUARD_FORCE": "1"})
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        os.environ.pop("PIG_GUARD_MAINTENANCE", None)
         cls.tmp = tempfile.mkdtemp()
         env = git_env(cls.tmp)
         cls.feature = make_repo(cls.tmp, "feature", "task/1", "/nonexistent", env)
@@ -643,7 +647,7 @@ class LauncherTest(unittest.TestCase):
         stub.chmod(0o755)
 
     def launch(self, command):
-        env = dict(os.environ, PATH=self.bin.as_posix(), HOME=str(self.bin),
+        env = dict(os.environ, PATH=os.pathsep.join([str(self.bin)]), HOME=str(self.bin),
                    PIG_GUARD_FORCE="1", PYTHONIOENCODING="utf-8")
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.bin),
                               "tool_input": {"command": command}})
