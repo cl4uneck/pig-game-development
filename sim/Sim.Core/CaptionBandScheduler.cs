@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace Sim.Core
@@ -134,8 +135,8 @@ namespace Sim.Core
         private bool _active;
         private CaptionClass _activeClass;
         private int _activeStartMs;
-        private int _activeEndMs;
-        private int _fadeUntilMs = int.MinValue;
+        private long _activeEndMs;
+        private long _fadeUntilMs = long.MinValue;
         private int _nowMs = int.MinValue;
         private int _seq;
 
@@ -183,9 +184,11 @@ namespace Sim.Core
         {
             Step(nowMs, Array.Empty<CaptionClass>());
             if (_active)
-                return new CaptionBandFrame(true, _activeClass, _activeStartMs, _activeEndMs, false);
+                return new CaptionBandFrame(true, _activeClass, _activeStartMs,
+                    _activeEndMs > int.MaxValue ? int.MaxValue : (int)_activeEndMs, false);
             if (nowMs < _fadeUntilMs)
-                return new CaptionBandFrame(true, CaptionClass.WorkerNear, _activeStartMs, _activeEndMs, true);
+                return new CaptionBandFrame(true, CaptionClass.WorkerNear, _activeStartMs,
+                    _activeEndMs > int.MaxValue ? int.MaxValue : (int)_activeEndMs, true);
             return new CaptionBandFrame(false, CaptionClass.Alarm, 0, 0, false);
         }
 
@@ -201,10 +204,10 @@ namespace Sim.Core
             // The show that ends exactly now ends before anything else is decided.
             if (_active && _activeEndMs <= nowMs)
             {
-                int t = _activeEndMs;
+                int t = (int)_activeEndMs;
                 _active = false;
                 Record(t, CaptionBandEventKind.Expired, _activeClass);
-                if (_activeClass == CaptionClass.WorkerNear) _fadeUntilMs = t + WorkerNearFadeMs;
+                if (_activeClass == CaptionClass.WorkerNear) _fadeUntilMs = (long)t + WorkerNearFadeMs;
             }
 
             var result = new CaptionBandEvent[arrivals.Length];
@@ -220,14 +223,14 @@ namespace Sim.Core
                 int window = DedupeMs(cls);
                 if (ContainsClass(fresh, cls) || ContainsClass(_queue, cls))
                     result[i] = Record(nowMs, CaptionBandEventKind.Deduplicated, cls);
-                else if (window > 0 && _everAccepted[c] && nowMs - _lastAcceptedMs[c] < window)
+                else if (window > 0 && _everAccepted[c] && (long)nowMs - _lastAcceptedMs[c] < window)
                     result[i] = Record(nowMs, CaptionBandEventKind.Deduplicated, cls);
                 else if (_active && _activeClass == cls)
                 {
                     if (IsHigh(cls))
                     {
                         // Same-class high restarts the timer, never a second caption.
-                        _activeEndMs = nowMs + HoldMs(cls);
+                        _activeEndMs = (long)nowMs + HoldMs(cls);
                         _lastAcceptedMs[c] = nowMs;
                         _everAccepted[c] = true;
                         result[i] = Record(nowMs, CaptionBandEventKind.Restarted, cls);
@@ -250,7 +253,7 @@ namespace Sim.Core
             for (int i = _queue.Count - 1; i >= 0; i--)
             {
                 if (IsHigh(_queue[i].Class)) continue;
-                if (_queue[i].EnqueuedMs + NormalMaxWaitMs <= nowMs)
+                if ((long)_queue[i].EnqueuedMs + NormalMaxWaitMs <= nowMs)
                 {
                     Record(nowMs, CaptionBandEventKind.Dropped, _queue[i].Class);
                     _queue.RemoveAt(i);
@@ -348,7 +351,12 @@ namespace Sim.Core
             for (int i = 0; i < _log.Count; i++)
             {
                 CaptionBandEvent e = _log[i];
-                sb.Append(e.TimeMs).Append(':').Append((int)e.Kind).Append(':').Append((int)e.Class).Append(';');
+                sb.Append(e.TimeMs.ToString(CultureInfo.InvariantCulture))
+                    .Append(':')
+                    .Append(((int)e.Kind).ToString(CultureInfo.InvariantCulture))
+                    .Append(':')
+                    .Append(((int)e.Class).ToString(CultureInfo.InvariantCulture))
+                    .Append(';');
             }
             return StableHash.Fnv1a64(sb.ToString());
         }
@@ -365,8 +373,8 @@ namespace Sim.Core
             _active = true;
             _activeClass = captionClass;
             _activeStartMs = timeMs;
-            _activeEndMs = timeMs + HoldMs(captionClass);
-            _fadeUntilMs = int.MinValue;
+            _activeEndMs = (long)timeMs + HoldMs(captionClass);
+            _fadeUntilMs = long.MinValue;
             return Record(timeMs, CaptionBandEventKind.Shown, captionClass);
         }
 
@@ -398,12 +406,12 @@ namespace Sim.Core
         {
             while (true)
             {
-                int expiryAt = int.MaxValue;
+                long expiryAt = long.MaxValue;
                 int expiryIndex = -1;
                 for (int i = 0; i < _queue.Count; i++)
                 {
                     if (IsHigh(_queue[i].Class)) continue;
-                    int deadline = _queue[i].EnqueuedMs + NormalMaxWaitMs;
+                    long deadline = (long)_queue[i].EnqueuedMs + NormalMaxWaitMs;
                     if (deadline < expiryAt)
                     {
                         expiryAt = deadline;
@@ -414,17 +422,17 @@ namespace Sim.Core
                 // Band frees first on a tie, so a waiting normal signal at its exact deadline still shows.
                 if (_active && _activeEndMs < nowMs && _activeEndMs <= expiryAt)
                 {
-                    int t = _activeEndMs;
+                    int t = (int)_activeEndMs;
                     _active = false;
                     Record(t, CaptionBandEventKind.Expired, _activeClass);
-                    if (_activeClass == CaptionClass.WorkerNear) _fadeUntilMs = t + WorkerNearFadeMs;
+                    if (_activeClass == CaptionClass.WorkerNear) _fadeUntilMs = (long)t + WorkerNearFadeMs;
                     Drain(t);
                     continue;
                 }
 
                 if (expiryIndex >= 0 && expiryAt < nowMs)
                 {
-                    Record(expiryAt, CaptionBandEventKind.Dropped, _queue[expiryIndex].Class);
+                    Record((int)expiryAt, CaptionBandEventKind.Dropped, _queue[expiryIndex].Class);
                     _queue.RemoveAt(expiryIndex);
                     continue;
                 }
