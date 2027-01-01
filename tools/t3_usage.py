@@ -516,6 +516,8 @@ def collect(data_dir, workspace, handle, *, homes=None, machine=None, since=None
     daily = defaultdict(Counter)
     for r in rows:
         usage = json.loads(r["usage"] or "{}")
+        if not isinstance(usage, dict):
+            usage = {}
         models = usage.get("models") or [r["model"]]
         model = model_name(models[0]) if len(models) == 1 else "mixed"
         day = utc_day(r["started_at"])

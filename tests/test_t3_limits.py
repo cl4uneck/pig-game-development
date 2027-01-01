@@ -1302,5 +1302,40 @@ class HeavyResearchInvalidT3(unittest.TestCase):
         self.assertEqual((code, result["decision"]), (20, "unknown"))
 
 
+class T3LimitsIssue1589Tests(unittest.TestCase):
+    def test_provider_driver_match_and_skips_acp_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "antigravity.json").write_text(json.dumps({
+                "instanceId": "antigravity", "driver": "antigravity", "enabled": False,
+            }), encoding="utf-8")
+            (directory / "antigravity_v_2.json").write_text(json.dumps({
+                "instanceId": "antigravity_v_2", "driver": "antigravity", "enabled": True, "status": "ready",
+                "usageLimits": {"checkedAt": iso(NOW), "windows": [
+                    {"id": "five_hour", "label": "Session", "kind": "session", "usedPercent": 20,
+                     "resetsAt": iso(NOW + timedelta(hours=2))}]},
+            }), encoding="utf-8")
+            (directory / "acp-auth-foo.json").write_text(json.dumps({"foo": "bar"}), encoding="utf-8")
+            (directory / "acp-model-options-foo.json").write_text(json.dumps({"models": []}), encoding="utf-8")
+
+            selected = t3.read_providers(directory, ["antigravity"], 900, NOW)
+            self.assertEqual([p["provider"] for p in selected], ["antigravity_v_2"])
+            self.assertEqual(len(selected[0]["windows"]), 1)
+
+            all_enabled = t3.read_providers(directory, None, 900, NOW)
+            self.assertEqual([p["provider"] for p in all_enabled], ["antigravity_v_2"])
+
+    def test_cache_dir_userdata_sibling_and_t3code_home(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with mock.patch.object(t3.Path, "home", return_value=home):
+                with mock.patch.dict(os.environ, {"PIG_T3_DATA_DIR": str(home / ".t3" / "userdata")}, clear=True):
+                    self.assertEqual(t3.cache_dir(None), home / ".t3" / "caches")
+                with mock.patch.dict(os.environ, {"T3_USERDATA": str(home / ".t3" / "userdata")}, clear=True):
+                    self.assertEqual(t3.cache_dir(None), home / ".t3" / "caches")
+                with mock.patch.dict(os.environ, {"T3CODE_HOME": str(home / "custom-t3")}, clear=True):
+                    self.assertEqual(t3.cache_dir(None), home / "custom-t3" / "caches")
+
+
 if __name__ == "__main__":
     unittest.main()
