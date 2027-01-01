@@ -65,12 +65,14 @@ def clean(value: str):
 
 
 def total_slots(machine: dict | None, unity_cfg: dict) -> tuple[int, str]:
-    if machine and isinstance(machine.get("unity_editor_slots"), int):
-        return max(0, machine["unity_editor_slots"]), "machines.yaml:unity_editor_slots"
+    slots = machine.get("unity_editor_slots") if machine else None
+    if isinstance(slots, int) and not isinstance(slots, bool):
+        return max(0, slots), "machines.yaml:unity_editor_slots"
     reserve = int(unity_cfg.get("ram_reserve_gb", 8))
     per = max(1, int(unity_cfg.get("ram_per_editor_gb", 8)))
-    if machine and isinstance(machine.get("ram_gb"), int):
-        return max(1, (machine["ram_gb"] - reserve) // per), "formula(ram_gb)"
+    ram_gb = machine.get("ram_gb") if machine else None
+    if isinstance(ram_gb, int) and not isinstance(ram_gb, bool):
+        return max(1, (ram_gb - reserve) // per), "formula(ram_gb)"
     return 1, "default(no inventory)"
 
 
@@ -80,10 +82,10 @@ def count_running_editors(ps_output: str | None = None) -> int:
         try:
             if os.name == "nt":
                 ps_output = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True,
-                                           text=True, timeout=20).stdout
+                                           text=True, errors="replace", timeout=20).stdout
             else:
                 ps_output = subprocess.run(["ps", "-axo", "command"], capture_output=True,
-                                           text=True, timeout=20).stdout
+                                           text=True, errors="replace", timeout=20).stdout
         except (OSError, subprocess.SubprocessError):
             return 0
     count = 0
