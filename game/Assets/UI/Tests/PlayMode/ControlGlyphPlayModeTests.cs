@@ -59,10 +59,23 @@ namespace Pig.UI.M3.Tests
             using (var panel = new M3PanelHost(1280, 800))
             {
                 var go = new GameObject("DefaultGlyphHost");
-                var pad = InputSystem.AddDevice<Gamepad>();
-                var keyboard = InputSystem.AddDevice<Keyboard>();
+                Gamepad pad = null;
+                Keyboard keyboard = null;
+                // Batch mode has no focused Game view. Route the virtual devices to
+                // the player while keeping the project's real InputSystem.actions.
+                var settings = InputSystem.settings;
+                var background = settings.backgroundBehavior;
+#if UNITY_EDITOR
+                var editorInput = settings.editorInputBehaviorInPlayMode;
+#endif
                 try
                 {
+                    settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+                    settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+                    pad = InputSystem.AddDevice<Gamepad>();
+                    keyboard = InputSystem.AddDevice<Keyboard>();
                     var host = go.AddComponent<ControlGlyphPromptHost>();
                     host.Initialize(panel.Document, "{input:interact} {input:crouch}");
                     var tracker = host.Tracker;
@@ -108,8 +121,12 @@ namespace Pig.UI.M3.Tests
                 finally
                 {
                     Object.Destroy(go);
-                    if (pad.added) InputSystem.RemoveDevice(pad);
-                    InputSystem.RemoveDevice(keyboard);
+                    if (pad != null && pad.added) InputSystem.RemoveDevice(pad);
+                    if (keyboard != null && keyboard.added) InputSystem.RemoveDevice(keyboard);
+#if UNITY_EDITOR
+                    settings.editorInputBehaviorInPlayMode = editorInput;
+#endif
+                    settings.backgroundBehavior = background;
                 }
             }
         }
