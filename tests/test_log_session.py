@@ -28,6 +28,66 @@ class TestCompactLog(unittest.TestCase):
             self.assertEqual(path.read_bytes(), (json.dumps(data, separators=(",", ":")) + "\n").encode())
 
 
+class TestSyncUsage(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.enterContext(patch.object(Path, "home", return_value=self.home))
+        self.args = ["--root", str(self.home), "sync-usage", "--contributor", "actor",
+                     "--vendor", "openai", "--machine", "c-win"]
+        self.doc = dict(version=2, handle="actor", machine="m-1234567890ab", providers={},
+                        rates_date=None, fallback_date="2026-12-01", fallback_models=[], daily=[], daily_time=[],
+                        diagnostics=dict(matched_projects=0, total_projects=1, matched_by=[],
+                                         excluded_before_since_turns=0, clamped_outlier_turns=0))
+        self.enterContext(patch("session_usage.bind", return_value=("ready", (self.home, self.home, None))))
+        self.collect = self.enterContext(patch("session_usage.usage.collect", return_value=self.doc))
+        self.publish = self.enterContext(patch.object(log_session, "publish", return_value={"ok": True}))
+
+    def sync(self, *opts):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(log_session.main(self.args + list(opts)), 0)
+        return Path(json.loads(out.getvalue())["path"])
+
+    def test_sync_local_valid_and_optional_publish(self):
+        path = self.sync()
+        self.publish.assert_not_called()
+        _, raw = log_session.checked_log(path)
+        data = json.loads(raw)
+        self.assertEqual(data["kind"], "usage-sync")
+        self.assertEqual(data["tasks"], [])
+        self.assertEqual(data["t3"]["snapshot"], self.doc)
+        self.assertEqual((data["vendor"], data["machine"]), ("openai", "c-win"))
+        path = self.sync("--publish", "--include-history", "--milestone", "M3")
+        self.publish.assert_called_once_with(self.home, path)
+        self.assertEqual(json.loads(path.read_bytes())["milestone"], "M3")
+        self.assertEqual(self.collect.call_count, 2)
+
+    def test_check_warns_on_empty_legacy_or_unmatched(self):
+        path = self.sync()
+        data = json.loads(path.read_bytes())
+        args = ["publish", "--session", str(path), "--check"]
+        for source, warning in ((self.doc, True), (dict(self.doc, daily_time=[
+                dict(date="2026-12-10", active_ms=1, exec_ms=1, compute_ms=1, turns=1, threads=1, sessions=1)]), True),
+                ({k: v for k, v in self.doc.items() if k not in ("daily_time", "diagnostics")}, True),
+                (None, False)):
+            data["t3"] = (dict(status="collected", since=None, snapshot=source)
+                          if source is not None else dict(status="not_installed"))
+            path.write_bytes(json.dumps(data).encode())
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(log_session.main(args), 0)
+            self.assertEqual("t3_usage.py doctor" in err.getvalue(), warning)
+        self.publish.assert_not_called()
+
+    def test_no_publication_when_collection_fails(self):
+        with patch("session_usage.bind", return_value=("different_owner", None)), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(log_session.main(self.args + ["--publish"]), 2)
+        self.collect.assert_not_called()
+        self.publish.assert_not_called()
+
+
 class TestInitWorktree(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_logwt_")).resolve()

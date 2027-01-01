@@ -16,11 +16,15 @@ import subprocess
 import tempfile
 from collections import Counter, defaultdict
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from statistics import median
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = "turns complete partial input cached output priced micro_usd codex_log pi_log".split()
+EXTRA_FIELDS = ("cache_creation_tokens", "reasoning_tokens", "unmeasured_turns")
+REPOS = ("pig-game-development", "pig-game-base", "pig-workflow")
+MATCHES = {"exact_root", "git_remote", "git_common_dir"}
 HANDLE = re.compile(r"[a-zA-Z0-9-]{1,39}")
 MODEL = re.compile(r"(?:gpt|gemini|claude|deepseek|muse)-[a-z0-9.+-]{1,35}")
 MACHINE = re.compile(r"m-[0-9a-f]{12}")
@@ -38,7 +42,7 @@ STATES = {"enabled": "включён", "disabled": "выключен", "historic
 # Only provider turns actually executed for this project. Forked history and the
 # subagent index are references, never additional usage. tokenUsage is context size.
 QUERY = """
-SELECT x.provider_turn_id, x.started_at, x.status, p.driver,
+SELECT x.provider_turn_id, x.thread_id, x.started_at, {completed} AS completed_at, x.status, p.driver,
        coalesce({instance_column}, json_extract(p.payload_json, '$.providerInstanceId'),
                 json_extract(r.payload_json, '$.providerInstanceId'), p.driver, 'unknown') AS instance,
        json_extract(p.payload_json, '$.nativeThreadRef.nativeId') AS session,
@@ -99,25 +103,111 @@ def inventory(data_dir, rows):
     return names, states
 
 
-def project_turns(data_dir, workspace):
-    roots = {workspace.resolve(), *((workspace / name).resolve() for name in ("pig-game-base", "pig-game-development"))}
+def canonical(path):
+    return os.path.normcase(os.path.realpath(path.resolve()))
+
+
+def git_common_dir(root):
+    git = root / ".git"
+    if git.is_file():
+        prefix, _, target = git.read_text(encoding="utf-8").strip().partition(":")
+        if prefix != "gitdir" or not target.strip():
+            return None
+        git = root / target.strip()
+    if not git.is_dir():
+        return None
+    common = git / "commondir"
+    if common.is_file():
+        git = git / common.read_text(encoding="utf-8").strip()
+    return git.resolve() if git.is_dir() else None
+
+
+# Only the fetch URL in the origin section. Never follow config includes.
+ORIGIN = re.compile(
+    r"(?:https?://(?:[^/@\s]+@)?github\.com/|(?:git@)?github\.com:|(?:ssh|git)://(?:git@)?github\.com(?::\d+)?/)"
+    r"(?:cl4uneck/(?:pig-game-development|pig-game-base|pig-workflow)|o-e-lytvynskyi/pig-workflow)(?:\.git)?/?",
+    re.I,
+)
+
+
+def project_origin(common):
+    config = common / "config"
+    if not config.is_file():
+        return False
+    origin = False
+    urls = []
+    with config.open(encoding="utf-8-sig", errors="replace") as stream:
+        for line in stream:
+            line = line.strip()
+            if line.startswith("["):
+                origin = bool(re.fullmatch(r'\[remote\s+"origin"\]\s*(?:[#;].*)?', line, re.I))
+            elif origin:
+                key, sep, value = line.partition("=")
+                if sep and key.strip().lower() == "url":
+                    urls.append(value.strip().strip('"'))
+    return len(urls) == 1 and bool(ORIGIN.fullmatch(urls[0]))
+
+
+def match_project(path, roots, common_dirs):
+    if not isinstance(path, str) or not Path(path).is_absolute() or "\0" in path:
+        return None
+    try:
+        root = Path(path).resolve()
+        # Stop at the nearest repo, including an unrelated repo nested inside Pig Game.
+        top = next((p for p in (root, *root.parents) if (p / ".git").exists()), None)
+        if top is not None:
+            common = git_common_dir(top)
+            if not common:
+                return None
+            match = ("git_common_dir" if canonical(common) in common_dirs else
+                     "git_remote" if project_origin(common) else None)
+            if not match:
+                return None
+            return "exact_root" if canonical(root) in roots else match
+        if canonical(root) in roots:
+            return "exact_root"
+        if not root.is_dir() or root == root.parent or root == Path.home().resolve():
+            return None
+        for candidate in (root / name for name in REPOS):
+            if candidate.is_symlink():
+                continue
+            common = git_common_dir(candidate)
+            if common:
+                if canonical(common) in common_dirs:
+                    return "git_common_dir"
+                if project_origin(common):
+                    return "git_remote"
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def project_turns(data_dir, workspace, diagnostics=None):
+    siblings = [workspace / name for name in REPOS]
+    roots = {canonical(workspace), *(canonical(p) for p in siblings[:2])}
+    if siblings[2].is_dir():
+        roots.add(canonical(siblings[2]))
+    common_dirs = {canonical(git) for p in (ROOT, *siblings) if (git := git_common_dir(p))}
+    if diagnostics is None:
+        diagnostics = {}
+    diagnostics.update(total_projects=0, matched_projects=0, matched_by=[])
     uri = (data_dir / "statev2.sqlite").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=3)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         columns = {r["name"] for r in db.execute("PRAGMA table_info(orchestration_v2_projection_provider_threads)")}
-        query = QUERY.format(instance_column="p.provider_instance_id" if "provider_instance_id" in columns else "NULL")
+        turns = {r["name"] for r in db.execute("PRAGMA table_info(orchestration_v2_projection_provider_turns)")}
+        query = QUERY.format(instance_column="p.provider_instance_id" if "provider_instance_id" in columns else "NULL",
+                             completed="x.completed_at" if "completed_at" in turns else "NULL")
         seen = set()
         for project, path in db.execute("SELECT project_id,workspace_root FROM projection_projects"):
-            if not isinstance(path, str) or not Path(path).is_absolute():
+            diagnostics["total_projects"] += 1
+            match = match_project(path, roots, common_dirs)
+            if not match:
                 continue
-            # T3 and Git can use different aliases of the same workspace (e.g. /var on macOS).
-            try:
-                project_root = Path(path).resolve()
-            except (OSError, RuntimeError, ValueError):
-                continue
-            if project_root not in roots:
-                continue
+            diagnostics["matched_projects"] += 1
+            if match not in diagnostics["matched_by"]:
+                diagnostics["matched_by"].append(match)
             for row in db.execute(query, (project,)):
                 key = (row["driver"], row["session"], row["turn"])
                 if not all(key):
@@ -150,9 +240,58 @@ def utc_day(value):
     return utc_time(value).date()
 
 
+DAY_MS = 86_400_000
+TURN_LIMIT_MS = 7_200_000
+
+
+def daily_time(rows, diagnostics):
+    intervals = []
+    for row in rows:
+        if row["status"] != "completed":
+            continue
+        try:
+            start = utc_time(row["started_at"])
+            end = utc_time(row["completed_at"])
+        except (ValueError, OSError, OverflowError):
+            continue
+        if end >= start:
+            intervals.append((start, (end - start) // timedelta(milliseconds=1), row["thread_id"]))
+
+    normal = [duration for _, duration, _ in intervals if duration <= TURN_LIMIT_MS]
+    replacement = (int(median(normal)) or 300_000) if normal else 300_000
+    days = defaultdict(list)
+    diagnostics["clamped_outlier_turns"] = 0
+    for start, duration, thread in intervals:
+        if duration > TURN_LIMIT_MS:
+            diagnostics["clamped_outlier_turns"] += 1
+            duration = replacement
+        day = start.date()
+        offset = (start - start.replace(hour=0, minute=0, second=0, microsecond=0)) // timedelta(milliseconds=1)
+        stop = offset + duration
+        days[day].append((offset, min(stop, DAY_MS), thread))
+        if stop > DAY_MS:
+            days[day + timedelta(days=1)].append((0, stop - DAY_MS, thread))
+
+    result = []
+    for day, parts in sorted(days.items()):
+        exec_ms = active_ms = sessions = 0
+        last = None
+        for start, end, _ in sorted(parts, key=lambda part: part[0]):
+            if last is None or start - last > 900_000:
+                sessions += 1
+                last = start
+            active_ms += max(0, end - last)
+            exec_ms += max(0, end - max(last, start))
+            last = max(last, end)
+        result.append(dict(date=day.isoformat(), exec_ms=exec_ms, active_ms=active_ms,
+                           compute_ms=sum(end - start for start, end, _ in parts), sessions=sessions,
+                           threads=len({thread for _, _, thread in parts}), turns=len(parts)))
+    return result
+
+
 def native_counts(path, driver, turn):
     """Read one Pi session or an exact Codex turn. Count each response once."""
-    totals = [0, 0, 0]
+    totals = [0] * 5
     seen = set()
     current = None
     try:
@@ -167,8 +306,9 @@ def native_counts(path, driver, turn):
                         continue
                     u = msg.get("usage") or {}
                     key = obj.get("id")
-                    values = [u["input"] + u["cacheRead"] + u["cacheWrite"], u["cacheRead"], u["output"]]
-                    if sum(values[::2]) != u.get("totalTokens"):
+                    values = [u["input"] + u["cacheRead"] + u["cacheWrite"], u["cacheRead"], u["output"],
+                              u["cacheWrite"], 0]
+                    if values[0] + values[2] != u.get("totalTokens"):
                         return None
                 else:
                     p = obj.get("payload") or {}
@@ -180,6 +320,7 @@ def native_counts(path, driver, turn):
                     key = info["total_token_usage"]["total_tokens"]
                     u = info["last_token_usage"]
                     values = [u.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens")]
+                    values.extend((0, 0 if u.get("reasoning_output_tokens") is None else u["reasoning_output_tokens"]))
                 if not valid(values):
                     return None
                 if key and key not in seen:
@@ -203,21 +344,61 @@ def native_files(data_dir, homes):
 def model_name(raw):
     if not isinstance(raw, str):
         return "unknown"
-    name = re.sub(r"(:free|-free|-low|-medium|-high)$", "", raw.rsplit("/", 1)[-1])
-    if name == "deepseek-ai-deepseek-v4-1-flash-1017":
+    name = re.sub(r"(?::free|-free|-low|-medium|-high|-xhigh)+$", "", raw.rsplit("/", 1)[-1].lower())
+    name = re.sub(r"^(claude-(?:sonnet|opus|haiku|fable)-\d+)\.(\d+)$", r"\1-\2", name)
+    name = re.sub(r"^gpt-6-(\d+)-", r"gpt-6.\1-", name)
+    if re.fullmatch(r"(?:deepseek-ai-)?deepseek-v4[.-]1-flash(?:-1017)?", name):
         return "deepseek-v4.1-flash"
     return name if MODEL.fullmatch(name) else "unknown"
+
+
+# pig-workflow/server/model-prices.json, USD per million (input, cache read, output).
+# Keep a local copy so standalone checkouts and isolated validation need no sibling repo.
+WORKFLOW_DATE = "2026-12-22"
+WORKFLOW_PRICES = {
+    "claude-opus": (4, 0.2, 20),
+    "claude-opus-5-5": (4, 0.2, 20),
+    "claude-opus-5-6": (4, 0.2, 20),
+    "claude-sonnet": (2, 0.1, 10),
+    "claude-sonnet-5-5": (2, 0.1, 10),
+    "claude-sonnet-5-6": (2, 0.1, 10),
+    "claude-haiku": (0.1, 0.01, 0.5),
+    "claude-haiku-5-5": (0.1, 0.01, 0.5),
+    "claude-fable-5-2": (8, 0.2, 40),
+    "gpt-5": (1.25, 0.125, 10),
+    "gpt-5-mini": (0.25, 0.025, 2),
+    "gpt-5.1": (1.25, 0.125, 10),
+    "gpt-5.2": (1.75, 0.175, 14),
+    "gpt-5.3-codex": (1.75, 0.175, 14),
+    "gpt-5.4": (2.5, 0.25, 15),
+    "gpt-6-luna": (0.1, 0.01, 0.5),
+    "gpt-6.1-terra": (1, 0.05, 5),
+    "gpt-6.2-sol": (2, 0.1, 10),
+    "gpt-6.2-astra": (8, 0.4, 40),
+    "gpt-6.3-astra": (8, 0.4, 40),
+    "gemini-4-carbon": (4, 0.2, 20),
+    "gemini-4-neon": (3, 0.15, 15),
+    "gemini-4-hydrogen": (1.5, 0.075, 7.5),
+    "gemini-helium": (1.5, 0.075, 7.5),
+    "gemini-pro": (2, 0.2, 12),
+    "gemini-flash": (0.75, 0.075, 3.75),
+    "deepseek-v4.1-flash": (0.3, 0.006, 1.2),
+}
 
 
 def prices(data_dir):
     """USD per million tokens. Prefer the local provider rate card, then project estimates."""
     project = json.loads((ROOT / "tools/pricing.json").read_bytes())
     rates = {m: tuple(p[k] for k in ("input", "cached_input", "output")) for m, p in project["models"].items()}
+    rates.update(WORKFLOW_PRICES)
+    for name in ("gpt-6", "deepseek-v4.1-reasoner"):
+        rates.pop(name, None)  # No published workflow estimate.
     fallback = set(rates)
     stamp = None
     try:
         cache = json.loads((data_dir / "usage-model-rates.json").read_bytes())
         stamp = datetime.fromtimestamp(cache["fetchedAtMs"] / 1000, timezone.utc).date().isoformat()
+        canonical_cache = set()
         for name, price in cache["document"].items():
             if not isinstance(price, dict):
                 continue
@@ -226,12 +407,25 @@ def prices(data_dir):
             # Reject implausible text rates (>= $1,000/M), e.g. a schema change
             # from USD/token to USD/million. Never multiply a suspect card by 1M.
             if all(type(v) in (float, int) and 0 <= v < 0.001 for v in values) and values[0] and values[2]:
-                model = name.removeprefix("gemini/")
+                model = model_name(name)
+                if model == "unknown":
+                    continue
+                variant = bool(re.search(r"(?::free|-free|-low|-medium|-high|-xhigh)+$", name.lower()))
+                if variant and model in canonical_cache:
+                    continue
+                if not variant:
+                    canonical_cache.add(model)
                 rates[model] = tuple(v * 1_000_000 for v in values)
+                write = price.get("cache_creation_input_token_cost")
+                if type(write) in (float, int) and 0 < write < 0.001:
+                    rates[model] += (write * 1_000_000,)
                 fallback.discard(model)
     except (OSError, TypeError, ValueError, KeyError, OverflowError, AttributeError):
         pass
-    return rates, stamp, project["updated_at"], fallback
+    for model, rate in rates.items():
+        if len(rate) == 3:
+            rates[model] = (*rate, rate[0] * (1.25 if model.startswith("claude-") else 1))
+    return rates, stamp, WORKFLOW_DATE, fallback
 
 
 OPENCODE_USAGE = """
@@ -263,31 +457,44 @@ def opencode_counts(data_dir, session, turn, model):
             continue
         if not rows:
             continue
-        totals = [0, 0, 0]
+        totals = [0] * 5
         for name, inp, cached, write, output, reasoning in rows:
             if (inp, cached, write, output, reasoning) == (None,) * 5:
                 # A cancelled turn can end with an unmetered error after metered replies.
                 continue
-            # Don't assign a mixed model, cache creation or incompatible format a guessed price.
-            if (model_name(name) != model or write != 0 or
-                    any(type(n) is not int or n < 0 for n in (inp, cached, output, reasoning))):
+            if (model_name(name) != model or
+                    any(type(n) is not int or n < 0 for n in (inp, cached, write, output, reasoning))):
                 return None
-            totals[0] += inp + cached
+            totals[0] += inp + cached + write
             totals[1] += cached
             totals[2] += output + reasoning
+            totals[3] += write
+            totals[4] += reasoning
         if found is not None and totals != found:
             return None
         found = totals
     return found if found and sum(found) else None
 
 
-def collect(data_dir, workspace, handle, *, homes=None, machine=None, since=None):
-    rows = list(project_turns(data_dir, workspace))
+def collect(data_dir, workspace, handle, *, homes=None, machine=None, since=None, checks=None):
+    diagnostics = {"excluded_before_since_turns": 0}
+    rows = list(project_turns(data_dir, workspace, diagnostics))
     # Count all references before the activation boundary. A Pi session can span it.
     multiplicity = Counter((r["driver"], r["session"]) for r in rows)
-    if since is not None:
-        start = utc_time(since)
-        rows = [r for r in rows if utc_time(r["started_at"]) >= start]
+    start = utc_time(since) if since is not None else None
+    included = []
+    for row in rows:
+        try:
+            instant = utc_time(row["started_at"])
+        except (ValueError, OSError, OverflowError):
+            continue
+        if start is not None and instant < start:
+            diagnostics["excluded_before_since_turns"] += 1
+        else:
+            included.append(row)
+    if checks is not None:
+        checks["invalid_start"] = len(rows) - len(included) - diagnostics["excluded_before_since_turns"]
+    rows = included
     names, providers = inventory(data_dir, rows)
     rates, stamp, fallback_stamp, fallback = prices(data_dir)
     if homes is None:
@@ -303,11 +510,27 @@ def collect(data_dir, workspace, handle, *, homes=None, machine=None, since=None
         day = utc_day(r["started_at"])
         sums = daily[day.isoformat(), names[r["instance"]], model]
         sums["turns"] += 1
-        values = [usage.get(k) for k in ("inputTokens", "cachedInputTokens", "outputTokens")]
-        status = usage.get("usageStatus")
-        if (usage.get("usageScope") != "main_agent" or status not in ("partial", "complete")
-                or not valid(values)):
+        values = [usage.get(k, 0) for k in ("inputTokens", "cachedInputTokens", "outputTokens",
+                                            "cacheCreationTokens", "reasoningTokens")]
+        values[3:] = [0 if value is None else value for value in values[3:]]
+        status = usage.get("usageStatus") or "partial"
+        if (usage.get("usageScope") not in ("main_agent", None) or status not in ("partial", "complete")
+                or not ("inputTokens" in usage or "outputTokens" in usage) or not valid(values)):
             values = None
+        elif "inputTokens" not in usage or "outputTokens" not in usage:
+            status = "partial"
+        # Normalize writes explicitly reported outside the input total before comparing sources.
+        if values and values[3]:
+            inp, cached, output, write, _ = values
+            total = usage.get("totalTokens")
+            if type(total) is int and total == inp + output:
+                pass  # Input already contains both cached and cache creation tokens.
+            elif type(total) is int and total == inp + write + output:
+                values[0] += write
+            elif type(total) is int and total == inp + cached + write + output:
+                values[0] += cached + write
+            elif inp < cached + write:
+                values[0] += write
         source = (r["driver"], r["session"])
         # Pi logs are per session, so only use them for an unambiguous single turn.
         if not values or status == "partial":
@@ -316,21 +539,29 @@ def collect(data_dir, workspace, handle, *, homes=None, machine=None, since=None
                 native = opencode_counts(data_dir, r["session"], r["turn"], model)
             elif source in files and (r["turn"] if r["driver"] == "codex" else multiplicity[source] == 1):
                 native = native_counts(files[source], r["driver"], r["turn"])
-            if native and (not values or all(a >= b for a, b in zip(native, values)) and native != values):
+            if native and (not values or (all(a >= b for a, b in zip(native[:3], values[:3]))
+                                          and (native[:3] != values[:3] or native[3] > values[3]
+                                               or native[4] > values[4]))):
+                if values:
+                    native[3:] = [max(a, b) for a, b in zip(native[3:], values[3:])]
                 values = native
                 status = "complete" if r["driver"] == "pi" and r["status"] == "completed" else "partial"
                 sums[r["driver"] + "_log"] += 1
         if not values:
+            sums["unmeasured_turns"] += 1
             continue
-        inp, cached, output = values
-        sums.update({status: 1, "input": inp, "cached": cached, "output": output})
-        if model in rates and not usage.get("cacheCreationTokens"):
-            a, b, c = rates[model]
-            sums.update(priced=1, micro_usd=round((inp - cached) * a + cached * b + output * c))
+        inp, cached, output, write, reasoning = values
+        sums.update({status: 1, "input": inp, "cached": cached, "output": output,
+                     "cache_creation_tokens": write, "reasoning_tokens": reasoning})
+        if model in rates:
+            a, b, c, cache_write = rates[model]
+            price = max(0, inp - cached - write) * a + cached * b + output * c + write * cache_write
+            sums.update(priced=1, micro_usd=round(price))
     return {"version": 2, "handle": handle, "machine": machine or machine_alias(data_dir), "providers": providers,
+            "daily_time": daily_time(rows, diagnostics), "diagnostics": diagnostics,
             "rates_date": stamp, "fallback_date": fallback_stamp,
             "fallback_models": sorted({model for _, _, model in daily} & fallback),
-            "daily": [dict(day=day, provider=provider, model=model, **{k: values[k] for k in FIELDS},
+            "daily": [dict(day=day, provider=provider, model=model, **{k: values[k] for k in (*FIELDS, *EXTRA_FIELDS)},
                            **({"opencode_log": values["opencode_log"]} if values["opencode_log"] else {}))
                       for (day, provider, model), values in sorted(daily.items())]}
 
@@ -353,6 +584,35 @@ def report_end(report):
     return max(map(row_end, report_rows(report)), default="")
 
 
+def validate_activity(report):
+    days = report.get("daily_time", [])
+    if not isinstance(days, list):
+        raise ValueError("Invalid daily time")
+    previous = ""
+    counters = {"active_ms", "exec_ms", "compute_ms", "sessions", "threads", "turns"}
+    for row in days:
+        if (not isinstance(row, dict) or set(row) != counters | {"date"}
+                or any(type(row[k]) is not int or row[k] < 0 for k in counters)
+                or not row["exec_ms"] <= row["active_ms"] <= DAY_MS
+                or row["compute_ms"] < row["exec_ms"] or row["sessions"] > row["turns"]
+                or row["threads"] > row["turns"]
+                or (row["turns"] == 0 and any(row[k] for k in ("active_ms", "exec_ms", "compute_ms")))
+                or iso_day(row["date"]) <= previous):
+            raise ValueError("Invalid daily time row")
+        previous = row["date"]
+    if "diagnostics" in report:
+        diag = report["diagnostics"]
+        counts = {"matched_projects", "total_projects", "excluded_before_since_turns", "clamped_outlier_turns"}
+        if (not isinstance(diag, dict) or set(diag) != counts | {"matched_by"}
+                or any(type(diag[k]) is not int or diag[k] < 0 for k in counts)
+                or diag["matched_projects"] > diag["total_projects"]
+                or not isinstance(diag["matched_by"], list)
+                or any(not isinstance(key, str) or key not in MATCHES for key in diag["matched_by"])
+                or len(set(diag["matched_by"])) != len(diag["matched_by"])
+                or (diag["matched_projects"] == 0 and diag["matched_by"])):
+            raise ValueError("Invalid T3 diagnostics")
+
+
 def summarize(report, *, allow_empty=False):
     stats = Counter()
     keys = set()
@@ -362,6 +622,8 @@ def summarize(report, *, allow_empty=False):
     fields = {"version", "handle", "rates_date", "fallback_date", "fallback_models", "daily"}
     if v2:
         fields.update(("machine", "providers"))
+    fields.update({"daily_time", "diagnostics"} & report.keys())
+    validate_activity(report)
     if (set(report) != fields or not isinstance(report["handle"], str) or not HANDLE.fullmatch(report["handle"])
             or not isinstance(report_rows(report), list) or not isinstance(report["fallback_models"], list)
             or any(not isinstance(model, str) or not MODEL.fullmatch(model) for model in report["fallback_models"])):
@@ -378,7 +640,9 @@ def summarize(report, *, allow_empty=False):
     for row in report_rows(report):
         if not isinstance(row, dict):
             raise ValueError("Invalid usage row")
-        counters = [*FIELDS, "opencode_log"] if v2 and "opencode_log" in row else FIELDS
+        counters = [*FIELDS, *(key for key in EXTRA_FIELDS if key in row)]
+        if v2 and "opencode_log" in row:
+            counters.append("opencode_log")
         expected = {"day", "model", *counters}
         if v2:
             expected.add("provider")
@@ -395,6 +659,7 @@ def summarize(report, *, allow_empty=False):
         if iso_day(row_end(row)) < row["day"]:
             raise ValueError("Invalid usage period")
         if (key in keys or (v2 and not row["turns"])
+                or ("unmeasured_turns" in row and row["unmeasured_turns"] != row["turns"] - known)
                 or not row["priced"] <= known <= row["turns"] or row["cached"] > row["input"]
                 or not row["priced"] and row["micro_usd"] or not known and (row["input"] or row["output"])
                 or row["codex_log"] + row["pi_log"] + row.get("opencode_log", 0) > known):
@@ -545,18 +810,77 @@ def output_path(root, handle, machine):
     return target
 
 
-def main():
+def doctor(args):
+    """Inspect the enrolled source without creating bindings, reports or logs."""
+    from session_usage import binding_path, present, utc
+
+    workspace = args.workspace or find_workspace()
+    path = binding_path(workspace)
+    if path.is_symlink():
+        raise ValueError("Invalid binding")
+    binding = json.loads(path.read_bytes()) if present(path) else None
+    data_dir = args.data_dir or (Path(binding["data"]) if binding else find_data_dir())
+    found = (data_dir / "statev2.sqlite").is_file()
+    print("T3 DB found:", "yes" if found else "no")
+    if not found:
+        print("Check the T3 data directory and run tools/session_usage.py enroll.")
+        return 1
+    enrolled = binding and Path(binding["data"]).resolve() == data_dir.resolve()
+    if args.include_project_history:
+        since = None
+    elif enrolled:
+        since = binding["since"]
+        if since is not None:
+            utc(since)
+        if args.since and (since is None or utc_time(args.since) > utc_time(since)):
+            since = args.since
+    else:
+        since = args.since or datetime.now(timezone.utc).isoformat()
+        print("No enrollment for this database. Run tools/session_usage.py enroll before syncing.")
+    checks = {}
+    doc = collect(data_dir, workspace, "doctor", since=since, checks=checks)
+    stats = summarize(doc, allow_empty=True)
+    diag = doc["diagnostics"]
+    matched, total = diag["matched_projects"], diag["total_projects"]
+    turns, excluded = stats["turns"], diag["excluded_before_since_turns"]
+    known = stats["complete"] + stats["partial"]
+    hours = sum(row["active_ms"] for row in doc["daily_time"]) / 3_600_000
+    print(f"Pig Game projects matched: {matched}/{total}")
+    print(f"Turns before since: {excluded}, at/after since: {turns}")
+    print(f"Daily rows: {len(doc['daily'])}, daily_time rows: {len(doc['daily_time'])}, active hours: {hours:.2f}")
+    print(f"Token coverage: {known / turns if turns else 0:.1%} ({known}/{turns}), unpriced turns: {turns - stats['priced']}")
+    if total and not matched:
+        print("Check the Pig Game workspace, Git origin and selected T3 database.")
+        return 1
+    if excluded:
+        print("Older Pig Game turns excluded. Only with owner consent use sync-usage --include-history.")
+    if not doc["daily"] and (turns or excluded or checks.get("invalid_start")):
+        print("No daily rows. Check enrollment time and turn timestamps.")
+        return 1
+    return 0
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--contributor", required=True, help="Owner of this local T3 Code account")
+    parser.add_argument("command", nargs="?", choices=["doctor"])
+    parser.add_argument("--contributor", help="Owner of this local T3 Code account")
     parser.add_argument("--workspace", type=Path)
-    parser.add_argument("--data-dir", type=Path, default=find_data_dir())
+    parser.add_argument("--data-dir", type=Path)
     parser.add_argument("--output", type=Path)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--since", help="Only turns started at or after this UTC activation time")
-    selection.add_argument("--include-project-history", action="store_true",
+    selection.add_argument("--include-project-history", "--include-history", action="store_true",
                            help="Explicitly include all recorded project turns, even before enrollment")
-    args = parser.parse_args()
-    handle = args.contributor
+    args = parser.parse_args(argv)
+    if args.command == "doctor":
+        try:
+            return doctor(args)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError,
+                sqlite3.Error, subprocess.SubprocessError):
+            print("T3 check failed. Check the local binding, database access and schema.", file=sys.stderr)
+            return 1
+    args.data_dir = args.data_dir or find_data_dir()
+    handle = args.contributor or ""
     if not HANDLE.fullmatch(handle) or not (ROOT / f"logs/contributors/{handle}.json").is_file():
         parser.error("Unknown contributor")
     if args.since is None and not args.include_project_history:

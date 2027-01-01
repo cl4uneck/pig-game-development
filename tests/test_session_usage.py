@@ -271,6 +271,54 @@ class SessionUsageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     sessions.validate_snapshot(data)
 
+    def test_compact_mixed_legacy_and_explicit_unmeasured(self):
+        doc = snapshot()
+        row = doc["daily"][0]
+        legacy = dict(row, day="2026-01-01", turns=2, complete=1)
+        legacy.pop("unmeasured_turns", None)
+        new = dict(row, day="2026-01-02", turns=2, complete=1, unmeasured_turns=1)
+        for rows in ([legacy, new], [new, legacy]):
+            compact = sessions.compact_snapshot(dict(doc, daily=rows))
+            self.assertEqual(compact["daily"][0]["unmeasured_turns"], 2)
+            self.assertEqual(usage.summarize(compact)["unmeasured_turns"], 2)
+
+    def test_compact_keeps_daily_time_diagnostics_and_new_counters(self):
+        doc = snapshot()
+        doc["daily"] = [dict(doc["daily"][0], day=f"2026-01-0{i}", cache_creation_tokens=5,
+                             reasoning_tokens=2, output=4, unmeasured_turns=0) for i in (1, 2)]
+        doc["daily_time"] = [dict(date=row["day"], active_ms=100, exec_ms=90, compute_ms=110,
+                                  turns=2, threads=1, sessions=1) for row in doc["daily"]]
+        doc["diagnostics"] = dict(matched_projects=1, total_projects=2, matched_by=["exact_root"],
+                                  excluded_before_since_turns=1, clamped_outlier_turns=0)
+        for monthly in (True, False):
+            compact = sessions.compact_snapshot(doc, monthly=monthly)
+            self.assertEqual(compact["daily_time"], doc["daily_time"])
+            self.assertEqual(compact["diagnostics"], doc["diagnostics"])
+            self.assertEqual(len(compact["daily"]), 1)
+            self.assertEqual(usage.summarize(compact), usage.summarize(doc))
+            self.assertEqual(compact["daily"][0]["cache_creation_tokens"], 10)
+            self.assertEqual(compact["daily"][0]["reasoning_tokens"], 4)
+        for edited in (dict(doc, diagnostics=dict(doc["diagnostics"], matched_by=["private"])),
+                       dict(doc, diagnostics=dict(doc["diagnostics"], path="private")),
+                       dict(doc, daily_time=[dict(doc["daily_time"][0], thread_id="private")]),
+                       dict(doc, daily_time=[dict(doc["daily_time"][0], active_ms=86400001)]),
+                       dict(doc, daily=[dict(doc["daily"][0], reasoning_tokens=-1)])):
+            with self.assertRaises(ValueError):
+                sessions.validate_snapshot(dict(contributor="actor", t3=item(edited)))
+        doc["daily_time"][0]["date"] = "2025-12-31"
+        with self.assertRaises(ValueError):
+            sessions.validate_snapshot(dict(contributor="actor", t3=dict(item(doc), since="2026-01-01T00:00:00+00:00")))
+
+    def test_sync_history_is_one_off_and_does_not_change_binding(self):
+        _, (_, _, since) = sessions.bind(self.repo, "actor")
+        with patch.object(usage, "collect", return_value=snapshot()) as collect:
+            for history, expected in ((False, since), (True, None), (False, since)):
+                data = dict(contributor="actor")
+                self.assertEqual(sessions.record(self.repo, data, finish=True, include_history=history), "collected")
+                collect.assert_called_with(self.data, self.repo.parent, "actor", since=expected)
+                self.assertEqual(data["t3"]["since"], expected)
+                self.assertEqual(sessions.bind(self.repo, "actor")[1][2], since)
+
     def test_strict_admission_does_not_change_historical_reader(self):
         from session_log_validator import validate_log, validate_publication
         sid = "2026-12-17_actor_M1_test"
