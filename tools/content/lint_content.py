@@ -8,6 +8,9 @@ Default --schemas: <repo>/content/schemas (game repo layout, ADR-007), else tool
 file (toolkit layout). Events (content/events/ and content/narrative/) share content/schemas/event.schema.json.
 Schema choice per file: the "$schema" field if it names a file in --schemas, else the file name <id>.<kind>.json
 -> <kind>.schema.json (trait, event, module, ...). A file with no schema is an error (no silent skips).
+Game paths also select the acceptance and deathclip schemas and the loc/sim catalog formats below.
+For game content, use the adjacent content/loc CSVs by default. Stage 1 inline cutscenes are keyed
+by cutscene.<event id> unless --known-ids supplies the cutscene catalog.
 Under content/tunables, plain JSON files can be tunables or acceptance criteria. Example fixtures are
 visited only when their directory or files are passed explicitly. Both ADR-014 kinds run on stdlib Python.
 Other kinds need the tools venv (jsonschema).
@@ -19,7 +22,7 @@ and acceptance tunable references (including keys supplied in --known-ids under 
 
 Errors (exit 1): json_parse, no_schema, schema (with JSON pointer), duplicate_id, duplicate_key,
 ref_missing, loc_missing, semantic
-Warnings: ref_unchecked (no definitions of that kind were given), loc_unchecked (no --loc)
+Warnings: ref_unchecked (no definitions of that kind were given), loc_unchecked (no localization source)
 Exit codes: 0 no errors, 1 errors (or warnings with --strict), 2 usage error (bad schema dir, missing jsonschema).
 """
 import sys
@@ -38,12 +41,57 @@ if __package__:
 else:
     from design_schema import design_errors, is_number
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 DESIGN_KINDS = {"tunables", "acceptance"}
 try:
     from jsonschema import Draft202012Validator, validators
 except ImportError:
     Draft202012Validator = None
+
+
+# These catalogs have no standalone schema in content/schemas. Select only their
+# exact game paths. The dedicated linters still own timing, coverage and vote priority.
+def required_object(**fields):
+    return {"type": "object", "required": list(fields), "properties": fields}
+
+
+def unique_list(item):
+    return {"type": "array", "minItems": 1, "uniqueItems": True, "items": item}
+
+
+IDENTIFIER = {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+ACTION_LIST = unique_list({"anyOf": [IDENTIFIER, required_object(id=IDENTIFIER)]})
+CAUSE_LIST = unique_list(IDENTIFIER)
+CAPTION = {"type": "string", "x-loc": True}
+CATALOGS = {
+    "loc/actions.json": ("actions", {"anyOf": [ACTION_LIST, required_object(actions=ACTION_LIST)]}),
+    "loc/electric_fence.cutscene.json": ("cutscene", required_object(
+        id={"type": "string", "pattern": r"^cutscene\.death\.[a-z0-9_]+$"},
+        player={"const": "DeathClipSequencePlayer"}, clip={"type": "string", "x-ref": "deathclip"},
+        format={"const": "deathclip.v1"}, lateJoin={"const": "in_world_only"}, skip={"const": "local_only"},
+        parameters=unique_list(IDENTIFIER), captions=required_object(tag=CAPTION, card=CAPTION),
+    )),
+    "sim/death_causes.json": ("death_causes", {"anyOf": [
+        CAUSE_LIST,
+        {"type": "object", "required": ["causes"], "properties": {
+            "causes": CAUSE_LIST, "gore_levels": unique_list({"enum": ["none", "cartoon"]}),
+        }},
+    ]}),
+    "sim/vote.events.json": ("vote_events", required_object(vote=required_object(
+        events=unique_list(required_object(id=IDENTIFIER, trigger={"type": "string", "pattern": r"\S"},
+                                           decision=IDENTIFIER)),
+    ))),
+}
+
+
+def game_root(path):
+    # Avoid treating tools/content/examples as production data.
+    for parent in path.parents:
+        if parent.parent.name == "content" and parent.name in {
+            "data", "deathclips", "design", "events", "loc", "narrative", "sim", "tunables",
+        }:
+            return parent.parent
+    return None
 
 
 def make_validator_cls(refs, locs):
@@ -162,7 +210,7 @@ def main():
     ap.add_argument("--schemas", default=game_schemas if os.path.isdir(game_schemas) else os.path.join(here, "schemas"),
                     help="dir with <kind>.schema.json (default: content/schemas of the game repo, else ./schemas)")
     ap.add_argument("--known-ids", help="JSON {kind: [ids]} for ids defined outside the linted files (tags, cutscenes, props)")
-    ap.add_argument("--loc", help="CSV file or dir; x-loc keys must exist there")
+    ap.add_argument("--loc", help="CSV file or dir (default: game content/loc when available)")
     ap.add_argument("--out", help="write the JSON report here as well")
     ap.add_argument("--strict", action="store_true", help="warnings fail too")
     ap.add_argument("--version", action="version", version=VERSION)
@@ -172,22 +220,35 @@ def main():
         print(json.dumps({"tool": "lint_content", "error": "schema dir not found: %s" % a.schemas}))
         return 2
     schemas = {}
-    for n in os.listdir(a.schemas):
-        if n.endswith(".schema.json"):
-            with open(os.path.join(a.schemas, n), encoding="utf-8") as f:
-                schemas[n] = json.load(f)
-            if Draft202012Validator is not None:
-                Draft202012Validator.check_schema(schemas[n])
+    paths = {p.name: p for p in Path(a.schemas).glob("*.schema.json")}
+    deathclip = Path(here).parent / "anim/deathclip/deathclip.schema.json"
+    if deathclip.is_file():
+        paths.setdefault(deathclip.name, deathclip)
+    for name, schema_path in paths.items():
+        with schema_path.open(encoding="utf-8") as f:
+            schemas[name] = json.load(f)
+        if Draft202012Validator is not None:
+            Draft202012Validator.check_schema(schemas[name])
     try:
         files = collect_files(a.paths)
     except FileNotFoundError as e:
         print(json.dumps({"tool": "lint_content", "error": "not found: %s" % e}))
         return 2
     known = {}
-    if a.known_ids and os.path.isfile(a.known_ids):
-        with open(a.known_ids, encoding="utf-8") as f:
-            known = {k: set(v) for k, v in json.load(f).items()}
-    loc_keys = load_loc_keys(a.loc) if a.loc and os.path.exists(a.loc) else None
+    try:
+        if a.known_ids:
+            with open(a.known_ids, encoding="utf-8") as f:
+                catalog = json.load(f)
+            if not isinstance(catalog, dict) or not all(
+                isinstance(ids, list) and all(isinstance(item, str) for item in ids) for ids in catalog.values()
+            ):
+                raise ValueError("--known-ids must map kinds to arrays of string ids")
+            known = {k: set(v) for k, v in catalog.items()}
+        loc_keys = load_loc_keys(a.loc) if a.loc else None
+    except (OSError, ValueError, csv.Error) as e:
+        print(json.dumps({"tool": "lint_content", "error": str(e)}))
+        return 2
+    game_locs = {}
 
     findings, ids, defined, all_refs, all_locs, per_kind = [], {}, {}, [], [], Counter()
     tunable_keys, tunable_refs = {}, []
@@ -202,12 +263,23 @@ def main():
         except (ValueError, OSError) as e:
             add("error", "json_parse", path, "", str(e))
             continue
-        kind = kind_of(path, data, schemas)
-        if not kind:
+        file = Path(path).resolve()
+        root = game_root(file)
+        relative = file.relative_to(root).as_posix() if root else ""
+        if relative in CATALOGS:
+            kind, schema = CATALOGS[relative]
+        else:
+            if relative.startswith("deathclips/"):
+                kind = "deathclip"
+            elif relative.startswith("design/acceptance/"):
+                kind = "acceptance"
+            else:
+                kind = kind_of(path, data, schemas)
+            schema = schemas.get(f"{kind}.schema.json")
+        if not kind or schema is None:
             add("error", "no_schema", path, "", "no schema: name the file <id>.<kind>.json or set $schema")
             continue
         per_kind[kind] += 1
-        schema = schemas[kind + ".schema.json"]
         if kind in DESIGN_KINDS:
             try:
                 errors = list(design_errors(schema, data))
@@ -243,7 +315,16 @@ def main():
             for ptr, msg in semantic(kind, data):
                 add("error", "semantic", path, ptr, msg)
             all_refs += [(k, r, path) for k, r in refs]
-            all_locs += [(k, path) for k in locs]
+            if not errs and kind == "deathclip" and isinstance(data, dict):
+                locs.extend(step["key"] for step in data.get("steps", [])
+                            if isinstance(step, dict) and isinstance(step.get("key"), str))
+            if locs and root and loc_keys is None and root not in game_locs:
+                try:
+                    game_locs[root] = load_loc_keys(root / "loc") if (root / "loc").is_dir() else set()
+                except (OSError, ValueError, csv.Error) as e:
+                    print(json.dumps({"tool": "lint_content", "error": str(e)}))
+                    return 2
+            all_locs += [(k, path, game_locs.get(root, loc_keys)) for k in locs]
         did = data.get("id") if isinstance(data, dict) else None
         if isinstance(did, str):
             if did in ids:
@@ -251,20 +332,25 @@ def main():
             else:
                 ids[did] = path
             defined.setdefault(kind, set()).add(did)
+            # Derive the inline id from the event, never from the reference being checked.
+            if kind == "event" and relative.startswith("narrative/stage1/") and "cutscene" not in known:
+                inline = defined.setdefault("cutscene", set())
+                if isinstance(data.get("cutscene"), dict):
+                    inline.add("cutscene." + did)
 
     for key, path, i in tunable_refs:
         if key not in tunable_keys and key not in known.get("tunables", ()):
             add("error", "ref_missing", path, f"/tunables/{i}", f"tunable {key!r} is not defined")
     for kind, ref, path in all_refs:
         pool = defined.get(kind, set()) | known.get(kind, set())
-        if not pool:
+        if kind not in defined and kind not in known:
             add("warning", "ref_unchecked", path, "", "no %s definitions given; %r not checked (use --known-ids)" % (kind, ref))
         elif ref not in pool:
             add("error", "ref_missing", path, "", "%s %r is not defined" % (kind, ref))
-    for key, path in all_locs:
-        if loc_keys is None:
+    for key, path, keys in all_locs:
+        if keys is None:
             add("warning", "loc_unchecked", path, "", "loc key %r not checked (no --loc)" % key)
-        elif key not in loc_keys:
+        elif key not in keys:
             add("error", "loc_missing", path, "", "loc key %r is not in the CSVs" % key)
 
     errors = [x for x in findings if x["severity"] == "error"]
