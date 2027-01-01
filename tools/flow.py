@@ -59,10 +59,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def macos_system_path(path):
+    # macOS ships /tmp, /var (and $TMPDIR below it) as system symlinks into /private.
+    # Only that first component is rewritten; every other symlink is still rejected.
+    if sys.platform == "darwin" and len(path.parts) > 1 and path.parts[0] == "/" and path.parts[1] in ("tmp", "var"):
+        return type(path)("/private", *path.parts[1:])
+    return path
+
+
 def checked_path(path, *, external=False):
     path = Path(path)
     require(".." not in path.parts, "UNSAFE_PATH")
-    path = path.absolute()
+    path = macos_system_path(path.absolute())
     for entry in (path, *path.parents):
         require(not entry.is_symlink() and not getattr(entry, "is_junction", lambda: False)(), "UNSAFE_PATH")
         if external:
