@@ -1,7 +1,9 @@
 {
     "name": "PigGame.UI",
     "rootNamespace": "Pig.UI.M3",
-    "references": [],
+    "references": [
+        "Unity.InputSystem"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

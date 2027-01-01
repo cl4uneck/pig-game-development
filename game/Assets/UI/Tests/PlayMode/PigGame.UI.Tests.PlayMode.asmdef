@@ -1,7 +1,7 @@
 {
     "name": "PigGame.UI.Tests.PlayMode",
     "rootNamespace": "Pig.UI.M3.Tests",
-    "references": ["PigGame.UI", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["PigGame.UI", "Unity.InputSystem", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
