@@ -344,10 +344,10 @@ def main(argv=None):
     if args.coverage or any(p.suffix.lower() == '.uxml' for p in files):
         try:
             keys = lint_uxml.load_keys(args.loc)
-            actions_path = ROOT / 'content/input/actions.json'
+            actions_path = args.loc / 'actions.json'
             if not actions_path.is_file():
-                actions_path = args.loc / 'actions.json'
-            actions = lint_uxml.load_actions(actions_path) if actions_path.is_file() else None
+                actions_path = ROOT / 'content/loc/actions.json'
+            actions = lint_uxml.load_actions(actions_path)
         except (OSError, ValueError, KeyError, TypeError) as error:
             loc_error = str(error)
     for path in sorted(files):

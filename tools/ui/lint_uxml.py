@@ -242,14 +242,14 @@ def main():
     if not files:
         report.add(input_path, 1, "input_error", "no .uxml files found")
     else:
-        actions_path = ROOT / "content/input/actions.json"
+        actions_path = args.loc / "actions.json"
         try:
             keys = load_keys(args.loc)
         except (OSError, ValueError) as error:
             report.add(args.loc, 1, "input_error", str(error))
         else:
             try:
-                actions = load_actions(actions_path) if actions_path.is_file() else None
+                actions = load_actions(actions_path)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 report.add(actions_path, 1, "input_error", str(error))
             else:
