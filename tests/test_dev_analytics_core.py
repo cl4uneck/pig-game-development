@@ -322,3 +322,41 @@ queue.flush_to_team_store(root / 'state/events')
                           event("agent_run", run_id="b", attempt=2)])
         stats = compute_progress(rows)["tasks"]
         self.assertEqual([stats[k] for k in ("unique_tasks", "agent_runs", "attempts", "retries")], [1, 2, 2, 1])
+
+    def test_file_lock_seeks_to_zero_on_windows(self):
+        import types
+        from tools.dev_analytics import storage
+        positions = []
+        lock_file = self.root / "lockdir" / ".analytics.lock"
+        lock_file.parent.mkdir(parents=True)
+        lock_file.write_bytes(b"existing-content")
+
+        fake_msvcrt = types.SimpleNamespace(
+            LK_LOCK=1,
+            LK_NBLCK=2,
+            LK_UNLCK=0,
+            locking=lambda fd, mode, size: positions.append((mode, os.lseek(fd, 0, os.SEEK_CUR), size)),
+        )
+        fake_os = types.SimpleNamespace(name="nt")
+        with patch.object(storage, "os", fake_os), patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+            with storage.file_lock(lock_file.parent):
+                pass
+        self.assertEqual(positions, [(1, 0, 1), (0, 0, 1)])
+
+    def test_validate_handles_unicode_line_separators(self):
+        self.command("init", "--contributor", "tester", "--machine", "lab")
+        path = self.state / "events/tester/unicode_sep.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        row = event(event_id="u1", schema_version=1, received_at=AT,
+                    payload=dict(status="done", note="a\u2028b\u2029c"))
+        path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+        result = json.loads(self.command("validate", "--json", expected=0))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["events"], 1)
+
+    def test_normalize_missing_event_type_raises_value_error(self):
+        from tools.dev_analytics import storage
+        with self.assertRaises(ValueError):
+            storage._normalize({})
+        with self.assertRaises(ValueError):
+            storage._normalize({"event_type": "no_such_event"})

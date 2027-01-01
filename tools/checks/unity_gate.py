@@ -201,7 +201,14 @@ def make_cli(unity: str) -> Cli:
             stdout = proc.stdout.decode("utf-8", errors="strict")
             stderr = proc.stderr.decode("utf-8", errors="strict")
         except subprocess.TimeoutExpired as exc:
-            out = exc.stdout if isinstance(exc.stdout, str) else ""
+            def decode_stream(value: str | bytes | None) -> str:
+                if value is None:
+                    return ""
+                if isinstance(value, bytes):
+                    return value.decode("utf-8", errors="replace")
+                return value
+
+            out = decode_stream(exc.stdout) + decode_stream(exc.stderr)
             return CliResult(argv, 14, {"success": False, "errors": [
                 {"code": "GATE_OUTER_TIMEOUT", "message": f"no answer in {timeout:.0f} s"}]}, out,
                 time.monotonic() - started)
@@ -868,6 +875,8 @@ class Gate:
         self.record["unity_cli"] = ((version.payload or {}).get("data") or {}).get("version")
         wanted = project_editor_version(self.project)
         self.record["editor_version"] = wanted
+        if not wanted:
+            return "fail", "ProjectSettings/ProjectVersion.txt is missing m_EditorVersion"
         editors = self.cli(["editors", "--installed", "--format", "json"], 60)
         self.record["preflight"].append(editors.record())
         verdict = classify(editors)
@@ -963,7 +972,15 @@ class Gate:
             self.run_steps()
         finally:
             if self.slot is not None:
-                self.slot.release()
+                try:
+                    self.slot.release()
+                except Exception as exc:
+                    message = f"slot release failed: {exc}"
+                    self.record["blocked"] = (
+                        f"{self.record['blocked']}; {message}" if self.record.get("blocked") else message
+                    )
+                    if self.record.get("status") != "needs-human":
+                        self.record["status"] = "fail"
             self.record["finished_utc"] = utc_now()
             self.record["duration_s"] = round(time.monotonic() - started, 3)
             # Unity rewrites some tracked files on open/build (URP prefiltering, batching, scene templates).
@@ -1276,6 +1293,8 @@ def findings_from(record: dict) -> list[dict]:
             items.append(finding(severity, f"{step['name']}: {message}", report))
         if step["status"] == "fail" and not step.get("messages"):
             items.append(finding("error", f"{step['name']} failed", report))
+    if status == "fail" and not any(item["severity"] == "error" for item in items):
+        items.append(finding("error", f"unity-gate failed: {record.get('blocked') or 'unknown error'}", report))
     for path in record.get("changed_by_unity") or []:
         items.append(finding("warning", f"Unity changed {path!r} during the gate; do not commit it by accident",
                              report))

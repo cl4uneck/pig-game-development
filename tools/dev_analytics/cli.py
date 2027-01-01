@@ -231,7 +231,7 @@ def cmd_validate(args) -> int:
     events = state / "events"
     n_events = 0
     for f in sorted(events.rglob("*.jsonl")) if events.is_dir() else []:
-        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        for i, line in enumerate((p.rstrip("\r") for p in f.read_text(encoding="utf-8").split("\n")), 1):
             if not line.strip():
                 continue
             n_events += 1

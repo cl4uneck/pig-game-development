@@ -41,6 +41,7 @@ def file_lock(directory, *, nonblocking=False):
         if os.name == "nt":
             import msvcrt
             mode = msvcrt.LK_NBLCK if nonblocking else msvcrt.LK_LOCK
+            handle.seek(0)
             msvcrt.locking(handle.fileno(), mode, 1)
         else:
             import fcntl
@@ -50,6 +51,7 @@ def file_lock(directory, *, nonblocking=False):
             yield
         finally:
             if os.name == "nt":
+                handle.seek(0)
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
                 fcntl.flock(handle, fcntl.LOCK_UN)
@@ -129,13 +131,13 @@ def _normalize(raw):
         raise ValueError("Invalid environment")
     if not isinstance(event.get("payload", {}), dict):
         raise ValueError("Invalid payload")
-    kind = event["event_type"]
+    kind = event.get("event_type")
+    if not isinstance(kind, str) or kind not in EVENT_TYPES:
+        raise ValueError("Unknown event type")
     if kind == "playtest_signal":
         for fields in (event, event.get("payload", {})):
             if "gameVersion" in fields:
                 fields.setdefault("game_version", fields.pop("gameVersion"))
-    if kind not in EVENT_TYPES:
-        raise ValueError("Unknown event type")
     event.setdefault("schema_version", SCHEMA_VERSION)
     event.setdefault("environment", "production")
     event.setdefault("visibility_scope", "team")

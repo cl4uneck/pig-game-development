@@ -165,8 +165,9 @@ def cache_dir(arg: str | None) -> Path:
         return Path(override).expanduser()
     data_dir = os.environ.get("PIG_T3_DATA_DIR") or os.environ.get("T3_USERDATA")
     if data_dir:
-        return Path(data_dir).expanduser() / "caches"
-    home = os.environ.get("T3_HOME")
+        base = Path(data_dir).expanduser()
+        return base.parent / "caches" if base.name == "userdata" else base / "caches"
+    home = os.environ.get("T3CODE_HOME") or os.environ.get("T3_HOME")
     if home:
         return Path(home).expanduser() / "caches"
     config_override = os.environ.get("PIG_T3_LIMITS_CONFIG")
@@ -207,10 +208,16 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
             continue
         if not isinstance(data, dict):
             continue
-        instance = _text(data.get("instanceId")) or path.stem
-        if only and instance not in only:
+        if path.stem.startswith(("acp-auth-", "acp-model-options-")):
             continue
-        if not only and not data.get("enabled", True):
+        if not only and not any(k in data for k in ("status", "models", "usageLimits")):
+            continue
+        instance = _text(data.get("instanceId")) or path.stem
+        driver = _text(data.get("driver"))
+        if only:
+            if instance not in only and not (driver in only and data.get("enabled") is True):
+                continue
+        elif not data.get("enabled", True):
             continue
         limits = data.get("usageLimits")
         limits = limits if isinstance(limits, dict) else {}
@@ -235,8 +242,14 @@ def read_providers(directory: Path, only: list[str] | None, max_age: int, now: d
             entry["reason"] = "no_usage_limits"
             entry["unavailable"] = "no_usage_limits"
         entry["source"] = "t3-cache"
-        providers.append(entry)
-    return providers
+        providers.append((entry, data.get("enabled") is True, driver))
+    if only:
+        enabled_drivers = {driver for _, enabled, driver in providers if enabled and driver in only}
+        providers = [
+            item for item in providers
+            if item[1] or item[0]["provider"] not in enabled_drivers
+        ]
+    return [item[0] for item in providers]
 
 
 # --- Anthropic usage endpoint (fallback when the T3 cache is stale) ---------
