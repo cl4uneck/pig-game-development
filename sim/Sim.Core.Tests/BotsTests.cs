@@ -187,4 +187,69 @@ public class BotsTests
         Assert.Equal(16, accumulatorPerSibling);
         Assert.True(fullPerSibling > 4 * accumulatorPerSibling, $"full {fullPerSibling} B per sibling");
     }
+
+    [Fact]
+    public void AccumulatorOffscreenGrowthDoesNotMultiplyByPlayerCount()
+    {
+        float MeasureOffscreenDelta(int players, int mealRounds)
+        {
+            var config = new T0Config(players: players, siblings: 3, model: SiblingModel.Accumulator, eatCooldownTicks: 5);
+            T0World world = T0Content.Session(17, config).Load(T0Content.StageId);
+            var startWeights = world.Pigs.Where(p => !p.IsPlayer).ToDictionary(p => p.Id, p => p.WeightKg);
+            T0KeyPoint feeder = world.Map.Feeders[0];
+
+            for (int slot = 1; slot <= players; slot++)
+                Assert.True(world.TryEnqueueInput(slot, world.Tick + 1, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+
+            world.Step(1);
+            for (int i = 0; i < 3000 && world.Pigs.Any(p => p.IsPlayer && p.IsMoving); i++)
+                world.Step(1);
+            Assert.All(world.Pigs.Where(p => p.IsPlayer), p => Assert.False(p.IsMoving));
+
+            for (int round = 0; round < mealRounds; round++)
+            {
+                for (int slot = 1; slot <= players; slot++)
+                    Assert.True(world.TryEnqueueInput(slot, world.Tick + 1, T0CommandKind.Eat));
+                world.Step(1);
+                if (round + 1 < mealRounds) world.Step((int)config.EatCooldownTicks);
+            }
+
+            Assert.Equal(0, world.RejectedCommands);
+            Assert.All(world.Pigs.Where(p => p.IsPlayer), p => Assert.Equal(mealRounds, p.Meals));
+            var deltas = world.Pigs.Where(p => !p.IsPlayer).Select(p => p.WeightKg - startWeights[p.Id]).ToList();
+            Assert.All(deltas, d => Assert.Equal(mealRounds * config.FeedGainKg * config.OffscreenGrowthFactor, d, 0.001f));
+            return deltas[0];
+        }
+
+        float delta1p = MeasureOffscreenDelta(players: 1, mealRounds: 2);
+        float delta4p = MeasureOffscreenDelta(players: 4, mealRounds: 2);
+        Assert.Equal(delta1p, delta4p, 0.001f);
+    }
+
+    [Fact]
+    public void AccumulatorOffscreenGrowthMatchesSoloWhenPlayersEatStaggered()
+    {
+        var config = new T0Config(players: 4, siblings: 2, model: SiblingModel.Accumulator, eatCooldownTicks: 5);
+        T0World world = T0Content.Session(23, config).Load(T0Content.StageId);
+        var startWeights = world.Pigs.Where(p => !p.IsPlayer).ToDictionary(p => p.Id, p => p.WeightKg);
+        T0KeyPoint feeder = world.Map.Feeders[0];
+
+        for (int slot = 1; slot <= config.Players; slot++)
+            Assert.True(world.TryEnqueueInput(slot, world.Tick + 1, T0CommandKind.MoveTo, feeder.X, feeder.Z));
+
+        world.Step(1);
+        for (int i = 0; i < 3000 && world.Pigs.Any(p => p.IsPlayer && p.IsMoving); i++)
+            world.Step(1);
+
+        // Stagger each player's first meal beyond EatCooldownTicks: still only 1 meal per player!
+        for (int slot = 1; slot <= config.Players; slot++)
+        {
+            Assert.True(world.TryEnqueueInput(slot, world.Tick + 1, T0CommandKind.Eat));
+            world.Step((int)config.EatCooldownTicks + 1);
+        }
+
+        Assert.Equal(0, world.RejectedCommands);
+        foreach (T0Pig sibling in world.Pigs.Where(p => !p.IsPlayer))
+            Assert.Equal(config.FeedGainKg * config.OffscreenGrowthFactor, sibling.WeightKg - startWeights[sibling.Id], 0.001f);
+    }
 }

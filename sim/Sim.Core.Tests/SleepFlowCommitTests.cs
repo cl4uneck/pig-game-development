@@ -2116,4 +2116,112 @@ public class SleepFlowCommitTests
         var current = commit.AcceptSleep(clock, night, new[] { 75.0 }, vote, token);
         Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, current.Status);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecreatedClock_SameElapsedTicksAfterFailure_DoesNotDeadlockInNightWrite_Solo(bool restore)
+    {
+        var clock1 = new HostDayClock(DefaultPhaseClock(), initialFlow: StageDayAt(DayPhase.Feeding));
+        var gate1 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Solo, clock1);
+        gate1.SetPlayer(0, isNpc: false);
+        clock1.Step(PlayMode.Solo, overlayOpen: false, UnlockTicks);
+        gate1.AdvanceTo(clock1.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.Slept, gate1.LieDown(0));
+        Assert.True(gate1.TryConsumeSleepDecision(out VoteSnapshot? vote1, out SleepDecisionToken? token1));
+
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(1, isCoop: false, clock: clock1.PhaseClock);
+        var fatigue = new[] { 75.0 };
+        var first = commit.AcceptSleep(clock1, night, fatigue, vote1, token1);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, first.Status);
+        var failed = commit.CompleteWrite(clock1, night, first.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+        Assert.Equal(RunFlowState.StageDay, clock1.Flow.State);
+        if (restore) commit = SleepFlowCommit.Restore(commit.CaptureState());
+
+        // Recreate HostDayClock at the exact same ElapsedDayTicks while retry is open.
+        var clock2 = new HostDayClock(clock1.PhaseClock, initialFlow: clock1.Flow,
+            initialElapsedDayTicks: clock1.ElapsedDayTicks);
+        var gate2 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Solo, clock2);
+        gate2.SetPlayer(0, isNpc: false);
+        Assert.Equal(SleepActionResult.Slept, gate2.LieDown(0));
+        Assert.True(gate2.TryConsumeSleepDecision(out VoteSnapshot? vote2, out SleepDecisionToken? token2));
+
+        var refused = commit.AcceptSleep(clock2, night, fatigue, vote2, token2);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Null(night.Pending);
+        Assert.Null(commit.CaptureState().ActiveWrite);
+        Assert.NotNull(commit.CaptureState().RetryState);
+        Assert.Equal(RunFlowState.StageDay, clock2.Flow.State);
+        Assert.Equal(DayPhase.FreeTime, clock2.Phase);
+        Assert.Equal(clock1.ElapsedDayTicks, clock2.ElapsedDayTicks);
+
+        // Host is NOT deadlocked: retrying the open retry succeeds and confirms the next day.
+        var retried = commit.AcceptSleep(clock2, night, fatigue, vote: null, decisionToken: null);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
+        var confirmed = commit.CompleteWrite(clock2, night, retried.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(2, clock2.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock2.Phase);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecreatedClock_VoteOpenedAtOrBeforeRetry_DoesNotDeadlockInNightWrite_Coop(bool restore)
+    {
+        var (clock1, vote1) = OnlineNightWrite();
+        var commit = new SleepFlowCommit();
+        var night = new NightSaveTransition(1, isCoop: true, clock: clock1.PhaseClock);
+        var fatigue = new[] { 75.0, 50.0 };
+        var first = AcceptHost(commit, clock1, night, fatigue, vote1);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, first.Status);
+        var failed = commit.CompleteWrite(clock1, night, first.WriteAttempt!.Value, success: false);
+        Assert.Equal(SleepFlowCommitStatus.SaveRetryAllowed, failed.Status);
+        if (restore) commit = SleepFlowCommit.Restore(commit.CaptureState());
+
+        // Recreate HostDayClock from StageDay with TotalTicks reset (so new vote OpenedAtTick <= retry vote OpenedAtTick).
+        var clock2 = new HostDayClock(clock1.PhaseClock, initialFlow: clock1.Flow,
+            initialElapsedDayTicks: clock1.ElapsedDayTicks);
+        var gate2 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock2);
+        gate2.SetPlayer(0, isNpc: false);
+        gate2.SetPlayer(1, isNpc: false);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate2.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate2.LieDown(1));
+        clock2.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate2.AdvanceTo(clock2.ElapsedDayTicks);
+        Assert.True(gate2.TryConsumeSleepDecision(out VoteSnapshot? vote2, out SleepDecisionToken? token2));
+        Assert.True(vote2!.Value.OpenedAtTick <= vote1.OpenedAtTick);
+
+        var refused = commit.AcceptSleep(clock2, night, fatigue, vote2, token2);
+        Assert.Equal(SleepFlowCommitStatus.Rejected, refused.Status);
+        Assert.False(refused.Changed);
+        Assert.Null(night.Pending);
+        Assert.Null(commit.CaptureState().ActiveWrite);
+        Assert.NotNull(commit.CaptureState().RetryState);
+        Assert.Equal(RunFlowState.StageDay, clock2.Flow.State);
+        Assert.Equal(DayPhase.FreeTime, clock2.Phase);
+
+        // Host is NOT deadlocked in NightWrite: advancing past the previous OpenedAtTick and running a new vote completes the night.
+        clock2.Step(PlayMode.OnlineHost, overlayOpen: false, vote1.OpenedAtTick + 1);
+        var gate3 = SleepEligibilityGate.CreateForHost(SleepSessionMode.Online, clock2);
+        gate3.SetPlayer(0, isNpc: false);
+        gate3.SetPlayer(1, isNpc: false);
+        gate3.AdvanceTo(clock2.ElapsedDayTicks);
+        Assert.Equal(SleepActionResult.VoteRecorded, gate3.LieDown(0));
+        Assert.Equal(SleepActionResult.VoteRecorded, gate3.LieDown(1));
+        clock2.Step(PlayMode.OnlineHost, overlayOpen: false, SleepEligibilityGate.DefaultUnanimousCountdownTicks);
+        gate3.AdvanceTo(clock2.ElapsedDayTicks);
+        Assert.True(gate3.TryConsumeSleepDecision(out VoteSnapshot? vote3, out SleepDecisionToken? token3));
+        Assert.True(vote3!.Value.OpenedAtTick > vote1.OpenedAtTick);
+
+        var retried = commit.AcceptSleep(clock2, night, fatigue, vote3, token3);
+        Assert.Equal(SleepFlowCommitStatus.NightWriteRequested, retried.Status);
+        var confirmed = commit.CompleteWrite(clock2, night, retried.WriteAttempt!.Value, success: true);
+        Assert.Equal(SleepFlowCommitStatus.SaveConfirmed, confirmed.Status);
+        Assert.Equal(2, clock2.Flow.Day);
+        Assert.Equal(DayPhase.Feeding, clock2.Phase);
+    }
 }
