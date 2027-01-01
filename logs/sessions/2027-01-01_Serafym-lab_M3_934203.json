@@ -1,0 +1,531 @@
+{
+  "schema_version": 2,
+  "session_id": "2027-01-01_Serafym-lab_M3_934203",
+  "date": "2027-01-01",
+  "started_at": "2027-01-01T15:47:45.727401+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M3",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2027-01-01T16:00:18.319919+00:00",
+      "task_id": "2.16",
+      "title": "PR #1580 rework: merge main, fresh unity_gate and proof archive",
+      "summary": "Verified merge 02404f7e of origin/main 39c32ffc, passed parallel_test_runner (91/91), unity_meta_check, and clean unity_gate StandaloneOSX (recompile pass, EditMode 149/149, PlayMode 60/60, build pass). Posted sanitized archive unity-122-02404f7e.tar.xz (91496 bytes, 4 parts, 0 privacy hits), pushed, updated PR body, and submitted in Flow.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:0:0",
+          "at": "2027-01-01T16:00:18.319919+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:01:44.981232+00:00",
+      "task_id": "FIX-1547",
+      "title": "Fix worktree_cleanup foreign-UID missing cwd and darwin APFS case-insensitivity",
+      "summary": "Fixed POSIX foreign-UID PermissionError handling and dynamic darwin APFS case-insensitivity in tools/worktree_cleanup.py; PR #1599 @ 9ad23eedaea79d6d52bff6766c63b888ea14ee74. 8/8 standalone Red-then-Green tests, 62/62 test_worktree_cleanup, parallel_test_runner 1/1 passed, live dry-run 0/100 proc_err.",
+      "status": "pr_open",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:1:0",
+          "at": "2027-01-01T16:01:44.981232+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:09:49.919808+00:00",
+      "task_id": "FIX-1553",
+      "title": "fix(loc/ui): use canonical content/loc/actions.json and refresh text-loc DoD",
+      "summary": "Fixed stale content/input/actions.json and silent None fallback in lint_uxml.py and hardcoded_scan.py; updated tools/dod/text-loc.yaml and localization SKILL.md; added Red-then-Green tests.",
+      "status": "pr_opened",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:2:0",
+          "at": "2027-01-01T16:09:49.919808+00:00",
+          "role": "implementer",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:16:05.548832+00:00",
+      "task_id": "FIX-1561",
+      "title": "Normalize refs, handle unborn HEAD, and write pre-push hook atomically in worktree_guard.py",
+      "summary": "Fixed check_push_allowed() ref normalization/fail-closed rules, checked git rev-parse return codes with symbolic-ref fallback for unborn HEAD in inspect_checkout(), and made install_pre_push_hook() atomic with fsync+chmod(0o755)+os.replace+cleanup. Opened PR #1601 at 8eaafa4153e645f6f27f6a76c41fd55b54f3d06b.",
+      "status": "pr_opened",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:3:0",
+          "at": "2027-01-01T16:16:05.548832+00:00",
+          "role": "tool-worker",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "tool-worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "tools/worktree_guard.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/flow.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:27:33.870843+00:00",
+      "task_id": "2.19+",
+      "title": "Glyph display rework merge & clean Unity gate",
+      "summary": "Merged origin/main a6b66ab4 into task/127-glyph-display (HEAD 956d7a13ed6bd097e60a5d90d541a91d3f50bc58). Passed unity_meta_check, git diff --check, parallel_test_runner 91/91, unity_gate StandaloneOSX (recompile pass, EditMode 182/182, PlayMode 59/59, build pass, 0 CS0618). Packed and round-trip verified unity-127-956d7a13.tar.xz (270212 bytes, 10 chunks) on PR #1596, updated PR body, submitted in Flow.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:4:0",
+          "at": "2027-01-01T16:27:33.870843+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy.py",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 91,
+        "suites_passed": 91,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:32:53.644775+00:00",
+      "task_id": "PR-1602",
+      "title": "Approve review on PR #1602",
+      "summary": "Posted APPROVE review on cl4uneck/pig-game-development#1602 at 4c83d2a8259821f4c32fdf8c4b309f4479ea6188 with session publication warning",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:5:0",
+          "at": "2027-01-01T16:32:53.644775+00:00",
+          "role": "reviewer",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T16:43:31.985989+00:00",
+      "task_id": "FIX-1547-rework",
+      "title": "FIX-1547 rework: numeric ps uid for foreign missing cwd (#1599)",
+      "summary": "Removed _ForeignProcess and PermissionError foreign-UID inference; parsed numeric uid from ps -axww -o pid=,uid=,stat=,command=; verified 8/8 Red-then-Green standalone, 62/62 existing, parallel_test_runner 1/1; updated PR #1599 to Refs #1547.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:6:0",
+          "at": "2027-01-01T16:43:31.985989+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unittest",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:46:26.024135+00:00",
+      "task_id": "FIX-1561-rework",
+      "title": "PR #1601 rework: heads/ shorthand, symbolic-ref HEAD, hook mode preservation",
+      "summary": "Fixed all 3 review findings in tools/worktree_guard.py at 27ba672affc5060cab8da41fe18534c97d983696. Red-then-Green passed (14->0 failures), 12/12 existing tests and parallel_test_runner OK. PR #1601 updated to Refs #1561 pending tests/ zone follow-up.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:7:0",
+          "at": "2027-01-01T16:46:26.024135+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "medium",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 1,
+        "suites_passed": 1,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-01T16:49:01.739740+00:00",
+      "task_id": "FIX-1553",
+      "title": "Wire loc.glyphs to check_font.py in text-loc.yaml",
+      "summary": "Wired loc.glyphs to check_font.py in tools/dod/text-loc.yaml; pushed afdd3ff1 and updated PR #1600; flow.py submit returned NEW_SHA_REQUIRED because flow.py start was called after committing afdd3ff1.",
+      "status": "rework",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:8:0",
+          "at": "2027-01-01T16:49:01.739740+00:00",
+          "role": "worker",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "worker",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-01T16:51:54.084068+00:00",
+      "task_id": "PR-1535",
+      "title": "Review status check on PR #1535 (FIX-1525-RNG)",
+      "summary": "Checked PR #1535 at 509b98130b2a6b6ca9e9bb6d404cb984181be115: Flow status review, diff/python/dotnet SUCCESS, session publication FAILURE, proof archive pig-proof-1529-509b9813.zip attached. Posted Russian comment awaiting green session publication before APPROVE.",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-01_Serafym-lab_M3_934203:9:0",
+          "at": "2027-01-01T16:51:54.084068+00:00",
+          "role": "reviewer",
+          "model": "gemini-helium",
+          "effort": "low",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "reviewer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "gemini",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "unknown",
+        "Antigravity 2": "disabled",
+        "Antigravity 3": "disabled",
+        "Antigravity 4": "disabled",
+        "Antigravity 5": "enabled",
+        "Claude 1": "disabled",
+        "Codex 1": "enabled",
+        "Codex 2": "disabled",
+        "Codex 3": "disabled",
+        "Codex 4": "disabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "rates_date": "2027-01-01",
+      "fallback_date": "2026-12-12",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "done",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2027-01-01T16:51:58.763792+00:00"
+}
