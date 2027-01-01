@@ -140,6 +140,19 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
+def _is_case_insensitive() -> bool:
+    return os.name == "nt" or sys.platform == "darwin"
+
+
+def _is_foreign_process(proc: dict) -> bool:
+    uid = proc.get("uid")
+    if isinstance(uid, bool) or not isinstance(uid, int) or uid < 0:
+        return False
+    if not hasattr(os, "getuid"):
+        return False
+    return uid != os.getuid()
+
+
 def _process_output(args: list[str]) -> list[str] | None:
     try:
         rc, out, err = run(args, timeout=60)
@@ -164,26 +177,44 @@ def _parse_pid(raw: str) -> int | None:
 
 
 def process_snapshot() -> list[dict] | None:
-    """Список процессов `{pid, cmd, cwd|None}`; `None`, если надёжно перечислить нельзя."""
+    """Список процессов `{pid, cmd, cwd|None[, uid]}`; `None`, если надёжно перечислить нельзя."""
     procs: list[dict] = []
     if _is_windows():
         # Win32_Process не предоставляет рабочий каталог (cwd) процессов; без проверки cwd
         # возможен пропуск терминалов и утилит внутри worktree — безопасный отказ (fail-closed).
         return None
-    lines = _process_output(["ps", "-axww", "-o", "pid=,stat=,command="])
+    lines = _process_output(["ps", "-axww", "-o", "pid=,uid=,stat=,command="])
     if not lines:
         return None
     # Сам очиститель должен быть в полном списке. -ww исключает обрезку по ширине терминала.
     own_pid = os.getpid()
-    commands: dict[int, str] = {}
+    commands: dict[int, tuple[int | None, str]] = {}
+    has_uid: bool | None = None
+    stat_re = re.compile(r"[A-Z][+<NslLWEV>AX-]*")
+    uid_re = re.compile(r"[0-9]{1,10}")
     for line in lines:
-        parts = line.split(None, 2)
-        if len(parts) != 3 or not re.fullmatch(r"[A-Z][+<NslLWEV>AX-]*", parts[1]) or not parts[2].strip():
+        parts4 = line.split(None, 3)
+        if (len(parts4) == 4 and uid_re.fullmatch(parts4[1])
+                and stat_re.fullmatch(parts4[2]) and parts4[3].strip()):
+            pid = _parse_pid(parts4[0])
+            uid: int | None = int(parts4[1])
+            cmd = parts4[3]
+            line_has_uid = True
+        else:
+            parts3 = line.split(None, 2)
+            if len(parts3) != 3 or not stat_re.fullmatch(parts3[1]) or not parts3[2].strip():
+                return None
+            pid = _parse_pid(parts3[0])
+            uid = None
+            cmd = parts3[2]
+            line_has_uid = False
+        if has_uid is None:
+            has_uid = line_has_uid
+        elif has_uid != line_has_uid:
             return None
-        pid = _parse_pid(parts[0])
         if pid is None or pid in commands:
             return None
-        commands[pid] = parts[2]
+        commands[pid] = (uid, cmd)
     if own_pid not in commands or len(commands) < 2:
         return None
     del commands[own_pid]
@@ -191,7 +222,7 @@ def process_snapshot() -> list[dict] | None:
     cwds = {} if procfs else lsof_cwds()
     if cwds is None:
         return None
-    for pid, cmd in commands.items():
+    for pid, (uid, cmd) in commands.items():
         cwd = cwds.get(pid)
         if procfs:
             try:
@@ -200,7 +231,7 @@ def process_snapshot() -> list[dict] | None:
                 cwd = None
         if not cwd or not _valid_cwd(cwd):
             # Между ps и чтением cwd процесс мог завершиться (включая сам ps).
-            # Сигнал 0 только проверяет PID. Отказ в доступе не доказывает выход.
+            # Сигнал 0 только проверяет PID: ESRCH = завершился. EPERM не доказывает чужой UID.
             cwd = None
             if pid > 0:  # PID 0 у kill означает всю группу процессов.
                 try:
@@ -209,7 +240,10 @@ def process_snapshot() -> list[dict] | None:
                     continue
                 except OSError:
                     pass
-        procs.append({"pid": pid, "cmd": cmd, "cwd": cwd})
+        entry: dict[str, Any] = {"pid": pid, "cmd": cmd, "cwd": cwd}
+        if uid is not None:
+            entry["uid"] = uid
+        procs.append(entry)
     return procs or None
 
 
@@ -233,22 +267,24 @@ def lsof_cwds() -> dict[int, str] | None:
     return cwds
 
 
-def _norm_path_key(path: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> str:
-    """Нормализует путь для сравнений: единые `/`, без хвостового `/`, на Windows без учёта регистра."""
+def _norm_path_key(path: str | os.PathLike, *, case_insensitive: bool | None = None) -> str:
+    """Нормализует путь для сравнений: единые `/`, без хвостового `/`, на Windows/macOS без учёта регистра."""
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     raw = str(path).replace("\\", "/")
     if len(raw) > 1:
         # Сохраняем `/` и `C:/` для корней дисков.
         if not (len(raw) == 3 and raw[1:3] == ":/"):
             raw = raw.rstrip("/")
-    return raw.lower() if case_insensitive else raw
+    return raw.casefold() if case_insensitive else raw
 
 
-def _same_path(a: str | os.PathLike, b: str | os.PathLike, *, case_insensitive: bool = (os.name == "nt")) -> bool:
+def _same_path(a: str | os.PathLike, b: str | os.PathLike, *, case_insensitive: bool | None = None) -> bool:
     return _norm_path_key(a, case_insensitive=case_insensitive) == _norm_path_key(b, case_insensitive=case_insensitive)
 
 
 def _is_same_or_parent(parent: str | os.PathLike, child: str | os.PathLike, *,
-                       case_insensitive: bool = (os.name == "nt")) -> bool:
+                       case_insensitive: bool | None = None) -> bool:
     np = _norm_path_key(parent, case_insensitive=case_insensitive)
     nc = _norm_path_key(child, case_insensitive=case_insensitive)
     if nc == np:
@@ -257,7 +293,9 @@ def _is_same_or_parent(parent: str | os.PathLike, child: str | os.PathLike, *,
     return nc.startswith(prefix)
 
 
-def _cmdline_pattern(variant: str, *, case_insensitive: bool = (os.name == "nt")) -> re.Pattern[str]:
+def _cmdline_pattern(variant: str, *, case_insensitive: bool | None = None) -> re.Pattern[str]:
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     v_norm = variant.replace("\\", "/").rstrip("/")
     parts = [re.escape(p) for p in v_norm.split("/")]
     expr = r"[/\\]".join(parts) + r"(?![\w.\-])"
@@ -266,8 +304,10 @@ def _cmdline_pattern(variant: str, *, case_insensitive: bool = (os.name == "nt")
 
 
 def processes_using(path: Path, snapshot: list[dict] | None = None, *,
-                    case_insensitive: bool = (os.name == "nt")) -> list[str] | None:
+                    case_insensitive: bool | None = None) -> list[str] | None:
     """Процессы, использующие путь; `None` — проверка невозможна."""
+    if case_insensitive is None:
+        case_insensitive = _is_case_insensitive()
     procs = snapshot if snapshot is not None else process_snapshot()
     if procs is None:
         return None
@@ -281,8 +321,10 @@ def processes_using(path: Path, snapshot: list[dict] | None = None, *,
             continue
         cwd = p.get("cwd")
         cmd = p.get("cmd") or ""
-        if (p["pid"] in seen or not cmd.strip() or not cwd
-                or not (_valid_cwd(cwd) or (case_insensitive and ntpath.isabs(cwd)))):
+        foreign_missing_cwd = not cwd and _is_foreign_process(p)
+        if (p["pid"] in seen or not cmd.strip()
+                or (not foreign_missing_cwd and (
+                    not cwd or not (_valid_cwd(cwd) or (case_insensitive and ntpath.isabs(cwd)))))):
             incomplete = True
         seen.add(p["pid"])
         in_cwd = bool(cwd) and any(_is_same_or_parent(v, cwd, case_insensitive=case_insensitive) for v in variants)
@@ -560,15 +602,27 @@ class Cleaner:
         rc, out, _ = git(common_dir, "worktree", "list", "--porcelain")
         if rc != 0:
             return None
+        try:
+            target = path.resolve()
+        except OSError:
+            return None
+        matches: list[dict] = []
         blocks = [b for b in out.split("\n\n") if b.strip()]
         for b in blocks:
             lines = b.splitlines()
             if not lines or not lines[0].startswith("worktree "):
                 continue
-            if _same_path(Path(lines[0][9:]).resolve(), path.resolve()):
-                return {"locked": any(l.startswith("locked") for l in lines),
-                        "prunable": any(l.startswith("prunable") for l in lines)}
-        return {}
+            try:
+                entry_path = Path(lines[0][9:]).resolve()
+                same = os.path.samefile(entry_path, target)
+            except OSError:
+                return None
+            if same:
+                matches.append({"locked": any(l.startswith("locked") for l in lines),
+                                "prunable": any(l.startswith("prunable") for l in lines)})
+        if len(matches) > 1:
+            return None
+        return matches[0] if matches else {}
 
     # --- проверки
     def _local_checks(self, v: Verdict, path: Path) -> str | None:
@@ -710,17 +764,31 @@ class Cleaner:
         if path.is_symlink():
             v.block("каталог — символическая ссылка: не удаляется")
             return
-        real = path.resolve()
+        try:
+            real = path.resolve()
+        except OSError as exc:
+            v.block(f"не удалось раскрыть путь worktree: {exc}")
+            return
         if real.name != path.name and PROTECTED_NAME_RE.search(real.name):
             v.block("путь ведёт в защищённый каталог (`*-evidence`/`dev-logs-*`)")
-        if self.base is not None and not _same_path(real.parent, self.base):
-            v.block("путь вне каталога worktree после раскрытия ссылок")
+        if self.base is not None:
+            try:
+                same_base = os.path.samefile(real.parent, self.base)
+            except OSError:
+                same_base = False
+            if not same_base:
+                v.block("путь вне каталога worktree после раскрытия ссылок")
         if self.library_only:
             game, lib = path / "game", path / LIBRARY_REL
             if game.is_symlink() or lib.is_symlink():
                 v.block("game или game/Library — символическая ссылка: не удаляется")
-            elif lib.exists() and not _same_path(lib.resolve(), real / LIBRARY_REL):
-                v.block("game/Library раскрывается вне worktree")
+            elif lib.exists():
+                try:
+                    same_lib = os.path.samefile(lib.resolve(), real / LIBRARY_REL)
+                except OSError:
+                    same_lib = False
+                if not same_lib:
+                    v.block("game/Library раскрывается вне worktree")
 
     def evaluate(self, path: Path, fresh: bool = False, with_size: bool = True) -> Verdict:
         path = Path(path)

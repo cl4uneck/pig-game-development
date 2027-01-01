@@ -522,6 +522,35 @@ class NoSecretsTest(TempRepo):
         self.write("local/token.txt", "gh" + "p_" + "A1b2C3d4" * 5)
         self.assertEqual(errors(no_secrets.run(self.root, False)), [])
 
+    def test_red_lfs_attribute_does_not_skip_oversized_secret(self):
+        self.write(".gitattributes", "*.bin filter=lfs\n")
+        self.git("add", ".gitattributes")
+        self.write("leak.bin", "-----BEGIN " + "RSA PRIVATE KEY-----\n" + "x" * (no_secrets.MAX_BYTES + 128))
+        found = errors(no_secrets.run(self.root, False))
+        self.assertEqual([f["path"] for f in found], ["leak.bin:1"])
+
+    def test_red_and_green_credential_and_license_regex(self):
+        key = "UNITY_" + "PASSWORD"
+        bad_cases = [
+            f"{key}=abc#def123456",
+            f"{key}=xxxRealSecret99",
+            f"{key}=$pecialSecret99",
+            "<License " + "id='Terminal'>",
+            "<License  " + 'id="Terminal">',
+        ]
+        for sample in bad_cases:
+            with self.subTest(bad=sample):
+                self.assertTrue(no_secrets.scan_text(sample), f"should catch {sample!r}")
+        good_cases = [
+            f"{key}=$UNITY_PASSWORD",
+            f"{key}=${{{{ secrets.{key} }}}}",
+            f"{key}=xxxxx",
+            f"{key}=***",
+        ]
+        for sample in good_cases:
+            with self.subTest(good=sample):
+                self.assertEqual(no_secrets.scan_text(sample), [], f"should allow {sample!r}")
+
 
 class VersionsManifestTest(unittest.TestCase):
     def manifest(self) -> dict:
