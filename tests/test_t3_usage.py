@@ -1,5 +1,8 @@
+import contextlib
+import io
 import json
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +17,7 @@ class T3UsageTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.ws = self.root / "pig"
         self.db = sqlite3.connect(self.root / "statev2.sqlite")
         self.addCleanup(self.db.close)
@@ -47,6 +50,87 @@ class T3UsageTests(unittest.TestCase):
     def collect(self):
         self.db.commit()
         return usage.collect(self.root, self.ws, "test", homes=[self.root])
+
+    def test_optional_null_and_invalid_values(self):
+        self.turn("null", reasoningTokens=None, cacheCreationTokens=None)
+        for i, invalid in enumerate((-1, True, 1.5)):
+            self.turn("bad" + str(i), reasoningTokens=invalid)
+            self.turn("writebad" + str(i), cacheCreationTokens=invalid)
+        stats = usage.summarize(self.collect())
+        self.assertEqual((stats["complete"], stats["unmeasured_turns"]), (1, 6))
+        path = self.root / "codex.jsonl"
+        def check(reasoning):
+            entries = [dict(type="turn_context", payload=dict(turn_id="turn")),
+                       dict(payload=dict(type="token_count", info=dict(
+                           total_token_usage=dict(total_tokens=110), last_token_usage=dict(
+                               input_tokens=100, cached_input_tokens=60, output_tokens=10,
+                               reasoning_output_tokens=reasoning))))]
+            path.write_text("\n".join(map(json.dumps, entries)))
+            return usage.native_counts(path, "codex", "turn")
+        self.assertEqual(check(None), [100, 60, 10, 0, 0])
+        for invalid in (-1, True, 1.5):
+            self.assertIsNone(check(invalid))
+
+    def test_container_guards_and_multiple_origins(self):
+        git = self.root / "pig-game-development" / ".git"
+        git.mkdir(parents=True)
+        config = git / "config"
+        config.write_text('[remote "origin"]\nurl = https://github.com/cl4uneck/pig-game-development.git\n')
+        self.assertEqual(usage.match_project(str(self.root), set(), set()), "git_remote")
+        with patch.object(Path, "home", return_value=self.root):
+            self.assertIsNone(usage.match_project(str(self.root), set(), set()))
+        original = Path.is_symlink
+        with patch.object(Path, "is_symlink", lambda p: p == git.parent or original(p)):
+            self.assertIsNone(usage.match_project(str(self.root), set(), set()))
+        with patch.object(usage, "git_common_dir", side_effect=AssertionError("must not scan root")):
+            self.assertIsNone(usage.match_project(str(Path(self.root.anchor)), set(), set()))
+        config.write_text(config.read_text() + 'url = https://github.com/unrelated/repo.git\n')
+        self.assertFalse(usage.project_origin(git))
+        self.assertIsNone(usage.match_project(str(git.parent), set(), set()))
+
+    def test_cache_write_totals_disambiguate(self):
+        cases = [(100, 60, 20, 130, 120), (100, 60, 20, 110, 100),
+                 (100, 60, 20, 190, 180), (100, 60, 20, None, 100),
+                 (70, 60, 20, None, 90)]
+        for i, (inp, cached, write, total, expected) in enumerate(cases):
+            with self.subTest(case=i):
+                self.db.execute("DELETE FROM orchestration_v2_projection_provider_turns")
+                extra = {"totalTokens": total} if total is not None else {}
+                self.turn(str(i), inputTokens=inp, cachedInputTokens=cached, cacheCreationTokens=write,
+                          uncachedInputTokens=inp if total == 190 else inp-cached, **extra)
+                self.assertEqual(usage.summarize(self.collect())["input"], expected)
+
+    def test_native_equal_basic_counts_adds_details(self):
+        self.turn("a", usageStatus="partial", reasoningTokens=0, cacheCreationTokens=0)
+        with patch.object(usage, "native_files", return_value=[(("codex", self.session), self.root / "log")]), \
+             patch.object(usage, "native_counts", return_value=[100, 60, 10, 5, 7]):
+            stats = usage.summarize(self.collect())
+        self.assertEqual((stats["cache_creation_tokens"], stats["reasoning_tokens"], stats["codex_log"]), (5, 7, 1))
+
+    def test_cache_rate_exact_key_precedence(self):
+        def rate(value):
+            return dict(input_cost_per_token=value, cache_read_input_token_cost=value, output_cost_per_token=value)
+        for entries in ([('gpt-6.3-astra', rate(1e-6)), ('gpt-6.3-astra:free', rate(2e-6))],
+                        [('gpt-6.3-astra-high', rate(2e-6)), ('gpt-6.3-astra', rate(1e-6))]):
+            (self.root / "usage-model-rates.json").write_text(json.dumps(dict(fetchedAtMs=1797376307031, document=dict(entries))))
+            self.assertEqual(usage.prices(self.root)[0]["gpt-6.3-astra"][:3], (1, 1, 1))
+
+    def test_zero_median_and_activity_invariants(self):
+        row = dict(started_at="2026-12-10T00:00:00Z", completed_at="2026-12-10T00:00:00Z",
+                   thread_id="a", status="completed")
+        outlier = dict(row, started_at="2026-12-10T01:00:00Z", completed_at="2026-12-10T04:00:00Z")
+        self.assertEqual(usage.daily_time([row, outlier], {})[0]["compute_ms"], 300000)
+        diag = dict(matched_projects=1, total_projects=1, matched_by=["exact_root"],
+                    excluded_before_since_turns=0, clamped_outlier_turns=0)
+        for bad in (dict(diag, matched_by=["exact_root", "exact_root"]),
+                    dict(diag, matched_projects=0)):
+            with self.assertRaises(ValueError):
+                usage.validate_activity(dict(diagnostics=bad))
+        for field in ("active_ms", "exec_ms", "compute_ms"):
+            day = dict(date="2026-12-10", active_ms=0, exec_ms=0, compute_ms=0, sessions=0, threads=0, turns=0)
+            day[field] = 1
+            with self.assertRaises(ValueError):
+                usage.validate_activity(dict(daily_time=[day]))
 
     def test_project_filter_native_dedup_subagent_and_cost(self):
         self.turn("first-turn")
@@ -88,6 +172,175 @@ class T3UsageTests(unittest.TestCase):
 
         with patch.object(Path, "resolve", canonical):
             self.assertEqual(usage.summarize(self.collect())["turns"], 1)
+
+    def test_project_git_identity_and_workspace_siblings(self):
+        def origin(directory, url, remote="origin"):
+            git = directory / ".git"
+            git.mkdir(parents=True)
+            (git / "config").write_text(f'[remote "{remote}"]\n  url = {url}\n', encoding="utf-8")
+            return git
+
+        workflow = self.ws / "pig-workflow"
+        workflow.mkdir(parents=True)
+        common = origin(self.ws / "pig-game-development", "https://github.com/cl4uneck/pig-game-development.git")
+        admin = common / "worktrees/dev"
+        admin.mkdir(parents=True)
+        (admin / "commondir").write_text("../..")
+        wt = self.root / "wt"
+        wt.mkdir()
+        (wt / ".git").write_text(f"gitdir: {admin}", encoding="utf-8")
+        fork = self.root / "fork"
+        origin(fork, "git@github.com:Cl4uneck/pig-game-base.git")
+        nested = fork / "docs"
+        nested.mkdir()
+        group = self.root / "other-workspace"
+        origin(group / "pig-workflow", "ssh://git@github.com/o-e-lytvynskyi/pig-workflow.git")
+        unrelated = self.root / "unrelated"
+        origin(unrelated, "https://github.com/fork/pig-game-development.git")
+        origin(fork / "unrelated", "https://example.com/cl4uneck/pig-game-base")
+        origin(self.root / "wrong", "https://github.com/cl4uneck/pig-game-base.git", "upstream")
+        origin(self.root / "suffix", "https://github.com/cl4uneck/pig-game-base-fork")
+        for i, directory in enumerate((workflow, wt, nested, group, unrelated, fork / "unrelated",
+                                       self.root / "wrong", self.root / "suffix"), 3):
+            self.db.execute("INSERT INTO projection_projects VALUES (?,?)", (i, str(directory) + "/"))
+            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?)", (str(i), i))
+            self.turn(str(i), str(i))
+        with patch.object(usage.subprocess, "run", side_effect=AssertionError):
+            doc = self.collect()
+        self.assertEqual(usage.summarize(doc)["turns"], 4)
+        self.assertEqual(doc["diagnostics"], dict(matched_projects=5, total_projects=10,
+                         matched_by=["exact_root", "git_common_dir", "git_remote"],
+                         excluded_before_since_turns=0, clamped_outlier_turns=0))
+
+    def test_foreign_git_container_cannot_match_child_repo(self):
+        foreign = self.root / "foreign"
+        (foreign / ".git").mkdir(parents=True)
+        (foreign / ".git" / "config").write_text(
+            '[remote "origin"]\nurl = https://github.com/example/unrelated.git\n', encoding="utf-8")
+        nested = foreign / "nested"
+        nested.mkdir()
+        plain = self.root / "plain"
+        for container in (foreign, nested, plain):
+            git = container / "pig-game-development" / ".git"
+            git.mkdir(parents=True)
+            (git / "config").write_text(
+                '[remote "origin"]\nurl = https://github.com/cl4uneck/pig-game-development.git\n',
+                encoding="utf-8")
+        for container in (foreign, nested):
+            with self.subTest(container=container):
+                self.assertIsNone(usage.match_project(str(container), {usage.canonical(container)}, set()))
+        self.assertEqual(usage.match_project(str(plain), set(), set()), "git_remote")
+
+    def check_foreign_sibling_git_repository(self, symlinked):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp).resolve() / "workspace"
+            workspace.mkdir()
+            repo = (workspace.parent / "external") if symlinked else (workspace / "pig-workflow")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
+                            "https://github.com/example/foreign.git"], check=True)
+            if symlinked:
+                try:
+                    (workspace / "pig-workflow").symlink_to(repo, target_is_directory=True)
+                except OSError as exc:
+                    self.skipTest(f"directory symlinks unavailable: {exc}")
+            self.db.execute("UPDATE projection_projects SET workspace_root=? WHERE project_id=1", (str(repo),))
+            self.db.execute("DELETE FROM orchestration_v2_projection_provider_turns")
+            self.turn("foreign")
+            self.db.commit()
+            doc = usage.collect(self.root, workspace, "test", homes=[])
+            self.assertEqual(doc["diagnostics"]["matched_projects"], 0)
+            self.assertEqual(doc["daily"], [])
+
+    def test_foreign_sibling_git_repository_is_excluded(self):
+        self.check_foreign_sibling_git_repository(False)
+
+    def test_symlinked_foreign_git_repository_is_excluded(self):
+        self.check_foreign_sibling_git_repository(True)
+
+    def test_case_insensitive_platform(self):
+        self.turn("mine")
+        self.db.execute("UPDATE projection_projects SET workspace_root=? WHERE project_id=1",
+                        (str(self.ws).upper() + "/",))
+        with patch.object(usage.os.path, "normcase", side_effect=lambda path: str(path).lower()):
+            self.assertEqual(usage.summarize(self.collect())["turns"], 1)
+
+    def test_time_overlap_bridge_midnight_outlier_and_filter(self):
+        self.db.execute("ALTER TABLE orchestration_v2_projection_provider_turns ADD COLUMN completed_at")
+        def interval(ref, start, end, thread="main", status="completed"):
+            self.db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,1,?,?,?,?)",
+                            (ref, thread, "codex", status, start, "{}", end))
+        day = "2026-12-10T"
+        interval("early", day+"00:00:00Z", day+"00:01:00Z")
+        interval("first", day+"22:00:00Z", day+"22:10:00Z")
+        interval("second", day+"22:05:00Z", day+"22:15:00Z", "child")
+        interval("bridge", day+"22:30:00Z", day+"22:40:00Z")
+        interval("bad", day+"22:41:00Z", day+"22:40:00Z")
+        interval("invalid", day+"22:50:00Z", None)
+        interval("running", day+"22:55:00Z", None, status="running")
+        interval("foreign", day+"22:41:00Z", day+"23:59:00Z", "other")
+        interval("outlier", day+"23:55:00Z", "2026-12-11T02:30:00Z", "child")
+        self.db.commit()
+        doc = usage.collect(self.root, self.ws, "test", homes=[], since=day+"22:00:00Z")
+        self.assertEqual(doc["daily_time"], [
+            dict(date="2026-12-10", exec_ms=1800000, active_ms=2700000, compute_ms=2100000,
+                 sessions=2, threads=2, turns=4),
+            dict(date="2026-12-11", exec_ms=300000, active_ms=300000, compute_ms=300000,
+                 sessions=1, threads=1, turns=1)])
+        self.assertEqual(doc["diagnostics"]["clamped_outlier_turns"], 1)
+        self.assertEqual(doc["diagnostics"]["excluded_before_since_turns"], 1)
+        self.assertEqual(doc["daily"][0]["unmeasured_turns"], 6)
+
+    def test_time_outlier_fallback_and_exact_midnight(self):
+        row = dict(started_at="2026-12-10T23:55:00Z", completed_at="2026-12-11T03:00:00Z",
+                   thread_id="private", status="completed")
+        self.assertEqual(usage.daily_time([row], {}), [
+            dict(date="2026-12-10", exec_ms=300000, active_ms=300000, compute_ms=300000,
+                 sessions=1, threads=1, turns=1)])
+
+    def test_cache_write_scope_optional_and_unmeasured(self):
+        self.turn("a", usageScope=None, models=["anthropic/claude-sonnet-5.6-high"], cacheCreationTokens=20)
+        self.turn("b", usageScope="agent_and_children", models=["claude-sonnet-5-6"])
+        self.counters = {"outputTokens": 10, "models": ["gpt-6-1-terra"]}
+        self.turn("c")
+        self.turn("c", "child")
+        doc = self.collect()
+        claude, terra = doc["daily"]
+        self.assertEqual((claude["model"], claude["priced"], claude["cache_creation_tokens"],
+                          claude["reasoning_tokens"], claude["unmeasured_turns"]),
+                         ("claude-sonnet-5-6", 1, 20, 4, 1))
+        self.assertEqual(claude["micro_usd"], 20 * 2 + 60 * .1 + 20 * 2.5 + 10 * 10)
+        self.assertEqual((terra["output"], terra["partial"], terra["micro_usd"]), (10, 1, 50))
+        self.assertEqual(usage.summarize(doc)["unmeasured_turns"], 1)
+
+    def test_workflow_prices_and_non_claude_write(self):
+        rates, _, _, _ = usage.prices(self.root)
+        self.assertEqual(rates["claude-opus-5-6"], (4, .2, 20, 5))
+        self.assertEqual(rates["gemini-helium"], (1.5, .075, 7.5, 1.5))
+        self.assertEqual(rates["deepseek-v4.1-flash"], (.3, .006, 1.2, .3))
+        self.assertEqual(rates["gpt-6.2-astra"], rates["gpt-6.3-astra"])
+        self.turn("write", cacheCreationTokens=5)
+        self.assertEqual(usage.summarize(self.collect())["micro_usd"], 744)
+
+    def test_doctor_read_only_cutoff_and_mismatch(self):
+        self.turn("private")
+        self.db.commit()
+        binding = self.root / "binding.json"
+        binding.write_text(json.dumps(dict(data=str(self.root), since="2026-12-11T00:00:00+00:00")))
+        original = binding.read_bytes()
+        def check(code, *extra):
+            out = io.StringIO()
+            with patch("session_usage.binding_path", return_value=binding), contextlib.redirect_stdout(out):
+                self.assertEqual(usage.main(["doctor", "--workspace", str(self.ws), *extra]), code)
+            self.assertEqual(binding.read_bytes(), original)
+            self.assertNotIn(str(self.root), out.getvalue())
+            self.assertNotIn("private", out.getvalue())
+            return out.getvalue()
+        self.assertIn("--include-history", check(1, "--since", "2000-01-01T00:00:00Z"))
+        self.assertIn("100.0%", check(0, "--include-history"))
+        self.db.execute("DELETE FROM projection_projects WHERE project_id=1")
+        self.db.commit()
+        self.assertIn("matched: 0/1", check(1))
 
     def test_exact_rate_only_and_unknown_price(self):
         self.turn("one")

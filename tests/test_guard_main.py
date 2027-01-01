@@ -106,6 +106,9 @@ class PrePushHookTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout.strip()
 
+        git("add", "tools")
+        trusted = git("commit-tree", git("write-tree"), "-m", "Trusted validator")
+        git("update-ref", "refs/remotes/origin/main", trusted)
         base = git("rev-parse", "HEAD")
 
         def commit(body=data, mode="100644", parent=base, extra=False, merge=False):
@@ -174,8 +177,28 @@ class PrePushHookTest(unittest.TestCase):
         intermediate = git("commit-tree", git("rev-parse", "HEAD^{tree}"), "-p", base, "-m", "empty")
         hook(commit(parent=intermediate))
         hook(commit(parent=intermediate, merge=True))
+        # Neither the candidate validator nor its lazy imports can attest a publication.
+        invalid = commit(json.dumps(dict(collected, t3={"status": "collected"})))
+        valid = commit(json.dumps(collected))
+        validator.write_text("raise SystemExit(0)")
+        with self.subTest(poison="validator"):
+            hook(invalid)
+        shutil.copy(REPO / "tools/session_log_validator.py", validator)
+        for name in ("session_usage.py", "t3_usage.py", "session_store.py"):
+            (validator.parent / name).write_text("raise SystemExit(0)")
+            with self.subTest(poison=name):
+                hook(invalid)
+            shutil.copy(REPO / "tools" / name, validator.parent / name)
         validator.unlink()
-        hook()
+        with self.subTest(missing="local validator"):
+            hook(valid, ok=True)
+        shutil.copy(REPO / "tools/session_log_validator.py", validator)
+        git("update-ref", "refs/remotes/origin/main", base)
+        with self.subTest(missing="baseline tools"):
+            hook(valid)
+        git("update-ref", "-d", "refs/remotes/origin/main")
+        with self.subTest(missing="baseline ref"):
+            hook(valid)
 
     def test_feature_branch_push_succeeds(self):
         self.git("checkout", "-q", "-b", "feature/main-menu")

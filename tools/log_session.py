@@ -506,6 +506,46 @@ def publish(root: Path, source: Path) -> dict:
     raise ValueError("push rejected; check origin, pre-push and permissions; source retained")
 
 
+def warn_empty_snapshot(data):
+    item = data.get("t3", {})
+    if item.get("status") != "collected":
+        return
+    doc = item["snapshot"]
+    if (not doc["daily"] and not doc.get("daily_time")) or doc.get("diagnostics", {}).get("matched_projects") == 0:
+        print("Warning: empty T3 snapshot or no matching Pig Game projects. Run python3 tools/t3_usage.py doctor.",
+              file=sys.stderr)
+
+
+def sync_usage(root, args):
+    from session_usage import record
+
+    start = datetime.now(timezone.utc)
+    day = start.date().isoformat()
+    sid = f"{day}_{args.contributor}_{args.milestone}_{uuid.uuid4().hex[:12]}"
+    # A retryable local record, independent of any active task or log worktree.
+    path = session_file_path(Path.home() / ".pig-game/statistics", sid)
+    data = dict(schema_version=SCHEMA_VERSION, session_id=sid, date=day, contributor=args.contributor,
+                milestone=args.milestone, machine=args.machine, vendor=args.vendor, kind="usage-sync",
+                started_at=start.isoformat(), tasks=[], swarm={"stop_reason": "done"})
+    relative = "/".join(path.parts[-3:])
+    validate_log(relative, session_bytes(data))
+    status = record(root, data, finish=True, compact=True, include_history=args.include_history)
+    if status != "collected":
+        raise ValueError(f"T3 {status}. Run python3 tools/t3_usage.py doctor before retrying sync-usage.")
+    data["finished_at"] = datetime.now(timezone.utc).isoformat()
+    validate_publication(relative, session_bytes(data, compact=True))
+    atomic_write_json(path, data, compact=True)
+    warn_empty_snapshot(data)
+    result = dict(status="created", session_id=sid, path=str(path), t3=status)
+    if args.publish:
+        try:
+            result["publication"] = publish(root, path)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise ValueError(f"Publication failed. Retry publish --session \"{path}\"") from exc
+        result["status"] = "published"
+    return result
+
+
 def split_csv(value: str | None) -> list[str]:
     if not value:
         return []
@@ -537,6 +577,15 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--worktrees-dir", default=None,
                         help=f"Каталог worktree (иначе ${WORKTREES_ENV} или ~/work/project-pig/worktrees).")
     p_init.add_argument("--vendor", default=None, help="Agent vendor (anthropic, openai, ...).")
+
+    p_sync = sub.add_parser("sync-usage", help="Collect project usage without a PR or active task.")
+    p_sync.add_argument("--contributor", required=True)
+    p_sync.add_argument("--machine", required=True)
+    p_sync.add_argument("--vendor", required=True)
+    p_sync.add_argument("--milestone", default="usage-sync")
+    p_sync.add_argument("--publish", action="store_true", help="Publish the validated log to session-logs.")
+    p_sync.add_argument("--include-history", action="store_true",
+                        help="With owner consent include pre-enrollment project turns for this sync only.")
 
     p_ev = sub.add_parser("add-event", help="Append a swarm event to an existing session file.")
     p_ev.add_argument("--session", default="auto")
@@ -605,10 +654,14 @@ def main(argv: list[str] | None = None) -> int:
             if not pointer or not pointer.get("session_path"):
                 raise ValueError("No active session; specify --session")
             args.session = pointer["session_path"]
+        if args.cmd == "sync-usage":
+            print(json.dumps(sync_usage(root, args)))
+            return 0
         if args.cmd == "publish":
             source = Path(args.session).expanduser()
             if args.check:
                 _, raw = checked_log(source)
+                warn_empty_snapshot(json.loads(raw))
                 print(json.dumps({"status": "valid", "bytes": len(raw)}))
                 return 0
             published = publish(root, source)
