@@ -31,6 +31,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _reel_for_set(reel_out, name):
+    root, ext = os.path.splitext(reel_out)
+    return f"{root}.{name}{ext or '.mp4'}"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--content", required=True)
@@ -50,7 +55,7 @@ def main():
         print(json.dumps({"tool": "anim_gate", "status": "error", "error": "no <set>/rig.json + clips.json under %s" % a.content}))
         return 2
     os.makedirs(a.out, exist_ok=True)
-    for p in [a.reel_out] + [a.reel_out.replace(".mp4", ".%s.mp4" % s) for s in sets]:
+    for p in [a.reel_out] + [_reel_for_set(a.reel_out, s) for s in sets]:
         if os.path.isfile(p):
             os.remove(p)  # old evidence must never satisfy a new run
     results, ok_all = [], True
@@ -67,6 +72,8 @@ def main():
         t0 = time.time()
         p = subprocess.run(["bash", os.path.join(HERE, "run_all.sh"), out, a.validator, os.path.join(src, "rig.json"),
                             os.path.join(src, "clips.json"), name], env=env, capture_output=True, text=True)
+        if p.stderr:
+            sys.stderr.write(p.stderr)
         rows = []
         tsv = os.path.join(out, "run-summary.tsv")
         if os.path.isfile(tsv):
@@ -78,7 +85,7 @@ def main():
             need |= {"gen_body", "fit_rig", "lint_glb"}
         missing = sorted(need - steps)
         reel = os.path.join(out, "render", "reel.mp4")
-        target = a.reel_out if i == 0 else a.reel_out.replace(".mp4", ".%s.mp4" % name)
+        target = a.reel_out if i == 0 else _reel_for_set(a.reel_out, name)
         if os.path.isfile(reel) and p.returncode == 0:
             shutil.copyfile(reel, target)
         ok = p.returncode == 0 and not missing and all(r["verdict"] == "ok" for r in rows) and os.path.isfile(target)
