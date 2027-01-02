@@ -72,6 +72,10 @@ namespace Sim.Core
 
         public int FreeSlots => SafeJoinGate.FreeSlots(_litter.FreeSiblingCount);
 
+        /// <summary>Registered players ordered by slot, including late-joining guests.</summary>
+        internal IReadOnlyCollection<Player> Players => _playersBySlot.Values;
+        internal LitterRelayState Litter => _litter;
+
         public Player Register(ulong peerId, int playerSlot)
         {
             if (peerId == 0) throw new ArgumentOutOfRangeException(nameof(peerId));
