@@ -29,6 +29,9 @@ import wave
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools.checks.common import parse_lfs_pointer
 LOC = ROOT / "content/loc/a11y.csv"
 RATE = 22050
 EVENTS = (
@@ -67,12 +70,25 @@ def render(duration, pulses):
 def check():
     registry = {r["path"]: r for line in (ROOT / "assets/provenance.jsonl").read_text().splitlines()
                 if line.strip() for r in [json.loads(line)]}
+    lfs_pointers = 0
     for name, recipe in RECIPES.items():
+        expected = render(*recipe)
+        expected_sha = hashlib.sha256(expected).hexdigest()
         actual = (HERE / name).read_bytes()
-        assert actual == render(*recipe), f"non-reproducible clip: {name}"
+        pointer = parse_lfs_pointer(actual)
         record = registry[f"game/Assets/Audio/{name}"]
-        assert record["sha256"] == hashlib.sha256(actual).hexdigest(), name
+        if pointer is not None:
+            pointer_oid, pointer_size = pointer
+            assert pointer_oid == expected_sha, f"LFS pointer oid mismatch: {name}"
+            assert pointer_size == len(expected), f"LFS pointer size mismatch: {name}"
+            assert record["sha256"] == pointer_oid, name
+            lfs_pointers += 1
+        else:
+            assert actual == expected, f"non-reproducible clip: {name}"
+            assert record["sha256"] == expected_sha, name
         assert record["license"] == "CC0-1.0", name
+    if lfs_pointers:
+        print(f"Validated {lfs_pointers} Git LFS pointer(s) by oid, size, and provenance hash", flush=True)
     print("WAV byte reproduction and provenance hashes: PASS", flush=True)
     with tempfile.TemporaryDirectory(prefix="pig-audio-stub-") as temp:
         directory = Path(temp)

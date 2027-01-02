@@ -180,6 +180,9 @@ def main():
         except Exception as e:  # broken JSON is a red result, not a tool error
             report["files"][f] = [f"invalid JSON: {e}"]
             continue
+        if not isinstance(spec, dict):
+            report["files"][f] = [f"root JSON must be an object, got {type(spec).__name__}"]
+            continue
         errs = lint_file(p, spec, a.require_finale)
         if spec.get("cause") not in causes:
             errs.append(f"cause '{spec.get('cause')}' is not in the DeathCause list {sorted(causes)}")
