@@ -60,6 +60,20 @@ namespace Pig.Probes.GreyPigs.Tests
             Assert.Throws<System.InvalidOperationException>(() => WriteReport(first, second, third));
             Assert.IsFalse(Directory.Exists(Reports));
         }
+
+        [Test]
+        public void ResolveRunFolder_UsesPersistentDataPathInStandaloneAndLibraryInEditor()
+        {
+            var dataPath = Path.Combine("project", "game", "Assets");
+            var persistentPath = Path.Combine("user", "persistent");
+
+            Assert.AreEqual(
+                Path.Combine(persistentPath, GreyPigsFrameRecorder.StandaloneRunFolder),
+                GreyPigsFrameRecorder.ResolveRunFolder(false, dataPath, persistentPath));
+            Assert.AreEqual(
+                Path.Combine("project", "game", GreyPigsFrameRecorder.RunFolder),
+                GreyPigsFrameRecorder.ResolveRunFolder(true, dataPath, persistentPath));
+        }
     }
 
     // Проба 2.3.2: раскладка стада детерминирована, а собранные рецептом ассеты дают серую

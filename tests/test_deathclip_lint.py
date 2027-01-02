@@ -85,6 +85,126 @@ class DeathClipLintTest(unittest.TestCase):
             f.write_text(json.dumps({"gore_levels": ["x"], "causes": ["crush"]}), encoding="utf-8")
             self.assertEqual(run(CONTENT, f).returncode, 2)
 
+    def test_content_squash_within_impact_max_s(self):
+        impact_max = json.loads((ROOT / "content/tunables/death_clip/impact_max_s.json").read_text(encoding="utf-8"))["value"]
+        for p in sorted(CONTENT.glob("*.json")):
+            spec = json.loads(p.read_text(encoding="utf-8"))
+            for step in spec["steps"]:
+                if step.get("type") == "squash":
+                    end = step.get("t", 0.0) + step.get("dur", 0.0)
+                    self.assertLessEqual(end, impact_max + 1e-6, f"{p.name}: squash ends at {end} > {impact_max}")
+
+    def test_finale_squash_exceeds_impact_max_s_fails(self):
+        def late_squash(s):
+            for x in s["steps"]:
+                if x["type"] == "squash":
+                    x["t"] = 0.6
+                    x["dur"] = 0.1
+        self.finale_variant("squash over impact_max_s", late_squash, "impact_max_s")
+
+    @staticmethod
+    def _card_only_spec(**overrides):
+        spec = {
+            "schema": "deathclip.v1",
+            "id": "capture.none",
+            "cause": "capture",
+            "gore_level": "none",
+            "duration_s": 1.0,
+            "skippable": True,
+            "finale": "card_only",
+            "camera": {"preset": "top_down", "offset_m": [0, 0, 6], "fov_deg": 40},
+            "victim": {"mode": "none"},
+            "steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ],
+            "coop_visibility": "victim_fullscreen_others_inworld",
+        }
+        spec.update(overrides)
+        return spec
+
+    def _run_card_only(self, spec, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            causes = Path(tmp) / "causes.json"
+            causes.write_text(json.dumps({"gore_levels": ["none"], "causes": [spec["cause"]]}), encoding="utf-8")
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / f"{spec['id']}.json").write_text(json.dumps(spec), encoding="utf-8")
+            return run(clips, causes, *extra)
+
+    def test_card_only_1s_green(self):
+        r = self._run_card_only(self._card_only_spec(), "--require-finale")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_card_only_with_pose_victim_green(self):
+        spec = self._card_only_spec(victim={"mode": "pose", "pose": "pose.capture_card"})
+        r = self._run_card_only(spec, "--require-finale")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_card_only_negative_cases(self):
+        cases = [
+            ("wrong duration", {"duration_s": 2.0}, "duration_s"),
+            ("no audio_cut", {"steps": [
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "exactly one 'audio_cut'"),
+            ("audio_cut not at 0", {"steps": [
+                {"t": 0.2, "type": "audio_cut"},
+                {"t": 0.2, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "t = 0.0"),
+            ("missing sfx", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "stamp"),
+            ("wrong card dur", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 0.5, "key": "death.capture.card"},
+            ]}, "card_s"),
+            ("squash forbidden", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "squash", "dur": 0.1},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "not allowed"),
+            ("freeze forbidden", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "freeze", "dur": 0.1},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "not allowed"),
+            ("tag forbidden", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "tag", "dur": 0.5, "key": "death.capture.title"},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "not allowed"),
+            ("caption forbidden", {"steps": [
+                {"t": 0.0, "type": "audio_cut"},
+                {"t": 0.0, "type": "caption", "dur": 0.5, "key": "death.capture.title"},
+                {"t": 0.0, "type": "sfx", "id": "sfx.stamp_print_01"},
+                {"t": 0.0, "type": "card", "dur": 1.0, "key": "death.capture.card"},
+            ]}, "not allowed"),
+        ]
+        for name, overrides, expect in cases:
+            with self.subTest(name=name):
+                r = self._run_card_only(self._card_only_spec(**overrides), "--require-finale")
+                self.assertEqual(r.returncode, 1, name + ": " + r.stdout)
+                self.assertIn(expect, r.stdout, name)
+
+    def test_1s_duration_without_card_only_rejected(self):
+        spec = self._card_only_spec()
+        spec.pop("finale")
+        spec["victim"] = {"mode": "pose", "pose": "pose.capture"}
+        r = self._run_card_only(spec)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("outside 2..4 s", r.stdout)
+
+    def test_tag_card_rejects_victim_mode_none(self):
+        self.finale_variant("victim none in tag_card", lambda s: s.update(victim={"mode": "none"}), "victim.mode")
+
 
 if __name__ == "__main__":
     unittest.main()
