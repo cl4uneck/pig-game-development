@@ -1,15 +1,19 @@
 """Regression tests for lint_event.py known-ID reference checks and draft exclusion."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools/narrative/lint_event.py"
-SCHEMA = ROOT / "content/schemas/event.schema.json"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.narrative import lint_event  # noqa: E402
+
 NARRATIVE = ROOT / "content/narrative"
 STRINGS = ROOT / "content/loc"
 
@@ -35,17 +39,24 @@ def _make_event(
     }
 
 
+class _Result:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
 class LintEventRefsTests(unittest.TestCase):
     def run_lint(self, target_dir, *extra_args):
         with tempfile.TemporaryDirectory() as tmp:
             report_path = Path(tmp) / "report.json"
-            result = subprocess.run(
-                [sys.executable, "-B", str(TOOL), str(target_dir), "--schema", str(SCHEMA),
-                 "--report", str(report_path), *extra_args],
-                capture_output=True, text=True, check=False,
-            )
+            stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
+                rc = lint_event.main(
+                    [str(target_dir), "--no-schema", "--report", str(report_path), *extra_args]
+                )
             report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else None
-            return result, report
+            return _Result(rc, stdout_buf.getvalue(), stderr_buf.getvalue()), report
 
     def test_repo_active_narrative_passes_and_excludes_drafts(self):
         result, report = self.run_lint(NARRATIVE, "--strings", str(STRINGS))
@@ -140,9 +151,17 @@ class LintEventRefsTests(unittest.TestCase):
 
             res_bad, _ = self.run_lint(events_dir, "--known-ids", str(bad_known))
             self.assertEqual(res_bad.returncode, 2)
+            self.assertEqual(
+                res_bad.stderr.strip(),
+                "tool error: --known-ids must map kinds to arrays of string ids",
+            )
 
-            res_missing, _ = self.run_lint(events_dir, "--known-ids", str(root / "missing.json"))
+            missing_path = root / "missing.json"
+            res_missing, _ = self.run_lint(events_dir, "--known-ids", str(missing_path))
             self.assertEqual(res_missing.returncode, 2)
+            self.assertIn("tool error:", res_missing.stderr)
+            self.assertIn("No such file or directory", res_missing.stderr)
+            self.assertIn("missing.json", res_missing.stderr)
 
 
 if __name__ == "__main__":
