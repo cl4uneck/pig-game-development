@@ -47,7 +47,7 @@ class FakeFlow:
 
 
 def g(cwd, *args):
-    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True)
+    subprocess.run(["git", *args], cwd=str(cwd), check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
 
 
 class Base(unittest.TestCase):
@@ -89,7 +89,7 @@ class Base(unittest.TestCase):
         (path / f"f{n}.txt").write_text("work\n", encoding="utf-8")
         g(path, "add", "-A")
         g(path, "commit", "-m", f"work {n}")
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True).stdout.strip()
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         if merged:
             g(self.repo, "merge", "--ff-only", branch)
             g(self.repo, "push", "origin", "main")
@@ -101,7 +101,7 @@ class Base(unittest.TestCase):
         if pr == "squash":  # результат слияния: отдельный коммит в origin/main, HEAD ветки в main не входит
             g(self.repo, "commit", "--allow-empty", "-m", f"squash {n}")
             g(self.repo, "push", "origin", "main")
-            merge_oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+            merge_oid = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         done = {"state": "MERGED", "mergedAt": "t", "headRefOid": head, "baseRefName": "main",
                 "isCrossRepository": False, "mergeCommit": {"oid": merge_oid}}
         pulls = {"merge": [done], "squash": [done],
@@ -343,17 +343,31 @@ class TestProtections(Base):
 
     @unittest.skipIf(os.name == "nt", "cwd процессов недоступен на Windows")
     def test_real_process_probe_sees_cwd(self):
+        from concurrent.futures import ThreadPoolExecutor
+
         path = self.make()
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], cwd=path)
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-c", "import sys; print('ready', flush=True); sys.stdin.read()"],
+            cwd=path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace",
+        )
         try:
-            time.sleep(0.5)
+            executor = ThreadPoolExecutor(max_workers=1)
+            try:
+                self.assertEqual(executor.submit(proc.stdout.readline).result(timeout=10).strip(), "ready")
+            finally:
+                executor.shutdown(wait=False)
             users = wc.processes_using(path)
             if users is None:
                 self.skipTest("перечисление процессов недоступно")
             self.assertTrue(any(str(proc.pid) in u for u in users), users)
         finally:
-            proc.kill()
-            proc.wait()
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, ValueError):
+                proc.wait(timeout=10)
 
     def test_evidence_and_dev_logs_and_foreign_dirs_protected(self):
         for name in ("wt-1401-evidence", "dev-logs-2026-12-17_x"):
@@ -760,7 +774,7 @@ class TestApply(Base):
         self.assertFalse(path.exists())
         self.assertGreaterEqual(res[0].freed_bytes, 4096)
         # ветка не трогается
-        out = subprocess.run(["git", "branch", "--list", "task/1401-x"], cwd=self.repo, capture_output=True, text=True).stdout
+        out = subprocess.run(["git", "branch", "--list", "task/1401-x"], cwd=self.repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout
         self.assertIn("task/1401-x", out)
 
     def test_apply_skips_blocked_and_keeps_data(self):

@@ -124,6 +124,7 @@ class ModelCheckTests(unittest.TestCase):
                 result = subprocess.run(
                     [sys.executable, str(CLI), "--role", "pr-reviewer", "--model", model, "--json"],
                     capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=60,
                 )
                 self.assertEqual(result.returncode, code, result.stderr)
                 result_json = json.loads(result.stdout)
@@ -135,6 +136,7 @@ class ModelCheckTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(CLI), "--role", "pr-reviewer", "--model", "astra", "--effort", "persistent"],
             capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("persistent", result.stderr.lower())

@@ -20,6 +20,7 @@ def run_cli(*args):
             "--seeds", str(SEEDS), "--include-runs", *args,
         ],
         cwd=REPO, capture_output=True, text=True, timeout=30,
+        encoding="utf-8", errors="replace",
     )
 
 

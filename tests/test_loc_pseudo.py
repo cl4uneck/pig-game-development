@@ -47,7 +47,7 @@ class PseudoLocaleTest(unittest.TestCase):
             run = subprocess.run(
                 [sys.executable, "-X", "utf8", CHECK, "ui.csv", "--actions", "actions.json",
                  "--glossary", "glossary.csv", "--pseudo-out", "out", "--strict"],
-                cwd=root, capture_output=True, encoding="utf-8")
+                cwd=root, capture_output=True, encoding="utf-8", timeout=60)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             with (root / "out/ui.pseudo.csv").open(newline="", encoding="utf-8-sig") as stream:
                 rows = list(csv.DictReader(stream))

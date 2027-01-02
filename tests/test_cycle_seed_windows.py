@@ -21,6 +21,7 @@ def run_window(start, stop, policies=POLICIES, breeds=BREEDS):
             "--include-runs", "--format", "json",
         ],
         cwd=REPO, check=True, stdout=subprocess.PIPE, text=True, timeout=30,
+        encoding="utf-8", errors="replace",
     )
     return json.loads(result.stdout)["runs"]
 

@@ -39,7 +39,7 @@ def cube_glb() -> bytes:
         tmp = Path(tempfile.mkdtemp(prefix="pig-cube-"))
         out = tmp / "cube.glb"
         proc = subprocess.run(build_models.blender_cmd(str(TOOLS / "assets" / "smoke_export.py"), [str(out)]),
-                              capture_output=True, text=True, timeout=180)
+                              capture_output=True, text=True, timeout=180, encoding="utf-8", errors="replace")
         assert proc.returncode == 0 and out.is_file(), proc.stdout + proc.stderr
         _cube["bytes"] = out.read_bytes()
         shutil.rmtree(tmp, ignore_errors=True)
@@ -103,7 +103,7 @@ class ExternalResourceTest(unittest.TestCase):
 
     def run_wrapper(self, folder: Path) -> subprocess.CompletedProcess:
         return subprocess.run(["node", str(TOOLS / "assets" / "checks" / "gltf_validate.js"), str(folder / "tri.gltf"),
-                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True)
+                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
 
     def folder(self, with_bin: bool) -> Path:
         out = Path(tempfile.mkdtemp(prefix="pig-gltf-ext-"))
@@ -200,7 +200,7 @@ class CubeExportTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, out, True)
         (out / "cube.glb").write_bytes(cube_glb())
         proc = subprocess.run(["node", str(TOOLS / "assets" / "checks" / "gltf_validate.js"), str(out / "cube.glb"),
-                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True)
+                               str(TOOLS / "node_modules" / "gltf-validator")], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         report = json.loads(proc.stdout.strip().splitlines()[-1])
         self.assertEqual(report["errors"], 0)

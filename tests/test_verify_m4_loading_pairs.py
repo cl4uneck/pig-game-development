@@ -328,7 +328,7 @@ class DataErrorTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def run_cli(self, *args):
         proc = subprocess.run([sys.executable, str(SCRIPT), *args],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
         return proc.returncode, proc.stdout, proc.stderr
 
     def make_fixtures(self, td):

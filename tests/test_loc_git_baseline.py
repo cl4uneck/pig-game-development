@@ -51,6 +51,7 @@ class GitBaselineTest(unittest.TestCase):
             [sys.executable, "-X", "utf8", IMPORT, "--baseline-ref", self.base if ref is None else ref,
              "--out", "projection.json", "--report", "report.json"],
             cwd=self.repo, env=self.env, capture_output=True, encoding="utf-8",
+            timeout=60,
         )
         self.assertEqual(expected, run.returncode, run.stdout + run.stderr)
         self.assertEqual((self.repo / "projection.json").exists(), expected == 0)
@@ -114,6 +115,7 @@ class GitBaselineTest(unittest.TestCase):
                 ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
                 env=dict(self.env, RUNNER_TEMP=str(self.repo), BASE_SHA=ref),
                 cwd=self.repo, capture_output=True, encoding="utf-8",
+                timeout=60,
             )
 
         unchanged = run_step()

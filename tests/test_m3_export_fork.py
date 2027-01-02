@@ -47,6 +47,7 @@ class ForkExportTests(unittest.TestCase):
                 [sys.executable, "-B", str(ROOT / "tools/telemetry/export_session_log.py"),
                  source, "--labels", labels, "--out", output],
                 capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=60,
             )
             self.assertEqual(cli.returncode, 0, (cli.stdout, cli.stderr))
             exported = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]

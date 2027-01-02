@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import json
 import shutil
 import tempfile
@@ -16,7 +16,7 @@ class TermsSnapshotTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.repo = Path(self.tmp.name)
         import subprocess
-        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
+        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True, timeout=60)
         for rel in (provenance.SCHEMA, provenance.ALLOWLIST):
             dest = self.repo / rel
             dest.parent.mkdir(parents=True, exist_ok=True)

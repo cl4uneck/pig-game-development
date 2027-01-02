@@ -315,7 +315,7 @@ class CliTests(unittest.TestCase):
     def run_cli(self, *argv: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(TOOLS / "verify_m4_seed_report.py"), *argv],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
 
     def write_report(self, report) -> Path:
         tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)

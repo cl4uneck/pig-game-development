@@ -90,6 +90,7 @@ class UnityMetaPairsTest(unittest.TestCase):
 
         result = subprocess.run(
             [sys.executable, str(script)], cwd=self.repo, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(json.loads(result.stdout)["missing_meta"], ["Game.cs"])

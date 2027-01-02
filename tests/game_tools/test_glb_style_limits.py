@@ -181,6 +181,7 @@ class GlbStyleLimitsTest(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8", errors="replace", timeout=60,
         )
         rep = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else json.loads(p.stdout)
         return p.returncode, rep

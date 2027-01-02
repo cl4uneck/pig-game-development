@@ -40,7 +40,7 @@ class RefreshStats(unittest.TestCase):
         def git(*args):
             return subprocess.run(["git", "-c", "user.name=Tester", "-c", "user.email=t@example.org",
                                    "-c", "commit.gpgsign=false", *args], cwd=source, check=True,
-                                  capture_output=True).stdout.decode().strip()
+                                  capture_output=True, timeout=60).stdout.decode().strip()
 
         git("init", "-b", "main")
         for name in ("README.md", "subagents.md", "docs/team/machines.yaml", "tools/example.py",

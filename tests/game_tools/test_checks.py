@@ -74,7 +74,7 @@ class TempRepo(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def git(self, *args: str, input: bytes | None = None) -> str:
-        proc = subprocess.run(["git", "-C", str(self.root), *args], input=input, capture_output=True)
+        proc = subprocess.run(["git", "-C", str(self.root), *args], input=input, capture_output=True, timeout=60)
         if proc.returncode != 0:
             raise AssertionError(proc.stderr.decode())
         return proc.stdout.decode().strip()
@@ -587,7 +587,7 @@ class EnvCheckTest(unittest.TestCase):
     def env_check(self, *args: str) -> tuple[int, dict]:
         if "--manifest" in args and str(FIXTURES) in " ".join(args):
             args = (*args, "--partial-manifest")  # fixtures hold only deterministic tools
-        proc = subprocess.run([sys.executable, str(TOOLS / "env-check.py"), *args], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, str(TOOLS / "env-check.py"), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         return proc.returncode, json.loads(proc.stdout)
 
     def repo_manifest_with(self, change) -> tuple[int, dict]:
@@ -701,7 +701,7 @@ class RunnerTest(TempRepo):
                       "sim_boundary.find_dotnet = lambda: None; sys.exit(check.main())")
             command = [sys.executable, "-c", script, str(TOOLS)]
         proc = subprocess.run([*command, "--repo", str(self.root),
-                               "--report", str(report), *args], capture_output=True, text=True)
+                               "--report", str(report), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         return proc.returncode, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
 
     def test_report_schema_2_records_git_and_partial(self):
@@ -778,7 +778,7 @@ sys.exit(check.main(sys.argv[2:]))
 """
         reports = self.root / "Reports"
         with subprocess.Popen([sys.executable, "-B", "-c", owner_code, str(TOOLS), *cmd[3:]],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as owner:
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace") as owner:
             try:
                 deadline = time.monotonic() + 10
                 while not (reports / "ready").exists():
@@ -788,7 +788,7 @@ sys.exit(check.main(sys.argv[2:]))
                         self.fail("lock owner did not reach its check")
                     time.sleep(0.01)
 
-                contender = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+                contender = subprocess.run(cmd, capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace")
                 self.assertEqual(contender.returncode, 2, contender.stdout + contender.stderr)
                 self.assertIn("another check is running in this worktree", contender.stderr)
                 self.assertEqual(len(list((reports / "runs").iterdir())), 1)
@@ -798,7 +798,7 @@ sys.exit(check.main(sys.argv[2:]))
                 owner.wait(timeout=10)
 
         self.assertTrue((reports / "check.lock").is_file())
-        retry = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        retry = subprocess.run(cmd, capture_output=True, text=True, timeout=10, encoding="utf-8", errors="replace")
         self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
         self.assertTrue(json.loads((reports / "check.json").read_text(encoding="utf-8"))["ok"])
 
@@ -833,7 +833,7 @@ sys.exit(check.main(sys.argv[2:]))
         self.write("sim/Sim.Core/\U0001f437.cs", "using UnityEngine;\n")
         env = dict(os.environ, PYTHONIOENCODING="cp1251")
         proc = subprocess.run([sys.executable, str(TOOLS / "check.py"), "--repo", str(self.root),
-                               "--only", "sim-boundary"], capture_output=True, env=env)
+                               "--only", "sim-boundary"], capture_output=True, env=env, timeout=60)
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn(b"UnityEngine", proc.stdout)
         report = json.loads((self.root / "Reports" / "check.json").read_text(encoding="utf-8"))
@@ -892,6 +892,7 @@ sys.exit(check.main())
             [sys.executable, "-B", "-c", script, str(TOOLS), str(int(fail_dotnet)),
              "--repo", str(self.root), f"--changed-since={base}", *args],
             capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(proc.returncode, int(fail_dotnet), proc.stdout + proc.stderr)
         report = json.loads((self.root / "Reports" / "check.json").read_text(encoding="utf-8"))
@@ -998,6 +999,7 @@ sys.exit(check.main())
             [sys.executable, "-B", str(TOOLS / "check.py"), "--repo", str(self.root),
              "--changed-since", "main", "--only", "case-collisions"],
             capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("not allowed with argument", proc.stderr)
@@ -1013,7 +1015,7 @@ class WrapperTest(unittest.TestCase):
                 fake.chmod(0o755)
             env = dict(os.environ, PATH=f"{tmp}:/usr/bin:/bin")
             for wrapper in ("check", "env-check", "lfs-usage"):
-                proc = subprocess.run([str(TOOLS / wrapper), "--help"], env=env, capture_output=True, text=True)
+                proc = subprocess.run([str(TOOLS / wrapper), "--help"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                 self.assertEqual(proc.returncode, 127, wrapper)
                 self.assertIn("Python 3.12+ required", proc.stderr)
 

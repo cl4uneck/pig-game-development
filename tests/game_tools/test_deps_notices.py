@@ -56,6 +56,7 @@ class DepsNoticesTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-B", str(CLI), *map(str, args)], cwd=self.root,
             env={**os.environ, "PYTHONIOENCODING": "cp1251"}, capture_output=True, check=False,
+            timeout=60,
         )
 
     def run_check(self, *args):

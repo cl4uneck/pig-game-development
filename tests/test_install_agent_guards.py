@@ -130,11 +130,11 @@ class InstallAgentGuardsTest(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, str(self.dev / "tools/install-agent-guards.py"),
                                *args], env=self.env, capture_output=True, text=True,
-                              encoding="utf-8")
+                              encoding="utf-8", timeout=60)
 
     def hooks_path(self, repo):
         return subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath"], env=self.env,
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
     def claude_settings(self):
         return json.loads((self.claude / "settings.json").read_text())
@@ -203,7 +203,7 @@ class InstallAgentGuardsTest(unittest.TestCase):
     def commit_all(self, repo):
         for cmd in (["add", "-A"], ["commit", "-q", "-m", "guards"]):
             subprocess.run(["git", "-C", str(repo), *cmd], env=self.env, check=True,
-                           capture_output=True)
+                           capture_output=True, timeout=60)
 
     def codex_commands(self):
         path = self.tmp / "codex/hooks.json"
@@ -217,10 +217,10 @@ class InstallAgentGuardsTest(unittest.TestCase):
         wt = self.tmp / "work/worktrees/pig-dev-guards-wt"
         wt.parent.mkdir()
         subprocess.run(["git", "-C", str(self.dev), "worktree", "add", "-q", "-b", "task/wt",
-                        str(wt)], env=self.env, check=True)
+                        str(wt)], env=self.env, check=True, timeout=60)
         out = subprocess.run([sys.executable, str(wt / "tools/install-agent-guards.py"),
                               "--repo", str(wt)], env=self.env, capture_output=True, text=True,
-                             encoding="utf-8")
+                             encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         main_hook = (self.dev.resolve() / ".claude/hooks/guard.sh").as_posix()
         self.assertEqual(set(self.codex_commands()), {f'sh "{main_hook}"'})
@@ -232,7 +232,7 @@ class InstallAgentGuardsTest(unittest.TestCase):
         self.assertEqual(len(self.codex_commands()), 2)
         # removing the worktree leaves the registered hook valid
         subprocess.run(["git", "-C", str(self.dev), "worktree", "remove", "--force", str(wt)],
-                       env=self.env, check=True)
+                       env=self.env, check=True, timeout=60)
         self.assertTrue(Path(main_hook).exists())
 
     def test_base_worktree_gets_base_rules_name(self):
@@ -240,7 +240,7 @@ class InstallAgentGuardsTest(unittest.TestCase):
         wt = self.tmp / "work/worktrees/pig-base-guards"
         wt.parent.mkdir(exist_ok=True)
         subprocess.run(["git", "-C", str(self.base), "worktree", "add", "-q", "-b", "task/wt",
-                        str(wt)], env=self.env, check=True)
+                        str(wt)], env=self.env, check=True, timeout=60)
         out = self.run_tool("--repo", str(wt))
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual([p.name for p in (self.tmp / "codex/rules").iterdir()],
@@ -248,11 +248,11 @@ class InstallAgentGuardsTest(unittest.TestCase):
 
     def test_uninstall_restores_everything(self):
         subprocess.run(["git", "-C", str(self.dev), "config", "core.hooksPath", "old-hooks"],
-                       env=self.env, check=True)
+                       env=self.env, check=True, timeout=60)
         self.assertEqual(self.run_tool("--global-claude").returncode, 0)
         self.assertEqual(self.hooks_path(self.dev), ".githooks")
         prev = subprocess.run(["git", "-C", str(self.dev), "config", "pig.prevHooksPath"],
-                              env=self.env, capture_output=True, text=True).stdout.strip()
+                              env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
         self.assertEqual(prev, "old-hooks")
         # a second install must not overwrite the saved value with .githooks
         self.assertEqual(self.run_tool().returncode, 0)
@@ -265,13 +265,13 @@ class InstallAgentGuardsTest(unittest.TestCase):
         self.assertEqual(self.codex_commands(), [])
         self.assertEqual(self.claude_settings()["permissions"]["deny"], ["Bash(rm -rf *)"])
         pig = subprocess.run(["git", "-C", str(self.dev), "config", "--get", "pig.prevHooksPath"],
-                             env=self.env, capture_output=True, text=True)
+                             env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertNotEqual(pig.returncode, 0)
 
     def test_check_fails_when_sibling_not_installed(self):
         self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 0)
         subprocess.run(["git", "-C", str(self.dev), "config", "core.hooksPath", ".githooks"],
-                       env=self.env, check=True)
+                       env=self.env, check=True, timeout=60)
         self.assertEqual(self.run_tool("--check", "--repo", str(self.dev)).returncode, 0)
         out = self.run_tool("--check")
         self.assertEqual(out.returncode, 1)

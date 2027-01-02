@@ -38,7 +38,7 @@ class RuOtherGateTest(unittest.TestCase):
 
     def cli(self, script, *args):
         run = subprocess.run([sys.executable, "-X", "utf8", TOOLS / script, *args],
-                             capture_output=True, encoding="utf-8", cwd=ROOT)
+                             capture_output=True, encoding="utf-8", cwd=ROOT, timeout=60)
         return run.returncode, run.stdout + run.stderr
 
     def check(self):

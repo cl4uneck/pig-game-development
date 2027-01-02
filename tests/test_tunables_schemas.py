@@ -27,6 +27,7 @@ class TunableSchemasTest(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-X", "utf8", "-S", "-B", tool, *map(str, args)],
             cwd=ROOT, capture_output=True, encoding="utf-8", check=False,
+            timeout=60,
         )
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertEqual(result.stderr, "")

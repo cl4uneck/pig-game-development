@@ -72,7 +72,7 @@ class GlbLintTest(unittest.TestCase):
         f.write_bytes(data)
         out = self.dir / (name + ".json")
         p = subprocess.run([sys.executable, "-B", str(LINT), str(f), "--class", cls, "--budgets", str(BUDGETS),
-                            "--palette", str(PALETTE), "--out", str(out)], capture_output=True, text=True)
+                            "--palette", str(PALETTE), "--out", str(out)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         rep = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else json.loads(p.stdout)
         return p.returncode, rep
 
@@ -119,7 +119,7 @@ class GlbLintTest(unittest.TestCase):
 @unittest.skipUnless(shutil.which("git"), "git is missing")
 class GlbLfsTest(unittest.TestCase):
     def attr(self, path):
-        p = subprocess.run(["git", "-C", str(REPO), "check-attr", "filter", "--", path], capture_output=True, text=True)
+        p = subprocess.run(["git", "-C", str(REPO), "check-attr", "filter", "--", path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         return p.stdout.strip().rsplit(": ", 1)[-1]
 
     def test_glb_and_gltf_go_to_lfs_in_any_case(self):

@@ -108,6 +108,7 @@ class ImportUnicodeNfcTest(unittest.TestCase):
                 [sys.executable, "-X", "utf8", str(IMPORT_TOOL),
                  "--content", str(content), "--out", str(out)],
                 cwd=ROOT, capture_output=True, encoding="utf-8",
+                timeout=60,
             )
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             return json.loads(out.read_text(encoding="utf-8"))["records"]

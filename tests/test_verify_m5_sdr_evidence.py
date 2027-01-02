@@ -337,6 +337,7 @@ class CliTests(unittest.TestCase):
             text=True,
             timeout=60,
             stdin=subprocess.DEVNULL,
+            encoding="utf-8", errors="replace",
         )
 
     def test_valid_card_exits_zero(self):

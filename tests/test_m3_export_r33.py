@@ -74,6 +74,7 @@ class ExportR33Tests(unittest.TestCase):
                 [sys.executable, "-B", ROOT / "tools/telemetry/export_session_log.py",
                  raw, "--labels", labels, "--out", clean],
                 capture_output=True, text=True, encoding="utf-8",
+                timeout=60,
             )
             self.assertEqual(export.returncode, 0, export.stdout + export.stderr)
             rows = [json.loads(line) for line in clean.read_text("ascii").splitlines()]
@@ -102,6 +103,7 @@ class ExportR33Tests(unittest.TestCase):
             return subprocess.run(
                 [sys.executable, "-B", ROOT / "tools/recount/m3_r33.py", protocol, "--json"],
                 capture_output=True, text=True, encoding="utf-8",
+                timeout=60,
             )
 
     def test_control_window(self):

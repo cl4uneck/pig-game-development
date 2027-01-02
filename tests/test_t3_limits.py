@@ -116,7 +116,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
                     os.environ["PIG_T3_LIMITS_CONFIG"] = str(self.config({"cache_dir": str(directory)}))
                 result = subprocess.run(
                     [sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
-                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8")
+                     "--json", "--api", "never"], capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 data = json.loads(result.stdout)
                 self.assertEqual(data["cache_dir"], str(directory))
@@ -158,7 +158,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
         (directory / "antigravity.json").write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(ROOT / "tools/t3_limits.py"),
                                  "--cache-dir", str(directory), "--api", "never", *options],
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.stderr, "")
         return result
 
@@ -205,7 +205,7 @@ class CacheDirectoryAndUnavailable(unittest.TestCase):
         path = self.config([])
         result = subprocess.run([sys.executable, "-B", str(ROOT / "tools/t3_limits.py")],
                                 env={**os.environ, "PIG_T3_LIMITS_CONFIG": str(path)},
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 2)
         self.assertIn("T3 limits config must be a JSON object", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -385,22 +385,30 @@ class Fallback(unittest.TestCase):
     def test_concurrent_runs_make_one_request(self):
         write_t3_cache(self.dir, NOW - timedelta(minutes=45))
         calls, barrier = [], threading.Barrier(2)
+        lock, release = threading.Lock(), threading.Event()
 
         def fake_fetch(token, version, timeout=10.0):
-            calls.append(1)
-            time.sleep(0.3)  # the other thread arrives while this request is in flight
+            with lock:
+                calls.append(1)
+                if len(calls) >= 2:
+                    release.set()
+            release.wait(timeout=5)  # hold the lock until the other thread arrives and finishes
             return API_ANSWER
 
         def worker():
-            barrier.wait()
-            t3.api_usage_limits(self.dir, 300)
+            try:
+                barrier.wait(timeout=5)
+                t3.api_usage_limits(self.dir, 300)
+            finally:
+                release.set()
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", side_effect=fake_fetch):
             threads = [threading.Thread(target=worker) for _ in range(2)]
             for th in threads:
                 th.start()
             for th in threads:
-                th.join()
+                th.join(timeout=10)
+                self.assertFalse(th.is_alive(), "worker thread did not exit in time")
         self.assertEqual(len(calls), 1)
 
     def test_lock_held_means_no_request(self):
@@ -572,6 +580,7 @@ class TestT3Limits(unittest.TestCase):
                  "--api", "never", *args],  # T3 cache only: no Keychain, no network
                 capture_output=True, text=True, encoding="utf-8",
                 env={**os.environ, "PIG_CLAUDE_USAGE_CACHE": str(Path(directory) / "api.json")},
+                timeout=60,
             )
         self.assertEqual(result.stderr, "")
         return result.returncode, json.loads(result.stdout)
@@ -1060,7 +1069,8 @@ for _ in range(2):
         break
 """
         proc = subprocess.Popen([sys.executable, "-B", "-c", worker, str(SCRIPT), str(ready)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
         try:
             deadline = time.monotonic() + 10
             while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
@@ -1072,7 +1082,7 @@ for _ in range(2):
             old = time.time() - 3600
             os.utime(lock, (old, old))
             result = subprocess.run([sys.executable, "-B", "-c", legacy, str(lock)],
-                                    capture_output=True, text=True, timeout=10)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "", result.stderr)
             self.assertTrue(lock.exists())
@@ -1083,7 +1093,11 @@ for _ in range(2):
         finally:
             if proc.poll() is None:
                 proc.kill()
-            proc.communicate(timeout=10)
+                proc.wait(timeout=10)
+            try:
+                proc.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, ValueError):
+                proc.wait(timeout=10)
         with mock.patch.object(t3, "read_oauth_token", return_value="tok"), \
                 mock.patch.object(t3, "fetch_usage", return_value=API_ANSWER) as fetch:
             self.assertIsNotNone(t3.api_usage_limits(self.dir))
@@ -1154,7 +1168,7 @@ for _ in range(2):
                 self.assertIn("--api-min-interval", err.getvalue())
                 fetch.assert_not_called()
         result = subprocess.run([sys.executable, "-B", str(SCRIPT), "--api-min-interval", "0", "--api", "never"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         self.assertEqual(result.returncode, 2)
 
     def test_library_call_cannot_lower_the_interval(self):
@@ -1214,7 +1228,7 @@ for _ in range(2):
                 result = subprocess.run(
                     [sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir), "--json",
                      "--api", "never", "--session-threshold", "20"],
-                    capture_output=True, text=True, encoding="utf-8")
+                    capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertEqual(result.stderr, "")
                 self.assertEqual(result.returncode, 20)
                 self.assertEqual(json.loads(result.stdout)["providers"][0]["windows"], [])
@@ -1226,7 +1240,7 @@ for _ in range(2):
                 "windows": [{"id": {"a": 1}, "label": ["l"], "kind": 3, "usedPercent": 10, "resetsAt": 7}]}}))
         result = subprocess.run([sys.executable, "-B", "-X", "utf8", str(SCRIPT), "--cache-dir", str(self.dir),
                                  "--api", "never", "--threshold", "5"],
-                                capture_output=True, text=True, encoding="utf-8")
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.returncode, 0)
 

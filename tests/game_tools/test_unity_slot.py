@@ -59,6 +59,7 @@ printf '%s\\n' "${0##*/}" "$@"
                     [shell, "-c", 'PATH=.; export PATH; exec /bin/sh "$@"', "test-unity-slot",
                      TOOL.with_name("unity-slot").as_posix(), "--json", "status"],
                     cwd=bin_dir, capture_output=True, text=True, timeout=10,
+                    encoding="utf-8", errors="replace",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 interpreter, module, *args = result.stdout.splitlines()
@@ -97,7 +98,7 @@ class UnitySlotTests(unittest.TestCase):
                 "--slots", "2", "--json", "--unity-status-cmd", json.dumps(self.probe), *args]
 
     def call(self, *args, code=0, stream="stdout"):
-        result = subprocess.run(self.cli(*args), capture_output=True, text=True, timeout=15)
+        result = subprocess.run(self.cli(*args), capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace")
         self.assertEqual(result.returncode, code, (result.stdout, result.stderr))
         events = [json.loads(line) for line in getattr(result, stream).splitlines()]
         return events[0] if len(events) == 1 else events
@@ -108,7 +109,7 @@ class UnitySlotTests(unittest.TestCase):
     def wait_for_slot(self, *options):
         process = subprocess.Popen(self.cli("acquire", "--pid", str(os.getpid()), "--timeout", "15",
                                            *options), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True)
+                                   text=True, encoding="utf-8", errors="replace")
         self.addCleanup(self.stop, process)
         return process
 
@@ -295,6 +296,7 @@ class UnitySlotTests(unittest.TestCase):
              "print('locked', flush=True); sys.stdin.read()",
              str(TOOL.parent), str(self.state)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace",
         )
         self.addCleanup(self.stop, owner)
         # The child blocks on stdin after taking the OS lock. A separate read
@@ -313,7 +315,7 @@ class UnitySlotTests(unittest.TestCase):
     def test_run_preserves_exit_code_and_releases_on_failure(self):
         result = subprocess.run(self.cli("run", "--", sys.executable, "-B", "-c",
                                          "print('child output'); raise SystemExit(23)"),
-                                capture_output=True, text=True, timeout=15)
+                                capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace")
         self.assertEqual(result.returncode, 23, result.stderr)
         self.assertEqual(result.stdout.strip(), "child output")
         acquired, released = map(json.loads, result.stderr.splitlines())
@@ -404,6 +406,7 @@ class UnitySlotTests(unittest.TestCase):
             result = subprocess.run(
                 self.cli(*args), user=uid, group=uid, extra_groups=[shared_group], umask=0o077,
                 capture_output=True, text=True, timeout=15,
+                encoding="utf-8", errors="replace",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)

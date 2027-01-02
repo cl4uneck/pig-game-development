@@ -40,6 +40,7 @@ class DeathExportTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-B", str(CLI), *args, "--labels", self.labels],
             cwd=self.root, capture_output=True, text=True, timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return json.loads(result.stdout)

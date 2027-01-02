@@ -31,7 +31,7 @@ class StoreTests(unittest.TestCase):
     def git(self, *args, data=None):
         return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                                "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                              input=data, cwd=self.repo, capture_output=True, check=True).stdout.decode().strip()
+                              input=data, cwd=self.repo, capture_output=True, check=True, timeout=60).stdout.decode().strip()
 
     def orphan(self, *items):
         self.git("read-tree", "--empty")

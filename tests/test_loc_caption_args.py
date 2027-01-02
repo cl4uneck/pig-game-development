@@ -41,6 +41,7 @@ class CutsceneCaptionArgsTest(unittest.TestCase):
             cwd=ROOT,
             capture_output=True,
             encoding="utf-8",
+            timeout=60,
         )
         self.assertEqual(run.returncode, expected_exit, run.stdout + run.stderr)
         return json.loads(run.stdout)

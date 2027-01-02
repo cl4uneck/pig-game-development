@@ -28,6 +28,7 @@ class CyclePoolMatrixTests(unittest.TestCase):
                         "--include-runs", "--format", "json",
                     ],
                     cwd=REPO, capture_output=True, text=True, timeout=30,
+                    encoding="utf-8", errors="replace",
                 )
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 report = json.loads(proc.stdout)

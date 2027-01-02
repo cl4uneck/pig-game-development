@@ -448,6 +448,7 @@ class BalanceCorpusCLITests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=15,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(help_res.returncode, 0)
         self.assertIn("--plan-manifest", help_res.stdout)
@@ -464,6 +465,7 @@ class BalanceCorpusCLITests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=15,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(plan_res.returncode, 0, plan_res.stderr)
         parsed = json.loads(plan_res.stdout)
@@ -483,6 +485,7 @@ class BalanceCorpusCLITests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=15,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(summary_res.returncode, 0, summary_res.stderr)
         self.assertIn("1166", summary_res.stdout)
@@ -510,6 +513,7 @@ class BalanceCorpusCLITests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=15,
+                encoding="utf-8", errors="replace",
             )
             self.assertEqual(an_res.returncode, 0, an_res.stderr)
             an_json = json.loads(an_res.stdout)

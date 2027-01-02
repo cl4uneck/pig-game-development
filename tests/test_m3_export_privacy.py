@@ -53,7 +53,7 @@ class NestedPrivacyTests(unittest.TestCase):
         self.source.write_text("".join(json.dumps(row) + "\n" for row in events), encoding="utf-8")
 
     def run_cli(self, expected, *args):
-        result = subprocess.run([sys.executable, "-B", *args], capture_output=True)
+        result = subprocess.run([sys.executable, "-B", *args], capture_output=True, timeout=60)
         for stream in (result.stdout, result.stderr):
             self.assertFalse(STEAM_ID.encode() in stream, "CLI disclosed the synthetic identifier")
         self.assertEqual(result.returncode, expected)

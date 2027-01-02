@@ -391,10 +391,10 @@ class RoutingTests(unittest.TestCase):
             cmd = [sys.executable, str(ROOT / 'tools/t3_route.py'), *paths,
                    '--task', 'standalone_runner', '--expected-seconds', '60',
                    '--now', self.now.isoformat()]
-            run = subprocess.run(cmd, capture_output=True, text=True)
+            run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(json.loads(run.stdout)['candidate'], 'qoder-efficient')
-            run = subprocess.run(cmd + ['--prefer', 'missing'], capture_output=True, text=True)
+            run = subprocess.run(cmd + ['--prefer', 'missing'], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(run.returncode, 2)
             self.assertFalse(json.loads(run.stdout)['ok'])
 

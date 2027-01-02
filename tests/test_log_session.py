@@ -16,7 +16,7 @@ import log_session  # noqa: E402
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True, encoding="utf-8", errors="replace", timeout=60).stdout.strip()
 
 
 class TestCompactLog(unittest.TestCase):
@@ -93,9 +93,9 @@ class TestInitWorktree(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_logwt_")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         bare = self.tmp / "remote.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True, timeout=60)
         self.clone = self.tmp / "clone"
-        subprocess.run(["git", "clone", "-q", str(bare), str(self.clone)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", "-q", str(bare), str(self.clone)], check=True, capture_output=True, timeout=60)
         git(self.clone, "config", "user.email", "t@t")
         git(self.clone, "config", "user.name", "t")
         git(self.clone, "checkout", "-q", "-B", "main")

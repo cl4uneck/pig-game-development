@@ -20,8 +20,6 @@ GUARD = REPO / ".claude/hooks/guard_bash.py"
 _spec = importlib.util.spec_from_file_location("guard_bash_cr3", GUARD)
 guard_bash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(guard_bash)
-os.environ.pop("PIG_GUARD_MAINTENANCE", None)
-os.environ["PIG_GUARD_FORCE"] = "1"
 
 API = "repos/cl4uneck/pig-game-development"
 
@@ -172,6 +170,10 @@ ALLOWED = [
 class GuardCr3Test(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        env_patch = mock.patch.dict(os.environ, {"PIG_GUARD_FORCE": "1"})
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
+        os.environ.pop("PIG_GUARD_MAINTENANCE", None)
         cls.tmp = tempfile.mkdtemp()
         cls.repo = Path(cls.tmp) / "repo"
         cls.repo.mkdir()
@@ -179,7 +181,7 @@ class GuardCr3Test(unittest.TestCase):
                    GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.invalid",
                    GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.invalid")
         run = lambda *a: subprocess.run(["git", *a], cwd=cls.repo, env=env, check=True,  # noqa: E731
-                                        capture_output=True, encoding="utf-8")
+                                        capture_output=True, encoding="utf-8", timeout=60)
         run("init", "-q", "-b", "task/1")
         (cls.repo / "README.md").write_text("x\n", encoding="utf-8")
         (cls.repo / "tools").mkdir()
@@ -425,11 +427,8 @@ class GuardCr3Test(unittest.TestCase):
         self.assertEqual(self.reasons("make -C mk -f missing.mk test"), [])
 
     def test_maintenance_still_allows_guard_file_restore(self):
-        os.environ["PIG_GUARD_MAINTENANCE"] = "1"
-        try:
+        with mock.patch.dict(os.environ, {"PIG_GUARD_MAINTENANCE": "1"}):
             self.assertEqual(self.reasons("git checkout origin/main -- .claude/settings.json"), [])
-        finally:
-            os.environ.pop("PIG_GUARD_MAINTENANCE", None)
 
     def test_hook_exit_code_for_flow_help_is_zero(self):
         # the whole hook protocol, not just evaluate(): tools of the repository run with code 0
@@ -437,7 +436,7 @@ class GuardCr3Test(unittest.TestCase):
         payload = json.dumps({"tool_name": "Bash", "cwd": str(self.repo),
                               "tool_input": {"command": "python3 tools/flow.py --help"}})
         out = subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
-                             capture_output=True, encoding="utf-8")
+                             capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
 
 

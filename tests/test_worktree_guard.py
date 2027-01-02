@@ -22,12 +22,12 @@ class TestWorktreeGuard(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pig_test_wt_"))
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
-        subprocess.run(["git", "init", "-b", "main"], cwd=self.repo, check=True, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.repo, check=True)
-        subprocess.run(["git", "config", "user.name", "Test User"], cwd=self.repo, check=True)
+        subprocess.run(["git", "init", "-b", "main"], cwd=self.repo, check=True, capture_output=True, timeout=60)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=self.repo, check=True, timeout=60)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=self.repo, check=True, timeout=60)
         (self.repo / "README.md").write_text("# init\n", encoding="utf-8")
-        subprocess.run(["git", "add", "README.md"], cwd=self.repo, check=True)
-        subprocess.run(["git", "commit", "-m", "init"], cwd=self.repo, check=True, capture_output=True)
+        subprocess.run(["git", "add", "README.md"], cwd=self.repo, check=True, timeout=60)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=self.repo, check=True, capture_output=True, timeout=60)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -45,6 +45,7 @@ class TestWorktreeGuard(unittest.TestCase):
             cwd=self.repo,
             check=True,
             capture_output=True,
+            timeout=60,
         )
         wt_info = wg.inspect_checkout(wt_dir)
         self.assertTrue(wt_info["is_linked_worktree"])
@@ -208,6 +209,7 @@ class TestSystemPythonOnMacOS(unittest.TestCase):
             [self.system_python, str(ROOT / "tools" / "parallel_test_runner.py"),
              "--only", "test_worktree_guard"],
             cwd=str(ROOT), env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60,
         )
         return proc, time.monotonic() - start
 

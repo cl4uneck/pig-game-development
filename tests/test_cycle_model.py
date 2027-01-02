@@ -413,6 +413,7 @@ class CycleModelCliTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("--seeds", proc.stdout)
@@ -453,6 +454,7 @@ class CycleModelCliTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=60,
+                encoding="utf-8", errors="replace",
             )
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
             self.assertTrue(out_path.is_file())

@@ -32,7 +32,7 @@ class ImportTest(unittest.TestCase):
 
     def command(self, expected, *args):
         run = subprocess.run([sys.executable, "-X", "utf8", *args], capture_output=True,
-                             encoding="utf-8", cwd=ROOT)
+                             encoding="utf-8", cwd=ROOT, timeout=60)
         self.assertEqual(expected, run.returncode, run.stdout + run.stderr)
         return run.stdout
 

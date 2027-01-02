@@ -245,7 +245,7 @@ class CliTests(unittest.TestCase):
             return subprocess.run(
                 [sys.executable, str(ROOT / 'tools/verify_m4_route_coverage.py'), path, *extra],
                 capture_output=True, text=True, timeout=60, cwd=ROOT,
-                stdin=subprocess.DEVNULL)
+                stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         finally:
             Path(path).unlink(missing_ok=True)
 
@@ -272,7 +272,7 @@ class CliTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(ROOT / 'tools/verify_m4_route_coverage.py'), '/nonexistent/report.json'],
             capture_output=True, text=True, timeout=60, cwd=ROOT,
-            stdin=subprocess.DEVNULL)
+            stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 2)
 
     def test_cli_stdin(self):
@@ -280,7 +280,7 @@ class CliTests(unittest.TestCase):
         report['coverage'] = []
         proc = subprocess.run(
             [sys.executable, str(ROOT / 'tools/verify_m4_route_coverage.py'), '-'],
-            input=json.dumps(report), capture_output=True, text=True, timeout=60, cwd=ROOT)
+            input=json.dumps(report), capture_output=True, text=True, timeout=60, cwd=ROOT, encoding="utf-8", errors="replace")
         self.assertNotEqual(proc.returncode, 0)
 
     def test_cli_broken_json_exit_two(self):
@@ -291,7 +291,7 @@ class CliTests(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, str(ROOT / 'tools/verify_m4_route_coverage.py'), path],
                 capture_output=True, text=True, timeout=60, cwd=ROOT,
-                stdin=subprocess.DEVNULL)
+                stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
             self.assertEqual(proc.returncode, 2)
         finally:
             Path(path).unlink(missing_ok=True)

@@ -144,7 +144,7 @@ class GuardReviewFixesTest(unittest.TestCase):
         env = git_env(self.tmp)
         repo = make_repo(self.tmp, "trusted", "task/1", "/nonexistent", env)
         run = lambda *a: subprocess.run(["git", *a], cwd=repo, env=env, check=True,  # noqa: E731
-                                        capture_output=True, encoding="utf-8")
+                                        capture_output=True, encoding="utf-8", timeout=60)
         (repo / "tools").mkdir()
         (repo / ".agents/skills/s/scripts").mkdir(parents=True)
         for rel in ("tools/whoami.py", "tools/flow.py", ".agents/skills/s/scripts/w.py"):
@@ -172,7 +172,7 @@ class GuardReviewFixesTest(unittest.TestCase):
         env.pop("PIG_GUARD_FORCE", None)
         env.update(env_extra or {})
         return subprocess.run([sys.executable, str(GUARD)], input=payload, env=env,
-                              capture_output=True, encoding="utf-8", cwd=cwd)
+                              capture_output=True, encoding="utf-8", cwd=cwd, timeout=60)
 
     def payload(self, cwd, command):
         return json.dumps({"tool_name": "Bash", "cwd": str(cwd), "tool_input": {"command": command}})
@@ -202,7 +202,7 @@ class GuardReviewFixesTest(unittest.TestCase):
         main = make_repo(self.tmp, "wt-main", "main", "git@github.com:cl4uneck/pig-game-base.git", env)
         wt = Path(self.tmp) / "wt-linked"
         subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "-b", "task/9", str(wt)],
-                       env=env, check=True)
+                       env=env, check=True, timeout=60)
         self.assertEqual(self.run_hook(self.payload(wt, "git push origin HEAD:main"),
                                        wt).returncode, 2)
 

@@ -440,6 +440,7 @@ class CliTests(unittest.TestCase):
             capture_output=True,
             text=True,
             timeout=30,
+            encoding="utf-8", errors="replace",
         )
 
     def test_help_and_subcommands(self):
