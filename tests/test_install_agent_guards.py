@@ -31,6 +31,56 @@ class HookLauncherTest(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_same_second_retired_then_added(self):
+        tool = self.installer
+        with tempfile.TemporaryDirectory() as root, patch.object(tool, "claude_home", return_value=Path(root)), \
+                patch.object(tool.time, "strftime", return_value="fixed"), patch("sys.stdout"):
+            path = Path(root) / "settings.json"
+            original = b'{"permissions":{"deny":["Bash(gh pr merge*)"]}}\r\n'
+            path.write_bytes(original)
+            path.chmod(0o640)
+            mode = path.stat().st_mode
+            tool.drop_retired_deny([])
+            intermediate = path.read_bytes()
+            data, old = tool.read_user_settings(path)
+            self.assertEqual(data["permissions"]["deny"], [])
+            data["permissions"]["deny"].append("new")
+            tool.write_with_backup(path, old, data, [])
+            self.assertCountEqual([p.read_bytes() for p in path.parent.glob("settings.json.bak-*")],
+                                  [original, intermediate])
+            self.assertEqual(path.stat().st_mode, mode)
+
+    def test_atomic_failure_keeps_original_and_cleans_temp(self):
+        tool = self.installer
+        with tempfile.TemporaryDirectory() as root, patch("sys.stdout"):
+            path = Path(root) / "hooks.json"
+            path.write_bytes(b"{}")
+            def fail_replace(src, dst):
+                self.assertEqual(Path(src).parent, path.parent)
+                self.assertEqual(Path(dst), path)
+                self.assertEqual(json.loads(Path(src).read_bytes()), {"new": True})
+                raise OSError("replace failed")
+            with patch.object(tool.os, "replace", side_effect=fail_replace), \
+                    patch.object(tool.os, "fsync", wraps=tool.os.fsync) as sync:
+                with self.assertRaisesRegex(OSError, "replace failed"):
+                    tool.write_with_backup(path, "{}", {"new": True}, [])
+                self.assertTrue(sync.called)
+            self.assertEqual(path.read_bytes(), b"{}")
+            self.assertEqual(set(path.parent.iterdir()) - set(path.parent.glob("hooks.json.bak-*")), {path})
+
+    def test_malformed_fields(self):
+        tool = self.installer
+        with patch.object(tool, "codex_hook_groups", return_value=[{"matcher": "test"}]):
+            for bad in (None, "bad", 123, [1], [], {}):
+                with self.subTest(bad=bad):
+                    self.assertEqual(tool.retired_in({"permissions": bad}), [])
+                    self.assertEqual(tool.retired_in({"permissions": {"deny": bad}}), [])
+                for data in ({"hooks": bad}, {"hooks": {"PreToolUse": bad}}):
+                    for check, expected in ((tool.codex_hooks_present, []),
+                                            (tool.codex_hooks_missing, [{"matcher": "test"}])):
+                        with self.subTest(data=data, check=check.__name__):
+                            self.assertEqual(check(data, REPO), expected)
+
     def test_windows_main_checkout_uses_forward_slashes_in_shell_argv(self):
         main_checkout = PureWindowsPath(r"C:\x y\repo")
         result = subprocess.CompletedProcess([], 0, stdout="", stderr="")
@@ -260,6 +310,47 @@ class InstallAgentGuardsTest(unittest.TestCase):
         self.assertEqual(self.run_tool().returncode, 0)
         self.assertEqual(rules.read_bytes(), (REPO / ".codex/rules/guards.rules").read_bytes())
         self.assertEqual(self.run_tool("--check").returncode, 0)
+
+    def test_invalid_lists_report_errors_without_overwriting(self):
+        settings = self.claude / "settings.json"
+        hooks = self.tmp / "codex/hooks.json"
+        hooks.parent.mkdir()
+        settings.write_bytes(b'{"permissions":{"deny":[{}]}}')
+        hooks.write_bytes(b'{"hooks":{"PreToolUse":123}}')
+        args = ("--global-claude", "--repo", str(self.dev))
+        check = self.run_tool("--check", *args)
+        self.assertEqual(check.returncode, 1)
+        state = json.loads(check.stdout)["repos"][0]
+        for key in ("claude_deny", "codex_hooks"):
+            self.assertTrue(state[key]["error"])
+        self.assertEqual(self.run_tool(*args).returncode, 2)
+        self.assertEqual(settings.read_bytes(), b'{"permissions":{"deny":[{}]}}')
+        self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 2)
+        self.assertEqual(hooks.read_bytes(), b'{"hooks":{"PreToolUse":123}}')
+
+    def test_mixed_deny_list_still_reports_and_blocks_retired_rule(self):
+        settings = self.claude / "settings.json"
+        raw = b'{"permissions":{"deny":["Bash(gh pr merge*)",42]}}'
+        settings.write_bytes(raw)
+        check = self.run_tool("--check", "--repo", str(self.dev))
+        self.assertEqual(check.returncode, 1, check.stdout)
+        self.assertEqual(json.loads(check.stdout)["repos"][0]["claude_deny"]["retired"],
+                         ["Bash(gh pr merge*)"])
+        out = self.run_tool("--repo", str(self.dev))
+        self.assertEqual(out.returncode, 2, out.stdout)
+        self.assertEqual(settings.read_bytes(), raw)
+
+    def test_uninstall_rejects_mixed_codex_hook_list(self):
+        self.assertEqual(self.run_tool("--repo", str(self.dev)).returncode, 0)
+        hooks = self.tmp / "codex/hooks.json"
+        data = json.loads(hooks.read_text())
+        data["hooks"]["PreToolUse"].append(42)
+        hooks.write_text(json.dumps(data))
+        raw = hooks.read_bytes()
+        out = self.run_tool("--uninstall", "--repo", str(self.dev))
+        self.assertEqual(out.returncode, 2, out.stdout)
+        self.assertEqual(hooks.read_bytes(), raw)
+        self.assertEqual(self.hooks_path(self.dev), ".githooks")
 
     def test_broken_user_settings_are_not_clobbered(self):
         (self.claude / "settings.json").write_text("{ not json")

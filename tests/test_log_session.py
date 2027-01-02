@@ -370,5 +370,14 @@ class TestInitWorktree(unittest.TestCase):
                 validate_log(path, json.dumps({**data, key: "synthetic"}).encode())
 
 
+class TestBannedSubagentEffort(unittest.TestCase):
+    def test_orchestrator_role_is_case_insensitive_and_trimmed(self):
+        self.assertIsNone(log_session.is_banned_subagent_effort("max", role="orchestrator"))
+        self.assertIsNone(log_session.is_banned_subagent_effort("max", role="Orchestrator"))
+        self.assertIsNone(log_session.is_banned_subagent_effort("max", role=" ORCHESTRATOR "))
+        self.assertEqual(log_session.is_banned_subagent_effort("max", role="worker"), "max")
+        self.assertEqual(log_session.is_banned_subagent_effort("ULTRA", role=""), "ultra")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -730,6 +730,76 @@ class TestTrackingAndSupervisor(unittest.TestCase):
         self.assertIn("до 6 субагентов на сессию", text)
         self.assertNotIn("до 3 майлстоунов, до 3 тасков", text)
 
+    def test_parallel_tests_null_suites_total_does_not_crash(self) -> None:
+        self._write_session("s1", "alice", [
+            {"task_id": "T-1", "status": "done", "parallel_tests": {"suites_total": None, "suites_passed": None, "used": False}, "runs": []},
+            {"task_id": "T-2", "status": "done", "parallel_tests": {"suites_total": None, "suites_passed": None, "used": True}, "runs": []},
+        ])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        self.assertEqual(summary["parallel_stats"]["tasks_with_tests"], 1)
+        self.assertEqual(summary["parallel_stats"]["parallel_runs"], 1)
+        self.assertEqual(summary["parallel_stats"]["suites_total"], 0)
+        self.assertEqual(summary["parallel_stats"]["suites_passed"], 0)
+
+    def test_dash_date_does_not_overwrite_iso_last_used(self) -> None:
+        d = self.tmp / "logs" / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        for name, date in (("a_iso", "2026-12-31"), ("b_dash", "—"), ("c_old", "2026-12-01")):
+            (d / f"{name}.json").write_text(
+                json.dumps({
+                    "session_id": name,
+                    "date": date,
+                    "contributor": "alice",
+                    "milestone": "M0",
+                    "tasks": [{"task_id": f"T-{name}", "status": "done", "skills_used": ["demo-skill"], "runs": []}],
+                }),
+                encoding="utf-8",
+            )
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        rec = summary["resources"][("skill", "demo-skill")]
+        self.assertEqual(rec["last_used"], "2026-12-31")
+
+    def test_write_updates_swapped_markers_raises_without_modifying_files(self) -> None:
+        readme = self.tmp / "README.md"
+        original_readme = "head\n<!-- STATS:END -->\nmid\n<!-- STATS:START -->\ntail\n"
+        readme.write_text(original_readme, encoding="utf-8")
+        pfile = self.tmp / "logs" / "contributors" / "alice.json"
+        pfile.parent.mkdir(parents=True, exist_ok=True)
+        original_profile = '{"old": true}\n'
+        pfile.write_text(original_profile, encoding="utf-8")
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        summary["profiles"]["alice"] = {"old": False}
+        with self.assertRaises(ValueError):
+            supervisor_sync.write_updates(self.tmp, summary)
+        self.assertEqual(readme.read_text(encoding="utf-8"), original_readme)
+        self.assertEqual(pfile.read_text(encoding="utf-8"), original_profile)
+
+    def test_write_updates_uses_atomic_replace(self) -> None:
+        from unittest.mock import patch
+
+        self._write_session("s1", "alice", [{"task_id": "T-1", "status": "done", "runs": []}])
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        replaced: list[Path] = []
+        real_replace = supervisor_sync.os.replace
+
+        def spy_replace(src, dst):
+            replaced.append(Path(dst).resolve())
+            return real_replace(src, dst)
+
+        with patch.object(supervisor_sync.os, "replace", side_effect=spy_replace):
+            supervisor_sync.write_updates(self.tmp, summary)
+        self.assertIn((self.tmp / "logs" / "contributors" / "alice.json").resolve(), replaced)
+        self.assertIn((self.tmp / "README.md").resolve(), replaced)
+
+    def test_write_updates_preserves_file_mode(self) -> None:
+        self._write_session("s1", "alice", [{"task_id": "T-1", "status": "done", "runs": []}])
+        readme = self.tmp / "README.md"
+        os.chmod(readme, 0o644)
+        before_mode = readme.stat().st_mode & 0o777
+        summary, _ = supervisor_sync.aggregate(self.tmp)
+        supervisor_sync.write_updates(self.tmp, summary)
+        self.assertEqual(oct(readme.stat().st_mode & 0o777), oct(before_mode))
+
 
 if __name__ == "__main__":
     unittest.main()
