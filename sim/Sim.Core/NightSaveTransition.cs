@@ -11,11 +11,14 @@ namespace Sim.Core
         public int Day { get; }
         public DayPhase Phase => DayPhase.Feeding;
         public IReadOnlyList<double> Fatigue { get; }
+        // Delivery identity belongs to this transition only, never to the save format or hash.
+        internal long? LastSleepVoteTick { get; }
 
-        internal NightSave(long attempt, int day, IReadOnlyList<double> fatigue, double recovery)
+        internal NightSave(long attempt, int day, IReadOnlyList<double> fatigue, double recovery, long? sleepVoteTick)
         {
             Attempt = attempt;
             Day = day;
+            LastSleepVoteTick = sleepVoteTick;
             var recovered = new double[fatigue.Count];
             for (int i = 0; i < recovered.Length; i++)
             {
@@ -81,21 +84,29 @@ namespace Sim.Core
 
         /// <summary>
         /// Supply current-day ticks and all participating pigs in stable slot order, including abstainers.
-        /// In coop the caller forwards the current sleep vote. Only a true return requests a write.
+        /// In coop the caller forwards the current sleep vote. OpenedAtTick uses the host's
+        /// increasing run clock, not the current-day clock. Only a true return requests a write.
         /// </summary>
         public bool TrySleep(long elapsedTicks, IReadOnlyList<double> fatigue,
             VoteSnapshot? vote = null, bool wantsSleep = true)
         {
             if (Pending != null || !wantsSleep || !_clock.GetState(elapsedTicks).CanSleep)
                 return false;
-            if (_isCoop && (!vote.HasValue || vote.Value.Status != VoteStatus.Passed ||
-                vote.Value.Proposal.TargetId != SleepVoteTarget || vote.Value.YesCount < 1))
-                return false;
+            // Roster changes can alter a passed vote's counts. Only a successful
+            // CompleteWrite promotes its opening tick from Pending to Confirmed.
+            long? sleepVoteTick = Confirmed?.LastSleepVoteTick;
+            if (vote.HasValue && vote.Value.Status == VoteStatus.Passed &&
+                vote.Value.Proposal.TargetId == SleepVoteTarget && vote.Value.YesCount >= 1)
+            {
+                if (vote.Value.OpenedAtTick <= sleepVoteTick) return false;
+                sleepVoteTick = vote.Value.OpenedAtTick;
+            }
+            else if (_isCoop) return false;
 
             if (fatigue == null) throw new ArgumentNullException(nameof(fatigue));
             if (fatigue.Count == 0) throw new ArgumentException("No participating pigs.", nameof(fatigue));
 
-            Pending = new NightSave(checked(_attempt + 1), checked(Day + 1), fatigue, _recovery);
+            Pending = new NightSave(checked(_attempt + 1), checked(Day + 1), fatigue, _recovery, sleepVoteTick);
             _attempt = Pending.Attempt;
             return true;
         }
