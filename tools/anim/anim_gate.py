@@ -72,7 +72,7 @@ def main():
         t0 = time.time()
         p = subprocess.run(["bash", os.path.join(HERE, "run_all.sh"), out, a.validator, os.path.join(src, "rig.json"),
                             os.path.join(src, "clips.json"), name], env=env, capture_output=True, text=True)
-        if p.stderr:
+        if p.returncode != 0 and p.stderr:
             sys.stderr.write(p.stderr)
         rows = []
         tsv = os.path.join(out, "run-summary.tsv")

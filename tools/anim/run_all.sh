@@ -27,11 +27,15 @@ SUMMARY="$OUT/run-summary.tsv"
 printf "step\texpect\texit\tseconds\tverdict\n" > "$SUMMARY"
 BAD=0
 
-run() {  # run <step> <expect: 0|nonzero|crash> "<outputs, space separated, or ->" <cmd...>
+run() {  # run <step> <expect: 0|nonzero|crash> "<outputs, | separated, or ->" <cmd...>
   local step="$1" expect="$2" outs="$3"; shift 3
   [ "$outs" = "-" ] && outs=""
-  local f
-  for f in $outs; do rm -f "$f"; done
+  local f old_ifs="$IFS"
+  if [ -n "$outs" ]; then
+    IFS='|'; set -f
+    for f in $outs; do rm -f "$f"; done
+    set +f; IFS="$old_ifs"
+  fi
   local t0; t0=$(python3 -c 'import time;print(time.time())')
   if [ "$expect" = crash ]; then
     PG_TEST_RAISE="${step#raise_}" "$@" > "$OUT/logs/$step.log" 2>&1
@@ -41,7 +45,11 @@ run() {  # run <step> <expect: 0|nonzero|crash> "<outputs, space separated, or -
   local rc=$?
   local dt; dt=$(python3 -c "import time;print(round(time.time()-$t0,2))")
   local missing=0 left=0
-  for f in $outs; do if [ -s "$f" ]; then left=1; else missing=1; fi; done
+  if [ -n "$outs" ]; then
+    IFS='|'; set -f
+    for f in $outs; do if [ -s "$f" ]; then left=1; else missing=1; fi; done
+    set +f; IFS="$old_ifs"
+  fi
   local verdict=ok
   case "$expect" in
     0)       if [ $rc -ne 0 ]; then verdict=FAILED; elif [ $missing = 1 ]; then verdict=MISSING_OUTPUT; fi ;;
@@ -61,8 +69,8 @@ if [ -n "${BODY_BREED:-}" ]; then
   CLS="${BODY_CLASS:-pig.$STAGE}"
   KG="${BODY_KG:-}"; [ -z "$KG" ] && [ "$STAGE" = adult ] && KG=60   # 60 kg grower: the size the clips were tuned on
   KG_ARGS=(); [ -n "$KG" ] && KG_ARGS=(--weight-kg "$KG")
-  run gen_body 0 "$OUT/body/$NAME.body.glb $OUT/body/$NAME.landmarks.json" \
-      $B "$ASSETS/gen_pig.py" -- --breed "$BODY_BREED" --stage "$STAGE" "${KG_ARGS[@]}" \
+  run gen_body 0 "$OUT/body/$NAME.body.glb|$OUT/body/$NAME.landmarks.json" \
+      $B "$ASSETS/gen_pig.py" -- --breed "$BODY_BREED" --stage "$STAGE" ${KG_ARGS[@]+"${KG_ARGS[@]}"} \
       --condition "${BODY_CONDITION:-0.5}" --palette "$ASSETS/data/palettes/stage1.json" \
       --out "$OUT/body/$NAME.body.glb" --landmarks-out "$OUT/body/$NAME.landmarks.json"
   run fit_rig 0 "$OUT/body/$NAME.rig.fitted.json" \
@@ -74,20 +82,20 @@ fi
 BR="$OUT/$NAME.build-report.json"
 CK=(--rig "$RIG" --clips "$CLIPS" --thresholds "$TH")
 
-run build 0 "$OUT/$NAME.glb $OUT/$NAME.fbx $OUT/$NAME.blend $BR" \
-    $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$OUT" --name "$NAME" "${BODY_ARGS[@]}"
+run build 0 "$OUT/$NAME.glb|$OUT/$NAME.fbx|$OUT/$NAME.blend|$BR" \
+    $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$OUT" --name "$NAME" ${BODY_ARGS[@]+"${BODY_ARGS[@]}"}
 run gltf_validate 0 - node "$CHECKS/gltf_validate.js" "$OUT/$NAME.glb" "$VALIDATOR"
 if [ ${#BODY_ARGS[@]} -gt 0 ]; then
   run lint_glb 0 "$OUT/$NAME.lint.json" python3 "$CHECKS/glb_lint.py" "$OUT/$NAME.glb" --class "$CLS" --budgets "$ASSETS/data/budgets.json" \
       --palette "$ASSETS/data/palettes/stage1.json" --require-morphs thin,fat --out "$OUT/$NAME.lint.json"
 fi
-run check_glb 0 "$OUT/$NAME.check.glb.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.glb" "${CK[@]}" --build-report "$BR" "${MORPHS[@]}" --out "$OUT/$NAME.check.glb.json"
-run check_fbx 0 "$OUT/$NAME.check.fbx.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.fbx" "${CK[@]}" --build-report "$BR" "${MORPHS[@]}" --out "$OUT/$NAME.check.fbx.json"
-run check_blend 0 "$OUT/$NAME.check.blend.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.blend" "${CK[@]}" "${MORPHS[@]}" --out "$OUT/$NAME.check.blend.json"
-run render 0 "$OUT/render/sheet.png $OUT/render/reel.mp4" $B "$HERE/render_anim.py" -- --asset "$OUT/$NAME.glb" --clips "$CLIPS" --out-dir "$OUT/render"
+run check_glb 0 "$OUT/$NAME.check.glb.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.glb" "${CK[@]}" --build-report "$BR" ${MORPHS[@]+"${MORPHS[@]}"} --out "$OUT/$NAME.check.glb.json"
+run check_fbx 0 "$OUT/$NAME.check.fbx.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.fbx" "${CK[@]}" --build-report "$BR" ${MORPHS[@]+"${MORPHS[@]}"} --out "$OUT/$NAME.check.fbx.json"
+run check_blend 0 "$OUT/$NAME.check.blend.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.blend" "${CK[@]}" ${MORPHS[@]+"${MORPHS[@]}"} --out "$OUT/$NAME.check.blend.json"
+run render 0 "$OUT/render/sheet.png|$OUT/render/reel.mp4" $B "$HERE/render_anim.py" -- --asset "$OUT/$NAME.glb" --clips "$CLIPS" --out-dir "$OUT/render"
 
 # reproducibility: a second build must give a byte-identical GLB (FBX is only recorded: it embeds a timestamp)
-run rebuild 0 "$OUT/rebuild/$NAME.glb" $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$OUT/rebuild" --name "$NAME" "${BODY_ARGS[@]}"
+run rebuild 0 "$OUT/rebuild/$NAME.glb" $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$OUT/rebuild" --name "$NAME" ${BODY_ARGS[@]+"${BODY_ARGS[@]}"}
 run rebuild_same_glb 0 - python3 -c "import hashlib,sys
 h=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()
 a,b=h(sys.argv[1]),h(sys.argv[2])
@@ -99,8 +107,8 @@ rm -rf "$OUT/rebuild"
 if [ "${SKIP_DEFECTS:-0}" != 1 ]; then
   for d in slide loop penetration unweighted bones cross; do
     D="$OUT/defects/$d"; mkdir -p "$D"
-    run "defect_${d}_build" 0 "$D/$NAME.glb $D/$NAME.build-report.json" \
-        $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$D" --name "$NAME" --defect "$d" --no-fbx "${BODY_ARGS[@]}"
+    run "defect_${d}_build" 0 "$D/$NAME.glb|$D/$NAME.build-report.json" \
+        $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$D" --name "$NAME" --defect "$d" --no-fbx ${BODY_ARGS[@]+"${BODY_ARGS[@]}"}
     if [ "$d" = unweighted ]; then
       # the glTF exporter hides unweighted verts: the .blend shows them, and so does the build report on the GLB
       run "defect_${d}_check" nonzero - $B "$HERE/anim_check.py" -- --asset "$D/$NAME.blend" "${CK[@]}" --out "$D/$NAME.check.json"
@@ -115,17 +123,17 @@ if [ "${SKIP_DEFECTS:-0}" != 1 ]; then
   run defect_noreport_check nonzero - $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.glb" "${CK[@]}" --build-report "$D/missing.build-report.json" --out "$D/$NAME.check.json"
   if [ ${#BODY_ARGS[@]} -gt 0 ]; then
     D="$OUT/defects/nomorph"; mkdir -p "$D"
-    run defect_nomorph_build 0 "$D/$NAME.glb $D/$NAME.fbx" \
-        $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$D" --name "$NAME" --defect nomorph "${BODY_ARGS[@]}"
+    run defect_nomorph_build 0 "$D/$NAME.glb|$D/$NAME.fbx" \
+        $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$D" --name "$NAME" --defect nomorph ${BODY_ARGS[@]+"${BODY_ARGS[@]}"}
     run defect_nomorph_lint nonzero - python3 "$CHECKS/glb_lint.py" "$D/$NAME.glb" --class "$CLS" --budgets "$ASSETS/data/budgets.json" \
         --palette "$ASSETS/data/palettes/stage1.json" --require-morphs thin,fat --out "$D/$NAME.lint.json"
-    run defect_nomorph_check_glb nonzero - $B "$HERE/anim_check.py" -- --asset "$D/$NAME.glb" "${CK[@]}" --build-report "$D/$NAME.build-report.json" "${MORPHS[@]}" --out "$D/$NAME.check.glb.json"
-    run defect_nomorph_check_fbx nonzero - $B "$HERE/anim_check.py" -- --asset "$D/$NAME.fbx" "${CK[@]}" --build-report "$D/$NAME.build-report.json" "${MORPHS[@]}" --out "$D/$NAME.check.fbx.json"
+    run defect_nomorph_check_glb nonzero - $B "$HERE/anim_check.py" -- --asset "$D/$NAME.glb" "${CK[@]}" --build-report "$D/$NAME.build-report.json" ${MORPHS[@]+"${MORPHS[@]}"} --out "$D/$NAME.check.glb.json"
+    run defect_nomorph_check_fbx nonzero - $B "$HERE/anim_check.py" -- --asset "$D/$NAME.fbx" "${CK[@]}" --build-report "$D/$NAME.build-report.json" ${MORPHS[@]+"${MORPHS[@]}"} --out "$D/$NAME.check.fbx.json"
     rm -f "$D/$NAME.blend" "$D/$NAME.blend1" "$D/$NAME.glb" "$D/$NAME.fbx"
   fi
   # planted crashes: a Python exception in a Blender step must turn it red (non-zero exit AND no output)
   R="$OUT/raise"; mkdir -p "$R"
-  run raise_build_anim crash "$R/$NAME.glb" $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$R" --name "$NAME" --no-fbx "${BODY_ARGS[@]}"
+  run raise_build_anim crash "$R/$NAME.glb" $B "$HERE/build_anim.py" -- --rig "$RIG" --clips "$CLIPS" --out-dir "$R" --name "$NAME" --no-fbx ${BODY_ARGS[@]+"${BODY_ARGS[@]}"}
   run raise_render_anim crash "$R/render/sheet.png" $B "$HERE/render_anim.py" -- --asset "$OUT/$NAME.glb" --clips "$CLIPS" --out-dir "$R/render" --no-reel --frames 2
   run raise_anim_check crash "$R/$NAME.check.json" $B "$HERE/anim_check.py" -- --asset "$OUT/$NAME.glb" "${CK[@]}" --build-report "$BR" --out "$R/$NAME.check.json"
   rm -rf "$R"
