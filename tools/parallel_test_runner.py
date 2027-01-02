@@ -245,7 +245,11 @@ def select_affected_suites(suites: list[dict], files: list[str], test_dir: Path)
         if path.parent == test_dir and path.suffix == ".py" and stem.startswith("test_"):
             stem = stem.removeprefix("test_")
         elif path.parent == repo_dir / "tools" and path.suffix == ".py":
-            if stem in {"team_data", "review_policy", "session_events", "session_store", "github_reader", "flow", "card_validation"}:
+            if stem in {
+                "team_data", "review_policy", "session_events", "session_store",
+                "github_reader", "flow", "card_validation",
+                "log_session", "parallel_test_runner",
+            }:
                 return suites
         else:
             return suites
@@ -267,12 +271,20 @@ def exclusive_lock(timeout_sec: int):
         import msvcrt
 
         def acquire(lock):
+            lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+
+        def release(lock):
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
     else:
         import fcntl
 
         def acquire(lock):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        def release(lock):
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
     deadline = time.monotonic() + timeout_sec
     # The OS releases the lock when the descriptor closes, including on process exit.
@@ -288,7 +300,13 @@ def exclusive_lock(timeout_sec: int):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Timed out waiting for the shared exclusive-suite lock") from exc
                 time.sleep(0.1)
-        yield
+        try:
+            yield
+        finally:
+            try:
+                release(lock)
+            except OSError:
+                pass
 
 
 def run_one_suite(suite: dict, timeout_sec: int) -> dict:
@@ -333,7 +351,10 @@ def run_one_suite(suite: dict, timeout_sec: int) -> dict:
                     raise ValueError("Invalid unittest count")
                 tests_run = int(count)
         finally:
-            _rmtree_force(temp_dir)
+            try:
+                _rmtree_force(temp_dir)
+            except OSError:
+                pass
         returncode = proc.returncode
         output = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         tail = "\n".join(output.strip().splitlines()[-20:]) if returncode != 0 else ""
