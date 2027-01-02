@@ -29,6 +29,30 @@ namespace Pig.Game.Telemetry.Tests
         }
 
         [UnityTest]
+        public IEnumerator TestSessionStartsOnlyJournalPeersOnEnter()
+        {
+            LoopbackJournalEntry Launch(params string[] args)
+            {
+                using var automatic = LoopbackTestApi.StartFromArguments(args);
+                Assert.That(automatic, Is.Null);
+                var entry = Create(args);
+                Assert.That(entry.Peer, Is.Null);
+                entry.Enter(false);
+                var peer = entry.Peer;
+                Assert.That(peer, Is.Not.Null);
+                entry.Enter(false);
+                Assert.That(entry.Peer, Is.SameAs(peer));
+                return entry;
+            }
+
+            var host = Launch("--role", "host", "--lobby-key", _key, "--test-session", "qa-01");
+            var guest = Launch("--test-session", "qa-01", "--role", "client", "--lobby-key", _key,
+                "--connect", $"127.0.0.1:{host.Peer.Port}");
+            yield return Until(() => guest.Peer.LatestSnapshot != null && guest.Peer.ControllerPeerId != 0);
+            Assert.That(guest.Peer.ControllerPeerId, Is.EqualTo(host.Peer.ControllerPeerId));
+        }
+
+        [UnityTest]
         public IEnumerator PressAndFirstPlayableSnapshotAreSeparateFromHostStartup()
         {
             var host = Host();
