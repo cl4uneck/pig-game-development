@@ -187,7 +187,7 @@ namespace Pig.UI.M3.Tests
             Assert.LessOrEqual(sw.Elapsed.TotalMilliseconds, M3SoundCaptionsController.MaxShowLatencyMs);
             Assert.LessOrEqual(cap.LastShowLatencyMs, M3SoundCaptionsController.MaxShowLatencyMs);
             Assert.AreEqual(M3Direction4.W, cap.CurrentDirection);
-            Assert.AreEqual("[Alarm! Someone spotted you]", tree.Q<Label>("caption-text").text);
+            Assert.AreEqual("[Alarm! Spotted]", tree.Q<Label>("caption-text").text);
             Assert.IsTrue(M3ScreenController.IsVisible(cap.Bar));
             Assert.IsFalse(cap.Post(M3SoundCaptionsController.VoteOpenKey)); // high queues behind active alarm (not lost)
             now += 2.1; cap.Tick();
