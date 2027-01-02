@@ -1,0 +1,720 @@
+{
+  "schema_version": 2,
+  "session_id": "2027-01-02_Serafym-lab_M2_4c9b1f",
+  "date": "2027-01-02",
+  "started_at": "2027-01-02T01:01:39.581392+00:00",
+  "contributor": "Serafym-lab",
+  "milestone": "M2",
+  "branch": "main",
+  "worktree": true,
+  "base_sha": "unknown",
+  "orchestrator_model": "gemini-4-neon",
+  "orchestrator_effort": "high",
+  "tasks": [
+    {
+      "at": "2027-01-02T01:04:00.454476+00:00",
+      "task_id": "FIX-1591",
+      "title": "Verify FIX-1591 PR #1617 state before rework mutation",
+      "summary": "Found PR #1617 (e561cfd1255e005bd2afd52464db093361e5867c) already APPROVED by cl4uneck at 2027-01-02T00:07:42Z with all 4 checks SUCCESS, CLEAN/MERGEABLE, clean unity_gate.json (pass, exit 0, dirty:false, 149/149 editmode, 60/60 playmode, build pass), and verified ADR-020 archive, while Flow FIX-1591 is still in rework (fence 2, sha e561cfd1, reviewer null). Stopped without pushing or mutating Flow to avoid invalidating the approval.",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:0:0",
+          "at": "2027-01-02T01:04:00.454476+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "developer:external",
+          "origin": "external"
+        },
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:04:29.326307+00:00",
+      "task_id": "FIX-1585",
+      "title": "Inspect FIX-1585 rework status vs approved PR #1606",
+      "summary": "PR #1606 @ f5e8fc88 is already APPROVED by cl4uneck with all checks green, verified unity_gate pass (dirty=false, 149/149 EditMode, 60/60 PlayMode, build pass), and ADR-020 archive verified. Blocked on Flow zone scope (only content/loc/actions.json, unity=false while sim/Sim.Core.Tests/BotRosterTests.cs is required) and stale Flow rework state; did not push a new commit to avoid invalidating approval. flow.py checkpoint returned LEASE_EXPIRED (fence=4, expiresAt=0).",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:1:0",
+          "at": "2027-01-02T01:04:29.326307+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:04:39.687209+00:00",
+      "task_id": "M1b-gate-review-207",
+      "title": "Review cl4uneck/pig-game-base#207 (M1b-gate)",
+      "summary": "Independent read-only review on 594e3482: REQUEST_CHANGES (unfulfilled M1b exit criteria H0 30%>25%, stop_gate exit 1, K2 fail without waiver or Refs+Остаток).",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:2:0",
+          "at": "2027-01-02T01:04:39.687209+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:05:37.076678+00:00",
+      "task_id": "FIX-1559-review-1621",
+      "title": "Re-review PR #1621 (FIX-1559)",
+      "summary": "Independent read-only re-review on 59c5d596: REQUEST_CHANGES (code/CI/provenance/bash fixes verified; Closes #1559 without live Blender run or Refs+Remaining work).",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:3:0",
+          "at": "2027-01-02T01:05:37.076678+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:17:54.992979+00:00",
+      "task_id": "FIX-1550",
+      "title": "Align 32-64 char telemetry IDs with pii_scan and add B12 generation_compared (#1550)",
+      "summary": "Merged origin/main (bc4a30c6), passed unity_meta_check, telemetry 74/74, parallel_test_runner --full-gate 92/92 (1576 tests), and unity_gate.py (recompile, editmode 149/149, playmode 61/61, build pass). Pushed branch, opened PR #1624, posted 12-part ADR-020 Unity archive (SHA-256 5120e7eb...56c), and submitted via Flow.",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:4:0",
+          "at": "2027-01-02T01:17:54.992979+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "developer:home",
+          "origin": "external"
+        },
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:18:17.531361+00:00",
+      "task_id": "FIX-1562",
+      "title": "Fix DeathClipProbe, HelloProbeRecipe, SkeletonTests, and SceneReconciler defects (#1562)",
+      "summary": "Fixed all 5 defects strictly inside allowed Flow zones (7e7dfa7e): DeathClipProbe shippedOk + try/finally DestroyImmediate, HelloProbeRecipe shader null-check + in-place update preserving GUID, SkeletonTests t+1 assertion, SceneReconciler using var Dispose. Passed unity_meta_check, parallel_test_runner --full-gate 92/92 (on 30b3a064 prior to System.InvalidOperationException amend), and unity_gate.py (recompile, editmode 149/149, playmode 61/61, build pass, exit 0, dirty:false). Opened PR #1625, posted 12-part ADR-020 archive (SHA-256 c986015f...0181), and submitted in Flow (status: review).",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:5:0",
+          "at": "2027-01-02T01:18:17.531361+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:39:47.465999+00:00",
+      "task_id": "FIX-1586",
+      "title": "Fix in-zone M3 localization defects (#1586)",
+      "summary": "PR #1626 (Refs #1586) @ 8d0765d3: 9 in-zone content/loc CSV fixes + BotRosterTests.LegacyHash + M3FlowTests alarm caption assertion; check_strings --strict pass (0/0), parallel_test_runner 92/92, dotnet 2589/2591 (0 fail), unity_gate pass (editmode 149/149, playmode 61/61, build pass), ADR-020 archive posted (6 parts).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:6:0",
+          "at": "2027-01-02T01:39:47.465999+00:00",
+          "role": "developer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 1260,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "localization",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "developer",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "check_strings",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "unity_proof_privacy",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:40:02.146990+00:00",
+      "task_id": "FIX-1563",
+      "title": "Clean up Peer and defer connect_attempt in LoopbackJournalEntry",
+      "summary": "PR #1627 (Refs #1563), HEAD 2593f27c; unity_gate pass (EditMode 149/149, PlayMode 61/61, build pass), full-gate 92/92, dotnet 2589/2591 (2 skipped).",
+      "status": "done",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:7:0",
+          "at": "2027-01-02T01:40:02.146990+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        },
+        {
+          "name": "unity_gate",
+          "origin": "external"
+        },
+        {
+          "name": "flow",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:42:19.733447+00:00",
+      "task_id": "FIX-1554-review-1620",
+      "title": "Re-review PR #1620 (FIX-1554)",
+      "summary": "Independent read-only re-review on c8c41d50: APPROVE (4/4 CI green, ADR-020 archive SHA-256 and XML verified, privacy clean).",
+      "status": "completed",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:8:0",
+          "at": "2027-01-02T01:42:19.733447+00:00",
+          "role": "pr-reviewer",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "pr-reviewer",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:42:50.107806+00:00",
+      "task_id": "FIX-1570",
+      "title": "[P2][UNITY] Missing toolchain.md packages and TimeManager 50Hz->30Hz",
+      "summary": "Blocked during UPM resolution: Unity Hub not signed in for download.packages.unity.com (com.unity.cinemachine@3.1.8 HTTP auth error, unity open exit 6 OPEN_EDITOR_EXITED_BEFORE_READY). Worktree reverted to clean f76294e6, Flow checkpoint saved and FIX-1570 released (fence 1).",
+      "status": "blocked",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:9:0",
+          "at": "2027-01-02T01:42:50.107806+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "unity",
+          "origin": "external"
+        },
+        {
+          "name": "tools/unity_slot.py",
+          "origin": "external"
+        },
+        {
+          "name": "tools/flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "tools/worktree_guard.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": false,
+        "suites_total": 0,
+        "suites_passed": 0,
+        "fail_fast_disabled": false
+      }
+    },
+    {
+      "at": "2027-01-02T01:47:58.370572+00:00",
+      "task_id": "FIX-1571",
+      "title": "CI workflows hardening (#1571)",
+      "summary": "Merged origin/main f76294e6, verified all 4 hardening criteria and 5 pinned action SHAs, passed full gate 93/93, pushed branch and opened PR #1628",
+      "status": "pr_opened",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:10:0",
+          "at": "2027-01-02T01:47:58.370572+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 93,
+        "suites_passed": 93,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:53:37.519986+00:00",
+      "task_id": "FIX-1556",
+      "title": "Validate LFS pointers in generate_stub and non-dict JSON in lint_deathclip",
+      "summary": "Fixed both tools strictly in Flow zones, proved Red-then-Green, passed full gate (92/92), dotnet test (2589 passed), and local ADR-020 unity_gate (pass, 149 EditMode, 61 PlayMode, StandaloneWindows64 build). Opened PR #1629 (Refs #1556; unit test files out of Flow zones).",
+      "status": "pr_opened",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:11:0",
+          "at": "2027-01-02T01:53:37.519986+00:00",
+          "role": "implementation",
+          "model": "gemini-helium",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [],
+      "subagents_used": [
+        {
+          "name": "implementation",
+          "origin": "external"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "generate_stub.py",
+          "origin": "external"
+        },
+        {
+          "name": "lint_deathclip.py",
+          "origin": "external"
+        },
+        {
+          "name": "parallel_test_runner.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_meta_check.py",
+          "origin": "home"
+        },
+        {
+          "name": "unity_gate.py",
+          "origin": "external"
+        },
+        {
+          "name": "flow.py",
+          "origin": "home"
+        },
+        {
+          "name": "log_session.py",
+          "origin": "home"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    },
+    {
+      "at": "2027-01-02T01:55:42.937897+00:00",
+      "task_id": "FIX-1555",
+      "title": "Проверка происхождения ассетов и версии fit_rig.py",
+      "summary": "Refs #1555, PR #1630, fe6a19e73ff22e6f55750ef45fe7b436676670d8. Побайтовое воспроизведение rig.json, проверена версия скрипта. Проверки provenance, diff, Python 92/92, dotnet 2589 passed и 2 skipped. Остаются 15 версий Codex и по 55 prompt/model_hash. Нужны решение ADR-005 и расширение зоны для валидатора и тестов.",
+      "status": "partial",
+      "runs": [
+        {
+          "run_id": "2027-01-02_Serafym-lab_M2_4c9b1f:12:0",
+          "at": "2027-01-02T01:55:42.937897+00:00",
+          "role": "3d-artist",
+          "model": "codex/gpt-6.3-astra",
+          "effort": "high",
+          "active_time_sec": 0,
+          "tokens": {
+            "input": null,
+            "cached_input": null,
+            "output": null,
+            "accuracy": "n/a"
+          },
+          "estimated_api_cost_usd": null
+        }
+      ],
+      "skills_used": [
+        {
+          "name": "pig-game-project",
+          "origin": "home"
+        },
+        {
+          "name": "flow",
+          "origin": "home"
+        },
+        {
+          "name": "dev-analytics",
+          "origin": "home"
+        },
+        {
+          "name": "parallel-qa-run",
+          "origin": "home"
+        },
+        {
+          "name": "checkpoint-handoff",
+          "origin": "home"
+        }
+      ],
+      "subagents_used": [
+        {
+          "name": "3d-artist",
+          "origin": "home"
+        }
+      ],
+      "tools_used": [
+        {
+          "name": "git",
+          "origin": "external"
+        },
+        {
+          "name": "gh",
+          "origin": "external"
+        },
+        {
+          "name": "blender",
+          "origin": "external"
+        },
+        {
+          "name": "python3",
+          "origin": "external"
+        },
+        {
+          "name": "dotnet",
+          "origin": "external"
+        }
+      ],
+      "parallel_tests": {
+        "used": true,
+        "suites_total": 92,
+        "suites_passed": 92,
+        "fail_fast_disabled": true
+      }
+    }
+  ],
+  "machine": "s-mac",
+  "vendor": "antigravity",
+  "t3": {
+    "status": "collected",
+    "since": "2026-12-22T14:21:45.925448+00:00",
+    "snapshot": {
+      "version": 2,
+      "handle": "Serafym-lab",
+      "machine": "m-d151ac7026d3",
+      "providers": {
+        "Other 1": "enabled",
+        "Antigravity 1": "unknown",
+        "Antigravity 2": "disabled",
+        "Antigravity 3": "disabled",
+        "Antigravity 4": "enabled",
+        "Antigravity 5": "disabled",
+        "Claude 1": "disabled",
+        "Codex 1": "enabled",
+        "Codex 2": "disabled",
+        "Codex 3": "disabled",
+        "Codex 4": "disabled",
+        "Cursor 1": "unknown",
+        "FX 1": "unknown",
+        "Kiro 1": "unknown",
+        "Muse 1": "unknown",
+        "OpenCode 1": "enabled",
+        "Pi 1": "unknown"
+      },
+      "daily_time": [],
+      "diagnostics": {
+        "excluded_before_since_turns": 0,
+        "total_projects": 5,
+        "matched_projects": 0,
+        "matched_by": [],
+        "clamped_outlier_turns": 0
+      },
+      "rates_date": "2027-01-01",
+      "fallback_date": "2026-12-22",
+      "fallback_models": [],
+      "daily": []
+    }
+  },
+  "swarm": {
+    "skill": "flow",
+    "stop_reason": "queue-empty",
+    "limits": {
+      "start_left_pct": null,
+      "end_left_pct": null
+    }
+  },
+  "finished_at": "2027-01-02T01:56:47.865469+00:00"
+}
