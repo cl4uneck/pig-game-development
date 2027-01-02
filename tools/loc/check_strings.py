@@ -22,7 +22,7 @@ A row is a plural row when any *_one/_few/_many/_other column is filled; then en
 ru_many are required (CLDR: ru one/few/many/other, en one/other) and the base en/ru may be empty.
 
 Errors (exit 1):
-  bom, missing_column, bad_key, duplicate_key, missing_en, missing_ru, bad_max_chars, over_max_chars,
+  bom, missing_column, extra_column, bad_key, duplicate_key, missing_en, missing_ru, bad_max_chars, over_max_chars,
   placeholder_mismatch, input_token_mismatch, bad_input_token, unknown_input_action, plural_missing_form,
   plural_count_missing, literal_key_name, bad_status, not_accepted (--require-accepted),
   key_table_mismatch, bad_origin, glossary_forbidden, bad_glossary,
@@ -232,6 +232,9 @@ def check_file(path, rep, seen_keys, actions, ph_len, require_accepted, pseudo_r
     for row in reader:
         line = reader.line_num
         key = (row.get("key") or "").strip()
+        if None in row:
+            rep.add("error", "extra_column", path, line, key, None,
+                    "row has %d extra column(s) without header" % len(row[None]))
         g = lambda c: (row.get(c) or "")  # noqa: E731
         stats["rows"] += 1
         if not KEY_RE.match(key):

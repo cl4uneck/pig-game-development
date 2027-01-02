@@ -52,7 +52,9 @@ def validate_manifest(data) -> list[str]:
         if tool.get("match") not in MATCH_MODES:
             errors.append(f"{where}: 'match' must be one of {sorted(MATCH_MODES)}")
         roles = tool.get("required_for")
-        if not isinstance(roles, list) or not roles or not set(roles) <= ROLES:
+        if (not isinstance(roles, list) or not roles
+                or not all(isinstance(r, str) for r in roles)
+                or not set(roles) <= ROLES):
             errors.append(f"{where}: 'required_for' must be a non-empty subset of {sorted(ROLES)}")
         detect = tool.get("detect")
         if not isinstance(detect, dict) or not isinstance(detect.get("cmd"), list) or not detect["cmd"] \

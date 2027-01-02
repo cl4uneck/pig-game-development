@@ -68,7 +68,10 @@ def load_keys(d):
                                              if fn.endswith(".csv") and fn != "glossary.csv"]
     for fn in files:
         with open(fn, encoding="utf-8-sig", newline="") as fh:
-            for r in csv.DictReader(fh):
+            reader = csv.DictReader(fh)
+            if not reader.fieldnames or "key" not in reader.fieldnames:
+                raise ValueError(f"{fn}: missing 'key' column")
+            for r in reader:
                 keys.add((r.get("key") or "").strip())
     return keys
 
