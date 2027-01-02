@@ -3,6 +3,7 @@
     "snout_push",
     "snout_hold",
     "snout_dig",
+    "bite",
     "interact",
     "sprint",
     "crouch",
