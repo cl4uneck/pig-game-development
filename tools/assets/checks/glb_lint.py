@@ -78,7 +78,8 @@ def accessor(js, binc, idx):
         ifmt, isz = COMP[sp["indices"]["componentType"]]
         idx_list = _read(binc, ib.get("byteOffset", 0) + sp["indices"].get("byteOffset", 0), isz, ifmt, 1, sp["count"])
         vb = js["bufferViews"][sp["values"]["bufferView"]]
-        vals = _read(binc, vb.get("byteOffset", 0) + sp["values"].get("byteOffset", 0), size * n, fmt, n, sp["count"])
+        vals = _read(binc, vb.get("byteOffset", 0) + sp["values"].get("byteOffset", 0), size * n, fmt, n, sp["count"],
+                     a["componentType"], a.get("normalized", False))
         for (i,), v in zip(idx_list, vals):
             out[i] = v
     return out

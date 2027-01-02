@@ -15,6 +15,7 @@ import json
 import math
 import os
 import sys
+import shutil
 import tempfile
 import time
 
@@ -146,118 +147,121 @@ cam = bpy.data.objects.new("Cam", cam_data)
 sc.collection.objects.link(cam)
 sc.camera = cam
 tmp = tempfile.mkdtemp(prefix="pg_sheet_")
-
-
-def look_at(obj, target):
-    d = Vector(target) - obj.location
-    obj.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
-
-
-def render_view(name):
-    R = max(size.length / 2, 0.05)
-    if name == "persp":
-        cam_data.type = "PERSP"
-        cam_data.lens = 50
-        fov = cam_data.angle
-        dist = R / math.sin(fov / 2) * 1.05
-        d = Vector((0.75, -1.0, 0.65)).normalized()
-        cam.location = ctr + d * dist
-        look_at(cam, ctr)
-    else:
-        cam_data.type = "ORTHO"
-        if name == "front":   # model faces -Y in Blender: look from -Y
-            d, extent = Vector((0, -1, 0)), max(size.x, size.z)
-        elif name == "side":  # from the model's right (+X)
-            d, extent = Vector((1, 0, 0)), max(size.y, size.z)
-        else:
-            d, extent = Vector((0, 0, 1)), max(size.x, size.y)
-        cam_data.ortho_scale = extent * 1.18 + 0.02
-        cam.location = ctr + d * (R * 3 + 1)
-        if name == "top":
-            cam.rotation_euler = (0, 0, 0)
-        else:
-            look_at(cam, ctr)
-    cam_data.clip_start = 0.01
-    cam_data.clip_end = R * 10 + 10
-    path = os.path.join(tmp, name + ".png")
-    sc.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    img = bpy.data.images.load(path)
-    px = np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
-    if sc.render.film_transparent:
-        a = px[:, :, 3:4]
-        px[:, :, :3] = px[:, :, :3] * a + np.array([0.93, 0.93, 0.95]) * (1 - a)
-        px[:, :, 3] = 1
-    return px  # bottom-up rows
-
-
-views = A.views.split(",")
-tiles = [render_view(v) for v in views]
-
-# ---------------------------------------------------------------- header text (separate render)
-def render_text(text, w, h):
-    s2 = bpy.data.scenes.new("Header")
-    s2.render.engine = "BLENDER_WORKBENCH"
-    s2.render.resolution_x, s2.render.resolution_y = w, h
-    s2.view_settings.view_transform = "Standard"
-    w2 = bpy.data.worlds.new("W2")
-    w2.color = (1, 1, 1)
-    s2.world = w2
-    s2.display.shading.light = "FLAT"
-    s2.display.shading.color_type = "SINGLE"
-    s2.display.shading.single_color = (0.05, 0.05, 0.05)
-    cu = bpy.data.curves.new("T", "FONT")
-    cu.body = text
-    cu.size = 1.0
-    cu.align_y = "CENTER"
-    to = bpy.data.objects.new("T", cu)
-    s2.collection.objects.link(to)
-    cd = bpy.data.cameras.new("C2")
-    cd.type = "ORTHO"
-    co = bpy.data.objects.new("C2", cd)
-    s2.collection.objects.link(co)
-    s2.camera = co
-    cd.ortho_scale = max(len(text) * 0.62, 1.0)
-    co.location = (cd.ortho_scale / 2 - 0.3, 0, 10)
-    p = os.path.join(tmp, "header.png")
-    s2.render.filepath = p
-    bpy.ops.render.render(write_still=True, scene=s2.name)
-    img = bpy.data.images.load(p)
-    return np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
-
-
-V = A.view_px
-cols = 2 if len(tiles) > 1 else 1
-rows = int(math.ceil(len(tiles) / cols))
-W = V * cols
-HEAD = 48
-STRIP = 40
-canvas = np.ones((HEAD + V * rows + STRIP, W, 4), dtype=np.float32)
-# tiles: top-left origin layout, numpy rows bottom-up -> fill from top
-for i, t in enumerate(tiles):
-    r, c = divmod(i, cols)
-    y0 = STRIP + (rows - 1 - r) * V
-    canvas[y0:y0 + V, c * V:(c + 1) * V] = t
-    canvas[y0:y0 + V, c * V:c * V + 1] = (0.6, 0.6, 0.6, 1)
-    canvas[y0:y0 + 1, c * V:(c + 1) * V] = (0.6, 0.6, 0.6, 1)
-# palette strip: 16 swatches, used = full height, unused = 30%
-sw = W / len(PAL)
-for i, rgb in enumerate(PAL):
-    hgt = STRIP - 6 if i in used else int(STRIP * 0.3)
-    canvas[3:3 + hgt, int(i * sw) + 2:int((i + 1) * sw) - 2, :3] = rgb
-title = A.title or os.path.basename(A.glb[0]).replace(".glb", "")
-text = f"{title}  |  tris {tris}  |  size m {size.x:.2f} x {size.y:.2f} x {size.z:.2f} (W x L x H)  |  {','.join(views)}  |  Blender preview, not URP"
 try:
-    head = render_text(text, W, HEAD)
-    canvas[HEAD * 0 + STRIP + V * rows:, :] = head[:HEAD, :W]
-except Exception as e:  # header is cosmetic; never fail the sheet because of it
-    print("PG_HEADER_SKIPPED", e)
 
-pg_toon.maybe_raise(A.step_name)  # red test only: a crash here must leave no PNG and a non-zero exit
-out = bpy.data.images.new("sheet", W, canvas.shape[0], alpha=False)
-out.pixels[:] = canvas.ravel()
-out.filepath_raw = A.out
-out.file_format = "PNG"
-os.makedirs(os.path.dirname(os.path.abspath(A.out)), exist_ok=True)
-out.save()
-print(f"PG_SHEET_OK out={A.out} tris={tris} used={sorted(used)} seconds={time.time() - t0:.2f}")
+
+    def look_at(obj, target):
+        d = Vector(target) - obj.location
+        obj.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+    def render_view(name):
+        R = max(size.length / 2, 0.05)
+        if name == "persp":
+            cam_data.type = "PERSP"
+            cam_data.lens = 50
+            fov = cam_data.angle
+            dist = R / math.sin(fov / 2) * 1.05
+            d = Vector((0.75, -1.0, 0.65)).normalized()
+            cam.location = ctr + d * dist
+            look_at(cam, ctr)
+        else:
+            cam_data.type = "ORTHO"
+            if name == "front":   # model faces -Y in Blender: look from -Y
+                d, extent = Vector((0, -1, 0)), max(size.x, size.z)
+            elif name == "side":  # from the model's right (+X)
+                d, extent = Vector((1, 0, 0)), max(size.y, size.z)
+            else:
+                d, extent = Vector((0, 0, 1)), max(size.x, size.y)
+            cam_data.ortho_scale = extent * 1.18 + 0.02
+            cam.location = ctr + d * (R * 3 + 1)
+            if name == "top":
+                cam.rotation_euler = (0, 0, 0)
+            else:
+                look_at(cam, ctr)
+        cam_data.clip_start = 0.01
+        cam_data.clip_end = R * 10 + 10
+        path = os.path.join(tmp, name + ".png")
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(path)
+        px = np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
+        if sc.render.film_transparent:
+            a = px[:, :, 3:4]
+            px[:, :, :3] = px[:, :, :3] * a + np.array([0.93, 0.93, 0.95]) * (1 - a)
+            px[:, :, 3] = 1
+        return px  # bottom-up rows
+
+
+    views = A.views.split(",")
+    tiles = [render_view(v) for v in views]
+
+    # ---------------------------------------------------------------- header text (separate render)
+    def render_text(text, w, h):
+        s2 = bpy.data.scenes.new("Header")
+        s2.render.engine = "BLENDER_WORKBENCH"
+        s2.render.resolution_x, s2.render.resolution_y = w, h
+        s2.view_settings.view_transform = "Standard"
+        w2 = bpy.data.worlds.new("W2")
+        w2.color = (1, 1, 1)
+        s2.world = w2
+        s2.display.shading.light = "FLAT"
+        s2.display.shading.color_type = "SINGLE"
+        s2.display.shading.single_color = (0.05, 0.05, 0.05)
+        cu = bpy.data.curves.new("T", "FONT")
+        cu.body = text
+        cu.size = 1.0
+        cu.align_y = "CENTER"
+        to = bpy.data.objects.new("T", cu)
+        s2.collection.objects.link(to)
+        cd = bpy.data.cameras.new("C2")
+        cd.type = "ORTHO"
+        co = bpy.data.objects.new("C2", cd)
+        s2.collection.objects.link(co)
+        s2.camera = co
+        cd.ortho_scale = max(len(text) * 0.62, 1.0)
+        co.location = (cd.ortho_scale / 2 - 0.3, 0, 10)
+        p = os.path.join(tmp, "header.png")
+        s2.render.filepath = p
+        bpy.ops.render.render(write_still=True, scene=s2.name)
+        img = bpy.data.images.load(p)
+        return np.array(img.pixels[:], dtype=np.float32).reshape(img.size[1], img.size[0], 4)
+
+
+    V = A.view_px
+    cols = 2 if len(tiles) > 1 else 1
+    rows = int(math.ceil(len(tiles) / cols))
+    W = V * cols
+    HEAD = 48
+    STRIP = 40
+    canvas = np.ones((HEAD + V * rows + STRIP, W, 4), dtype=np.float32)
+    # tiles: top-left origin layout, numpy rows bottom-up -> fill from top
+    for i, t in enumerate(tiles):
+        r, c = divmod(i, cols)
+        y0 = STRIP + (rows - 1 - r) * V
+        canvas[y0:y0 + V, c * V:(c + 1) * V] = t
+        canvas[y0:y0 + V, c * V:c * V + 1] = (0.6, 0.6, 0.6, 1)
+        canvas[y0:y0 + 1, c * V:(c + 1) * V] = (0.6, 0.6, 0.6, 1)
+    # palette strip: 16 swatches, used = full height, unused = 30%
+    sw = W / len(PAL)
+    for i, rgb in enumerate(PAL):
+        hgt = STRIP - 6 if i in used else int(STRIP * 0.3)
+        canvas[3:3 + hgt, int(i * sw) + 2:int((i + 1) * sw) - 2, :3] = rgb
+    title = A.title or os.path.basename(A.glb[0]).replace(".glb", "")
+    text = f"{title}  |  tris {tris}  |  size m {size.x:.2f} x {size.y:.2f} x {size.z:.2f} (W x L x H)  |  {','.join(views)}  |  Blender preview, not URP"
+    try:
+        head = render_text(text, W, HEAD)
+        canvas[HEAD * 0 + STRIP + V * rows:, :] = head[:HEAD, :W]
+    except Exception as e:  # header is cosmetic; never fail the sheet because of it
+        print("PG_HEADER_SKIPPED", e)
+
+    pg_toon.maybe_raise(A.step_name)  # red test only: a crash here must leave no PNG and a non-zero exit
+    out = bpy.data.images.new("sheet", W, canvas.shape[0], alpha=False)
+    out.pixels[:] = canvas.ravel()
+    out.filepath_raw = A.out
+    out.file_format = "PNG"
+    os.makedirs(os.path.dirname(os.path.abspath(A.out)), exist_ok=True)
+    out.save()
+    print(f"PG_SHEET_OK out={A.out} tris={tris} used={sorted(used)} seconds={time.time() - t0:.2f}")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)

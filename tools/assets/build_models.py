@@ -209,213 +209,215 @@ def main():
             if ln["id"] in only and not a.skip_lineups:
                 only |= set(ln["glb"])
     tmp = tempfile.mkdtemp(prefix="pg_build_")
-    summary = {"started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "blender": BLENDER,
-               "only": sorted(only) if changed_info is None else [], "skip_red": a.skip_red, "skip_lineups": a.skip_lineups,
-               "changed": changed_info, "green": [], "red": [], "lineups": [], "attachments": []}
+    try:
+        summary = {"started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "blender": BLENDER,
+                   "only": sorted(only) if changed_info is None else [], "skip_red": a.skip_red, "skip_lineups": a.skip_lineups,
+                   "changed": changed_info, "green": [], "red": [], "lineups": [], "attachments": []}
 
-    def gen_lint(job, glb, tag):
-        clear(glb)
-        t_start = time.time()
-        rc, so, t_gen = run(blender_cmd(res(job["gen"]), job_args(job["args"], res) + ["--palette", pal, "--out", glb]),
-                            os.path.join(out, "logs", f"{job['id']}.{tag}.gen.log"))
-        if rc == 0 and not fresh(glb, t_start):
-            rc = 97  # exit 0 but no fresh output: treat as a crash
-        return rc, t_gen
+        def gen_lint(job, glb, tag):
+            clear(glb)
+            t_start = time.time()
+            rc, so, t_gen = run(blender_cmd(res(job["gen"]), job_args(job["args"], res) + ["--palette", pal, "--out", glb]),
+                                os.path.join(out, "logs", f"{job['id']}.{tag}.gen.log"))
+            if rc == 0 and not fresh(glb, t_start):
+                rc = 97  # exit 0 but no fresh output: treat as a crash
+            return rc, t_gen
 
-    def sheet_step(glb_args, png, extra, log_name, raise_step=None):
-        clear(png)
-        t_start = time.time()
-        env = dict(os.environ, PG_TEST_RAISE=raise_step) if raise_step else None
-        rc, so, dt = run(blender_cmd(RENDER_SHEET, glb_args + ["--palette", pal, "--out", png] + extra),
-                         os.path.join(out, "logs", log_name), env)
-        if rc == 0 and not fresh(png, t_start):
-            rc = 97
-        return rc, dt
-
-    def lint(job, glb, tag, out_json=None):
-        cmd = [sys.executable, GLB_LINT, glb, "--class", job["class"], "--budgets", bud, "--palette", pal]
-        if out_json:
-            clear(out_json)
-            cmd += ["--out", out_json]
-        t_start = time.time()
-        rc, so, dt = run(cmd, os.path.join(out, "logs", f"{job['id']}.{tag}.lint.log"))
-        report = None
-        if out_json and fresh(out_json, t_start):
-            try:
-                with open(out_json, encoding="utf-8") as f:
-                    report = json.load(f)
-                if not isinstance(report, dict):
-                    report = None
-            except (OSError, ValueError):
-                pass
-        if out_json and report is None and rc == 0:
-            rc = 97  # no fresh, readable lint report
-        return rc, last_json_line(so), dt, report
-
-    def validate(job, glb, tag):
-        rc, so, dt = run(["node", GLTF_VALIDATE, glb, a.validator],
-                         os.path.join(out, "logs", f"{job['id']}.{tag}.validator.log"))
-        return rc, last_json_line(so), dt
-
-    ok_all = True
-    # ------------------------------------------------------------ green
-    for job in J["green"]:
-        if only and job["id"] not in only:
-            continue
-        jid = job["id"]
-        glb = os.path.join(out, "glb", jid + ".glb")
-        rep = {"id": jid, "class": job["class"], "generator": job["gen"], "args": job["args"], "glb": os.path.relpath(glb, out)}
-        rc, rep["gen_seconds"] = gen_lint(job, glb, "green")
-        rep["gen_exit"] = rc
-        if rc != 0 or not os.path.exists(glb):
-            rep["pass"] = False
-            ok_all = False
-            summary["green"].append(rep)
-            print("FAIL gen", jid)
-            continue
-        rep["bytes"] = os.path.getsize(glb)
-        rep["sha256"] = sha256(glb)
-        vrc, vj, rep["validator_seconds"] = validate(job, glb, "green")
-        rep["validator"] = {"exit": vrc, **(vj or {})}
-        lint_json = os.path.join(out, "reports", jid + ".lint.json")
-        lrc, lj, rep["lint_seconds"], full = lint(job, glb, "green", lint_json)
-        full = full or {}
-        rep["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "tris": full.get("tris"), "size_m_xyz": full.get("size_m"),
-                       "palette_max_dE2000": full.get("palette", {}).get("max_dE2000"),
-                       "palette_used": sorted(full.get("palette", {}).get("usage_verts", {}).keys()),
-                       "morph_targets": full.get("morph_targets"), "nodes": full.get("nodes"), "geo_hash": full.get("geo_hash")}
-        sheet = os.path.join(out, "sheets", jid + ".png")
-        src, rep["sheet_seconds"] = sheet_step(["--glb", glb], sheet, ["--engine", "TOON", "--title", jid, "--step-name", "sheet"], f"{jid}.sheet.log")
-        rep["sheet_exit"] = src
-        rep["sheet"] = os.path.relpath(sheet, out) if src == 0 else None
-        # determinism: second build, same geo_hash
-        glb2 = os.path.join(tmp, jid + ".rebuild.glb")
-        grc2, gen_seconds2 = gen_lint(job, glb2, "rebuild")
-        lint_json2 = os.path.join(out, "reports", jid + ".rebuild.lint.json")
-        clear(lint_json2)
-        lrc2, lj2, lint_seconds2, full2 = (lint(job, glb2, "rebuild", lint_json2)
-                                             if grc2 == 0 else (None, None, None, None))
-        hash1, hash2 = full.get("geo_hash"), (full2 or {}).get("geo_hash")
-        valid_hash = lambda h: isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h)
-        rep["determinism"] = {"gen_exit": grc2, "gen_seconds": gen_seconds2,
-                              "lint_exit": lrc2, "lint_seconds": lint_seconds2,
-                              "lint_failed": (lj2 or {}).get("failed"),
-                              "lint_report_fresh": full2 is not None,
-                              "geo_hash": hash2,
-                              "geo_hash_equal": valid_hash(hash1) and valid_hash(hash2) and hash1 == hash2,
-                              "bytes_equal": os.path.exists(glb2) and sha256(glb2) == rep["sha256"]}
-        rep["pass"] = (rc == 0 and vrc == 0 and (vj or {}).get("errors", 1) == 0 and (vj or {}).get("warnings", 1) == 0
-                       and lrc == 0 and src == 0 and grc2 == 0 and lrc2 == 0 and rep["determinism"]["geo_hash_equal"])
-        ok_all &= rep["pass"]
-        with open(os.path.join(out, "reports", jid + ".report.json"), "w", encoding="utf-8") as f:
-            json.dump(rep, f, indent=2, ensure_ascii=False)
-        summary["green"].append({k: rep[k] for k in ("id", "class", "pass", "gen_seconds", "validator_seconds", "lint_seconds", "sheet_seconds", "sheet_exit")}
-                                | {"tris": rep["lint"]["tris"], "size_m_xyz": rep["lint"]["size_m_xyz"],
-                                   "dE2000_max": rep["lint"]["palette_max_dE2000"], "validator": rep["validator"],
-                                   "determinism": rep["determinism"], "lint_failed": rep["lint"]["failed"]})
-        print(("PASS " if rep["pass"] else "FAIL ") + jid, rep["lint"]["tris"], rep["lint"]["size_m_xyz"])
-
-    # ------------------------------------------------------------ contact sheet (DoD asset-3d attachment)
-    if not a.no_contact_sheet:
-        want = changed_info["ids"] if changed_info else None
-        built = [g for g in summary["green"] if g.get("pass") and (want is None or g["id"] in want)]
-        png = os.path.join(out, "contact_sheet.png")
-        if built:
-            args = []
-            for g in built:
-                args += ["--glb", os.path.join(out, "glb", g["id"] + ".glb")]
-            view_px = max(512, min(3072, 320 * len(built)))
-            rc, dt = sheet_step(args, png, ["--lineup", "--views", "front,persp", "--view-px", str(view_px), "--engine", "TOON",
-                                            "--title", "contact sheet: %s %d assets" % ("changed" if want else "all", len(built)),
-                                            "--step-name", "contact_sheet"], "contact_sheet.log")
-            summary["contact_sheet"] = {"png": "contact_sheet.png" if rc == 0 else None, "exit": rc, "seconds": dt,
-                                        "ids": [g["id"] for g in built], "view_px": view_px,
-                                        "px_per_asset_approx": view_px // len(built)}
-            ok_all &= rc == 0
-        else:
+        def sheet_step(glb_args, png, extra, log_name, raise_step=None):
             clear(png)
-        summary["attachments"].append("contact_sheet.png")
-    if changed_info:  # the human looks at the readable per-asset sheets of what changed
-        summary["attachments"] += ["sheets/%s.png" % i for i in changed_info["ids"]]
+            t_start = time.time()
+            env = dict(os.environ, PG_TEST_RAISE=raise_step) if raise_step else None
+            rc, so, dt = run(blender_cmd(RENDER_SHEET, glb_args + ["--palette", pal, "--out", png] + extra),
+                             os.path.join(out, "logs", log_name), env)
+            if rc == 0 and not fresh(png, t_start):
+                rc = 97
+            return rc, dt
 
-    # ------------------------------------------------------------ red
-    if not a.skip_red:
-        for job in J["red"]:
+        def lint(job, glb, tag, out_json=None):
+            cmd = [sys.executable, GLB_LINT, glb, "--class", job["class"], "--budgets", bud, "--palette", pal]
+            if out_json:
+                clear(out_json)
+                cmd += ["--out", out_json]
+            t_start = time.time()
+            rc, so, dt = run(cmd, os.path.join(out, "logs", f"{job['id']}.{tag}.lint.log"))
+            report = None
+            if out_json and fresh(out_json, t_start):
+                try:
+                    with open(out_json, encoding="utf-8") as f:
+                        report = json.load(f)
+                    if not isinstance(report, dict):
+                        report = None
+                except (OSError, ValueError):
+                    pass
+            if out_json and report is None and rc == 0:
+                rc = 97  # no fresh, readable lint report
+            return rc, last_json_line(so), dt, report
+
+        def validate(job, glb, tag):
+            rc, so, dt = run(["node", GLTF_VALIDATE, glb, a.validator],
+                             os.path.join(out, "logs", f"{job['id']}.{tag}.validator.log"))
+            return rc, last_json_line(so), dt
+
+        ok_all = True
+        # ------------------------------------------------------------ green
+        for job in J["green"]:
             if only and job["id"] not in only:
                 continue
             jid = job["id"]
-            glb = os.path.join(out, "red", jid + ".glb")
-            rc, t_gen = gen_lint(job, glb, "red")
-            r = {"id": jid, "expect_rule": job["expect_rule"], "gen_exit": rc}
-            if job["expect_rule"] == "gen_exit":  # the generator raises: the step must fail, no GLB left
-                r["red_ok"] = rc != 0 and not os.path.exists(glb)
-            elif job["expect_rule"] in ("sheet_exit", "lineup_exit", "contact_sheet_exit"):
-                # the render step raises a Python exception late (PG_TEST_RAISE hook, after rendering):
-                # the step must fail AND the stale PNG planted from "an earlier run" must be gone
-                step = job["expect_rule"][:-5]
-                png = os.path.join(out, "red", jid + ".png")
-                with open(png, "wb") as f:
-                    f.write(b"stale sheet from an earlier run")
-                extra = ["--engine", "TOON", "--step-name", step]
-                glbs = ["--glb", glb]
-                if step != "sheet":
-                    extra = ["--lineup", "--views", "front,persp", "--view-px", "256"] + extra
-                    glbs = glbs * 2
-                src, _ = sheet_step(glbs, png, extra, f"{jid}.{step}.log", raise_step=step)
-                r["step"] = step
-                r[job["expect_rule"]] = src
-                r["red_ok"] = rc == 0 and src != 0 and not os.path.exists(png)
-            else:
-                existed = rc == 0 and os.path.exists(glb)
-                r["glb_existed"] = existed
-                if job.get("corrupt") and existed:
-                    data = open(glb, "rb").read()
-                    open(glb, "wb").write(data[: len(data) // 2])  # truncated download / bad LFS pointer
-                vrc, vj, _ = validate(job, glb, "red")
-                lrc, lj, _, _ = lint(job, glb, "red")
-                r["validator"] = {"exit": vrc, **(vj or {})}
-                r["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "error": (lj or {}).get("error")}
-                if job["expect_rule"] == "validator":  # only a real, truncated file counts: a crash is not a catch
-                    r["red_ok"] = existed and vrc != 0 and lrc != 0
-                else:
-                    r["red_ok"] = existed and lrc == 1 and job["expect_rule"] in ((lj or {}).get("failed") or [])
-            ok_all &= r["red_ok"]
-            if os.path.exists(glb):
-                os.remove(glb)  # keep evidence small: the log and this JSON are the proof
-            summary["red"].append(r)
-            print(("RED_OK " if r["red_ok"] else "RED_MISSED ") + jid, (r.get("lint") or {}).get("failed"),
-                  (r.get("validator") or {}).get("exit"), "gen_exit", r["gen_exit"], r.get("step", ""), r.get(job["expect_rule"]) if job["expect_rule"].endswith("_exit") else "")
-
-    # ------------------------------------------------------------ lineups
-    if not a.skip_lineups:
-        for ln in J["lineups"]:
-            if only and ln["id"] not in only:
-                continue
-            args = []
-            for g in ln["glb"]:
-                args += ["--glb", os.path.join(out, "glb", g + ".glb")]
-            png = os.path.join(out, "lineups", ln["id"] + ".png")
-            missing_glb = [g for g in ln["glb"] if not os.path.isfile(os.path.join(out, "glb", g + ".glb"))]
-            if missing_glb:
-                clear(png)
-                summary["lineups"].append({"id": ln["id"], "png": None, "exit": 98, "missing_glb": missing_glb})
+            glb = os.path.join(out, "glb", jid + ".glb")
+            rep = {"id": jid, "class": job["class"], "generator": job["gen"], "args": job["args"], "glb": os.path.relpath(glb, out)}
+            rc, rep["gen_seconds"] = gen_lint(job, glb, "green")
+            rep["gen_exit"] = rc
+            if rc != 0 or not os.path.exists(glb):
+                rep["pass"] = False
                 ok_all = False
-                print("FAIL lineup", ln["id"], "missing GLB", missing_glb)
+                summary["green"].append(rep)
+                print("FAIL gen", jid)
                 continue
-            rc, dt = sheet_step(args, png, ["--lineup", "--views", ln["views"], "--view-px", "640", "--engine", "TOON",
-                                            "--title", ln["title"], "--step-name", "lineup"], f"{ln['id']}.lineup.log")
-            summary["lineups"].append({"id": ln["id"], "png": os.path.relpath(png, out) if rc == 0 else None, "exit": rc, "seconds": dt})
-            ok_all &= rc == 0
-    summary["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    if not summary["green"]:  # passing on nothing is not a pass
-        print(json.dumps({"tool": "build_models", "status": "error", "error": "zero green jobs ran"}))
-        ok_all = False
-        summary["error"] = "zero green jobs ran"
-    summary["all_ok"] = ok_all
-    summary_name = "summary.partial.json" if (only and changed_info is None) else "summary.json"
-    with open(os.path.join(out, summary_name), "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, ensure_ascii=False)
-    shutil.rmtree(tmp, ignore_errors=True)
+            rep["bytes"] = os.path.getsize(glb)
+            rep["sha256"] = sha256(glb)
+            vrc, vj, rep["validator_seconds"] = validate(job, glb, "green")
+            rep["validator"] = {"exit": vrc, **(vj or {})}
+            lint_json = os.path.join(out, "reports", jid + ".lint.json")
+            lrc, lj, rep["lint_seconds"], full = lint(job, glb, "green", lint_json)
+            full = full or {}
+            rep["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "tris": full.get("tris"), "size_m_xyz": full.get("size_m"),
+                           "palette_max_dE2000": full.get("palette", {}).get("max_dE2000"),
+                           "palette_used": sorted(full.get("palette", {}).get("usage_verts", {}).keys()),
+                           "morph_targets": full.get("morph_targets"), "nodes": full.get("nodes"), "geo_hash": full.get("geo_hash")}
+            sheet = os.path.join(out, "sheets", jid + ".png")
+            src, rep["sheet_seconds"] = sheet_step(["--glb", glb], sheet, ["--engine", "TOON", "--title", jid, "--step-name", "sheet"], f"{jid}.sheet.log")
+            rep["sheet_exit"] = src
+            rep["sheet"] = os.path.relpath(sheet, out) if src == 0 else None
+            # determinism: second build, same geo_hash
+            glb2 = os.path.join(tmp, jid + ".rebuild.glb")
+            grc2, gen_seconds2 = gen_lint(job, glb2, "rebuild")
+            lint_json2 = os.path.join(out, "reports", jid + ".rebuild.lint.json")
+            clear(lint_json2)
+            lrc2, lj2, lint_seconds2, full2 = (lint(job, glb2, "rebuild", lint_json2)
+                                                 if grc2 == 0 else (None, None, None, None))
+            hash1, hash2 = full.get("geo_hash"), (full2 or {}).get("geo_hash")
+            valid_hash = lambda h: isinstance(h, str) and len(h) == 64 and all(c in "0123456789abcdef" for c in h)
+            rep["determinism"] = {"gen_exit": grc2, "gen_seconds": gen_seconds2,
+                                  "lint_exit": lrc2, "lint_seconds": lint_seconds2,
+                                  "lint_failed": (lj2 or {}).get("failed"),
+                                  "lint_report_fresh": full2 is not None,
+                                  "geo_hash": hash2,
+                                  "geo_hash_equal": valid_hash(hash1) and valid_hash(hash2) and hash1 == hash2,
+                                  "bytes_equal": os.path.exists(glb2) and sha256(glb2) == rep["sha256"]}
+            rep["pass"] = (rc == 0 and vrc == 0 and (vj or {}).get("errors", 1) == 0 and (vj or {}).get("warnings", 1) == 0
+                           and lrc == 0 and src == 0 and grc2 == 0 and lrc2 == 0 and rep["determinism"]["geo_hash_equal"])
+            ok_all &= rep["pass"]
+            with open(os.path.join(out, "reports", jid + ".report.json"), "w", encoding="utf-8") as f:
+                json.dump(rep, f, indent=2, ensure_ascii=False)
+            summary["green"].append({k: rep[k] for k in ("id", "class", "pass", "gen_seconds", "validator_seconds", "lint_seconds", "sheet_seconds", "sheet_exit")}
+                                    | {"tris": rep["lint"]["tris"], "size_m_xyz": rep["lint"]["size_m_xyz"],
+                                       "dE2000_max": rep["lint"]["palette_max_dE2000"], "validator": rep["validator"],
+                                       "determinism": rep["determinism"], "lint_failed": rep["lint"]["failed"]})
+            print(("PASS " if rep["pass"] else "FAIL ") + jid, rep["lint"]["tris"], rep["lint"]["size_m_xyz"])
+
+        # ------------------------------------------------------------ contact sheet (DoD asset-3d attachment)
+        if not a.no_contact_sheet:
+            want = changed_info["ids"] if changed_info else None
+            built = [g for g in summary["green"] if g.get("pass") and (want is None or g["id"] in want)]
+            png = os.path.join(out, "contact_sheet.png")
+            if built:
+                args = []
+                for g in built:
+                    args += ["--glb", os.path.join(out, "glb", g["id"] + ".glb")]
+                view_px = max(512, min(3072, 320 * len(built)))
+                rc, dt = sheet_step(args, png, ["--lineup", "--views", "front,persp", "--view-px", str(view_px), "--engine", "TOON",
+                                                "--title", "contact sheet: %s %d assets" % ("changed" if want else "all", len(built)),
+                                                "--step-name", "contact_sheet"], "contact_sheet.log")
+                summary["contact_sheet"] = {"png": "contact_sheet.png" if rc == 0 else None, "exit": rc, "seconds": dt,
+                                            "ids": [g["id"] for g in built], "view_px": view_px,
+                                            "px_per_asset_approx": view_px // len(built)}
+                ok_all &= rc == 0
+            else:
+                clear(png)
+            summary["attachments"].append("contact_sheet.png")
+        if changed_info:  # the human looks at the readable per-asset sheets of what changed
+            summary["attachments"] += ["sheets/%s.png" % i for i in changed_info["ids"]]
+
+        # ------------------------------------------------------------ red
+        if not a.skip_red:
+            for job in J["red"]:
+                if only and job["id"] not in only:
+                    continue
+                jid = job["id"]
+                glb = os.path.join(out, "red", jid + ".glb")
+                rc, t_gen = gen_lint(job, glb, "red")
+                r = {"id": jid, "expect_rule": job["expect_rule"], "gen_exit": rc}
+                if job["expect_rule"] == "gen_exit":  # the generator raises: the step must fail, no GLB left
+                    r["red_ok"] = rc != 0 and not os.path.exists(glb)
+                elif job["expect_rule"] in ("sheet_exit", "lineup_exit", "contact_sheet_exit"):
+                    # the render step raises a Python exception late (PG_TEST_RAISE hook, after rendering):
+                    # the step must fail AND the stale PNG planted from "an earlier run" must be gone
+                    step = job["expect_rule"][:-5]
+                    png = os.path.join(out, "red", jid + ".png")
+                    with open(png, "wb") as f:
+                        f.write(b"stale sheet from an earlier run")
+                    extra = ["--engine", "TOON", "--step-name", step]
+                    glbs = ["--glb", glb]
+                    if step != "sheet":
+                        extra = ["--lineup", "--views", "front,persp", "--view-px", "256"] + extra
+                        glbs = glbs * 2
+                    src, _ = sheet_step(glbs, png, extra, f"{jid}.{step}.log", raise_step=step)
+                    r["step"] = step
+                    r[job["expect_rule"]] = src
+                    r["red_ok"] = rc == 0 and src != 0 and not os.path.exists(png)
+                else:
+                    existed = rc == 0 and os.path.exists(glb)
+                    r["glb_existed"] = existed
+                    if job.get("corrupt") and existed:
+                        data = open(glb, "rb").read()
+                        open(glb, "wb").write(data[: len(data) // 2])  # truncated download / bad LFS pointer
+                    vrc, vj, _ = validate(job, glb, "red")
+                    lrc, lj, _, _ = lint(job, glb, "red")
+                    r["validator"] = {"exit": vrc, **(vj or {})}
+                    r["lint"] = {"exit": lrc, "failed": (lj or {}).get("failed"), "error": (lj or {}).get("error")}
+                    if job["expect_rule"] == "validator":  # only a real, truncated file counts: a crash is not a catch
+                        r["red_ok"] = existed and vrc != 0 and lrc != 0
+                    else:
+                        r["red_ok"] = existed and lrc == 1 and job["expect_rule"] in ((lj or {}).get("failed") or [])
+                ok_all &= r["red_ok"]
+                if os.path.exists(glb):
+                    os.remove(glb)  # keep evidence small: the log and this JSON are the proof
+                summary["red"].append(r)
+                print(("RED_OK " if r["red_ok"] else "RED_MISSED ") + jid, (r.get("lint") or {}).get("failed"),
+                      (r.get("validator") or {}).get("exit"), "gen_exit", r["gen_exit"], r.get("step", ""), r.get(job["expect_rule"]) if job["expect_rule"].endswith("_exit") else "")
+
+        # ------------------------------------------------------------ lineups
+        if not a.skip_lineups:
+            for ln in J["lineups"]:
+                if only and ln["id"] not in only:
+                    continue
+                args = []
+                for g in ln["glb"]:
+                    args += ["--glb", os.path.join(out, "glb", g + ".glb")]
+                png = os.path.join(out, "lineups", ln["id"] + ".png")
+                missing_glb = [g for g in ln["glb"] if not os.path.isfile(os.path.join(out, "glb", g + ".glb"))]
+                if missing_glb:
+                    clear(png)
+                    summary["lineups"].append({"id": ln["id"], "png": None, "exit": 98, "missing_glb": missing_glb})
+                    ok_all = False
+                    print("FAIL lineup", ln["id"], "missing GLB", missing_glb)
+                    continue
+                rc, dt = sheet_step(args, png, ["--lineup", "--views", ln["views"], "--view-px", "640", "--engine", "TOON",
+                                                "--title", ln["title"], "--step-name", "lineup"], f"{ln['id']}.lineup.log")
+                summary["lineups"].append({"id": ln["id"], "png": os.path.relpath(png, out) if rc == 0 else None, "exit": rc, "seconds": dt})
+                ok_all &= rc == 0
+        summary["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if not summary["green"]:  # passing on nothing is not a pass
+            print(json.dumps({"tool": "build_models", "status": "error", "error": "zero green jobs ran"}))
+            ok_all = False
+            summary["error"] = "zero green jobs ran"
+        summary["all_ok"] = ok_all
+        summary_name = "summary.partial.json" if (only and changed_info is None) else "summary.json"
+        with open(os.path.join(out, summary_name), "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2, ensure_ascii=False)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     print("ALL_OK" if ok_all else "NOT_OK")
     sys.exit(2 if summary.get("error") else (0 if ok_all else 1))
 

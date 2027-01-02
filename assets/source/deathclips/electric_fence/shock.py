@@ -103,6 +103,9 @@ def verify(expected, parents, tip):
     assert action.name == clip["id"] and not action.use_cyclic, action.name
     assert tuple(action.frame_range) == (0, clip["frames"]), tuple(action.frame_range)
     arm.animation_data.action = action
+    if getattr(action, "slots", None) and len(action.slots):
+        obj_slots = [s for s in action.slots if getattr(s, "target_id_type", "OBJECT") == "OBJECT"]
+        arm.animation_data.action_slot = (obj_slots or list(action.slots))[0]
     actual = sample(arm)
     error = max(max_delta(ref, got) for ref, got in zip(expected, actual))
     assert error < 1e-4, error

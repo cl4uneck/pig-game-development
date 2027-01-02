@@ -192,16 +192,23 @@ def save_px(arr, path):
     bpy.data.images.remove(img)
 
 
+def _is_object_action(a):
+    # FBX import of a mesh with shape keys also creates shape-key actions (slot id_root KEY): skip them
+    slots = getattr(a, "slots", None)
+    return not slots or any(getattr(s, "target_id_type", "OBJECT") == "OBJECT" for s in slots)
+
+
 def assign(arm, act):
     arm.animation_data_create()
     arm.animation_data.action = act
     if getattr(act, "slots", None) and len(act.slots):
-        arm.animation_data.action_slot = act.slots[0]
+        obj_slots = [s for s in act.slots if getattr(s, "target_id_type", "OBJECT") == "OBJECT"]
+        arm.animation_data.action_slot = (obj_slots or list(act.slots))[0]
 
 
 def find_action(cid):
     for a in bpy.data.actions:
-        if a.name == cid or a.name.startswith(cid + "_") or a.name.split("|")[-1] == cid:
+        if (a.name == cid or a.name.startswith(cid + "_") or a.name.split("|")[-1] == cid) and _is_object_action(a):
             return a
     return None
 
@@ -217,6 +224,8 @@ def main():
     rows, n_rendered = [], 0
     for clip in clips["clips"]:
         act = find_action(clip["id"])
+        if act is None:
+            raise RuntimeError(f"action not found for clip {clip['id']!r}")
         assign(arm, act)
         f0 = int(round(act.frame_range[0]))
         n = clip["frames"]
@@ -249,6 +258,8 @@ def main():
         sc.render.resolution_x, sc.render.resolution_y = (int(x) for x in A.reel_res.split("x"))
         for clip in clips["clips"]:
             act = find_action(clip["id"])
+            if act is None:
+                raise RuntimeError(f"action not found for clip {clip['id']!r}")
             assign(arm, act)
             f0 = int(round(act.frame_range[0]))
             n = clip["frames"]

@@ -188,7 +188,9 @@ def main():
     for m in meshes:
         if m.data.shape_keys:
             for kb in m.data.shape_keys.key_blocks[1:]:
-                sk[kb.name] = round(kb.value, 6)
+                val = round(kb.value, 6)
+                if kb.name not in sk or abs(val) > abs(sk[kb.name]):
+                    sk[kb.name] = val
     static["shape_keys"] = sk
     for name in [x for x in a.require_morphs.split(",") if x]:
         if name not in sk:
