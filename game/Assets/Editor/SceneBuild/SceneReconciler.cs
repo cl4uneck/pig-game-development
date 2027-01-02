@@ -322,8 +322,8 @@ namespace Pig.SceneBuild
 
         private static void CopySerialized(Object source, Object target, Dictionary<Object, Object> remap)
         {
-            var from = new SerializedObject(source);
-            var to = new SerializedObject(target);
+            using var from = new SerializedObject(source);
+            using var to = new SerializedObject(target);
             var it = from.GetIterator();
             bool enter = true;
             while (it.Next(enter))
@@ -346,7 +346,8 @@ namespace Pig.SceneBuild
                 {
                     if (component != null && !(component is Transform))
                     {
-                        RemapReferences(new SerializedObject(component), remap);
+                        using var serialized = new SerializedObject(component);
+                        RemapReferences(serialized, remap);
                     }
                 }
             }

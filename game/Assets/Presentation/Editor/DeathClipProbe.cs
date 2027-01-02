@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Pig.Presentation.Sequences;
@@ -100,8 +101,15 @@ namespace Pig.Presentation.Editor
                 {
                     if (spec.VictimMode != "baked_ragdoll") continue;
                     var bake = DeathClipRagdollBaker.Bake(spec.VictimRef, spec.Seed, FramesUntilCut(spec));
-                    if (bake.NaNFrames.Count > 0) throw new InvalidOperationException($"{spec.Id}: NaN in bake");
-                    Debug.Log($"DEATHCLIP_BAKE {DeathClipRagdollBaker.Save(bake)} hash={bake.ClipHash:x16}");
+                    try
+                    {
+                        if (bake.NaNFrames.Count > 0) throw new InvalidOperationException($"{spec.Id}: NaN in bake");
+                        Debug.Log($"DEATHCLIP_BAKE {DeathClipRagdollBaker.Save(bake)} hash={bake.ClipHash:x16}");
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(bake.Clip);
+                    }
                 }
             }
             finally
@@ -155,31 +163,45 @@ namespace Pig.Presentation.Editor
                     {
                         int frames = FramesUntilCut(spec);
                         var a = DeathClipRagdollBaker.Bake(spec.VictimRef, seed, frames);
-                        var b = DeathClipRagdollBaker.Bake(spec.VictimRef, seed, frames);
-                        bool det = a.ClipHash == b.ClipHash;
-                        bool fine = a.NaNFrames.Count == 0 && b.NaNFrames.Count == 0;
-                        ok &= det && fine;
-                        var shipped = AssetDatabase.LoadAssetAtPath<AnimationClip>(DeathClipAssets.RagdollClipPath(spec.VictimRef, seed));
-                        ulong? shippedHash = shipped != null ? DeathClipRagdollBaker.HashClip(shipped, spec.VictimRef, frames) : null;
-                        ragdolls.Add(new JObject
+                        DeathClipRagdollBaker.BakeResult? b = null;
+                        try
                         {
-                            ["ragdoll"] = spec.VictimRef,
-                            ["seed"] = seed,
-                            ["used_by_spec"] = seed == spec.Seed ? spec.Id : null,
-                            ["frames"] = frames,
-                            ["launch_frame"] = DeathClipRagdollBaker.LaunchFrame,
-                            ["substeps_per_frame"] = DeathClipRagdollBaker.Substeps,
-                            ["isolated_physics_scene"] = a.IsolatedPhysics,
-                            ["nan_frames"] = new JArray(a.NaNFrames.Concat(b.NaNFrames).Distinct()),
-                            ["bake_hash_a"] = a.ClipHash.ToString("x16"),
-                            ["bake_hash_b"] = b.ClipHash.ToString("x16"),
-                            ["deterministic"] = det,
-                            ["shipped_clip_hash"] = shippedHash?.ToString("x16"),
-                            ["shipped_matches_bake"] = shippedHash == a.ClipHash,
-                            ["max_pelvis_height_m"] = Math.Round(a.MaxPelvisHeight, 4),
-                        });
-                        Object.DestroyImmediate(a.Clip);
-                        Object.DestroyImmediate(b.Clip);
+                            b = DeathClipRagdollBaker.Bake(spec.VictimRef, seed, frames);
+                            bool det = a.ClipHash == b.ClipHash;
+                            bool fine = a.NaNFrames.Count == 0 && b.NaNFrames.Count == 0;
+                            var shipped = AssetDatabase.LoadAssetAtPath<AnimationClip>(DeathClipAssets.RagdollClipPath(spec.VictimRef, seed));
+                            ulong? shippedHash = shipped != null ? DeathClipRagdollBaker.HashClip(shipped, spec.VictimRef, frames) : null;
+                            bool shippedMatchesBake = shippedHash == a.ClipHash;
+                            bool isAuthoringPlatform =
+                                RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
+                                RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+                            // Match #1539: only macOS ARM64 requires bitwise hash parity; non-spec probe seeds have no shipped clip.
+                            bool shippedOk = (seed != spec.Seed && shipped == null)
+                                || (shipped != null && (!isAuthoringPlatform || shippedMatchesBake));
+                            ok &= det && fine && shippedOk;
+                            ragdolls.Add(new JObject
+                            {
+                                ["ragdoll"] = spec.VictimRef,
+                                ["seed"] = seed,
+                                ["used_by_spec"] = seed == spec.Seed ? spec.Id : null,
+                                ["frames"] = frames,
+                                ["launch_frame"] = DeathClipRagdollBaker.LaunchFrame,
+                                ["substeps_per_frame"] = DeathClipRagdollBaker.Substeps,
+                                ["isolated_physics_scene"] = a.IsolatedPhysics,
+                                ["nan_frames"] = new JArray(a.NaNFrames.Concat(b.NaNFrames).Distinct()),
+                                ["bake_hash_a"] = a.ClipHash.ToString("x16"),
+                                ["bake_hash_b"] = b.ClipHash.ToString("x16"),
+                                ["deterministic"] = det,
+                                ["shipped_clip_hash"] = shippedHash?.ToString("x16"),
+                                ["shipped_matches_bake"] = shippedMatchesBake,
+                                ["max_pelvis_height_m"] = Math.Round(a.MaxPelvisHeight, 4),
+                            });
+                        }
+                        finally
+                        {
+                            Object.DestroyImmediate(a.Clip);
+                            if (b != null) Object.DestroyImmediate(b.Clip);
+                        }
                     }
                 }
 
