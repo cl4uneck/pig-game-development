@@ -89,6 +89,35 @@ namespace Pig.Probes.Hello
         {
             var path = Folder + "/" + name + ".mat";
             var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                throw new System.InvalidOperationException("HelloProbe: shader 'Universal Render Pipeline/Lit' not found");
+            }
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null)
+            {
+                bool dirty = false;
+                if (existing.shader != shader)
+                {
+                    existing.shader = shader;
+                    dirty = true;
+                }
+                if (existing.name != name)
+                {
+                    existing.name = name;
+                    dirty = true;
+                }
+                if (existing.GetColor("_BaseColor") != color)
+                {
+                    existing.SetColor("_BaseColor", color);
+                    dirty = true;
+                }
+                if (dirty)
+                {
+                    EditorUtility.SetDirty(existing);
+                }
+                return existing;
+            }
             var mat = new Material(shader) { name = name };
             mat.SetColor("_BaseColor", color);
             AssetDatabase.CreateAsset(mat, path);

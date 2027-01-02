@@ -117,6 +117,7 @@ namespace Pig.Skeleton
                 {
                     long t = initial.Tick + i;
                     Assert.That(timestamps.ContainsKey(t), Is.True, $"{role} missing P0 tick {t}");
+                    Assert.That(timestamps.ContainsKey(t + 1), Is.True, $"{role} missing P0 tick {t + 1}");
                     samples[i] = timestamps[t + 1] - timestamps[t];
                 }
                 long elapsed = samples.Sum();
