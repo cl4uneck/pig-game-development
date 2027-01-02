@@ -140,6 +140,19 @@ namespace Pig.Game.Telemetry
                 $",\"stageId\":{Identifier(stageId)},\"slots\":{slotRows},\"conditions\":{conditionRows}");
         }
 
+        public void RecordGenerationCompared(DateTimeOffset timestamp, long seed, string breed, int generation,
+            string unlock, string traitSource, string ability, double weightBefore, double weightAfter,
+            double staminaBefore, double staminaAfter, string countermeasure, string route, double time, double noise)
+        {
+            Write("generation_compared", timestamp,
+                $",\"seed\":{Seed(seed)},\"breed\":{Identifier(breed)},\"generation\":{Positive(generation)}" +
+                $",\"unlock\":{Identifier(unlock)},\"trait_source\":{Identifier(traitSource)}" +
+                $",\"ability\":{Identifier(ability)},\"weight_before\":{Metric(weightBefore)}" +
+                $",\"weight_after\":{Metric(weightAfter)},\"stamina_before\":{Metric(staminaBefore)}" +
+                $",\"stamina_after\":{Metric(staminaAfter)},\"countermeasure\":{Identifier(countermeasure)}" +
+                $",\"route\":{Identifier(route)},\"time\":{Metric(time)},\"noise\":{Metric(noise)}");
+        }
+
         private static string Identifier(string value)
         {
             if (value == null || !IdentifierPattern.IsMatch(value))

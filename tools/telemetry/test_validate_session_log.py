@@ -252,6 +252,12 @@ GAME = {
     "run_score_tag": {"seed": 7, "breed": "breed-a", "outcome": "escape", "stage": 1, "raw_score": 137.5, "tag": TAG},
     "run_started": {"runNumber": 3},
     "control_granted": {"runNumber": 3},
+    "generation_compared": {"seed": 7, "breed": "breed-a", "generation": 2, "unlock": "burrow_v1",
+                            "trait_source": "inherited", "ability": "dig_fast",
+                            "weight_before": 45.5, "weight_after": 44.0,
+                            "stamina_before": 100.0, "stamina_after": 92.5,
+                            "countermeasure": "welded_gap", "route": "service_corridor",
+                            "time": 114.25, "noise": 20.0},
 }
 
 
@@ -288,6 +294,9 @@ RED = {
                       ("tag", dict(TAG, trait_mult="1"), "/tag/trait_mult", "invalid_type")],
     "run_started": [("runNumber", 0, "/runNumber", "invalid_value"), ("runNumber", "3", "/runNumber", "invalid_type")],
     "control_granted": [("runNumber", None, "/runNumber", "invalid_type"), ("runNumber", 2.5, "/runNumber", "invalid_type")],
+    "generation_compared": [("seed", -1, "/seed", "invalid_value"), ("generation", 0, "/generation", "invalid_value"),
+                            ("breed", "bad breed", "/breed", "invalid_value"), ("weight_before", -1, "/weight_before", "invalid_value"),
+                            ("stamina_after", "92", "/stamina_after", "invalid_type"), ("noise", -0.5, "/noise", "invalid_value")],
 }
 
 
@@ -424,7 +433,7 @@ class GameEventTests(unittest.TestCase):
             with redirect_stdout(buf):
                 code = v.main([journal, "--out", out])
             rep = json.loads(buf.getvalue())
-            self.assertEqual((code, rep["errors"], rep["files"][0]["lines"]), (0, 0, 18))
+            self.assertEqual((code, rep["errors"], rep["files"][0]["lines"]), (0, 0, 19))
             self.assertTrue(os.path.exists(out))
 
     def test_synthetic_journal_cli_and_pii_scan(self):
