@@ -1,10 +1,13 @@
+import errno
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -40,6 +43,28 @@ class ParallelTestRunnerTests(unittest.TestCase):
     def test_session_store_is_shared_across_reports_and_guards(self):
         suites = [dict(name="test_session_store"), dict(name="test_guard_main"), dict(name="test_session_usage")]
         self.assertEqual(runner.select_affected_suites(suites, ["tools/session_store.py"], self.tests.resolve()), suites)
+
+    def test_shared_tools_select_all_suites(self):
+        suites = [
+            dict(name="test_log_session"),
+            dict(name="test_guard_main"),
+            dict(name="test_session_usage"),
+            dict(name="test_parallel_test_runner"),
+            dict(name="test_parallel_runner"),
+            dict(name="test_tracking_and_supervisor"),
+            dict(name="test_worktree_guard"),
+        ]
+        for changed in (
+            "tools/log_session.py",
+            r"tools\log_session.py",
+            "tools/parallel_test_runner.py",
+            r"tools\parallel_test_runner.py",
+        ):
+            with self.subTest(changed=changed):
+                self.assertEqual(
+                    runner.select_affected_suites(suites, [changed], self.tests.resolve()),
+                    suites,
+                )
 
     def write_suite(self, name, body):
         path = self.tests / f"{name}.py"
@@ -157,6 +182,29 @@ class ParallelTestRunnerTests(unittest.TestCase):
                 temp_dir = run.call_args.kwargs["env"]["TMPDIR"]
                 cleanup.assert_called_once_with(temp_dir)
                 self.assertFalse(Path(temp_dir).exists())
+
+    def test_cleanup_oserror_does_not_mask_timeout_or_suite_result(self):
+        cases = (
+            ("timeout", subprocess.TimeoutExpired("test", 1), False, 124, "TIMEOUT after 1s"),
+            ("suite_failure", subprocess.CompletedProcess(["test"], 3, "", "boom"), False, 3, "boom"),
+            ("suite_pass", subprocess.CompletedProcess(["test"], 0, "ok", ""), True, 0, ""),
+        )
+        for label, effect, passed, code, tail in cases:
+            mock_kwargs = {"side_effect": effect} if isinstance(effect, BaseException) else {"return_value": effect}
+            with (
+                self.subTest(label=label),
+                patch.object(runner.subprocess, "run", **mock_kwargs) as run,
+                patch.object(runner, "_rmtree_force", side_effect=OSError("busy")) as cleanup,
+            ):
+                report = runner.run_one_suite({"name": "test_cleanup", "command": [sys.executable]}, 1)
+                temp_dir = run.call_args.kwargs["env"]["TMPDIR"]
+                try:
+                    cleanup.assert_called_once_with(temp_dir)
+                    self.assertEqual(report["passed"], passed)
+                    self.assertEqual(report["returncode"], code)
+                    self.assertEqual(report["failure_tail"], tail)
+                finally:
+                    shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_parallel_group_finishes_before_serial_exclusive_group(self):
         self.write_suite("test_a_exclusive", "# coding: utf-8\n\n# parallel-test: exclusive\npass\n")
@@ -391,6 +439,38 @@ class ParallelTestRunnerTests(unittest.TestCase):
         self.assertEqual(report["failed_suites"], ["suite"])
         self.assertEqual(report["results"][0]["returncode"], 124)
         self.assertIn("shared exclusive-suite lock", report["results"][0]["failure_tail"])
+
+    def test_exclusive_lock_windows_seeks_and_unlocks_byte_zero(self):
+        lock_file = self.root / ".pig-parallel-tests.lock"
+        lock_file.write_bytes(b"existing")
+        calls = []
+        attempts = {"count": 0}
+
+        def fake_locking(fd, mode, nbytes):
+            pos = os.lseek(fd, 0, os.SEEK_CUR)
+            calls.append((pos, mode, nbytes))
+            if mode == 2 and attempts["count"] == 0:
+                attempts["count"] += 1
+                raise OSError(errno.EACCES, "locked")
+            if mode == 2:
+                # Move fd away from 0 to confirm release seeks back to byte 0.
+                os.lseek(fd, 0, os.SEEK_END)
+
+        fake_msvcrt = types.SimpleNamespace(LK_NBLCK=2, LK_UNLCK=0, locking=fake_locking)
+        with (
+            patch.object(runner.os, "name", "nt"),
+            patch.dict(sys.modules, {"msvcrt": fake_msvcrt}),
+            patch.object(runner.time, "sleep"),
+        ):
+            with runner.exclusive_lock(5):
+                pass
+            self.assertEqual(calls, [(0, 2, 1), (0, 2, 1), (0, 0, 1)])
+
+            calls.clear()
+            with self.assertRaisesRegex(RuntimeError, "body failure"):
+                with runner.exclusive_lock(5):
+                    raise RuntimeError("body failure")
+            self.assertEqual(calls, [(0, 2, 1), (0, 0, 1)])
 
     def test_config_requires_a_suite_name(self):
         config = self.root / "config.json"
