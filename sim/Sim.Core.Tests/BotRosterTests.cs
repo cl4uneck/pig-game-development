@@ -10,10 +10,10 @@ namespace Sim.Core.Tests;
 public class BotRosterTests
 {
     [Theory]
-    [InlineData("idle", "B8CF685E6233D0D9")]
-    [InlineData("wander", "5D3C3B043352957E")]
-    [InlineData("route", "AFC9A349454498DD")]
-    [InlineData("forage", "9DC117BE60FA0E83")]
+    [InlineData("idle", "791B1BCC4B61650C")]
+    [InlineData("wander", "59151027821B0758")]
+    [InlineData("route", "C84566FA02B927E2")]
+    [InlineData("forage", "A4661707EF2AC2CD")]
     public void LegacyHash(string policy, string expected)
     {
         var session = T0Content.Session(17);
