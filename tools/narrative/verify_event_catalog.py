@@ -171,11 +171,17 @@ def check_event(event, index, stage_id, problems):
     if not isinstance(phases, list) or not phases:
         add(problems, 'shape', f'{pointer}/phases', 'phases must be a nonempty list')
     else:
+        seen_phases = set()
+        dup_phase = False
         for i, phase in enumerate(phases):
             if not is_plain_str(phase):
                 add(problems, 'type', f'{pointer}/phases/{i}',
                     'phase id must be a nonempty string')
-        if len(set(phases)) != len(phases):
+            elif phase in seen_phases:
+                dup_phase = True
+            else:
+                seen_phases.add(phase)
+        if dup_phase:
             add(problems, 'duplicate_phase', f'{pointer}/phases',
                 'phase ids must be unique inside an event')
     trigger = event.get('trigger')
@@ -288,11 +294,17 @@ def check_event(event, index, stage_id, problems):
         add(problems, 'shape', f'{pointer}/playModes',
             'playModes must be a nonempty list')
     else:
+        seen_modes = set()
+        dup_mode = False
         for i, mode in enumerate(play_modes):
-            if mode not in PLAY_MODES:
+            if not isinstance(mode, str) or mode not in PLAY_MODES:
                 add(problems, 'play_mode', f'{pointer}/playModes/{i}',
                     f"play mode must be one of {', '.join(PLAY_MODES)}")
-        if len(set(play_modes)) != len(play_modes):
+            elif mode in seen_modes:
+                dup_mode = True
+            else:
+                seen_modes.add(mode)
+        if dup_mode:
             add(problems, 'duplicate_play_mode', f'{pointer}/playModes',
                 'play modes must be unique inside an event')
     player_count = event.get('playerCount')
