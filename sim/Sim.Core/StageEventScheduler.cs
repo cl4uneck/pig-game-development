@@ -383,6 +383,7 @@ namespace Sim.Core
             StageEventDefinition? firstGuaranteed = null;
             List<StageEventDefinition>? weightedCandidates = null;
             double totalWeight = 0.0;
+            double maxWeight = 0.0;
 
             for (int i = 0; i < _orderedEvents.Count; i++)
             {
@@ -399,13 +400,17 @@ namespace Sim.Core
                     break;
                 }
 
-                if (def.Weight > 0.0)
+                if (double.IsFinite(def.Weight) && def.Weight > 0.0)
                 {
                     if (weightedCandidates == null)
                     {
                         weightedCandidates = new List<StageEventDefinition>();
                     }
                     weightedCandidates.Add(def);
+                    if (def.Weight > maxWeight)
+                    {
+                        maxWeight = def.Weight;
+                    }
                     totalWeight += def.Weight;
                 }
             }
@@ -413,17 +418,33 @@ namespace Sim.Core
             StageEventDefinition? selected = firstGuaranteed;
             if (selected == null)
             {
-                if (weightedCandidates == null || weightedCandidates.Count == 0 || totalWeight <= 0.0)
+                if (weightedCandidates == null || weightedCandidates.Count == 0 || maxWeight <= 0.0 || totalWeight <= 0.0)
                 {
                     return null;
                 }
 
-                double roll = _rng.NextFloat01() * totalWeight;
+                bool normalize = !double.IsFinite(totalWeight);
+                double effectiveTotal = totalWeight;
+                if (normalize)
+                {
+                    effectiveTotal = 0.0;
+                    for (int i = 0; i < weightedCandidates.Count; i++)
+                    {
+                        effectiveTotal += weightedCandidates[i].Weight / maxWeight;
+                    }
+                }
+
+                if (!double.IsFinite(effectiveTotal) || effectiveTotal <= 0.0)
+                {
+                    return null;
+                }
+
+                double roll = _rng.NextFloat01() * effectiveTotal;
                 double cumulative = 0.0;
                 for (int i = 0; i < weightedCandidates.Count; i++)
                 {
                     StageEventDefinition candidate = weightedCandidates[i];
-                    cumulative += candidate.Weight;
+                    cumulative += normalize ? (candidate.Weight / maxWeight) : candidate.Weight;
                     if (roll < cumulative || i == weightedCandidates.Count - 1)
                     {
                         selected = candidate;
