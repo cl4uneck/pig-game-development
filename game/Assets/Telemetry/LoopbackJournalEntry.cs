@@ -154,7 +154,6 @@ namespace Pig.Game.Telemetry
                 }
             }
 
-            if (!_host) Write(j => j.RecordConnectAttempt(press, Mode, Method, _attempt, press));
             try
             {
                 Peer = _host ? LoopbackPeer.StartHost(_key) : LoopbackPeer.StartClient(_key, _port,
@@ -166,6 +165,7 @@ namespace Pig.Game.Telemetry
                 Debug.LogWarning("T1: transport did not start.");
                 return;
             }
+            if (!_host) Write(j => j.RecordConnectAttempt(press, Mode, Method, _attempt, press));
             Peer.Manager.OnClientConnectedCallback += Connected;
             if (_host)
             {
@@ -268,6 +268,7 @@ namespace Pig.Game.Telemetry
         {
             StopRecording();
             if (Peer == null) return;
+            if (!_host) Peer.SnapshotAccepted -= FirstSnapshot;
             if (Peer.Manager != null)
             {
                 Peer.Manager.OnClientConnectedCallback -= Connected;
@@ -278,12 +279,11 @@ namespace Pig.Game.Telemetry
                 }
                 else
                 {
-                    Peer.SnapshotAccepted -= FirstSnapshot;
                     Peer.Manager.OnClientDisconnectCallback -= Disconnected;
                     Peer.Manager.OnClientStopped -= Stopped;
                 }
-                Peer.Dispose();
             }
+            Peer.Dispose();
             Peer = null;
         }
     }
