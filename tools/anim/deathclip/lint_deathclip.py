@@ -7,13 +7,16 @@ python3 tools/anim/deathclip/lint_deathclip.py content/deathclips --causes-file 
 enum, never a default inside the tool (wf3 fix-tools-b removed the comma-list --causes option).
 
 Checks per file (mirrors deathclip.schema.json, so it runs without the jsonschema package):
-required keys, id = <cause>.<gore_level>, duration 2..4 s, skippable, camera preset,
-victim mode with its reference, step types, every step ends inside the clip,
+required keys, id = <cause>.<gore_level>, duration 2..4 s (or death_clip.card_s = 1.0 s for Q11 finale=card_only), skippable,
+camera preset, victim mode with its reference (mode='none' allowed only for card_only), step types, every step ends inside the clip,
 vfx gore rule (a 'cartoon' vfx never appears in a 'none' clip), caption key 'death.*',
 at least one caption/tag/card and one sfx (the cause must read without sound and with sound).
-Finale (optional "finale": "tag_card", mandatory with --require-finale): exactly one cut, tag, card and audio_cut;
-tag and audio_cut start at the cut, the card follows the tag, lasts death_clip.card_s and ends the clip, no caption steps,
-an sfx at or after audio_cut (rubric R4/R6, ADR-005 s.5).
+Finale (optional "finale": "tag_card" or "card_only", mandatory with --require-finale):
+- "tag_card": exactly one cut, tag, card and audio_cut; tag and audio_cut start at the cut, the card follows the tag,
+  lasts death_clip.card_s and ends the clip, no caption steps, squash ends within death_clip.impact_max_s,
+  an sfx at or after audio_cut (rubric R2/R4/R6, ADR-005 s.5).
+- "card_only" (ADR-005 s.5 Q11): duration_s == death_clip.card_s (1.0 s), exactly one card and audio_cut at t=0,
+  no caption/tag/squash/freeze steps, an sfx at or after audio_cut.
 Cross-file: cause is in --causes, every cause has every required gore level, ids unique.
 Required levels: optional "gore_levels" list in --causes-file (default none+cartoon; RA-5 content uses ["none"]).
 Exit 0 = green, 1 = rule broken, 2 = tool error.
@@ -30,19 +33,35 @@ VIS = {"victim_fullscreen_others_inworld", "everyone_fullscreen", "inworld_only"
 REQ = ["schema", "id", "cause", "gore_level", "duration_s", "skippable", "camera", "victim", "steps", "coop_visibility"]
 
 
+def _death_clip_tunable(name, default):
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "content", "tunables", "death_clip", name)
+    try:
+        with open(p, encoding="utf-8") as f:
+            return float(json.load(f)["value"])
+    except (OSError, ValueError, KeyError):
+        return default
+
+
 def card_seconds():
     """death_clip.card_s from content/tunables (ADR-005 s.5: card 1.0 s); 1.0 if the file is not found."""
-    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "content", "tunables", "death_clip", "card_s.json")
-    try:
-        return float(json.load(open(p, encoding="utf-8"))["value"])
-    except (OSError, ValueError, KeyError):
-        return 1.0
+    return _death_clip_tunable("card_s.json", 1.0)
+
+
+def impact_max_seconds():
+    """death_clip.impact_max_s from content/tunables (rubric R2: 0.6 s); 0.6 if the file is not found."""
+    return _death_clip_tunable("impact_max_s.json", 0.6)
 
 
 def lint_finale(spec, d, err):
-    """Rubric R4/R6, ADR-005 s.5: cut -> tag (stamp) -> separate card, previous audio stopped at the cut."""
+    """Rubric R2/R4/R6, ADR-005 s.5: cut -> tag (stamp) -> separate card, previous audio stopped at the cut."""
     steps = [s for s in spec["steps"] if isinstance(s, dict)]
-    by = {k: [s for s in steps if s.get("type") == k] for k in ("cut", "tag", "card", "audio_cut", "caption", "sfx")}
+    by = {k: [s for s in steps if s.get("type") == k] for k in ("cut", "tag", "card", "audio_cut", "caption", "sfx", "squash")}
+    eps = 1e-6
+    imax = impact_max_seconds()
+    for s in by["squash"]:
+        end = s.get("t", 0) + s.get("dur", 0)
+        if end > imax + eps:
+            err.append(f"finale: squash ends at {end:.2f} s, exceeding death_clip.impact_max_s = {imax} s (rubric R2)")
     for k in ("cut", "tag", "card", "audio_cut"):
         if len(by[k]) != 1:
             err.append(f"finale: exactly one '{k}' step required, found {len(by[k])}")
@@ -51,7 +70,6 @@ def lint_finale(spec, d, err):
     if any(len(by[k]) != 1 for k in ("cut", "tag", "card", "audio_cut")):
         return
     cut, tag, card, ac = (by[k][0] for k in ("cut", "tag", "card", "audio_cut"))
-    eps = 1e-6
     for name, st in (("tag", tag), ("card", card)):
         if not re.match(r"^death\.[a-z0-9_.]+$", st.get("key", "")):
             err.append(f"finale: {name} key must match death.* (string key, not text)")
@@ -72,6 +90,35 @@ def lint_finale(spec, d, err):
         err.append("finale: an sfx (stamp) must start at or after audio_cut")
 
 
+def lint_card_only(spec, d, err):
+    """ADR-005 s.5 Q11: card-only death clip (duration == card_s, no impact/tag/caption, audio_cut + sfx at t=0)."""
+    steps = [s for s in spec["steps"] if isinstance(s, dict)]
+    by = {k: [s for s in steps if s.get("type") == k] for k in ("card", "audio_cut", "sfx", "caption", "tag", "squash", "freeze")}
+    for forbidden in ("caption", "tag", "squash", "freeze"):
+        if by[forbidden]:
+            err.append(f"card_only: '{forbidden}' step is not allowed (ADR-005 Q11: card without impact scene)")
+    for req in ("card", "audio_cut"):
+        if len(by[req]) != 1:
+            err.append(f"card_only: exactly one '{req}' step required, found {len(by[req])}")
+    if len(by["card"]) != 1 or len(by["audio_cut"]) != 1:
+        return
+    card, ac = by["card"][0], by["audio_cut"][0]
+    eps = 1e-6
+    cs = card_seconds()
+    if not re.match(r"^death\.[a-z0-9_.]+$", card.get("key", "")):
+        err.append("card_only: card key must match death.* (string key, not text)")
+    if abs(ac.get("t", -1)) > eps:
+        err.append("card_only: audio_cut must start at t = 0.0 (game -> card seam)")
+    if abs(card.get("t", -1)) > eps:
+        err.append("card_only: card must start at t = 0.0")
+    if abs(card.get("dur", -1) - cs) > eps:
+        err.append(f"card_only: card dur must be death_clip.card_s = {cs} s")
+    if card.get("t", 0) + card.get("dur", 0) < d - 1e-3:
+        err.append("card_only: the card must end the clip (t + dur == duration_s)")
+    if not any(x.get("t", -1) >= ac["t"] - eps for x in by["sfx"]):
+        err.append("card_only: an sfx (stamp) must start at or after audio_cut")
+
+
 def lint_file(path, spec, require_finale=False):
     err = []
     for k in REQ:
@@ -85,8 +132,15 @@ def lint_file(path, spec, require_finale=False):
         err.append("gore_level must be none or cartoon")
     if spec["id"] != f"{spec['cause']}.{spec['gore_level']}":
         err.append(f"id must be '{spec['cause']}.{spec['gore_level']}'")
+    finale = spec.get("finale")
     d = spec["duration_s"]
-    if not (isinstance(d, (int, float)) and 2.0 <= d <= 4.0):
+    cs = card_seconds()
+    is_num = isinstance(d, (int, float)) and not isinstance(d, bool)
+    if finale == "card_only":
+        if not (is_num and abs(d - cs) <= 1e-3):
+            err.append(f"card_only: duration_s {d} must equal death_clip.card_s = {cs} s (ADR-005 Q11)")
+            d = cs
+    elif not (is_num and 2.0 <= d <= 4.0):
         err.append(f"duration_s {d} outside 2..4 s (ADR-005 s.5)")
         d = 4.0
     if spec["skippable"] is not True:
@@ -94,23 +148,28 @@ def lint_file(path, spec, require_finale=False):
     if spec["camera"].get("preset") not in PRESETS:
         err.append(f"camera.preset must be one of {sorted(PRESETS)}")
     v = spec["victim"]
-    need = {"clip": "clip", "baked_ragdoll": "ragdoll", "pose": "pose"}.get(v.get("mode"))
-    if need is None:
-        err.append("victim.mode must be clip, baked_ragdoll or pose")
-    elif not v.get(need):
-        err.append(f"victim.mode={v['mode']} needs victim.{need}")
-    if v.get("mode") == "baked_ragdoll" and "seed" not in spec:
+    mode = v.get("mode")
+    if finale == "card_only" and mode == "none":
+        pass
+    else:
+        need = {"clip": "clip", "baked_ragdoll": "ragdoll", "pose": "pose"}.get(mode)
+        if need is None:
+            err.append("victim.mode must be clip, baked_ragdoll or pose")
+        elif not v.get(need):
+            err.append(f"victim.mode={mode} needs victim.{need}")
+    if mode == "baked_ragdoll" and "seed" not in spec:
         err.append("baked_ragdoll needs a top-level seed (deterministic bake)")
     if spec["coop_visibility"] not in VIS:
         err.append(f"coop_visibility must be one of {sorted(VIS)}")
     captions = sfx = 0
-    finale = spec.get("finale")
-    if finale is not None and finale != "tag_card":
-        err.append("finale must be 'tag_card'")
-    if require_finale and finale != "tag_card":
-        err.append("finale: 'tag_card' contract required (cut -> tag -> card, audio_cut at the cut)")
+    if finale is not None and finale not in ("tag_card", "card_only"):
+        err.append("finale must be 'tag_card' or 'card_only'")
+    if require_finale and finale not in ("tag_card", "card_only"):
+        err.append("finale: 'tag_card' or 'card_only' contract required (cut -> tag -> card, audio_cut at the cut)")
     if finale == "tag_card":
         lint_finale(spec, d, err)
+    elif finale == "card_only":
+        lint_card_only(spec, d, err)
     for i, s in enumerate(spec["steps"]):
         t = s.get("type")
         if t not in STEP_TYPES:

@@ -11,13 +11,15 @@ namespace Pig.Probes.GreyPigs
     /// <summary>
     /// Записывает длительность каждого кадра хоста (мс) от старта сценария: интервал между соседними
     /// вызовами Update этого компонента, который выполняется первым в кадре, по монотонному Stopwatch.
-    /// После прогрева, окна и хвоста пишет сырой повтор в <c>Library/GreyPigsPerf/run-N.txt</c>;
+    /// После прогрева, окна и хвоста пишет сырой повтор в <c>Library/GreyPigsPerf/run-N.txt</c> (в редакторе)
+    /// или в <c>Application.persistentDataPath/GreyPigsPerf/run-N.txt</c> (в standalone-сборке);
     /// три повтора сводит в perf.json v1 редакторный <c>GreyPigsPerfReport.Write</c>.
     /// </summary>
     [DefaultExecutionOrder(-32000)]
     public sealed class GreyPigsFrameRecorder : MonoBehaviour
     {
         public const string RunFolder = "Library/GreyPigsPerf";
+        public const string StandaloneRunFolder = "GreyPigsPerf";
 
         [SerializeField] private float warmupSeconds = 10f;
         [SerializeField] private float windowSeconds = 60f;
@@ -87,10 +89,23 @@ namespace Pig.Probes.GreyPigs
             }
         }
 
+        /// <summary>
+        /// Папка для сырых повторов: в редакторе — <c>&lt;projectRoot&gt;/Library/GreyPigsPerf</c> (для
+        /// <c>GreyPigsPerfReport</c>), в standalone-сборке — <c>Application.persistentDataPath/GreyPigsPerf</c>.
+        /// </summary>
+        public static string ResolveRunFolder(bool isEditor, string dataPath, string persistentDataPath)
+        {
+            if (!isEditor)
+            {
+                return Path.Combine(persistentDataPath, StandaloneRunFolder);
+            }
+            var projectRoot = Path.GetDirectoryName(dataPath) ?? ".";
+            return Path.Combine(projectRoot, RunFolder);
+        }
+
         private string WriteRun()
         {
-            var projectRoot = Path.GetDirectoryName(Application.dataPath) ?? ".";
-            var folder = Path.Combine(projectRoot, RunFolder);
+            var folder = ResolveRunFolder(Application.isEditor, Application.dataPath, Application.persistentDataPath);
             Directory.CreateDirectory(folder);
             int index = 0;
             while (File.Exists(Path.Combine(folder, $"run-{index}.txt")))
